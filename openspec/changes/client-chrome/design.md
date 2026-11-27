@@ -41,6 +41,8 @@ Alternative: keep `classic` under a new name. Rejected, because the requester as
 
 `solve` asks `solve_with` for a row gap of 1, so each split of rows gets one divider row between two parts, as `preview` already does. The least size of a split already counts its gaps. A divider of rows is a rule of rows.
 
+`split` pushes a divider only when a part with at least one cell follows it. Today it pushes one whenever a cell is left, so at a height of 2 the default layout puts a rule on the last row. With the change, a terminal smaller than the least size of the layout still has no rule on its outer edge.
+
 The `line` of a `Border` of rows becomes the divider row. `cells_at` of rows then uses the same rule as columns, because the lower part starts after the divider. A press on a title row still starts the drag of the border above it. The drag maps the row of the mouse to the divider row by the offset of the press.
 
 Alternative: rules only between output and editor panes. Rejected, because the requester asked for a line at each boundary (clarify Q4), and every boundary of rows is then a handle.
@@ -54,31 +56,37 @@ The join code of `preview` moves into a public function of `solve.rs`, `rule_cel
 A new module `crates/mu-config/src/theme.rs` holds:
 
 - `Part`: the nine parts, with their names.
-- `Color`: `Default`, `Named(u8)` for the 16 names, `Indexed(u8)` and `Rgb(u8, u8, u8)`. `Color::parse` takes a `toml::Value`: a string of a name or of `#` and six hexadecimal digits, or an integer from 0 to 255.
+- `ThemeValue`: `Bool(bool)`, `Int(i64)`, `Text(String)` and `Other(&'static str)`. It derives `Eq`, because `ClientLayer`, `State` and `ClientPart` of the store derive `Eq` and `toml::Value` does not. It deserializes through `toml::Value`. A float, an array, a table or a date becomes `Other` with the name of its kind, so `check_fields` refuses it with its path.
+- `Color`: `Default`, `Named(u8)` for the 16 names, `Indexed(u8)` and `Rgb(u8, u8, u8)`. `Color::parse` takes a `ThemeValue`: a string of a name or of `#` and six hexadecimal digits, or an integer from 0 to 255. It checks each of the six characters with `is_ascii_hexdigit` before `u8::from_str_radix`, so a sign or a character that is not ASCII is bad, and the parse never slices inside a character. It converts an integer with `u8::try_from`, so -1 and 256 are bad.
 - `Style`: an optional `Color` for `fg` and `bg`, and an optional `bool` for each of the five attributes.
 - `Theme`: a `Style` for each `Part`. `Theme::builtin()` holds the values of the spec.
 
-`ClientLayer` gets `theme: Option<BTreeMap<String, BTreeMap<String, toml::Value>>>`. So serde reads any part and any field, and `check_fields` refuses a bad one with its full path, such as `theme.tab.blink`. Serde with `deny_unknown_fields` on a typed table names the table and the field apart. Its notice then does not hold the path.
+`ClientLayer` gets `theme: Option<BTreeMap<String, BTreeMap<String, ThemeValue>>>`. So serde reads any part and any field, and `check_fields` refuses a bad one with its full path, such as `theme.tab.blink`. Serde with `deny_unknown_fields` on a typed table names the table and the field apart. Its notice then does not hold the path.
 
-The paths of the theme are `theme.<part>.<field>`. `ClientLayer::defaults()` sets the fields of the built-in theme. The store adds the path of each theme field that a good layer sets, as it does for `[keys]`. So `merge_layers` merges each field apart, and `mu config show` prints each one with its source.
+The paths of the theme are `theme.<part>.<field>`. `ClientLayer::defaults()` sets the fields of the built-in theme. The store adds the path of each theme field that a good layer sets, as it does for `[keys]`. So `merge_layers` merges each field apart. `render` in `crates/mu-cli/src/config_verb.rs` prints only `FIELD_PATHS`, `world-layouts` and `[keys]` today. It also prints each entry whose path starts with `theme.`, in the order of `Part` and of the fields, with its source, before the `[keys]` header.
 
 Alternative: parse colors with `Color::from_str` of ratatui. Rejected, because `mu-config` serves the server and cannot depend on ratatui, and because its grammar is not the grammar of the spec. The grammar is a closed list of names, an integer, and `#` with six hexadecimal digits. `u8::from_str_radix` reads the digits, so no parser library is needed.
 
 ### D5: The reply carries the theme as text
 
-`GetClientConfigResponse` gets `map<string, string> theme = 13`. The key is `<part>.<field>`, and the value is the TOML text of the value, such as `"#61afef"`, `244` or `true`. The client reads each value with `toml` and checks it with `Color::parse` and the checks of D4. A layout travels as its lines of text for the same reason: one check in `mu-config` serves both ends. If a value fails the check, the client keeps its last theme. It shows a notice that names `theme`, as it does for a bad layout.
+`GetClientConfigResponse` gets `map<string, string> theme = 13`. The key is `<part>.<field>`, and the value is the TOML text of the value, such as `"#61afef"`, `244` or `true`. `Theme::to_reply` writes this map, and `Theme::from_reply` reads each value with `toml` and checks it with `Color::parse` and the checks of D4. Both are in `crates/mu-config/src/theme.rs`. The server calls the first and the client calls the second, so `mu-tui` needs no `toml`. A layout travels as its lines of text for the same reason: one check in `mu-config` serves both ends. If a value fails the check, the client keeps its last theme. It shows a notice that names `theme`, as it does for a bad layout.
 
 ### D6: The client maps a theme color to a ratatui color
 
-`crates/mu-tui/src/theme.rs` (new) turns a `mu_config::theme::Style` into a `ratatui::style::Style`. `Rgb` becomes `Color::Rgb` on a terminal with 24-bit color, and `Color::Indexed` of `anstyle_lossy::rgb_to_xterm` on another. A name becomes the ratatui color of that name, an index becomes `Color::Indexed`, and `default` becomes `Color::Reset`. The client reads `COLORTERM` once at the start into `Caps`. A task reads the documentation of `anstyle-query`. If `anstyle_query::truecolor` reads only `COLORTERM`, the client uses it. Otherwise the client compares the value with `truecolor` and `24bit` itself.
+`crates/mu-tui/src/theme.rs` (new) turns a `mu_config::theme::Style` into a `ratatui::style::Style`. `Rgb` becomes `Color::Rgb` on a terminal with 24-bit color, and `Color::Indexed` of `anstyle_lossy::rgb_to_xterm` on another. A name becomes the ratatui color of that name, an index becomes `Color::Indexed`, and `default` becomes `Color::Reset`. The client calls `anstyle_query::truecolor` once at the start and keeps the answer in `Caps`. The locked release of `anstyle-query` compares `COLORTERM` with `truecolor` and `24bit`, as the spec asks.
 
-`anstyle-lossy` is MIT or Apache-2.0, and the build already holds `anstyle` through `clap`. A task reads its documentation and checks the index that it gives for `#61afef` against the spec before a test depends on it.
+`anstyle-lossy` is MIT or Apache-2.0, and the build already holds `anstyle` through `clap`. Its `rgb_to_xterm` gives index 75 for `#61afef`, as the scenario "No COLORTERM" expects.
 
 ### D7: Hover and drag state in the model
 
-`screen.rs` adds `AnyEventMouse`. `on_mouse` handles `MouseEventKind::Moved`. It finds the `Border` whose `line` holds the cell of the mouse and stores its index in `Model::hover`, or none. While `Model::drag` holds a border, that border is active, and the hover does not count. `view` draws the cells of the active border's line with `rule-active`. A rule that no border covers is never active.
+`screen.rs` adds `AnyEventMouse`. `on_mouse` handles `MouseEventKind::Moved` and stores the cell of the mouse in `Model::hover`. `view` finds the active border in the solve of the frame that it draws:
 
-A move report that leaves `Model::hover` as it was gives the same buffer. The loop still draws, and ratatui writes no cell for it. So the change needs no new draw rule.
+- During a drag, the active border is the border of that solve with the `dir` and the `owner` of the border in `Model::drag`. The copy in `Model::drag` was taken at the press, so its `line` is the old row after a move.
+- With no drag, the active border is the border whose `line` holds the cell of `Model::hover`, or none.
+
+`view` draws the cells of the line of the active border with `rule-active`. A rule that no border covers is never active. The model keeps a cell and not an index of a border. So a reload, a move of the focus, an edit of the layout or a resize cannot leave the hover on a border that is gone.
+
+A move report that leaves the active border as it was gives the same buffer. The loop still draws, and ratatui writes no cell for it. So the change needs no new draw rule.
 
 ### D8: Each draw function takes its style from the theme
 
@@ -190,17 +198,18 @@ A task runs the client by hand in Rex and in Ghostty on macOS. It covers the fak
 
 ## Invariants
 
-- I1: No rule lies on the outer edge of the screen. Enforced: `crates/mu-config/src/layout/solve.rs`. Test: the scenario "No rule on the outer edge" in `crates/mu-cli/tests/layout.rs`, and a property test in `crates/mu-config/tests/layout.rs` that solves random layouts at random sizes.
+- I1: No rule lies on the outer edge of the screen. Enforced: `split` in `crates/mu-config/src/layout/solve.rs` (D2). Test: the scenario "No rule on the outer edge" in `crates/mu-cli/tests/layout.rs`. Also a property test in `crates/mu-config/tests/layout.rs` that solves random layouts at sizes from 0, and unit tests of `default` at 80×2 and 80×5.
 - I2: Each rule cell lies outside every pane, so no rule hides text of a pane. Enforced: `crates/mu-config/src/layout/solve.rs`. Test: a property test in `crates/mu-config/tests/layout.rs` that no cell of `rule_cells` is in the area of a pane.
 - I3: Each cell of a rule has the join that its neighbor cells give. Enforced: `rule_cells` in `crates/mu-config/src/layout/solve.rs`. Test: the scenario "The joins of a rule" in `crates/mu-cli/tests/layout.rs`, and the snapshot tests of `mu layout show`.
-- I4: The server and the client accept the same themes. Enforced: the one check in `crates/mu-config/src/theme.rs`. Test: a property test in `crates/mu-config/tests/theme.rs` (new) that each theme that the check accepts writes to the text of D5 and reads back to the same theme.
-- I5: No draw function of the chrome sets a color that is not from the theme. Enforced: review alone. Test: none: a test cannot list the colors that the code does not use. The scenarios of `client-theme` check each part with a changed theme.
-- I6: The style of a game line is never changed by the theme. Enforced: `crates/mu-tui/src/pane.rs`, which draws game lines with their own styles. Test: the scenario "A game line keeps its colors" in `crates/mu-cli/tests/client.rs`.
+- I4: The server and the client accept the same themes. Enforced: the one check in `crates/mu-config/src/theme.rs`, which `Theme::from_reply` also calls. Test: a property test in `crates/mu-config/tests/theme.rs` (new) that each theme that the check accepts goes through `Theme::to_reply` and `Theme::from_reply` to the same theme.
+- I5: No draw function of the chrome sets a color that is not from the theme. Enforced: review, and the test below. Test: `a_plain_theme_draws_plain_chrome` in `crates/mu-tui/tests/app.rs`. It sets each part to `default` colors with no attribute, and draws a layout with a divider, a hover and no world. Each cell outside the game text and the selection is then plain.
+- I6: The style of a game line is never changed by the theme. Enforced: `crates/mu-tui/src/pane.rs`, which draws game lines with their own styles. Test: the scenario "A game line keeps its colors" in `crates/mu-cli/tests/client.rs`, with a red line and a line with no SGR sequence under a theme that sets a background and italic.
+- I7: The active border is a border of the solve of the frame. Enforced: `view` (D7). Test: `a_reload_moves_the_hovered_rule` in `crates/mu-tui/tests/app.rs`, and the scenario "The rule of a drag".
 
 ## Not covered
 
 - A terminal whose `COLORTERM` says 24-bit color but that draws only 256 colors. The client trusts the variable, as other programs do.
 - A terminal with only 8 or 16 colors. A 24-bit color steps down to the 256-color table, and such a terminal maps it in its own way.
 - How the built-in theme looks on a light background. Only the check by hand can judge it, and that check covers the dark themes of Rex and Ghostty.
-- Rules in a terminal narrower than the least size of the layout. The solver gives no room to some panes, and their rules go with them. The client does not stop.
+- The look of a terminal smaller than the least size of the layout. The solver gives no room to some panes. It puts no rule after the last part with cells (D2), and the client does not stop.
 - Mouse reports from a terminal that ignores mode 1003. The hover then does nothing, and the drag still works.

@@ -180,8 +180,8 @@ An unknown layout SHALL be an error that names it, and SHALL write nothing. So S
 After a `SaveLayout` or a `UseLayout`, the watch of the configuration SHALL send a new hash, as after a reload. Each attached client whose layout changed SHALL draw the new layout.
 
 #### Scenario: A use from the command line
-- **GIVEN** `mu client --device laptop` shows the layout `default`
-- **WHEN** the user runs `mu layout use status --device laptop` in another terminal
+- **GIVEN** `clients/layouts/bare.toml` holds `place = ["output", "editor below main"]`, and `mu client --device laptop` shows the layout `bare`
+- **WHEN** the user runs `mu layout use default --device laptop` in another terminal
 - **THEN** the bottom row of the client is the statusline
 
 ### Requirement: mu layout prints layouts

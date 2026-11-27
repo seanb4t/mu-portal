@@ -28,9 +28,10 @@ The client SHALL draw each part of the chrome with the style of that part in the
 - **AND** the cells of `notices` in the title row have the foreground color red 127, green 132 and blue 142
 
 #### Scenario: A game line keeps its colors
-- **GIVEN** the world in focus is the fake world `alpha/aria`, and `COLORTERM` is `truecolor`
-- **WHEN** the world sends a line whose text is red by an SGR sequence
-- **THEN** the cells of that line have the foreground color red, and not a color of the theme
+- **GIVEN** `clients/global.toml` holds `[theme.title]` with `bg = "blue"` and `italic = true`, the world in focus is the fake world `alpha/aria`, and `COLORTERM` is `truecolor`
+- **WHEN** the world sends a line whose text is red by an SGR sequence, and then a line with no SGR sequence
+- **THEN** the cells of the first line have the foreground color red, and not a color of the theme
+- **AND** the cells of the second line have the default foreground and background colors, and are not italic
 
 ### Requirement: The built-in theme
 The built-in theme SHALL set these values, and no part SHALL have a background color:
@@ -101,7 +102,7 @@ IF the table `[theme]` of a layer holds an unknown part, an unknown field, a bad
 - **WHEN** the user runs `mu config show --server unix://<dir>/s.sock --device laptop`
 - **THEN** stderr holds one line that contains `clients/global.toml` and `theme.banner`
 
-#### Scenario: An unknown field
+#### Scenario: An unknown field of a theme
 - **GIVEN** `clients/global.toml` holds `[theme.tab]` with `blink = true`, and a server serves that directory on `<dir>/s.sock`
 - **WHEN** the user runs `mu config show --server unix://<dir>/s.sock --device laptop`
 - **THEN** stderr holds one line that contains `clients/global.toml` and `theme.tab.blink`

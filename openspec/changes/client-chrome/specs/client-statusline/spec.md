@@ -66,6 +66,6 @@ While the layout holds `statusline`, and its segments hold `connected` or `idle`
 - **THEN** the segment shows `0:03`
 
 #### Scenario: No tick without a time segment
-- **GIVEN** a model with the layout `default`
+- **GIVEN** a model with a layout whose plan is `output` and `editor below main`, so that it holds no statusline
 - **WHEN** the client asks for its effects
 - **THEN** the effects hold no tick of the clock

@@ -389,4 +389,5 @@ WHILE the mouse is over a rule that a drag can move, the client SHALL draw that 
 #### Scenario: The rule of a drag
 - **GIVEN** the layout of the scenario "A drag of the rule up", and `COLORTERM` is `truecolor`
 - **WHEN** the user presses the left button on the rule between `main` and `notices`, and drags 2 rows up with the button down
-- **THEN** the cells of that rule are bold, with the foreground color red 97, green 175 and blue 239
+- **THEN** the cells of that rule at its new row are bold, with the foreground color red 97, green 175 and blue 239
+- **AND** the cells of the row where the rule was are not cells of a rule

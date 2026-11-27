@@ -17,8 +17,6 @@ Every scenario passed while the screen looked barren, because the tests read the
 - The table `[theme]` of a client layer sets each style, field by field, as any other client field. A bad color or an unknown part makes the layer bad. `mu config show` names the source of each theme field. `GetClientConfig` carries the theme.
 - If the terminal does not say that it has 24-bit color, the client draws each 24-bit color as the closest color of the 256-color table.
 - With no world, the main output shows a hint in the hint style. The hint says how to add a world and names `/help`.
-- A run of the client by hand on a real terminal becomes an acceptance step of this change, with screenshots in the pull request.
-- A new decision page records the chrome: one built-in layout, rules of one cell, a configurable theme, and no style that the user cannot see in a test or a screenshot.
 
 ## Choices the owner will notice
 
@@ -65,4 +63,5 @@ Every scenario passed while the screen looked barren, because the tests read the
 - `crates/mu-server`: the configuration store merges and serves the theme.
 - `crates/mu-tui`: the draw of the rules, joins, tabs, title rows, statusline and hint with the theme. Also the hover state, the any-motion mouse mode and the color step-down.
 - `crates/mu-cli`: the tests on the built binary read the styles of the cells through `vt100`.
-- Docs: the guides for layouts, the client and the first run, and a new decision page.
+- Docs: the guides for layouts, the client and the first run. A new decision page records the chrome: one built-in layout, rules of one cell, a configurable theme, and no style that the user cannot see in a test or a screenshot (design D10).
+- Process: a run of the client by hand on a real terminal is an acceptance step of this change, with screenshots in the pull request (design D9).
