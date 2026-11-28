@@ -3461,3 +3461,16 @@ fn a_plain_theme_draws_plain_chrome() {
         "{styled:?}\n{rows:#?}"
     );
 }
+
+/// How many rows of the screen of `app` contain `text`.
+fn rows_with(app: &mut Model, text: &str) -> usize {
+    screen(app).iter().filter(|row| row.contains(text)).count()
+}
+
+#[test]
+fn the_hint_goes() {
+    let mut app = after_list(Ok(Vec::new()));
+    let before = rows_with(&mut app, "No worlds yet");
+    update(&mut app, Msg::Listed(Ok(vec![world_of("alpha/aria")])));
+    assert_eq!((before, rows_with(&mut app, "No worlds yet")), (1, 0));
+}

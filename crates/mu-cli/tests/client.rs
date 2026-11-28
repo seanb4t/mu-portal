@@ -3463,3 +3463,23 @@ async fn a_reload_changes_a_color() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn no_worlds() {
+    let (_session, client, _config) = themed(&[], None, None).await;
+    client
+        .wait_rows("the hint", |rows| {
+            rows.first().is_some_and(|top| top.trim() == "no worlds")
+                && rows.iter().any(|row| row.contains("No worlds yet"))
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn the_hint() {
+    let (_session, client, _config) = themed(&[], None, TRUECOLOR).await;
+    let hint = |look: &Look| look.fg == rgb(127, 132, 142) && look.italic;
+    wait_cells(&client, "No worlds yet", hint).await;
+    let help = client.look_of("Type /help for the commands and the keys.");
+    assert!(help.iter().all(hint), "{help:?}");
+}

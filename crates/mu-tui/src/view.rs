@@ -206,12 +206,62 @@ fn draw_output(model: &mut Model, pane: &Placed, frame: &mut Frame) {
     let Some(id) = front(model, pane).map(|block| block.id.clone()) else {
         return;
     };
+    let mut area = content(pane);
+    if id == BlockId::of(BlockKind::Output)
+        && model.worlds.is_empty()
+        && !model.first_list
+        && model.list_failure.is_none()
+    {
+        let rows = hint_rows(area.width);
+        let height = u16::try_from(rows.len())
+            .unwrap_or(u16::MAX)
+            .min(area.height);
+        let style = model.part(Part::Hint);
+        let lines: Vec<Line> = rows
+            .into_iter()
+            .map(|row| Line::from(Span::styled(row, style)))
+            .collect();
+        frame.render_widget(Paragraph::new(lines), rect(Area { height, ..area }));
+        area = Area {
+            y: area.y.saturating_add(height),
+            height: area.height - height,
+            ..area
+        };
+    }
     if let Some(state) = model
         .pane_of_block(&id)
         .and_then(|pane| model.panes.get_mut(pane))
     {
-        frame.render_stateful_widget(OutputPane, rect(content(pane)), state);
+        frame.render_stateful_widget(OutputPane, rect(area), state);
     }
+}
+
+/// The lines of the hint with no world.
+const HINT: [&str; 3] = [
+    "No worlds yet.",
+    "Add a world to the configuration directory of the server. The guide First run shows how.",
+    "Type /help for the commands and the keys.",
+];
+
+/// The rows of [`HINT`] in `width` columns: each line broken between words, and a word longer
+/// than the row cut.
+fn hint_rows(width: u16) -> Vec<String> {
+    let width = usize::from(width.max(1));
+    let mut rows = Vec::new();
+    for line in HINT {
+        let mut row = String::new();
+        for word in line.split(' ') {
+            if !row.is_empty() && row.len() + 1 + word.len() > width {
+                rows.push(std::mem::take(&mut row));
+            }
+            if !row.is_empty() {
+                row.push(' ');
+            }
+            row.push_str(word);
+        }
+        rows.push(row.chars().take(width).collect());
+    }
+    rows
 }
 
 fn draw_editor(model: &mut Model, pane: &Placed, frame: &mut Frame) {

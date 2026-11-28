@@ -95,7 +95,7 @@ A move report that leaves the active border as it was gives the same buffer. The
 - `top_row` returns a `Line` of spans: each tab in `tab`, the tab in focus in `tab-focus`, and the mark `*` in `tab-unseen`. The text of the row stays as it is.
 - `title_row` returns a `Line`: the id of the block in front in `title-front`, and each other id in `title`.
 - The statusline row takes the style `statusline`.
-- With no world, `draw_output` of `main` draws the hint lines at the top of the pane, in the style `hint`. It does not draw them while the first list of worlds is in flight. The hint is text of the client, not a line of a store, so it never enters a journal or a selection. The lines are `No worlds yet.`, `Add a world to the configuration directory of the server. The guide First run shows how.` and `Type /help for the commands and the keys.`
+- With no world, `draw_output` of `main` draws the hint lines at the top of the pane, in the style `hint`. It does not draw them while the first list of worlds is in flight, or after a list failed, because then the client does not know the worlds. The hint takes its own rows, and the lines of the pane show below it. The hint is text of the client, not a line of a store, so it never enters a journal or a selection. The lines are `No worlds yet.`, `Add a world to the configuration directory of the server. The guide First run shows how.` and `Type /help for the commands and the keys.`
 
 ### D9: The look is checked by hand
 

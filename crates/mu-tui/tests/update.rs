@@ -1901,13 +1901,20 @@ fn a_reset_clears_the_panes_of_all_worlds() {
     assert_eq!(rows_of(&mut model, "chat"), [] as [String; 0]);
 }
 
+/// The rows of the hint of no worlds in 80 columns.
+const HINT_ROWS: usize = 4;
+
 #[test]
 fn a_reset_keeps_the_pane_of_no_world() {
     let mut model = support::clocked(Model::new([]));
     run_command(&mut model, "hi");
     let before = rows_of(&mut model, "main");
     update(&mut model, reset());
-    assert_eq!((rows_of(&mut model, "main"), before.len()), (before, 1));
+    // The hint of no worlds takes the first rows, and the line of the command is below it.
+    assert_eq!(
+        (rows_of(&mut model, "main"), before.len()),
+        (before, HINT_ROWS + 1)
+    );
 }
 
 #[test]
