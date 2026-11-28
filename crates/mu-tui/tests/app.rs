@@ -2406,6 +2406,11 @@ fn config_with(
         layout_name: "test".to_owned(),
         layout: lines_of(lines),
         tab_label: label.to_owned(),
+        // The server always sends the whole theme.
+        theme: mu_config::theme::Theme::builtin()
+            .to_reply()
+            .into_iter()
+            .collect(),
         statusline_left: lines_of(left),
         statusline_right: lines_of(right),
         world_layouts: worlds
@@ -3194,6 +3199,81 @@ fn a_drag_past_the_smallest_pane() {
     drag_from_to(&mut app, (55, 5), (77, 5));
     let (left, right, _, _) = rect_of(&app, "notices");
     assert_eq!(right - left + 1, 10);
+}
+
+/// The lines of the scenario "A drag of the rule up".
+const RULE_UP: &[&str] = &[
+    "output",
+    "output as notices below main, 30%",
+    "editor below notices",
+    "tabs above main",
+];
+
+/// The rows of the screen, from 0, that start with a rule of rows.
+fn rule_rows(app: &mut Model) -> Vec<u16> {
+    screen(app)
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row.starts_with('─'))
+        .map(|(index, _)| u16::try_from(index).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_drag_of_the_rule_up() {
+    let mut app = laptop_with(RULE_UP);
+    let rules = rule_rows(&mut app);
+    let effects = drag_from_to(&mut app, (20, rules[1]), (20, rules[1] - 4));
+    let line = saved(&effects, "mine")[1].clone();
+    let percent: u8 = line
+        .strip_prefix("output as notices below main, ")
+        .and_then(|rest| rest.strip_suffix('%'))
+        .and_then(|digits| digits.parse().ok())
+        .unwrap_or_else(|| panic!("{line}"));
+    assert_eq!(
+        (rule_rows(&mut app)[1], percent > 30),
+        (rules[1] - 4, true),
+        "{line}"
+    );
+}
+
+#[test]
+fn a_press_on_a_rule_with_no_move() {
+    let mut app = laptop_with(RULE_UP);
+    let before = app.layout().lines();
+    let rule = rule_rows(&mut app)[1];
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 20, rule);
+    let effects = mouse(&mut app, MouseEventKind::Up(MouseButton::Left), 20, rule);
+    assert_eq!((effects, app.layout().lines()), (vec![], before));
+}
+
+#[test]
+fn a_rule_that_no_drag_can_move() {
+    let mut app = laptop();
+    let before = app.layout().lines();
+    drag_from_to(&mut app, (10, 1), (10, 4));
+    assert_eq!(
+        (app.layout().lines(), screen(&mut app)[1].starts_with('─')),
+        (before, true)
+    );
+}
+
+#[test]
+fn a_reload_moves_the_hovered_rule() {
+    let mut app = laptop_with(sidebar_lines());
+    mouse(&mut app, MouseEventKind::Moved, 55, 5);
+    let lit = draw(&mut app)[(55, 5)].modifier.contains(Modifier::BOLD);
+    // The new layout has no divider, so no rule is under the mouse.
+    let mut config = config_with(STATUS, &[], "{world}", &["world", "state"], &[]);
+    "other".clone_into(&mut config.layout_name);
+    app.apply_config(config);
+    let buffer = draw(&mut app);
+    let bold_rules = buffer
+        .content
+        .iter()
+        .filter(|cell| "─│┬┴├┤┼".contains(cell.symbol()) && cell.modifier.contains(Modifier::BOLD))
+        .count();
+    assert_eq!((lit, bold_rules), (true, 0));
 }
 
 const NOTICES_BELOW: &[&str] = &[

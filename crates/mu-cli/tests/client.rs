@@ -391,11 +391,12 @@ async fn line_in_two_reads() {
 }
 
 /// The bytes of an SGR mouse report of the left button at the cell `col`, `row`, counted from
-/// 0: a press, a drag or a release.
+/// 0: a press, a drag, a move with no button down, or a release.
 fn mouse(kind: &str, col: usize, row: usize) -> Vec<u8> {
     let (button, end) = match kind {
         "press" => (0, 'M'),
         "drag" => (32, 'M'),
+        "move" => (35, 'M'),
         _ => (0, 'm'),
     };
     format!("\x1b[<{button};{};{}{end}", col + 1, row + 1).into_bytes()
@@ -1544,6 +1545,15 @@ fn layout_dir(lines: &[&str], rest: &str) -> ConfigDir {
 /// A server with `worlds` over `config`, and a client on it. A row of the client holds the
 /// greeting of the first world, beside the text of other panes.
 async fn attached_showing(worlds: &[&str], config: &ConfigDir) -> (Session, PtyClient) {
+    attached_showing_env(worlds, config, &[]).await
+}
+
+/// As [`attached_showing`], with `env` in the environment of the client.
+async fn attached_showing_env(
+    worlds: &[&str],
+    config: &ConfigDir,
+    env: &[(&str, Option<&std::ffi::OsStr>)],
+) -> (Session, PtyClient) {
     let mut session = Session::start(
         ServerBuilder::new()
             .fake_worlds(worlds)
@@ -1559,7 +1569,7 @@ async fn attached_showing(worlds: &[&str], config: &ConfigDir) -> (Session, PtyC
         session.server.dir().path(),
         Answers::Default,
         &["--device".as_ref(), "laptop".as_ref()],
-        &[],
+        env,
     );
     let first = greeting(worlds[0]);
     client
@@ -3482,4 +3492,130 @@ async fn the_hint() {
     wait_cells(&client, "No worlds yet", hint).await;
     let help = client.look_of("Type /help for the commands and the keys.");
     assert!(help.iter().all(hint), "{help:?}");
+}
+
+// The active rule.
+
+/// The color of a rule in the built-in theme, `#5c6370`.
+const RULE_COLOR: vt100::Color = vt100::Color::Rgb(92, 99, 112);
+
+/// Waits until each cell of column `col` from the row `top` to the row before `bottom`, all
+/// from 0, passes `check`.
+async fn wait_column(
+    client: &PtyClient,
+    what: &str,
+    col: u16,
+    (top, bottom): (u16, u16),
+    check: impl Fn(&Look) -> bool,
+) {
+    client
+        .wait_screen(what, |screen| {
+            (top..bottom).all(|row| {
+                screen
+                    .cell(row, col)
+                    .is_some_and(|cell| check(&Look::of(cell)))
+            })
+        })
+        .await;
+}
+
+/// A client with the layout `lines`, `COLORTERM` set to `truecolor`, and the fake world
+/// `alpha/aria`.
+async fn truecolor_layout(lines: &[&str]) -> (Session, PtyClient, ConfigDir) {
+    let config = layout_dir(lines, "");
+    let (session, client) = attached_showing_env(
+        &["alpha/aria"],
+        &config,
+        &[("COLORTERM", TRUECOLOR.map(std::ffi::OsStr::new))],
+    )
+    .await;
+    (session, client, config)
+}
+
+/// The rows of the divider of [`SIDEBAR`] in 24 rows, from 0: between the rule under the tabs
+/// and the rule over the editor.
+const DIVIDER_ROWS: (u16, u16) = (2, 20);
+
+#[tokio::test]
+async fn hover_over_a_divider() {
+    let (_session, mut client, _config) = truecolor_layout(SIDEBAR).await;
+    client.send(&mouse("move", 55, 9));
+    wait_column(&client, "the lit divider", 55, DIVIDER_ROWS, |look| {
+        look.fg == ACCENT && look.bold
+    })
+    .await;
+    let row = client.row_looks(1);
+    assert!(row.iter().all(|(_, look)| look.fg == RULE_COLOR), "{row:?}");
+}
+
+#[tokio::test]
+async fn the_mouse_moves_away() {
+    let (_session, mut client, _config) = truecolor_layout(SIDEBAR).await;
+    client.send(&mouse("move", 55, 9));
+    wait_column(&client, "the lit divider", 55, DIVIDER_ROWS, |look| {
+        look.bold
+    })
+    .await;
+    client.send(&mouse("move", 9, 9));
+    wait_column(&client, "the plain divider", 55, DIVIDER_ROWS, |look| {
+        look.fg == RULE_COLOR && !look.bold
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn hover_over_a_rule_that_no_drag_can_move() {
+    let (_session, mut client, _config) = themed(&["alpha/aria"], None, TRUECOLOR).await;
+    client.send(&mouse("move", 9, 1));
+    // The key comes after the move, so the client read the move when the key shows.
+    client.send(b"x");
+    client
+        .wait_rows("the key", |rows| editor_rows(rows, 1) == ["x"])
+        .await;
+    let row = client.row_looks(1);
+    assert!(
+        row.iter()
+            .all(|(_, look)| look.fg == RULE_COLOR && !look.bold),
+        "{row:?}"
+    );
+}
+
+/// The lines of the scenario "A drag of the rule up".
+const RULE_UP: &[&str] = &[
+    "output",
+    "output as notices below main, 30%",
+    "editor below notices",
+    "tabs above main",
+];
+
+/// The rows of the screen, from 0, that start with a rule of rows.
+fn rule_rows(client: &PtyClient) -> Vec<u16> {
+    client
+        .rows()
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row.starts_with('─'))
+        .map(|(index, _)| u16::try_from(index).unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn the_rule_of_a_drag() {
+    let (_session, mut client, _config) = truecolor_layout(RULE_UP).await;
+    let rule = rule_rows(&client)[1];
+    client.send(&mouse("press", 20, usize::from(rule)));
+    client.send(&mouse("drag", 20, usize::from(rule - 2)));
+    let at = rule - 2;
+    client
+        .wait_screen("the rule of the drag", |screen| {
+            (0..80).all(|col| {
+                screen.cell(at, col).is_some_and(|cell| {
+                    let look = Look::of(cell);
+                    cell.contents() == "─" && look.fg == ACCENT && look.bold
+                })
+            })
+        })
+        .await;
+    let old = client.rows()[usize::from(rule)].clone();
+    assert!(!old.contains('─'), "{}", client.contents());
 }

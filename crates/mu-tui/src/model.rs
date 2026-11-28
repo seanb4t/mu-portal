@@ -317,6 +317,8 @@ pub struct Model {
     pub(crate) layout_names: Vec<String>,
     /// The drag of a border, from its press to its release.
     pub(crate) drag: Option<Drag>,
+    /// The cell of the last report of the mouse, as column and row.
+    pub(crate) hover: Option<(u16, u16)>,
     /// The pane that took the last press of the mouse, for its drag and its release.
     pub(crate) pressed_pane: Option<PaneId>,
     /// The state of arrange mode, while the mode is on.
@@ -442,6 +444,7 @@ impl Model {
             device: String::new(),
             layout_names: BUILT_IN.iter().map(|each| each.name.to_owned()).collect(),
             drag: None,
+            hover: None,
             pressed_pane: None,
             arrange: None,
         };

@@ -1049,7 +1049,8 @@ pub struct Look {
 }
 
 impl Look {
-    fn of(cell: &vt100::Cell) -> Self {
+    /// The look of `cell`.
+    pub fn of(cell: &vt100::Cell) -> Self {
         Self {
             fg: cell.fgcolor(),
             bg: cell.bgcolor(),

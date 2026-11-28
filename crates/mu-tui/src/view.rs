@@ -2,7 +2,9 @@
 //! layout, and one function draws each kind of block.
 
 use mu_config::WorldId;
-use mu_config::layout::{Area, BLOCKS, Block, BlockId, BlockKind, Placed, Solved, solve};
+use mu_config::layout::{
+    Area, BLOCKS, Block, BlockId, BlockKind, Border, Dir, Placed, Solved, solve,
+};
 use mu_config::theme::Part;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -42,16 +44,57 @@ const fn rect(area: Area) -> Rect {
     Rect::new(area.x, area.y, area.width, area.height)
 }
 
-/// Draws the rule cells of `solved`, each with its box character, in the style `rule`.
+/// Draws the rule cells of `solved`, each with its box character. The cells of the active
+/// border have the style `rule-active`, and each other cell has the style `rule`.
 fn draw_rules(model: &Model, solved: &Solved, frame: &mut Frame) {
     let style = model.part(Part::Rule);
+    let accent = model.part(Part::RuleActive);
+    let active = active_line(model, solved);
     let area = frame.area();
     let buffer = frame.buffer_mut();
     for cell in mu_config::layout::rule_cells(solved, Area::new(area.width, area.height)) {
+        let lit = active.is_some_and(|line| line.holds(cell.x, cell.y));
         if let Some(each) = buffer.cell_mut((cell.x, cell.y)) {
-            each.set_char(cell.mark).set_style(style);
+            each.set_char(cell.mark)
+                .set_style(if lit { accent } else { style });
         }
     }
+}
+
+/// The line of the active border of `solved`. During a drag, that is the border of the drag
+/// in this solve. Else it is the border under the mouse, if a drag can move it.
+fn active_line(model: &Model, solved: &Solved) -> Option<Area> {
+    if model.arrange.is_some() {
+        return None;
+    }
+    if let Some(drag) = &model.drag {
+        // The border of the drag keeps the line of the press, so its line in this solve is
+        // found by its direction and its owner.
+        let dragged = drag.border.as_ref()?;
+        return solved
+            .borders
+            .iter()
+            .find(|border| border.dir == dragged.dir && border.owner == dragged.owner)
+            .map(|border| border.line);
+    }
+    let (column, row) = model.hover?;
+    solved
+        .borders
+        .iter()
+        .find(|border| border.line.holds(column, row) && movable(model, border))
+        .map(|border| border.line)
+}
+
+/// True if a drag can move `border`: the layout takes a new size for its owner.
+fn movable(model: &Model, border: &Border) -> bool {
+    let at = match border.dir {
+        Dir::Columns => border.line.x,
+        Dir::Rows => border.line.y,
+    };
+    model
+        .layout()
+        .resize_border(&border.owner, border.cells_at(at), border.total)
+        .is_ok()
 }
 
 /// The rectangle of each pane of the layout on the screen, in an area of `width` columns and

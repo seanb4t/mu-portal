@@ -542,6 +542,7 @@ fn on_input_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
 /// input focus. Any other drag of the left button selects in the pane of the press, and its
 /// release copies the selection. A press on no position clears the selection.
 fn on_mouse(model: &mut Model, mouse: MouseEvent) -> Vec<Effect> {
+    model.hover = Some((mouse.column, mouse.row));
     if model.arrange.is_some() {
         model.arrange_mouse(mouse);
         return Vec::new();
@@ -581,7 +582,7 @@ fn on_layouts(model: &mut Model, next: bool, names: Result<Vec<String>, String>)
     }
 }
 
-/// A press of the left button. On a divider or on the title row of a pane below another, it
+/// A press of the left button. On a rule, or on the title row of a pane below another, it
 /// starts the drag of that border. On another title row, it starts a click. In an editor, it
 /// gives the input focus. In a pane of output, it starts a selection.
 fn press_left(model: &mut Model, column: u16, row: u16) {
@@ -592,15 +593,16 @@ fn press_left(model: &mut Model, column: u16, row: u16) {
     let on_title = pane
         .as_ref()
         .is_some_and(|pane| pane.title && pane.area.y == row);
-    // A press on a title row moves the rule of rows above it.
+    // A press on a rule moves it. A press on a title row moves the rule of rows above it.
     let border = solved
         .borders
         .iter()
-        .find(|border| match border.dir {
-            mu_config::layout::Dir::Columns => border.line.holds(column, row),
-            mu_config::layout::Dir::Rows => {
-                on_title && row > 0 && border.line.holds(column, row - 1)
-            }
+        .find(|border| {
+            border.line.holds(column, row)
+                || (border.dir == mu_config::layout::Dir::Rows
+                    && on_title
+                    && row > 0
+                    && border.line.holds(column, row - 1))
         })
         .cloned();
     if border.is_some() || on_title {

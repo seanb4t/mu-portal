@@ -25,10 +25,12 @@ fn private_mode(code: DecPrivateModeCode, on: bool) -> Csi {
     })
 }
 
-/// The modes of mouse capture: press and release, drag, and the SGR format of the reports.
-const MOUSE: [DecPrivateModeCode; 3] = [
+/// The modes of mouse capture: press and release, drag, each move with no button down, and the
+/// SGR format of the reports.
+const MOUSE: [DecPrivateModeCode; 4] = [
     DecPrivateModeCode::MouseTracking,
     DecPrivateModeCode::ButtonEventMouse,
+    DecPrivateModeCode::AnyEventMouse,
     DecPrivateModeCode::SGRMouse,
 ];
 

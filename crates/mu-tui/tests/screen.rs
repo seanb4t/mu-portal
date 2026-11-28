@@ -117,3 +117,18 @@ fn leave_turns_off_mode_2027_only_when_asked() {
     restore.set_grapheme_mode(true);
     assert!(left(&restore).contains("\x1b[?2027l"));
 }
+
+#[test]
+fn enter_and_leave_set_and_clear_any_motion() {
+    let mut out = Vec::new();
+    mu_tui::screen::enter(&mut out).unwrap();
+    let entered = String::from_utf8(out).unwrap();
+    let left = left(&mu_tui::screen::Restore::default());
+    assert_eq!(
+        (
+            entered.contains("\x1b[?1003h"),
+            left.contains("\x1b[?1003l")
+        ),
+        (true, true)
+    );
+}
