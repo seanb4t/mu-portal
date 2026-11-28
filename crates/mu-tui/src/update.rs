@@ -537,8 +537,8 @@ fn on_input_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
     }
 }
 
-/// The wheel scrolls the pane in focus. A press of the left button on a divider or on a title
-/// row starts a drag of the border or a click on a name, and a press on an editor gives it the
+/// Each report records the cell of the mouse in `hover`. The wheel scrolls the pane in focus. A
+/// press of the left button on a rule or on a title row starts a drag of the border or a click on a name, and a press on an editor gives it the
 /// input focus. Any other drag of the left button selects in the pane of the press, and its
 /// release copies the selection. A press on no position clears the selection.
 fn on_mouse(model: &mut Model, mouse: MouseEvent) -> Vec<Effect> {
@@ -582,8 +582,8 @@ fn on_layouts(model: &mut Model, next: bool, names: Result<Vec<String>, String>)
     }
 }
 
-/// A press of the left button. On a rule, or on the title row of a pane below another, it
-/// starts the drag of that border. On another title row, it starts a click. In an editor, it
+/// A press of the left button. On a rule that a border owns, or on the title row of a pane below
+/// another, it starts the drag of that border. On another title row, it starts a click. In an editor, it
 /// gives the input focus. In a pane of output, it starts a selection.
 fn press_left(model: &mut Model, column: u16, row: u16) {
     model.drag = None;

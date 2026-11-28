@@ -62,19 +62,24 @@ fn draw_rules(model: &Model, solved: &Solved, frame: &mut Frame) {
 }
 
 /// The line of the active border of `solved`. During a drag, that is the border of the drag
-/// in this solve. Else it is the border under the mouse, if a drag can move it.
+/// in this solve. Else it is the border under the mouse, if a drag can move it. In arrange mode,
+/// no border is active.
 fn active_line(model: &Model, solved: &Solved) -> Option<Area> {
     if model.arrange.is_some() {
         return None;
     }
     if let Some(drag) = &model.drag {
         // The border of the drag keeps the line of the press, so its line in this solve is
-        // found by its direction and its owner.
+        // found by its direction, its owner and the side of its owner.
         let dragged = drag.border.as_ref()?;
         return solved
             .borders
             .iter()
-            .find(|border| border.dir == dragged.dir && border.owner == dragged.owner)
+            .find(|border| {
+                border.dir == dragged.dir
+                    && border.owner == dragged.owner
+                    && border.owner_first == dragged.owner_first
+            })
             .map(|border| border.line);
     }
     let (column, row) = model.hover?;
@@ -286,8 +291,8 @@ const HINT: [&str; 3] = [
     "Type /help for the commands and the keys.",
 ];
 
-/// The rows of [`HINT`] in `width` columns: each line broken between words, and a word longer
-/// than the row cut.
+/// The rows of [`HINT`] in `width` columns: each line broken between words, and the last row of
+/// each line cut to `width`. The paragraph clips a longer word.
 fn hint_rows(width: u16) -> Vec<String> {
     let width = usize::from(width.max(1));
     let mut rows = Vec::new();

@@ -596,6 +596,14 @@ fn themed(
 }
 
 #[test]
+fn a_reply_with_no_theme_keeps_the_last() {
+    let mut model = configured(themed(reply("h1", "r1", &[]), &[("tab.fg", "\"green\"")]));
+    let good = model.theme().clone();
+    new_config(&mut model, reply("h2", "r2", &[]));
+    assert_eq!(model.theme(), &good);
+}
+
+#[test]
 fn a_bad_theme_from_the_server_keeps_the_last() {
     let mut model = configured(themed(reply("h1", "r1", &[]), &[("tab.fg", "\"green\"")]));
     let good = model.theme().clone();
@@ -881,7 +889,7 @@ fn configure(model: &mut Model, config: GetClientConfigResponse) -> Vec<Effect> 
     update(model, Msg::Config(Ok(Box::new(config))))
 }
 
-/// A model of two worlds with the layout `status` and these segments. The tick of the clock
+/// A model of two worlds with the layout `default` and these segments. The tick of the clock
 /// waits.
 fn status_model(left: &[&str], right: &[&str]) -> Model {
     let mut model = model();
@@ -1034,7 +1042,7 @@ fn no_tick_without_a_time_segment() {
         []
     );
     assert_eq!(update(&mut model, Msg::Tick(1_000)), []);
-    // The layout `status` with no time segment asks for no tick.
+    // The layout `default` with no time segment asks for no tick.
     assert_eq!(
         configure(
             &mut model,

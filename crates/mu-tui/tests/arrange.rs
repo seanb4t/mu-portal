@@ -17,7 +17,7 @@ fn game(world: &str, text: &str) -> Msg {
     game_line(world, text, &[])
 }
 
-/// Two worlds on the device `laptop`, with the layout `classic`.
+/// Two worlds on the device `laptop`, with the built-in layout `default`.
 fn laptop() -> Model {
     let mut app = support::clocked(Model::new([
         "alpha/aria".to_owned(),

@@ -2833,7 +2833,7 @@ fn a_label_drops_a_control_character_of_the_id() {
 
 // The statusline.
 
-/// A model of two worlds with the layout `status` and these two lists of segments.
+/// A model of two worlds with the lines of the layout `default` and these two lists of segments.
 fn status_app(left: &[&str], right: &[&str]) -> Model {
     let mut app = two_worlds();
     app.apply_config(config_with(STATUS, &[], "{world}", left, right));
@@ -3237,6 +3237,49 @@ fn a_drag_of_the_rule_up() {
     );
 }
 
+/// The columns of the screen, from 0, that hold a rule of columns on `row`.
+fn rule_columns(app: &mut Model, row: u16) -> Vec<u16> {
+    screen(app)[usize::from(row)]
+        .chars()
+        .enumerate()
+        .filter(|(_, cell)| *cell == '│')
+        .map(|(at, _)| u16::try_from(at).unwrap())
+        .collect()
+}
+
+#[test]
+fn the_drag_of_the_second_rule_of_one_owner() {
+    let mut app = laptop_with(&[
+        "output",
+        "output as channels right of main, 30%",
+        "output as notices right of channels",
+        "editor below main",
+        "tabs above main",
+    ]);
+    let row = 5;
+    let rules = rule_columns(&mut app, row);
+    draw(&mut app);
+    mouse(
+        &mut app,
+        MouseEventKind::Down(MouseButton::Left),
+        rules[1],
+        row,
+    );
+    mouse(
+        &mut app,
+        MouseEventKind::Drag(MouseButton::Left),
+        rules[1] - 2,
+        row,
+    );
+    let buffer = draw(&mut app);
+    let bold = |column: u16| buffer[(column, row)].modifier.contains(Modifier::BOLD);
+    let moved = rule_columns(&mut app, row).get(1).copied();
+    assert_eq!(
+        (bold(rules[0]), moved.map(bold), moved < Some(rules[1])),
+        (false, Some(true), true)
+    );
+}
+
 #[test]
 fn a_press_on_a_rule_with_no_move() {
     let mut app = laptop_with(RULE_UP);
@@ -3263,7 +3306,7 @@ fn a_reload_moves_the_hovered_rule() {
     let mut app = laptop_with(sidebar_lines());
     mouse(&mut app, MouseEventKind::Moved, 55, 5);
     let lit = draw(&mut app)[(55, 5)].modifier.contains(Modifier::BOLD);
-    // The new layout has no divider, so no rule is under the mouse.
+    // The new layout has no rule of columns, so no rule is under the mouse at (55, 5).
     let mut config = config_with(STATUS, &[], "{world}", &["world", "state"], &[]);
     "other".clone_into(&mut config.layout_name);
     app.apply_config(config);
