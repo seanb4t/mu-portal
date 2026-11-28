@@ -592,6 +592,13 @@ impl ClientPart {
                     CLIENTS_DIR,
                     &format!("{path}: {error}, so the built-in theme applies"),
                 ));
+                let prefix = format!("{THEME_TABLE}.");
+                for (_, source) in sources
+                    .iter_mut()
+                    .filter(|(path, _)| path.starts_with(&prefix))
+                {
+                    "default".clone_into(source);
+                }
                 Theme::builtin()
             },
         );

@@ -1247,8 +1247,8 @@ fn no_rule_on_the_last_row_at_a_height_of_5() {
 
 #[test]
 fn the_rules_of_the_default_layout() {
-    // Row 1 is the tabs, row 2 a rule, rows 3 to 20 main, row 21 a rule, row 22 the editor,
-    // row 23 a rule and row 24 the statusline.
+    // From 0: row 0 is the tabs, row 1 a rule, rows 2 to 19 main, row 20 a rule, row 21 the
+    // editor, row 22 a rule and row 23 the statusline.
     assert_eq!(rule_rows_of_default(24), [1, 20, 22]);
 }
 

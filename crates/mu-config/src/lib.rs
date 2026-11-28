@@ -1,6 +1,6 @@
 //! The client configuration of mu: the fields of a client layer, the grammar of key names, the
-//! names of the entries that a key can run, the names of a client, and the theme. The server checks a
-//! layer with this crate, and the terminal client applies it.
+//! names of the entries that a key can run, the names of a client, and the theme. The server
+//! checks a layer with this crate, and the terminal client applies it.
 
 pub mod ansi;
 mod entries;

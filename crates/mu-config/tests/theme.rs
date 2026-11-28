@@ -225,3 +225,9 @@ proptest! {
         prop_assert_eq!(Theme::from_reply(&theme.to_reply()), Ok(theme));
     }
 }
+
+#[test]
+fn a_value_of_no_theme_kind_is_not_written() {
+    let table: BTreeMap<String, ThemeValue> = toml::from_str("fg = 1.5").expect("a TOML table");
+    assert!(toml::to_string(&table).is_err());
+}

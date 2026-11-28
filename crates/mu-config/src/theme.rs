@@ -22,7 +22,7 @@ pub enum Part {
     TabUnseen,
     /// A rule between two panes.
     Rule,
-    /// The rule under the mouse, or of a drag.
+    /// The rule under the mouse that a drag can move, or the rule of a drag.
     RuleActive,
     /// A name in a title row.
     Title,
@@ -113,6 +113,11 @@ impl<'de> Deserialize<'de> for ThemeValue {
 
 impl Serialize for ThemeValue {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if let ThemeValue::Other(kind) = self {
+            return Err(serde::ser::Error::custom(format!(
+                "a {kind} is no theme value"
+            )));
+        }
         toml::Value::from(self.clone()).serialize(serializer)
     }
 }
@@ -165,8 +170,8 @@ pub enum Color {
 }
 
 impl Color {
-    /// The color of `value`: a name, `#` and six hexadecimal digits, or an integer from 0 to
-    /// 255.
+    /// The color of `value`: `default`, a name of the 16 colors, `#` and six hexadecimal digits,
+    /// or an integer from 0 to 255.
     ///
     /// # Errors
     ///
@@ -223,7 +228,8 @@ impl Color {
     }
 }
 
-/// The style of one part. A field that is not set leaves the terminal as it is.
+/// The style of one part. A color that is not set is the color of the terminal, and an attribute
+/// that is not set is off.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Style {
     /// The foreground color.
