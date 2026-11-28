@@ -3210,7 +3210,7 @@ async fn a_world_with_another_layout() {
         .file("clients/layouts/chat.toml", &layout_file(CHAT_OF_ALL))
         .file(
             "clients/global.toml",
-            "[world-layouts]\n\"alpha/aria\" = \"chat\"\n\"beta/bryn\" = \"classic\"\n",
+            "[world-layouts]\n\"alpha/aria\" = \"chat\"\n\"beta/bryn\" = \"default\"\n",
         )
         .file("global.toml", &chat_rule());
     let (_session, mut client) = attached_showing(TWO_WORLDS, &config).await;
