@@ -78,7 +78,7 @@ A layer holds only these fields:
 | Field | Meaning |
 |---|---|
 | `echo` | `show`, `dim` or `hide`. The default is `dim` |
-| `layout` | The name of the layout of the screen. The default is `classic` |
+| `layout` | The name of the layout of the screen. The default is `default` |
 | `[tabs]` | The table of the tab label, with the field `label` |
 | `[statusline]` | The table of the statusline, with the lists `left` and `right` |
 | `[world-layouts]` | A table from a world id or a game name to the name of a layout |
@@ -113,12 +113,10 @@ Write `{{` for the character `{`, and `}}` for the character `}`. The client kee
 
 ## The statusline
 
-The block `statusline` shows one row of segments about the world in focus. A layout must hold the block, as the built-in layout `status` does. The table `[statusline]` picks the segments of the left side and of the right side.
+The block `statusline` shows one row of segments about the world in focus. A layout must hold the block, as the built-in layout `default` does. The table `[statusline]` picks the segments of the left side and of the right side.
 
 ```toml
 # clients/global.toml
-layout = "status"
-
 [statusline]
 left = ["world", "state"]
 right = ["idle"]
