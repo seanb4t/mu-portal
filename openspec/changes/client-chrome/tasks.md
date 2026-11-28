@@ -48,7 +48,7 @@ Each group lands its own tests and documentation before the next group starts.
 
 ## 8. Decision and docs
 
-- [ ] 8.1 Write `docs/src/content/docs/decisions/client-chrome.md` (design.md D10), and link it from `layout-model.md` and from `docs/src/content/docs/architecture/terminal-client.mdx`. Update `docs/src/content/docs/guides/first-run.md` for the statusline, the rules and the hint. Make sure that the pages follow the simple-english rules and name no version. Verify with `mise run docs:check`. Covers: none
+- [x] 8.1 Write `docs/src/content/docs/decisions/client-chrome.md` (design.md D10), and link it from `layout-model.md` and from `docs/src/content/docs/architecture/terminal-client.mdx`. Update `docs/src/content/docs/guides/first-run.md` for the statusline, the rules and the hint. Make sure that the pages follow the simple-english rules and name no version. Verify with `mise run docs:check`. Covers: none
 
 ## 9. Checks of the whole change
 

@@ -27,6 +27,8 @@ The model holds one checked layout for the field `layout`, and one for each entr
 
 `view` asks the solver of `mu-config` for the rectangle of each pane, and calls one draw function for each kind of block. A test fails if the catalog has a block with no draw function. The mouse hit test, the pictures of `mu layout` and arrange mode use the same solver.
 
+The solver also gives the rule between each two panes. `view` draws each rule with the style `rule` of the theme, and the rule under the mouse or of a drag with the style `rule-active`. The model keeps the theme of the last good configuration and the cell of the last report of the mouse. The decision [The chrome of the client](/decisions/client-chrome/) gives the reason for the rules and the theme.
+
 Each change of the layout is one operation of `mu-config` on the plan: place, hide, resize, or an edit of one line. A command, a drag of a border and arrange mode all call these operations. `update` shows the new plan at once and returns an effect that saves it. The page [Server and clients](/architecture/server-and-clients/) shows the save.
 
 In arrange mode, `update` sends each key and each mouse event to the mode, and no key reaches the editor or the keymap. The mode keeps the layout from before it started and a list of the layouts for the undo. Enter saves the layout on the screen, and Esc puts the first layout back.
