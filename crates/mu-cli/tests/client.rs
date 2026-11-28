@@ -3177,7 +3177,7 @@ async fn two_worlds_in_one_pane() {
 
 #[tokio::test]
 async fn a_notice_in_an_output_of_all_worlds() {
-    // The tabs show `no worlds` after the first list, so the line goes in after it.
+    // The default layout also shows `no worlds`, so the line waits for the pane of the notices.
     let config = layout_dir(
         &[
             "output as main showing main",
@@ -3188,6 +3188,11 @@ async fn a_notice_in_an_output_of_all_worlds() {
         "",
     );
     let (_session, mut client) = attached_with(&[], &config, Answers::Default).await;
+    client
+        .wait_rows("the pane of the notices", |rows| {
+            rows.iter().any(|row| row.contains("[notices]"))
+        })
+        .await;
     client.send(b"hi\r");
     client
         .wait_rows("the notice of no world", |rows| {
