@@ -354,21 +354,3 @@ $ mu layout describe sidebar
 ```
 
 An agent cannot see the live screen of a client: the world in focus, the block in front of a stack, and the scroll position.
-
-## After a step up from an earlier mu
-
-An earlier `mu` shipped the built-in layouts `classic`, `focus`, `sidebar` and `status`. This `mu` ships only `default`. If a layer names one of the old layouts, the client uses `default` and shows a notice. To keep an old layout, write it as a layout file under `clients/layouts/`:
-
-- `classic` has the lines `output`, `tabs above main` and `editor below main`.
-- `focus` has the lines `output` and `editor below main`.
-- `sidebar` has the lines of the example file `sidebar.toml` in this guide.
-- `status` has the lines of `default`, so use `default`.
-
-A layout file cannot take the name of a built-in layout. If a file is named `default.toml`, rename it and change each layer that names it.
-
-## Before a step back to an earlier mu
-
-An earlier `mu` does not know the fields of this guide. It refuses a layer that holds one of them. Before you install an earlier binary:
-
-1. Remove `layout`, `[world-layouts]`, `[tabs]`, `[statusline]` and `[theme]` from each file under `clients/`.
-2. Move the directory `clients/layouts/` out of the configuration directory.

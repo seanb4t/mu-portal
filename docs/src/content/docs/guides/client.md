@@ -271,20 +271,3 @@ mu config reload
 The server does not apply a change to a world or to `server.toml`. For each such file that changed after the start of the server, the command prints one line on stdout: `<path>: the change applies at the restart of the server`. To apply such a change, stop the server and start it again.
 
 The command writes one line to stderr for each bad file. If a file is bad, the exit status is 1. Otherwise it is 0. The good layers apply in both cases.
-
-## Move from client.toml
-
-An earlier `mu client` read the file `client.toml` at the top of the configuration directory. The client no longer reads it. If `client.toml` is still there, `mu server` and `mu world` stop with an error that names the file and `clients/global.toml`. To move it:
-
-1. Move the content of `client.toml` to `clients/global.toml` in the configuration directory of the server.
-2. Remove the table `[server]` from `clients/global.toml`. A layer cannot hold it.
-3. If you set `connect_wait_seconds` in that table, use the option `connect_wait` of the server URL instead.
-4. If a script sets `MU_SOCKET` or `--socket` for the client, change it to `MU_SERVER=unix://<path>` or `--server unix://<path>`. `MU_SOCKET` and `--socket` still name the socket of `mu server`.
-
-`mu client` no longer takes `--config` or `--socket`. Each of them is a usage error with exit status 2.
-
-## Before a downgrade
-
-The guide [The layout of the client](/guides/layouts/#before-a-step-back-to-an-earlier-mu) gives the steps for a `mu` from before the layouts.
-
-An earlier `mu` does not know `clients/`. It reads each file in it as a stray file, and `mu world` and `mu server` stop with an error. Before you install an earlier binary, move `clients/` out of the configuration directory.
