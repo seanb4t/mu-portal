@@ -3556,17 +3556,58 @@ fn a_plain_theme_draws_plain_chrome() {
         &["world", "state"],
         &[],
     );
+    make_plain(&mut config);
+    app.apply_config(config);
+    // A line of a world out of focus marks its tab, and draws no game text on the screen.
+    update(&mut app, support::game_line("beta/bryn", "hi", &[]));
+    let buffer = draw(&mut app);
+    let styled = styled_cells(&buffer);
+    let rows = text_rows(&buffer);
+    assert!(
+        styled.is_empty() && rows[0].contains('*') && rows.iter().any(|row| row.contains("[main]")),
+        "{styled:?}\n{rows:#?}"
+    );
+}
+
+#[test]
+fn a_plain_theme_draws_a_plain_hover_and_hint() {
+    let mut app = after_list(Ok(Vec::new()));
+    let mut config = config_with(
+        support::sidebar_lines(),
+        &[],
+        "{world}",
+        &["world", "state"],
+        &[],
+    );
+    make_plain(&mut config);
+    app.apply_config(config);
+    draw(&mut app);
+    // The rule of columns between main and the notices is at column 55.
+    mouse(&mut app, MouseEventKind::Moved, 55, 5);
+    let buffer = draw(&mut app);
+    let styled = styled_cells(&buffer);
+    let rows = text_rows(&buffer);
+    assert!(
+        styled.is_empty()
+            && buffer[(55, 5)].symbol() == "│"
+            && rows.iter().any(|row| row.contains("No worlds yet")),
+        "{styled:?}\n{rows:#?}"
+    );
+}
+
+/// Sets the theme of `config` to `default` colors and no attribute for each part.
+fn make_plain(config: &mut GetClientConfigResponse) {
     config.theme = mu_config::theme::Part::ALL
         .iter()
         .flat_map(|part| {
             ["fg", "bg"].map(|field| (format!("{}.{field}", part.name()), "\"default\"".to_owned()))
         })
         .collect();
-    app.apply_config(config);
-    // A line of a world out of focus marks its tab, and draws no game text on the screen.
-    update(&mut app, support::game_line("beta/bryn", "hi", &[]));
-    let buffer = draw(&mut app);
-    let styled: Vec<(u16, u16, Style)> = buffer
+}
+
+/// Each cell of `buffer` with a color or an attribute, with its column and row.
+fn styled_cells(buffer: &Buffer) -> Vec<(u16, u16, Style)> {
+    buffer
         .content
         .iter()
         .enumerate()
@@ -3577,12 +3618,7 @@ fn a_plain_theme_draws_plain_chrome() {
             let (x, y) = buffer.pos_of(index);
             (x, y, cell.style())
         })
-        .collect();
-    let rows = text_rows(&buffer);
-    assert!(
-        styled.is_empty() && rows[0].contains('*') && rows.iter().any(|row| row.contains("[main]")),
-        "{styled:?}\n{rows:#?}"
-    );
+        .collect()
 }
 
 /// How many rows of the screen of `app` contain `text`.
