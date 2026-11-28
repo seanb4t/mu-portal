@@ -84,7 +84,6 @@ impl Model {
             .map(|(key, value)| (key.clone(), value.clone()))
             .collect();
         match Theme::from_reply(&theme) {
-            Ok(_) if theme.is_empty() => {}
             Ok(theme) => self.theme = theme,
             Err((path, error)) => {
                 self.notice(&format!(

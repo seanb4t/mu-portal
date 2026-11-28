@@ -596,14 +596,6 @@ fn themed(
 }
 
 #[test]
-fn a_reply_with_no_theme_keeps_the_last() {
-    let mut model = configured(themed(reply("h1", "r1", &[]), &[("tab.fg", "\"green\"")]));
-    let good = model.theme().clone();
-    new_config(&mut model, reply("h2", "r2", &[]));
-    assert_eq!(model.theme(), &good);
-}
-
-#[test]
 fn a_bad_theme_from_the_server_keeps_the_last() {
     let mut model = configured(themed(reply("h1", "r1", &[]), &[("tab.fg", "\"green\"")]));
     let good = model.theme().clone();
