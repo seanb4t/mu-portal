@@ -583,6 +583,32 @@ fn notices_of(model: &Model, text: &str) -> usize {
         .count()
 }
 
+/// `reply` with the theme entries `theme`.
+fn themed(
+    mut reply: mu_proto::GetClientConfigResponse,
+    theme: &[(&str, &str)],
+) -> mu_proto::GetClientConfigResponse {
+    reply.theme = theme
+        .iter()
+        .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+        .collect();
+    reply
+}
+
+#[test]
+fn a_bad_theme_from_the_server_keeps_the_last() {
+    let mut model = configured(themed(reply("h1", "r1", &[]), &[("tab.fg", "\"green\"")]));
+    let good = model.theme().clone();
+    new_config(
+        &mut model,
+        themed(reply("h2", "r2", &[]), &[("tab.fg", "\"#12345\"")]),
+    );
+    assert_eq!(
+        (model.theme() == &good, notices_of(&model, "theme.tab.fg")),
+        (true, 1)
+    );
+}
+
 #[test]
 fn the_same_hash_fetches_nothing() {
     let mut model = configured(reply("h1", "r1", &[]));

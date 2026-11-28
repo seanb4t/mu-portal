@@ -24,11 +24,14 @@ pub const TEST_DEVICE: &str = "test-device";
 /// `(name, Some(value))` to set a variable and `(name, None)` to remove one. They remove
 /// `MU_SOCKET` and `MU_SERVER`, set `MU_DEVICE` to [`TEST_DEVICE`] and point `MU_CONFIG` at an
 /// empty directory, so that the socket, the server, the device and the configuration of the
-/// developer never reach a test, and the host name of the machine is never the device. They also remove each variable whose name starts with `OTEL_`, so that the telemetry of the developer never reaches a test.
+/// developer never reach a test, and the host name of the machine is never the device. They also
+/// remove each variable whose name starts with `OTEL_`, so that the telemetry of the developer
+/// never reaches a test, and `COLORTERM`, so that each test of 24-bit colors sets it.
 pub fn test_env() -> Vec<(OsString, Option<OsString>)> {
     let mut changes: Vec<(OsString, Option<OsString>)> = vec![
         ("MU_SOCKET".into(), None),
         ("MU_SERVER".into(), None),
+        ("COLORTERM".into(), None),
         ("MU_DEVICE".into(), Some(TEST_DEVICE.into())),
         (
             "MU_CONFIG".into(),

@@ -24,6 +24,7 @@ pub mod screen;
 pub mod statusline;
 pub mod store;
 mod text;
+mod theme;
 mod update;
 mod view;
 pub mod width;

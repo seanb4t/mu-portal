@@ -3414,3 +3414,50 @@ fn a_new_configuration_ends_a_drag_and_says_so() {
     let rows = block_rows(&mut app, "notices").join(" ");
     assert!(rows.contains("the drag ended"), "{rows}");
 }
+
+// The theme of the chrome.
+
+#[test]
+fn a_plain_theme_draws_plain_chrome() {
+    let mut app = app(&["alpha/aria", "beta/bryn"]);
+    let mut config = config_with(
+        &[
+            "output",
+            "output as notices with main",
+            "tabs above main",
+            "editor below main",
+            "statusline below editor",
+        ],
+        &[],
+        "{world}",
+        &["world", "state"],
+        &[],
+    );
+    config.theme = mu_config::theme::Part::ALL
+        .iter()
+        .flat_map(|part| {
+            ["fg", "bg"].map(|field| (format!("{}.{field}", part.name()), "\"default\"".to_owned()))
+        })
+        .collect();
+    app.apply_config(config);
+    // A line of a world out of focus marks its tab, and draws no game text on the screen.
+    update(&mut app, support::game_line("beta/bryn", "hi", &[]));
+    let buffer = draw(&mut app);
+    let styled: Vec<(u16, u16, Style)> = buffer
+        .content
+        .iter()
+        .enumerate()
+        .filter(|(_, cell)| {
+            (cell.fg, cell.bg, cell.modifier) != (Color::Reset, Color::Reset, Modifier::empty())
+        })
+        .map(|(index, cell)| {
+            let (x, y) = buffer.pos_of(index);
+            (x, y, cell.style())
+        })
+        .collect();
+    let rows = text_rows(&buffer);
+    assert!(
+        styled.is_empty() && rows[0].contains('*') && rows.iter().any(|row| row.contains("[main]")),
+        "{styled:?}\n{rows:#?}"
+    );
+}

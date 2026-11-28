@@ -867,6 +867,32 @@ impl PtyClient {
         self.cells_of(text, |cell| (cell.fgcolor(), cell.bold()))
     }
 
+    /// The look of each cell of the first place on the screen that holds `text`, one for each
+    /// char of `text`. The rows before it are read first.
+    pub fn look_of(&self, text: &str) -> Vec<Look> {
+        look_on(self.screen.borrow().screen(), text)
+            .unwrap_or_else(|| panic!("no row holds {text:?}"))
+    }
+
+    /// Waits until the look of the first place on the screen that holds `text` passes `check`.
+    /// A failure prints the screen.
+    pub async fn wait_look(&self, what: &str, text: &str, check: impl Fn(&[Look]) -> bool) {
+        self.wait_screen(what, |screen| {
+            look_on(screen, text).is_some_and(|looks| check(&looks))
+        })
+        .await;
+    }
+
+    /// The text and the look of each cell of row `row`, from 0.
+    pub fn row_looks(&self, row: u16) -> Vec<(String, Look)> {
+        let parser = self.screen.borrow();
+        let screen = parser.screen();
+        (0..80)
+            .filter_map(|col| screen.cell(row, col))
+            .map(|cell| (cell.contents().to_owned(), Look::of(cell)))
+            .collect()
+    }
+
     /// `read` of each cell of the first row that starts with `text`, one for each char of
     /// `text`.
     fn cells_of<T>(&self, text: &str, read: impl Fn(&vt100::Cell) -> T) -> Vec<T> {
@@ -1005,4 +1031,45 @@ impl Drop for PtyClient {
         // A client that exited already is not an error here.
         let _ = self.killer.kill();
     }
+}
+
+/// The colors and the attributes of one cell of the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Look {
+    /// The foreground color.
+    pub fg: vt100::Color,
+    /// The background color.
+    pub bg: vt100::Color,
+    /// Bold.
+    pub bold: bool,
+    /// Italic.
+    pub italic: bool,
+    /// Underlined.
+    pub underline: bool,
+}
+
+impl Look {
+    fn of(cell: &vt100::Cell) -> Self {
+        Self {
+            fg: cell.fgcolor(),
+            bg: cell.bgcolor(),
+            bold: cell.bold(),
+            italic: cell.italic(),
+            underline: cell.underline(),
+        }
+    }
+}
+
+/// The look of each cell of the first place on `screen` that holds `text`, one for each char of
+/// `text`, or none if no row holds it.
+fn look_on(screen: &vt100::Screen, text: &str) -> Option<Vec<Look>> {
+    let (row, col) = screen.rows(0, 80).enumerate().find_map(|(row, line)| {
+        line.find(text)
+            .map(|byte| (row, line[..byte].chars().count()))
+    })?;
+    let row = u16::try_from(row).ok()?;
+    let col = u16::try_from(col).ok()?;
+    (0..u16::try_from(text.chars().count()).ok()?)
+        .map(|each| screen.cell(row, col + each).map(Look::of))
+        .collect()
 }

@@ -3,9 +3,11 @@
 
 use mu_config::WorldId;
 use mu_config::layout::{Area, BLOCKS, Block, BlockId, BlockKind, Placed, Solved, solve};
+use mu_config::theme::Part;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use crate::editor::Editor;
@@ -40,13 +42,14 @@ const fn rect(area: Area) -> Rect {
     Rect::new(area.x, area.y, area.width, area.height)
 }
 
-/// Draws the rule cells of `solved`, each with its box character.
-fn draw_rules(solved: &Solved, frame: &mut Frame) {
+/// Draws the rule cells of `solved`, each with its box character, in the style `rule`.
+fn draw_rules(model: &Model, solved: &Solved, frame: &mut Frame) {
+    let style = model.part(Part::Rule);
     let area = frame.area();
     let buffer = frame.buffer_mut();
     for cell in mu_config::layout::rule_cells(solved, Area::new(area.width, area.height)) {
         if let Some(each) = buffer.cell_mut((cell.x, cell.y)) {
-            each.set_char(cell.mark);
+            each.set_char(cell.mark).set_style(style);
         }
     }
 }
@@ -69,7 +72,7 @@ pub fn view(model: &mut Model, frame: &mut Frame) {
     let area = frame.area();
     model.screen = (area.width, area.height);
     let solved = solved_now(model);
-    draw_rules(&solved, frame);
+    draw_rules(model, &solved, frame);
     for pane in &solved.panes {
         let Some(kind) = pane.blocks.first().map(|block| block.kind) else {
             continue;
@@ -159,13 +162,23 @@ pub(crate) fn title_cells<'a>(
         .collect()
 }
 
-/// The title row of `pane`: the id of each block, with the one that shows in square brackets.
-pub(crate) fn title_row(model: &Model, pane: &Placed) -> String {
-    title_cells(model, pane)
-        .into_iter()
-        .map(|(_, text, _)| text)
-        .collect::<Vec<_>>()
-        .join(TITLE_GAP)
+/// The title row of `pane`: the id of each block, with the one that shows in square brackets
+/// and in the style `title-front`, and each other id in the style `title`.
+pub(crate) fn title_row(model: &Model, pane: &Placed) -> Line<'static> {
+    let shown = front(model, pane).map(|block| &block.id);
+    let mut spans = Vec::new();
+    for (block, text, _) in title_cells(model, pane) {
+        if !spans.is_empty() {
+            spans.push(Span::raw(TITLE_GAP));
+        }
+        let part = if Some(&block.id) == shown {
+            Part::TitleFront
+        } else {
+            Part::Title
+        };
+        spans.push(Span::styled(text, model.part(part)));
+    }
+    Line::from(spans)
 }
 
 /// The area of the lines of `pane`, below its title row.
@@ -229,47 +242,65 @@ fn draw_statusline(model: &mut Model, pane: &Placed, frame: &mut Frame) {
         ..pane.area
     };
     let text = crate::statusline::row(model, row.width);
-    frame.render_widget(Paragraph::new(text), rect(row));
+    frame.render_widget(
+        Paragraph::new(text).style(model.part(Part::Statusline)),
+        rect(row),
+    );
 }
 
-fn top_row(model: &Model) -> String {
-    let mut row = if model.first_list {
-        "listing worlds".to_owned()
+/// The tab row: each tab in the style `tab`, the tab in focus in `tab-focus`, and the mark of
+/// unseen lines in `tab-unseen`.
+fn top_row(model: &Model) -> Line<'static> {
+    let tab = model.part(Part::Tab);
+    let mut spans = if model.first_list {
+        vec![Span::styled("listing worlds", tab)]
     } else if model.worlds.is_empty() {
-        "no worlds".to_owned()
+        vec![Span::styled("no worlds", tab)]
     } else {
-        model
-            .worlds
-            .iter()
-            .enumerate()
-            .map(|(index, world)| {
-                let mark = if world.unseen { "*" } else { "" };
-                // An id that is no world id has no game and no character, so it shows as it is.
-                let label = world.id.parse::<WorldId>().map_or_else(
-                    |_| clean(&world.id),
-                    |id| clean(&model.label.render(&id, index + 1)),
-                );
-                // The first send is with the server. The ones after it wait for its reply.
-                let waiting = model
-                    .sends
-                    .get(&world.id)
-                    .map_or(0, |queue| queue.len().saturating_sub(1));
-                let waiting = if waiting == 0 {
-                    String::new()
-                } else {
-                    format!(" ({waiting} waiting)")
-                };
-                if model.focus == Some(index) {
-                    format!("[{label}]{mark}{waiting}")
-                } else {
-                    format!("{label}{mark}{waiting}")
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(" ")
+        let mut spans = Vec::new();
+        for (index, world) in model.worlds.iter().enumerate() {
+            if index > 0 {
+                spans.push(Span::raw(" "));
+            }
+            spans.extend(tab_spans(model, index, world));
+        }
+        spans
     };
     if model.lost {
-        row.push_str("  disconnected");
+        spans.push(Span::styled("  disconnected", tab));
     }
-    row
+    Line::from(spans)
+}
+
+/// The spans of the tab of `world`, the world at `index`.
+fn tab_spans(model: &Model, index: usize, world: &crate::model::World) -> Vec<Span<'static>> {
+    let mark = if world.unseen { "*" } else { "" };
+    // An id that is no world id has no game and no character, so it shows as it is.
+    let label = world.id.parse::<WorldId>().map_or_else(
+        |_| clean(&world.id),
+        |id| clean(&model.label.render(&id, index + 1)),
+    );
+    // The first send is with the server. The ones after it wait for its reply.
+    let waiting = model
+        .sends
+        .get(&world.id)
+        .map_or(0, |queue| queue.len().saturating_sub(1));
+    let waiting = if waiting == 0 {
+        String::new()
+    } else {
+        format!(" ({waiting} waiting)")
+    };
+    let (text, part) = if model.focus == Some(index) {
+        (format!("[{label}]"), Part::TabFocus)
+    } else {
+        (label, Part::Tab)
+    };
+    let mut spans = vec![Span::styled(text, model.part(part))];
+    if !mark.is_empty() {
+        spans.push(Span::styled(mark, model.part(Part::TabUnseen)));
+    }
+    if !waiting.is_empty() {
+        spans.push(Span::styled(waiting, model.part(Part::Tab)));
+    }
+    spans
 }

@@ -278,7 +278,7 @@ const FAMILY: &str = "👨\u{200D}👩\u{200D}👧";
 fn cells_take_the_learned_width() {
     let mut pane = PaneState::with_caps(Arc::new(Caps {
         profile: Profile::learn(&[(FAMILY, 8)]),
-        graphics: false,
+        ..Caps::default()
     }));
     pane.push(&format!("{FAMILY}x"));
     let buf = render(&mut pane, 20, 3);
@@ -296,7 +296,7 @@ fn cells_take_the_learned_width() {
 fn learned_width_of_a_class_that_is_not_risky_is_forced() {
     let mut pane = PaneState::with_caps(Arc::new(Caps {
         profile: Profile::learn(&[("①", 2)]),
-        graphics: false,
+        ..Caps::default()
     }));
     pane.push("①x");
     let buf = render(&mut pane, 20, 3);
@@ -385,8 +385,8 @@ const MAP: &str = "https://example.com/map.png";
 /// An empty pane in a terminal that draws kitty images if `graphics`.
 fn image_pane(graphics: bool) -> PaneState {
     PaneState::with_caps(Arc::new(Caps {
-        profile: Profile::default(),
         graphics,
+        ..Caps::default()
     }))
 }
 
@@ -766,11 +766,6 @@ fn caps_come_from_the_outcome() {
         graphics: true,
         ..Outcome::default()
     };
-    assert_eq!(
-        Caps::from(&outcome),
-        Caps {
-            profile,
-            graphics: true,
-        }
-    );
+    let caps = Caps::from(&outcome);
+    assert_eq!((caps.profile, caps.graphics), (profile, true));
 }

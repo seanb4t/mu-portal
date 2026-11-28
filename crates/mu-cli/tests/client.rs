@@ -7,7 +7,7 @@ use mu_proto::{EventKind, WorldState};
 
 use mu_fake_server::{Listening, Script, ScriptedGame};
 use support::process::{
-    Answers, BOUND, PtyClient, PtyOn, Reaper, Relay, SERVING, ServerBuilder, ServerProcess,
+    Answers, BOUND, Look, PtyClient, PtyOn, Reaper, Relay, SERVING, ServerBuilder, ServerProcess,
     Session, TWO_WORLDS, greeting, mu_on_pty, private_tempdir, server_url,
 };
 use support::{BARE, ConfigDir, layout_file, mode, mu_async, place_of, rule, stderr};
@@ -953,6 +953,16 @@ async fn attached_with(
     config: &ConfigDir,
     answers: Answers,
 ) -> (Session, PtyClient) {
+    attached_env(worlds, config, answers, &[]).await
+}
+
+/// As [`attached_with`], with `env` in the environment of the client.
+async fn attached_env(
+    worlds: &[&str],
+    config: &ConfigDir,
+    answers: Answers,
+    env: &[(&str, Option<&std::ffi::OsStr>)],
+) -> (Session, PtyClient) {
     let mut session = Session::start(
         ServerBuilder::new()
             .fake_worlds(worlds)
@@ -968,7 +978,7 @@ async fn attached_with(
         session.server.dir().path(),
         answers,
         &["--device".as_ref(), "laptop".as_ref()],
-        &[],
+        env,
     );
     if worlds.is_empty() {
         client
@@ -3199,4 +3209,257 @@ async fn a_world_with_another_layout() {
         "{}",
         client.contents()
     );
+}
+
+// The theme of the chrome.
+
+/// The value of `COLORTERM` that turns on 24-bit colors.
+const TRUECOLOR: Option<&str> = Some("truecolor");
+
+/// A server with `worlds`, `clients/global.toml` with `layer` if there is one, and a client with
+/// `COLORTERM` set to `colorterm`, or not set.
+async fn themed(
+    worlds: &[&str],
+    layer: Option<&str>,
+    colorterm: Option<&str>,
+) -> (Session, PtyClient, ConfigDir) {
+    let config = layer.map_or_else(ConfigDir::empty, |text| {
+        ConfigDir::empty().file("clients/global.toml", text)
+    });
+    let (session, client) = attached_env(
+        worlds,
+        &config,
+        Answers::Default,
+        &[("COLORTERM", colorterm.map(std::ffi::OsStr::new))],
+    )
+    .await;
+    (session, client, config)
+}
+
+fn rgb(red: u8, green: u8, blue: u8) -> vt100::Color {
+    vt100::Color::Rgb(red, green, blue)
+}
+
+/// The accent of the built-in theme, `#61afef`.
+const ACCENT: vt100::Color = vt100::Color::Rgb(97, 175, 239);
+
+/// Waits until each cell of the first place that holds `text` passes `check`.
+async fn wait_cells(client: &PtyClient, text: &str, check: impl Fn(&Look) -> bool) {
+    client
+        .wait_look(text, text, |looks| looks.iter().all(&check))
+        .await;
+}
+
+#[tokio::test]
+async fn the_tab_in_focus() {
+    let (_session, client, _config) = themed(&["alpha/aria", "beta/bryn"], None, TRUECOLOR).await;
+    wait_cells(&client, "[alpha/aria]", |look| {
+        look.fg == ACCENT && look.bold
+    })
+    .await;
+    let looks = client.look_of("beta/bryn");
+    assert!(
+        looks
+            .iter()
+            .all(|look| look.fg == rgb(127, 132, 142) && !look.bold),
+        "{looks:?}"
+    );
+}
+
+#[tokio::test]
+async fn the_rules_and_the_statusline() {
+    let (_session, client, _config) = themed(&["alpha/aria"], None, TRUECOLOR).await;
+    wait_row(&client, 24, "the statusline", |row| {
+        row.starts_with("alpha/aria | ")
+    })
+    .await;
+    let rule = client.row_looks(1);
+    let status = client.row_looks(23);
+    assert!(
+        rule.iter().all(|(_, look)| look.fg == rgb(92, 99, 112))
+            && status[..10]
+                .iter()
+                .all(|(_, look)| look.fg == rgb(157, 165, 180)),
+        "{rule:?}\n{status:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_title_row() {
+    let config = layout_dir(
+        &["output", "output as notices with main", "editor below main"],
+        "",
+    );
+    let (_session, client) = attached_env(
+        &["alpha/aria"],
+        &config,
+        Answers::Default,
+        &[("COLORTERM", TRUECOLOR.map(std::ffi::OsStr::new))],
+    )
+    .await;
+    wait_cells(&client, "[main]", |look| look.fg == ACCENT && look.bold).await;
+    let looks = client.look_of("notices");
+    assert!(
+        looks.iter().all(|look| look.fg == rgb(127, 132, 142)),
+        "{looks:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_game_line_keeps_its_colors() {
+    let game = ScriptedGame::new(
+        Script::new()
+            .send(b"\x1b[31mred line\x1b[0m\r\nplain line\r\n")
+            .silent(),
+    );
+    let listening = game.listen().await.unwrap();
+    let config = ConfigDir::tcp_world(listening.addr().port(), "autoconnect = true\n").file(
+        "clients/global.toml",
+        "[theme.title]\nbg = \"blue\"\nitalic = true\n",
+    );
+    let session = Session::start(ServerBuilder::new().arg("--config").arg(config.path())).await;
+    let client = PtyClient::start_args(
+        session.server.socket(),
+        session.server.dir().path(),
+        Answers::Default,
+        &[],
+        &[("COLORTERM", TRUECOLOR.map(std::ffi::OsStr::new))],
+    );
+    client
+        .wait_rows("the plain line", |rows| {
+            rows.iter().any(|row| row.trim_end() == "plain line")
+        })
+        .await;
+    let red = client.look_of("red line");
+    let plain = client.look_of("plain line");
+    assert!(
+        red.iter().all(|look| look.fg == vt100::Color::Idx(1))
+            && plain.iter().all(|look| {
+                look.fg == vt100::Color::Default && look.bg == vt100::Color::Default && !look.italic
+            }),
+        "{red:?}\n{plain:?}"
+    );
+}
+
+#[tokio::test]
+async fn no_background() {
+    let (_session, client, _config) = themed(&["alpha/aria"], None, TRUECOLOR).await;
+    wait_row(&client, 24, "the statusline", |row| {
+        row.starts_with("alpha/aria | ")
+    })
+    .await;
+    let colored: Vec<(u16, String)> = (0..24)
+        .flat_map(|row| {
+            client
+                .row_looks(row)
+                .into_iter()
+                .filter(|(_, look)| look.bg != vt100::Color::Default)
+                .map(move |(text, _)| (row, text))
+        })
+        .collect();
+    assert_eq!(colored, [], "{}", client.contents());
+}
+
+#[tokio::test]
+async fn the_client_draws_the_merged_style() {
+    let (_session, client, _config) = themed(
+        &["alpha/aria"],
+        Some("[theme.tab-focus]\nfg = \"green\"\nunderline = true\n"),
+        None,
+    )
+    .await;
+    wait_cells(&client, "[alpha/aria]", |look| {
+        look.fg == vt100::Color::Idx(2) && look.bold && look.underline
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn an_index() {
+    let (_session, client, _config) = themed(
+        &["alpha/aria", "beta/bryn"],
+        Some("[theme.tab]\nfg = 244\n"),
+        None,
+    )
+    .await;
+    wait_cells(&client, "beta/bryn", |look| {
+        look.fg == vt100::Color::Idx(244)
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn upper_case_digits() {
+    let (_session, client, _config) = themed(
+        &["alpha/aria", "beta/bryn"],
+        Some("[theme.tab]\nfg = \"#7F848E\"\n"),
+        TRUECOLOR,
+    )
+    .await;
+    wait_cells(&client, "beta/bryn", |look| look.fg == rgb(127, 132, 142)).await;
+    // The layer is good, so no notice names the field.
+    assert!(
+        !client.contents().contains("theme.tab.fg"),
+        "{}",
+        client.contents()
+    );
+}
+
+#[tokio::test]
+async fn the_default_color() {
+    let (_session, client, _config) = themed(
+        &["alpha/aria"],
+        Some("[theme.tab-focus]\nfg = \"default\"\n"),
+        TRUECOLOR,
+    )
+    .await;
+    wait_cells(&client, "[alpha/aria]", |look| {
+        look.fg == vt100::Color::Default && look.bold
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn no_colorterm() {
+    let (_session, client, _config) = themed(&["alpha/aria"], None, None).await;
+    wait_cells(&client, "[alpha/aria]", |look| {
+        look.fg == vt100::Color::Idx(75)
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn colorterm_24bit() {
+    let (_session, client, _config) = themed(&["alpha/aria"], None, Some("24bit")).await;
+    wait_cells(&client, "[alpha/aria]", |look| look.fg == ACCENT).await;
+}
+
+#[tokio::test]
+async fn a_name_stays_a_name() {
+    let (_session, client, _config) = themed(
+        &["alpha/aria"],
+        Some("[theme.tab-focus]\nfg = \"cyan\"\n"),
+        None,
+    )
+    .await;
+    wait_cells(&client, "[alpha/aria]", |look| {
+        look.fg == vt100::Color::Idx(6)
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_reload_changes_a_color() {
+    let (session, client, config) = themed(&["alpha/aria"], None, TRUECOLOR).await;
+    wait_cells(&client, "[alpha/aria]", |look| look.fg == ACCENT).await;
+    write_layer(
+        &config,
+        "clients/global.toml",
+        "[theme.tab-focus]\nfg = \"magenta\"\n",
+    );
+    reload(session.server.socket()).await;
+    wait_cells(&client, "[alpha/aria]", |look| {
+        look.fg == vt100::Color::Idx(5)
+    })
+    .await;
 }

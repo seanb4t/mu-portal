@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+anstyle = { workspace = true }
 anstyle-lossy = { workspace = true }
 anstyle-query = { workspace = true }
 base64 = { workspace = true }

@@ -2045,6 +2045,7 @@ dependencies = [
 name = "mu-tui"
 version = "0.1.0"
 dependencies = [
+ "anstyle",
  "anstyle-lossy",
  "anstyle-query",
  "base64 0.23.1",
