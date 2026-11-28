@@ -54,7 +54,7 @@ Each group lands its own tests and documentation before the next group starts.
 
 - [ ] 9.1 Run `/sb:openspec-review client-chrome implementation`, and fix each row that it confirms. Make sure that its verdict is not changes-requested. Verify with `rg -n 'Verdict' openspec/changes/client-chrome/review.md`. Covers: none
 - [ ] 9.2 Run the client by hand in Rex and in Ghostty on macOS (design.md D9): two fake worlds, no world, a terminal of 40 columns, a hover over a divider, and a drag of a rule of rows. Put a screenshot of each in the pull request. Make sure that the owner sees the screenshots before the merge. Verify with `gh pr view --json body`. Covers: none
-- [ ] 9.3 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding. Make sure that `mise run check` passes. Verify with `mise run check`. Covers: none
+- [x] 9.3 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding. Make sure that `mise run check` passes. Verify with `mise run check`. Covers: none
 
 ## Workflow follow-up
 
