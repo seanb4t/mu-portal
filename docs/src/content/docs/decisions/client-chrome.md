@@ -7,18 +7,18 @@ sidebar:
 
 ## Decision
 
-The chrome is the part of the screen that is not text of a game: the tabs, the rules between panes, the title rows, the statusline and the hint with no world. Four rules decide how the client draws it.
+The chrome is the part of the screen that is not text of a game. It holds the tabs, the rules between panes, the title rows, the statusline and the hint with no world. Four rules decide how the client draws it.
 
-1. There is one built-in layout, `default`. It has the tabs on the first row, the output of the world in focus below them, the pose editor, and the statusline on the last row. Each other layout is a layout file.
-2. A rule of one cell lies at each boundary between two panes. A row of `─` lies between two parts of a split of rows, and a column of `│` lies between two parts of a split of columns. Where rules meet, the client draws the joined box character, such as `┬` or `┼`. The client draws no frame on the outer edge of the screen.
+1. There is one built-in layout, `default`. It has the tabs on the first row and the output of the world in focus below them. The pose editor comes next, and the statusline is on the last row. Each other layout is a layout file.
+2. A rule of one cell lies at each boundary between two panes. A row of `─` lies between two parts of a split of rows. A column of `│` lies between two parts of a split of columns. Where rules meet, the client draws the joined box character, such as `┬` or `┼`. The client draws no frame on the outer edge of the screen.
 3. The style of each part of the chrome comes from the table `[theme]` of the client layers. One built-in theme gives each part a 24-bit color and sets no background. A layer changes only the fields that it names. The guide [The client configuration](/guides/client/#the-theme) lists the parts and the values.
-4. Each change to the look of the client gets a run of the client by hand on a real terminal, with a screenshot in the pull request.
+4. Each change to the look of the client gets a run by hand on a real terminal. The pull request holds a screenshot of that run.
 
 ## Reason
 
 Before this decision, the screen had no chrome. The tabs, the output, the editor and the statusline were plain text with no style. Panes on top of each other had no line between them, so a player did not see where a pane ended or what to drag. Every test passed, because the tests read the text and the coordinates of the screen. No test said that the screen looked barren.
 
-Several built-in layouts gave a player choices that the layout files already give. One built-in layout that shows every block is a better start, and a player who wants another screen writes a layout file or uses arrange mode.
+Several built-in layouts gave a player choices that the layout files already give. One built-in layout that shows every block is a better start. A player who wants another screen writes a layout file or uses arrange mode.
 
 tmux, Zellij, Helix and lazygit draw a line of box characters between panes. A rule of one cell shows the boundary and is the handle of a drag. An outer frame costs two rows and two columns and shows no boundary, so the client draws none.
 

@@ -81,7 +81,7 @@ $ mu layout show default
 └──────────────────────────────────────┘
 ```
 
-On the screen, a thin rule lies between each two panes, and the rules meet with joins such as `┬` and `┴`. No rule lies on the outer edge of the screen. In a terminal of 80 columns and 24 rows, `default` puts the tabs on row 1, the output on rows 3 to 20, the editor on row 22 and the statusline on row 24. Rows 2, 21 and 23 are rules. In a terminal that is too short for each rule, a pane keeps its rows and the rule above it does not show.
+On the screen, a thin rule lies between each two panes, and the rules meet with joins such as `┬` and `┴`. No rule lies on the outer edge of the screen. In a terminal of 80 columns and 24 rows, `default` puts the tabs on row 1 and the output on rows 3 to 20. The editor is on row 22, and the statusline is on row 24. Rows 2, 21 and 23 are rules. In a terminal that is too short for each rule, a pane keeps its rows and the rule above it does not show.
 
 `mu layout list` prints every layout that the server has.
 
@@ -277,7 +277,7 @@ Two entries have no command of two words. `pane-next` shows the next block of a 
 
 The mouse changes sizes:
 
-- Drag the divider between two panes left or right.
+- Drag a rule between two panes. A rule between two columns moves left or right, and a rule between two rows moves up or down. The rule under the mouse lights up if a drag can move it.
 - Drag the title row of a pane up or down, if the pane is below another pane.
 - Click a name in a title row to show that block of a stack.
 
@@ -355,9 +355,20 @@ $ mu layout describe sidebar
 
 An agent cannot see the live screen of a client: the world in focus, the block in front of a stack, and the scroll position.
 
+## After a step up from an earlier mu
+
+An earlier `mu` shipped the built-in layouts `classic`, `focus`, `sidebar` and `status`. This `mu` ships only `default`. If a layer names one of the old layouts, the client uses `default` and shows a notice. To keep an old layout, write it as a layout file under `clients/layouts/`:
+
+- `classic` has the lines `output`, `tabs above main` and `editor below main`.
+- `focus` has the lines `output` and `editor below main`.
+- `sidebar` has the lines of the example file `sidebar.toml` in this guide.
+- `status` has the lines of `default`, so use `default`.
+
+A layout file cannot take the name of a built-in layout. If a file is named `default.toml`, rename it and change each layer that names it.
+
 ## Before a step back to an earlier mu
 
 An earlier `mu` does not know the fields of this guide. It refuses a layer that holds one of them. Before you install an earlier binary:
 
-1. Remove `layout`, `[world-layouts]`, `[tabs]` and `[statusline]` from each file under `clients/`.
+1. Remove `layout`, `[world-layouts]`, `[tabs]`, `[statusline]` and `[theme]` from each file under `clients/`.
 2. Move the directory `clients/layouts/` out of the configuration directory.

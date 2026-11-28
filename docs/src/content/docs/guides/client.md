@@ -137,7 +137,7 @@ If the two sides do not fit in the row, the right side shows in full and the lef
 
 ## The theme
 
-The chrome is the part of the screen that is not text of a game: the tabs, the rules between panes, the title rows, the statusline and the hint with no world. The table `[theme]` sets the style of each part of the chrome. The lines of a game keep their own colors.
+The chrome is the part of the screen that is not text of a game. It holds the tabs, the rules between panes, the title rows, the statusline and the hint with no world. The table `[theme]` sets the style of each part of the chrome. The lines of a game keep their own colors.
 
 ```toml
 # clients/global.toml
@@ -169,7 +169,7 @@ The table of a part holds any of these fields:
 A color is one of these values:
 
 - `default`: the color of the terminal.
-- A name of the 16 colors: `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan` and `white`, and each of these with the prefix `bright-`, such as `bright-cyan`.
+- A name of the 16 colors: `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan` or `white`. Each of these names also takes the prefix `bright-`, such as `bright-cyan`.
 - An integer from 0 to 255: that color of the 256-color table.
 - `#` and six hexadecimal digits, in either case, such as `#61afef`: a 24-bit color.
 
