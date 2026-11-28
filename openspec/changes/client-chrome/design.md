@@ -41,9 +41,9 @@ Alternative: keep `classic` under a new name. Rejected, because the requester as
 
 `solve` asks `solve_with` for a row gap of 1, so each split of rows gets one divider row between two parts, as `preview` already does. The least size of a split already counts its gaps. A divider of rows is a rule of rows.
 
-`split` pushes a divider only when a part with at least one cell follows it. Today it pushes one whenever a cell is left, so at a height of 2 the default layout puts a rule on the last row. With the change, a terminal smaller than the least size of the layout still has no rule on its outer edge.
+If a part with at least one cell follows a gap, `split` pushes a divider there, and in no other case. Today it pushes one whenever a cell is left, so at a height of 2 the default layout puts a rule on the last row. With the change, a terminal smaller than the least size of the layout still has no rule on its outer edge.
 
-In a short terminal, `sizes` gives a part no cells when the room runs out. That part then has no divider, so `sizes` runs again with one gap less for each such part, and no row stays empty. If no row is left for the divider before a part with cells, the part keeps its cells and has no divider. So at a height of 2, `default` shows the tabs and the editor, as before the rules.
+If the room runs out in a short terminal, `sizes` gives a part no cells. That part then has no divider, so `sizes` runs again with one gap less for each such part, and no row stays empty. If no row is left for the divider before a part with cells, the part keeps its cells and has no divider. So at a height of 2, `default` shows the tabs and the editor, as before the rules.
 
 The `line` of a `Border` of rows becomes the divider row. `cells_at` of rows then uses the same rule as columns, because the lower part starts after the divider. A press on a title row still starts the drag of the border above it. The drag maps the row of the mouse to the divider row by the offset of the press.
 
@@ -59,13 +59,13 @@ A new module `crates/mu-config/src/theme.rs` holds:
 
 - `Part`: the nine parts, with their names.
 - `ThemeValue`: `Bool(bool)`, `Int(i64)`, `Text(String)` and `Other(&'static str)`. It derives `Eq`, because `ClientLayer`, `State` and `ClientPart` of the store derive `Eq` and `toml::Value` does not. It deserializes through `toml::Value`. A float, an array, a table or a date becomes `Other` with the name of its kind, so `check_fields` refuses it with its path.
-- `Color`: `Default`, `Named(u8)` for the 16 names, `Indexed(u8)` and `Rgb(u8, u8, u8)`. `Color::parse` takes a `ThemeValue`: a string of a name or of `#` and six hexadecimal digits, or an integer from 0 to 255. It checks each of the six characters with `is_ascii_hexdigit` before `u8::from_str_radix`, so a sign or a character that is not ASCII is bad, and the parse never slices inside a character. It converts an integer with `u8::try_from`, so -1 and 256 are bad.
+- `Color`: `Default`, `Named(u8)` for the 16 names, `Indexed(u8)` and `Rgb(u8, u8, u8)`. `Color::parse` takes a `ThemeValue`: a string of a name or of `#` and six hexadecimal digits, or an integer from 0 to 255. It checks each of the six characters with `is_ascii_hexdigit` before `u8::from_str_radix`. So a sign or a character that is not ASCII is bad, and the parse never slices inside a character. It converts an integer with `u8::try_from`, so -1 and 256 are bad.
 - `Style`: an optional `Color` for `fg` and `bg`, and an optional `bool` for each of the five attributes.
 - `Theme`: a `Style` for each `Part`. `Theme::builtin()` holds the values of the spec.
 
 `ClientLayer` gets `theme: Option<BTreeMap<String, BTreeMap<String, ThemeValue>>>`. So serde reads any part and any field, and `check_fields` refuses a bad one with its full path, such as `theme.tab.blink`. Serde with `deny_unknown_fields` on a typed table names the table and the field apart. Its notice then does not hold the path.
 
-The paths of the theme are `theme.<part>.<field>`. `ClientLayer::defaults()` sets the fields of the built-in theme. The store adds the path of each theme field that a good layer sets, as it does for `[keys]`. So `merge_layers` merges each field apart. `render` in `crates/mu-cli/src/config_verb.rs` prints only `FIELD_PATHS`, `world-layouts` and `[keys]` today. It also prints each entry whose path starts with `theme.`, in the order of `Part` and of the fields, with its source, before the `[keys]` header.
+The paths of the theme are `theme.<part>.<field>`. `ClientLayer::defaults()` sets the fields of the built-in theme. The store adds the path of each theme field that a good layer sets, as it does for `[keys]`. So `merge_layers` merges each field apart. `render` in `crates/mu-cli/src/config_verb.rs` prints only `FIELD_PATHS`, `world-layouts` and `[keys]` today. It also prints each entry whose path starts with `theme.`, with its source, before the `[keys]` header. The order is the order of `Part`, then of the fields.
 
 Alternative: parse colors with `Color::from_str` of ratatui. Rejected, because `mu-config` serves the server and cannot depend on ratatui, and because its grammar is not the grammar of the spec. The grammar is a closed list of names, an integer, and `#` with six hexadecimal digits. `u8::from_str_radix` reads the digits, so no parser library is needed.
 
@@ -86,7 +86,7 @@ Alternative: parse colors with `Color::from_str` of ratatui. Rejected, because `
 - During a drag, the active border is the border of that solve with the `dir` and the `owner` of the border in `Model::drag`. The copy in `Model::drag` was taken at the press, so its `line` is the old row after a move.
 - With no drag, the active border is the border whose `line` holds the cell of `Model::hover`, or none.
 
-`view` draws the cells of the line of the active border with `rule-active`. A rule that no border covers is never active. The model keeps a cell and not an index of a border. So a reload, a move of the focus, an edit of the layout or a resize cannot leave the hover on a border that is gone.
+`view` draws the cells of the line of the active border with `rule-active`. A rule that no border covers is never active. The model keeps a cell and not an index of a border. So the hover cannot stay on a border that is gone. A reload, a move of the focus, an edit of the layout and a resize all remove such a border.
 
 A move report that leaves the active border as it was gives the same buffer. The loop still draws, and ratatui writes no cell for it. So the change needs no new draw rule.
 
@@ -95,7 +95,7 @@ A move report that leaves the active border as it was gives the same buffer. The
 - `top_row` returns a `Line` of spans: each tab in `tab`, the tab in focus in `tab-focus`, and the mark `*` in `tab-unseen`. The text of the row stays as it is.
 - `title_row` returns a `Line`: the id of the block in front in `title-front`, and each other id in `title`.
 - The statusline row takes the style `statusline`.
-- With no world, `draw_output` of `main` draws the hint lines at the top of the pane, in the style `hint`. It does not draw them while the first list of worlds is in flight, or after a list failed, because then the client does not know the worlds. The hint takes its own rows, and the lines of the pane show below it. The hint is text of the client, not a line of a store, so it never enters a journal or a selection. The lines are `No worlds yet.`, `Add a world to the configuration directory of the server. The guide First run shows how.` and `Type /help for the commands and the keys.`
+- With no world, `draw_output` of `main` draws the hint lines at the top of the pane, in the style `hint`. It does not draw them while the first list of worlds is in flight, or after a list failed. Then the client does not know the worlds. The hint takes its own rows, and the lines of the pane show below it. The hint is text of the client, not a line of a store, so it never enters a journal or a selection. The lines are `No worlds yet.`, `Add a world to the configuration directory of the server. The guide First run shows how.` and `Type /help for the commands and the keys.`
 
 ### D9: The look is checked by hand
 
@@ -201,12 +201,12 @@ A task runs the client by hand in Rex and in Ghostty on macOS. It covers the fak
 
 ## Invariants
 
-- I1: No rule lies on the outer edge of the screen. Enforced: `split` in `crates/mu-config/src/layout/solve.rs` (D2). Test: the scenario "No rule on the outer edge" in `crates/mu-cli/tests/layout.rs`. Also a property test in `crates/mu-config/tests/layout.rs` that solves random layouts at sizes from 0, and unit tests of `default` at 80×2 and 80×5.
+- I1: No rule lies on the outer edge of the screen. Enforced: `split` in `crates/mu-config/src/layout/solve.rs` (D2). Test: the scenario "No rule on the outer edge" in `crates/mu-cli/tests/client.rs`. Also a property test in `crates/mu-config/tests/layout.rs` that solves random layouts at sizes from 0, and unit tests of `default` at 80×2 and 80×5.
 - I2: Each rule cell lies outside every pane, so no rule hides text of a pane. Enforced: `crates/mu-config/src/layout/solve.rs`. Test: a property test in `crates/mu-config/tests/layout.rs` that no cell of `rule_cells` is in the area of a pane.
-- I3: Each cell of a rule has the join that its neighbor cells give. Enforced: `rule_cells` in `crates/mu-config/src/layout/solve.rs`. Test: the scenario "The joins of a rule" in `crates/mu-cli/tests/layout.rs`, and the snapshot tests of `mu layout show`.
+- I3: Each cell of a rule has the join that its neighbor cells give. Enforced: `rule_cells` in `crates/mu-config/src/layout/solve.rs`. Test: the scenario "The joins of a rule" in `crates/mu-cli/tests/client.rs`, and the snapshot tests of `mu layout show`.
 - I4: The server and the client accept the same themes. Enforced: the one check in `crates/mu-config/src/theme.rs`, which `Theme::from_reply` also calls. Test: a property test in `crates/mu-config/tests/theme.rs` (new) that each theme that the check accepts goes through `Theme::to_reply` and `Theme::from_reply` to the same theme.
-- I5: No draw function of the chrome sets a color that is not from the theme. Enforced: review, and the test below. Test: `a_plain_theme_draws_plain_chrome` in `crates/mu-tui/tests/app.rs`. It sets each part to `default` colors with no attribute, and draws a layout with a divider, a hover and no world. Each cell outside the game text and the selection is then plain.
-- I6: The style of a game line is never changed by the theme. Enforced: `crates/mu-tui/src/pane.rs`, which draws game lines with their own styles. Test: the scenario "A game line keeps its colors" in `crates/mu-cli/tests/client.rs`, with a red line and a line with no SGR sequence under a theme that sets a background and italic.
+- I5: No draw function of the chrome sets a color that is not from the theme. Enforced: review, and the test below. Test: `a_plain_theme_draws_plain_chrome` and `a_plain_theme_draws_a_plain_hover_and_hint` in `crates/mu-tui/tests/app.rs`. They set each part to `default` colors with no attribute. The first draws the tabs, the titles and the statusline, and the second draws a hover over a divider and the hint of no world. Each cell outside the game text and the selection is then plain.
+- I6: The style of a game line is never changed by the theme. Enforced: `crates/mu-tui/src/pane.rs`, which draws game lines with their own styles. Test: the scenario "A game line keeps its colors" in `crates/mu-cli/tests/client.rs`. Its theme sets a background and italic, and it draws a red line and a line with no SGR sequence.
 - I7: The active border is a border of the solve of the frame. Enforced: `view` (D7). Test: `a_reload_moves_the_hovered_rule` in `crates/mu-tui/tests/app.rs`, and the scenario "The rule of a drag".
 
 ## Not covered
