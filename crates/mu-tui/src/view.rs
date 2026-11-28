@@ -40,6 +40,17 @@ const fn rect(area: Area) -> Rect {
     Rect::new(area.x, area.y, area.width, area.height)
 }
 
+/// Draws the rule cells of `solved`, each with its box character.
+fn draw_rules(solved: &Solved, frame: &mut Frame) {
+    let area = frame.area();
+    let buffer = frame.buffer_mut();
+    for cell in mu_config::layout::rule_cells(solved, Area::new(area.width, area.height)) {
+        if let Some(each) = buffer.cell_mut((cell.x, cell.y)) {
+            each.set_char(cell.mark);
+        }
+    }
+}
+
 /// The rectangle of each pane of the layout on the screen, in an area of `width` columns and
 /// `height` rows.
 #[must_use]
@@ -58,10 +69,7 @@ pub fn view(model: &mut Model, frame: &mut Frame) {
     let area = frame.area();
     model.screen = (area.width, area.height);
     let solved = solved_now(model);
-    for divider in &solved.dividers {
-        let column = vec!["│"; usize::from(divider.height)].join("\n");
-        frame.render_widget(Paragraph::new(column), rect(*divider));
-    }
+    draw_rules(&solved, frame);
     for pane in &solved.panes {
         let Some(kind) = pane.blocks.first().map(|block| block.kind) else {
             continue;

@@ -1073,6 +1073,26 @@ async fn a_layout_that_does_not_exist() {
 }
 
 #[tokio::test]
+async fn an_old_built_in_name() {
+    let dir = ConfigDir::empty().file("clients/global.toml", "layout = \"classic\"\n");
+    let output = show_dir(&dir).await;
+    one_line_with(&output, &["clients/global.toml", "classic"]);
+    assert!(
+        has_lines(
+            &output,
+            &[
+                "#   1. output",
+                "#   2. tabs above main",
+                "#   3. editor below main",
+                "#   4. statusline below editor",
+            ]
+        ),
+        "{}",
+        stdout(&output)
+    );
+}
+
+#[tokio::test]
 async fn a_change_to_a_layout_file_changes_the_revision() {
     let dir = ConfigDir::empty()
         .file(

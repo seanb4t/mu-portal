@@ -1032,16 +1032,17 @@ fn rect(solved: &mu_config::layout::Solved, id: &str) -> (u16, u16, u16, u16) {
 #[test]
 fn the_sidebar_divider_is_in_column_56() {
     let solved = solved(sidebar_lines(), 80, 24);
-    assert_eq!(rect(&solved, "notices"), (57, 80, 2, 22));
-    assert_eq!(rect(&solved, "main"), (1, 55, 2, 22));
-    assert_eq!(
-        solved.dividers,
-        [Area {
+    assert_eq!(rect(&solved, "notices"), (57, 80, 3, 20));
+    assert_eq!(rect(&solved, "main"), (1, 55, 3, 20));
+    assert!(
+        solved.dividers.contains(&Area {
             x: 55,
-            y: 1,
+            y: 2,
             width: 1,
-            height: 21
-        }]
+            height: 18
+        }),
+        "{:?}",
+        solved.dividers
     );
     assert_eq!(rect(&solved, "tabs"), (1, 80, 1, 1));
     assert_eq!(rect(&solved, "statusline"), (1, 80, 24, 24));
@@ -1071,7 +1072,7 @@ fn two_percents_past_the_split() {
 #[test]
 fn a_count_past_the_screen() {
     let solved = solved(&["editor", "output above editor, 500"], 80, 24);
-    assert_eq!(rect(&solved, "main"), (1, 80, 1, 23));
+    assert_eq!(rect(&solved, "main"), (1, 80, 1, 22));
     assert_eq!(rect(&solved, "editor"), (1, 80, 24, 24));
 }
 
@@ -1121,6 +1122,134 @@ proptest! {
             }
         }
     }
+}
+
+/// Whether `divider` lies on the outer edge of a screen of `width` by `height`: a rule of
+/// rows on the first or the last row, or a rule of columns on the first or the last column.
+fn on_the_edge(divider: Area, width: u16, height: u16) -> bool {
+    let rows = divider.y == 0 || divider.y + divider.height >= height;
+    let columns = divider.x == 0 || divider.x + divider.width >= width;
+    if divider.height == 1 && divider.width == 1 {
+        rows && columns
+    } else if divider.height == 1 {
+        rows
+    } else {
+        columns
+    }
+}
+
+proptest! {
+    #[test]
+    fn no_rule_on_the_outer_edge_of_any_layout(
+        moves in prop::collection::vec(a_move(), 0..24),
+        width in 0_u16..=300,
+        height in 0_u16..=100,
+        rows in 0_u16..=u16::MAX,
+    ) {
+        let layout = grown(&moves);
+        let solved = solve(&layout, Area::new(width, height), &|_, _| rows);
+        for divider in &solved.dividers {
+            prop_assert!(
+                !on_the_edge(*divider, width, height),
+                "{:?} at {}x{}: {:?}", divider, width, height, layout.lines()
+            );
+        }
+    }
+
+    #[test]
+    fn no_rule_cell_in_a_pane(
+        moves in prop::collection::vec(a_move(), 0..24),
+        width in 0_u16..=300,
+        height in 0_u16..=100,
+    ) {
+        let layout = grown(&moves);
+        let solved = solve(&layout, Area::new(width, height), &|_, _| 1);
+        for divider in &solved.dividers {
+            for row in divider.y..divider.y + divider.height {
+                for column in divider.x..divider.x + divider.width {
+                    prop_assert!(
+                        solved.pane_at(column, row).is_none(),
+                        "{},{} of {:?}: {:?}", column, row, divider, layout.lines()
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The rows of the default layout at 80 columns that hold a rule of rows.
+fn rule_rows_of_default(height: u16) -> Vec<u16> {
+    let lines = BUILT_IN[0].lines;
+    solved(lines, 80, height)
+        .dividers
+        .iter()
+        .filter(|divider| divider.height == 1 && divider.width > 1)
+        .map(|divider| divider.y)
+        .collect()
+}
+
+/// The rows of the default layout at 80 columns that no pane and no divider covers.
+fn empty_rows_of_default(height: u16) -> Vec<u16> {
+    let solved = solved(BUILT_IN[0].lines, 80, height);
+    let areas: Vec<_> = solved
+        .panes
+        .iter()
+        .map(|pane| pane.area)
+        .chain(solved.dividers.iter().copied())
+        .collect();
+    (0..height)
+        .filter(|y| {
+            !areas
+                .iter()
+                .any(|area| area.y <= *y && *y < area.y + area.height)
+        })
+        .collect()
+}
+
+#[test]
+fn no_empty_row_in_a_short_terminal() {
+    for height in 1..=30 {
+        assert_eq!(
+            empty_rows_of_default(height),
+            [] as [u16; 0],
+            "height {height}"
+        );
+    }
+}
+
+#[test]
+fn the_editor_keeps_its_row_at_a_height_of_2() {
+    let solved = solved(BUILT_IN[0].lines, 80, 2);
+    let editor = solved
+        .pane_of(&BlockId::new("editor").unwrap())
+        .expect("a pane of the editor")
+        .area;
+    assert_eq!((editor.y, editor.height), (1, 1));
+}
+
+#[test]
+fn no_rule_on_the_last_row_at_a_height_of_2() {
+    assert!(
+        !rule_rows_of_default(2).contains(&1),
+        "{:?}",
+        rule_rows_of_default(2)
+    );
+}
+
+#[test]
+fn no_rule_on_the_last_row_at_a_height_of_5() {
+    assert!(
+        !rule_rows_of_default(5).contains(&4),
+        "{:?}",
+        rule_rows_of_default(5)
+    );
+}
+
+#[test]
+fn the_rules_of_the_default_layout() {
+    // Row 1 is the tabs, row 2 a rule, rows 3 to 20 main, row 21 a rule, row 22 the editor,
+    // row 23 a rule and row 24 the statusline.
+    assert_eq!(rule_rows_of_default(24), [1, 20, 22]);
 }
 
 #[test]

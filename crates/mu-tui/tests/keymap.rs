@@ -170,6 +170,8 @@ fn shift_and_a_letter_match_the_key() {
 #[test]
 fn an_unbound_shift_letter_types_it() {
     let mut model = Model::new(["alpha/aria".to_owned()]);
+    // The first read of the clock starts the tick of the statusline.
+    update(&mut model, Msg::Clock(0));
     for modifiers in [Modifiers::SHIFT, Modifiers::NONE] {
         let key = KeyEvent::new(KeyCode::Char('Z'), modifiers);
         assert_eq!(update(&mut model, Msg::Terminal(TermEvent::Key(key))), []);

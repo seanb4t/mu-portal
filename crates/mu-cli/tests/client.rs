@@ -10,7 +10,7 @@ use support::process::{
     Answers, BOUND, PtyClient, PtyOn, Reaper, Relay, SERVING, ServerBuilder, ServerProcess,
     Session, TWO_WORLDS, greeting, mu_on_pty, private_tempdir, server_url,
 };
-use support::{ConfigDir, layout_file, mode, mu_async, place_of, rule, stderr};
+use support::{BARE, ConfigDir, layout_file, mode, mu_async, place_of, rule, stderr};
 
 mod support;
 
@@ -99,6 +99,19 @@ async fn no_server_answers_in_time() {
     }
 }
 
+/// In the layout `default`, the rule above the statusline and the statusline take the two
+/// bottom rows, and the editor ends on the row above them.
+const BELOW_THE_EDITOR: usize = 2;
+
+/// The last `count` rows of the editor of the layout `default`, with no trailing spaces.
+fn editor_rows(rows: &[String], count: usize) -> Vec<&str> {
+    let end = rows.len() - BELOW_THE_EDITOR;
+    rows[end - count..end]
+        .iter()
+        .map(|row| row.trim_end())
+        .collect()
+}
+
 /// A server with two worlds, and a client on it that shows the greeting of `alpha/aria`.
 async fn attached() -> (Session, PtyClient) {
     let session = Session::with_worlds(TWO_WORLDS).await;
@@ -121,9 +134,7 @@ async fn typed_line_reaches_the_server() {
         ("alpha/aria", "hi")
     );
     client
-        .wait_rows("an empty input line", |rows| {
-            rows.last().is_some_and(|row| row.trim().is_empty())
-        })
+        .wait_rows("an empty input line", |rows| editor_rows(rows, 1) == [""])
         .await;
 }
 
@@ -321,7 +332,7 @@ async fn late_answer() {
     client.send(b"z");
     client
         .wait_rows("only z on the input line", |rows| {
-            rows.last().is_some_and(|row| row.trim() == "z")
+            editor_rows(rows, 1) == ["z"]
         })
         .await;
 }
@@ -515,14 +526,6 @@ async fn failed_start_leaves_the_terminal_as_it_was() {
 
 // The pose editor.
 
-/// The last `count` rows of `rows`, with no trailing spaces.
-fn last_rows(rows: &[String], count: usize) -> Vec<&str> {
-    rows[rows.len() - count..]
-        .iter()
-        .map(|row| row.trim_end())
-        .collect()
-}
-
 #[tokio::test]
 async fn a_pose_of_two_lines() {
     let (_session, mut client) = attached().await;
@@ -531,7 +534,7 @@ async fn a_pose_of_two_lines() {
     client
         .wait_rows("the joined pose, and an empty editor of one row", |rows| {
             rows.iter().any(|row| row.contains("You say, \"one%rtwo\""))
-                && last_rows(rows, 1) == [""]
+                && editor_rows(rows, 1) == [""]
                 && !rows.iter().any(|row| row.trim_end() == "one")
         })
         .await;
@@ -546,7 +549,7 @@ async fn alt_enter_sends_each_line() {
         .wait_rows("an answer to each line, in order", |rows| {
             let at = |text: &str| rows.iter().position(|row| row.contains(text));
             match (at("You say, \"one\""), at("You say, \"two\"")) {
-                (Some(one), Some(two)) => one < two && last_rows(rows, 1) == [""],
+                (Some(one), Some(two)) => one < two && editor_rows(rows, 1) == [""],
                 _ => false,
             }
         })
@@ -575,7 +578,7 @@ async fn a_line_break_that_the_world_refuses() {
         .wait_rows("the refusal, and the two lines in the editor", |rows| {
             rows.iter()
                 .any(|row| row.starts_with("-- ") && row.contains("line break"))
-                && last_rows(rows, 2) == ["one", "two"]
+                && editor_rows(rows, 2) == ["one", "two"]
         })
         .await;
 }
@@ -602,7 +605,7 @@ async fn paste_writes_no_escape() {
     client.send(b"\x1b[200~a\x1b[31mb\x07\tc\xc2\x9bd\x1b[201~");
     client
         .wait_rows("the pasted text with no control character", |rows| {
-            last_rows(rows, 1) == ["a[31mb  cd"]
+            editor_rows(rows, 1) == ["a[31mb  cd"]
         })
         .await;
     let output = client.output().split_off(started);
@@ -623,7 +626,7 @@ async fn cursor_at(client: &PtyClient, row: u16, col: u16) {
 async fn cursor_after_typing() {
     let (_session, mut client) = attached().await;
     client.send(b"hello");
-    cursor_at(&client, 23, 5).await;
+    cursor_at(&client, 21, 5).await;
 }
 
 /// A server with two worlds, and a client in a terminal of 20 columns that shows the greeting.
@@ -643,17 +646,17 @@ async fn attached_narrow() -> (Session, PtyClient) {
 async fn cursor_on_a_wrapped_row_after_a_wide_grapheme() {
     let (_session, mut client) = attached_narrow().await;
     client.send(format!("{}漢字", "x".repeat(18)).as_bytes());
-    cursor_at(&client, 23, 2).await;
+    cursor_at(&client, 21, 2).await;
 }
 
 #[tokio::test]
 async fn cursor_at_a_full_row() {
     let (_session, mut client) = attached_narrow().await;
     client.send("x".repeat(20).as_bytes());
-    cursor_at(&client, 23, 19).await;
+    cursor_at(&client, 21, 19).await;
     client
         .wait_rows("an editor of one row", |rows| {
-            rows[22].trim_end() != "x".repeat(20)
+            rows[20].trim_end() != "x".repeat(20)
         })
         .await;
 }
@@ -669,7 +672,7 @@ async fn editor_cursor_with_probed_widths() {
     client.wait_greeting().await;
     client.send(format!("{FAMILY}x").as_bytes());
     // The emoji takes 8 cells and `x` one, so the cursor is at column 10, counted from 1.
-    cursor_at(&client, 23, 9).await;
+    cursor_at(&client, 21, 9).await;
 }
 
 // The kitty keyboard protocol.
@@ -717,7 +720,7 @@ async fn shift_enter_with_kitty_keyboard() {
     client.send(b"a\x1b[13;2ub");
     client
         .wait_rows("a and b on two rows of the editor", |rows| {
-            last_rows(rows, 2) == ["a", "b"]
+            editor_rows(rows, 2) == ["a", "b"]
         })
         .await;
 }
@@ -733,7 +736,7 @@ async fn late_kitty_keyboard_answer() {
     client.wait_greeting().await;
     client.send(b"z");
     client
-        .wait_rows("only z in the editor", |rows| last_rows(rows, 1) == ["z"])
+        .wait_rows("only z in the editor", |rows| editor_rows(rows, 1) == ["z"])
         .await;
     client.send(b"\x03");
     assert!(client.exit_within(BOUND).await.is_some());
@@ -925,7 +928,7 @@ async fn another_command_cancels_the_quit() {
 async fn a_game_text_cancels_the_quit() {
     quit_cancelled_by(
         b"hello\r",
-        |rows| rows.last().is_some_and(|row| row.trim().is_empty()),
+        |rows| editor_rows(rows, 1) == [""],
         "2 lines not sent yet",
     )
     .await;
@@ -1312,9 +1315,7 @@ async fn a_binding_replaces_a_default() {
 /// Waits until the editor row, the last row of the screen, is `text`.
 async fn editor_holds(client: &PtyClient, text: &str) {
     client
-        .wait_rows("the editor", |rows| {
-            rows.last().is_some_and(|row| row.trim_end() == text)
-        })
+        .wait_rows("the editor", |rows| editor_rows(rows, 1) == [text])
         .await;
 }
 
@@ -1621,13 +1622,13 @@ async fn the_output_above_the_tabs() {
         &["output", "tabs below main", "editor below tabs"],
     )
     .await;
-    wait_row(&client, 23, "the tabs", |row| {
+    wait_row(&client, 22, "the tabs", |row| {
         row.starts_with("[alpha/aria]")
     })
     .await;
     let rows = client.rows();
     assert!(
-        rows[..22]
+        rows[..20]
             .iter()
             .any(|row| row.trim() == greeting("alpha/aria")),
         "{}",
@@ -1747,8 +1748,9 @@ async fn a_count_of_cells() {
         ],
     )
     .await;
-    // The pane of the notices takes the 5 rows above the editor, and its first row is its title.
-    wait_row(&client, 19, "the title of the notices", |row| {
+    // The pane of the notices takes the 5 rows above the rule over the editor, and its first
+    // row is its title.
+    wait_row(&client, 18, "the title of the notices", |row| {
         row.trim() == "[notices]"
     })
     .await;
@@ -1791,15 +1793,17 @@ async fn the_sidebar_layout() {
         "{}",
         client.contents()
     );
-    assert_eq!(column_of(&client, 2, "│"), Some(56));
+    assert_eq!(column_of(&client, 3, "│"), Some(56));
 }
 
 #[tokio::test]
 async fn a_reload_changes_the_layout() {
     let (session, mut client, config) = with_layer(&["alpha/aria"], "").await;
     client.send(b"draft");
-    wait_row(&client, 24, "the typed text", |row| row.trim() == "draft").await;
-    let config = config.file("clients/global.toml", "layout = \"status\"\n");
+    wait_row(&client, 22, "the typed text", |row| row.trim() == "draft").await;
+    let config = config
+        .file("clients/layouts/bare.toml", &layout_file(BARE))
+        .file("clients/global.toml", "layout = \"bare\"\n");
     let output = mu_async(
         &[
             "config",
@@ -1811,12 +1815,86 @@ async fn a_reload_changes_the_layout() {
     )
     .await;
     assert!(output.status.success(), "{}", stderr(&output));
+    wait_row(&client, 24, "the editor", |row| row.trim() == "draft").await;
+    drop(config);
+}
+
+/// A rule of rows across a terminal of 80 columns.
+fn is_rule(row: &str) -> bool {
+    row.trim_end() == "─".repeat(80)
+}
+
+/// The character in `column`, from 1, of `row`.
+fn char_at(row: &str, column: usize) -> Option<char> {
+    row.chars().nth(column - 1)
+}
+
+#[tokio::test]
+async fn the_default_screen() {
+    let (_session, client) =
+        attached_with(&["alpha/aria"], &ConfigDir::empty(), Answers::Default).await;
     wait_row(&client, 24, "the statusline", |row| {
         row.starts_with("alpha/aria | ")
     })
     .await;
-    assert_eq!(client.rows()[22].trim(), "draft");
-    drop(config);
+    let rows = client.rows();
+    assert!(rows[0].starts_with("[alpha/aria]"), "{}", client.contents());
+    assert_eq!(
+        (is_rule(&rows[1]), is_rule(&rows[20]), is_rule(&rows[22])),
+        (true, true, true),
+        "{}",
+        client.contents()
+    );
+    // The editor is empty, and no other row is a rule.
+    assert_eq!(rows[21].trim(), "", "{}", client.contents());
+    let rules: Vec<usize> = (0..24).filter(|index| is_rule(&rows[*index])).collect();
+    assert_eq!(rules, [1, 20, 22], "{}", client.contents());
+}
+
+#[tokio::test]
+async fn the_joins_of_a_rule() {
+    let (_session, client, _config) = with_layout(&["alpha/aria"], SIDEBAR).await;
+    wait_row(&client, 24, "the statusline", |row| {
+        row.starts_with("alpha/aria | ")
+    })
+    .await;
+    let rows = client.rows();
+    let row_2: Vec<char> = rows[1].chars().collect();
+    assert!(
+        row_2.len() == 80
+            && row_2
+                .iter()
+                .enumerate()
+                .all(|(index, mark)| *mark == if index == 55 { '┬' } else { '─' }),
+        "{}",
+        client.contents()
+    );
+    assert_eq!(char_at(&rows[20], 56), Some('┴'), "{}", client.contents());
+    assert!(
+        rows[2..20].iter().all(|row| char_at(row, 56) == Some('│')),
+        "{}",
+        client.contents()
+    );
+}
+
+#[tokio::test]
+async fn no_rule_on_the_outer_edge() {
+    let (_session, client) =
+        attached_with(&["alpha/aria"], &ConfigDir::empty(), Answers::Default).await;
+    wait_row(&client, 24, "the statusline", |row| {
+        row.starts_with("alpha/aria | ")
+    })
+    .await;
+    let rows = client.rows();
+    let edges = rows
+        .iter()
+        .any(|row| char_at(row, 1) == Some('│') || char_at(row, 80) == Some('│'));
+    assert_eq!(
+        (edges, rows[0].contains('─'), rows[23].contains('─')),
+        (false, false, false),
+        "{}",
+        client.contents()
+    );
 }
 
 #[tokio::test]
@@ -1866,7 +1944,7 @@ fn is_a_young_time(text: &str) -> bool {
 
 #[tokio::test]
 async fn the_default_segments() {
-    let (_session, client, _config) = with_layer(&["alpha/aria"], "layout = \"status\"\n").await;
+    let (_session, client, _config) = with_layer(&["alpha/aria"], "").await;
     wait_row(&client, 24, "the statusline", |row| {
         row.starts_with("alpha/aria | connected")
     })
@@ -1875,8 +1953,7 @@ async fn the_default_segments() {
 
 #[tokio::test]
 async fn the_state_after_a_disconnect() {
-    let (_session, mut client, _config) =
-        with_layer(&["alpha/aria"], "layout = \"status\"\n").await;
+    let (_session, mut client, _config) = with_layer(&["alpha/aria"], "").await;
     wait_row(&client, 24, "the connected state", |row| {
         row.starts_with("alpha/aria | connected")
     })
@@ -1892,7 +1969,7 @@ async fn the_state_after_a_disconnect() {
 async fn the_idle_time_after_a_send() {
     let (_session, mut client, _config) = with_layer(
         &["alpha/aria"],
-        "layout = \"status\"\n[statusline]\nleft = []\nright = [\"idle\"]\n",
+        "[statusline]\nleft = []\nright = [\"idle\"]\n",
     )
     .await;
     client.send(b"hi\r");
@@ -1906,7 +1983,7 @@ async fn the_idle_time_after_a_send() {
 async fn the_connected_time() {
     let (_session, client, _config) = with_layer(
         &["alpha/aria"],
-        "layout = \"status\"\n[statusline]\nleft = [\"connected\"]\nright = []\n",
+        "[statusline]\nleft = [\"connected\"]\nright = []\n",
     )
     .await;
     wait_row(&client, 24, "the connected time", |row| {
@@ -1918,19 +1995,25 @@ async fn the_connected_time() {
 // The layout of the world in focus.
 
 /// A server with the two worlds and `[world-layouts]` with `entries`, and a client on it.
+/// The layout file `bare` is in the directory too.
 async fn with_world_layouts(entries: &str) -> (Session, PtyClient, ConfigDir) {
-    with_layer(TWO_WORLDS, &format!("[world-layouts]\n{entries}")).await
+    let config = ConfigDir::empty()
+        .file("clients/layouts/bare.toml", &layout_file(BARE))
+        .file(
+            "clients/global.toml",
+            &format!("[world-layouts]\n{entries}"),
+        );
+    let (session, client) = attached_with(TWO_WORLDS, &config, Answers::Default).await;
+    (session, client, config)
 }
 
 #[tokio::test]
 async fn a_world_with_its_own_layout() {
-    let (_session, client, _config) = with_world_layouts("\"alpha/aria\" = \"status\"\n").await;
-    wait_row(&client, 24, "the statusline", |row| {
-        row.starts_with("alpha/aria | ")
-    })
-    .await;
+    let (_session, mut client, _config) = with_world_layouts("\"alpha/aria\" = \"bare\"\n").await;
+    client.send(b"x");
+    wait_row(&client, 24, "the editor", |row| row.trim() == "x").await;
     assert!(
-        client.rows()[0].starts_with("[alpha/aria]"),
+        !client.rows()[0].starts_with("[alpha/aria]"),
         "{}",
         client.contents()
     );
@@ -1938,25 +2021,20 @@ async fn a_world_with_its_own_layout() {
 
 #[tokio::test]
 async fn the_focus_moves_to_a_world_with_no_entry() {
-    let (_session, mut client, _config) = with_world_layouts("\"alpha/aria\" = \"status\"\n").await;
-    wait_row(&client, 24, "the statusline", |row| {
-        row.starts_with("alpha/aria | ")
-    })
-    .await;
+    let (_session, mut client, _config) = with_world_layouts("\"alpha/aria\" = \"bare\"\n").await;
     client.send(b"\x0e");
     client
         .wait_top("the focus on beta/bryn", |top| top.contains("[beta/bryn]"))
         .await;
-    client.send(b"x");
-    wait_row(&client, 24, "the editor on the bottom row", |row| {
-        row.trim() == "x"
+    wait_row(&client, 24, "the statusline", |row| {
+        row.starts_with("beta/bryn | ")
     })
     .await;
 }
 
 #[tokio::test]
 async fn a_layout_for_a_game() {
-    let (_session, client, _config) = with_world_layouts("alpha = \"focus\"\n").await;
+    let (_session, client, _config) = with_world_layouts("alpha = \"bare\"\n").await;
     assert!(
         client
             .rows()
@@ -1970,7 +2048,7 @@ async fn a_layout_for_a_game() {
 #[tokio::test]
 async fn the_world_entry_comes_before_the_game_entry() {
     let (_session, client, _config) =
-        with_world_layouts("alpha = \"focus\"\n\"alpha/aria\" = \"classic\"\n").await;
+        with_world_layouts("alpha = \"bare\"\n\"alpha/aria\" = \"default\"\n").await;
     client
         .wait_top("the tabs", |top| top.starts_with("[alpha/aria]"))
         .await;
@@ -1978,11 +2056,13 @@ async fn the_world_entry_comes_before_the_game_entry() {
 
 #[tokio::test]
 async fn no_world_in_focus_takes_the_default_layout() {
-    let (_session, client, _config) = with_layer(
-        &[],
-        "layout = \"status\"\n[world-layouts]\nalpha = \"focus\"\n",
-    )
-    .await;
+    let config = ConfigDir::empty()
+        .file("clients/layouts/bare.toml", &layout_file(BARE))
+        .file(
+            "clients/global.toml",
+            "layout = \"default\"\n[world-layouts]\nalpha = \"bare\"\n",
+        );
+    let (_session, client) = attached_with(&[], &config, Answers::Default).await;
     wait_row(&client, 24, "the statusline", |row| {
         row.trim() == "no world"
     })
@@ -1991,20 +2071,16 @@ async fn no_world_in_focus_takes_the_default_layout() {
 
 #[tokio::test]
 async fn a_world_keeps_its_text_across_a_change_of_layout() {
-    let (_session, mut client, _config) = with_world_layouts("\"alpha/aria\" = \"status\"\n").await;
+    let (_session, mut client, _config) = with_world_layouts("\"alpha/aria\" = \"bare\"\n").await;
     client.send(b"draft");
-    wait_row(&client, 23, "the typed text", |row| row.trim() == "draft").await;
+    wait_row(&client, 24, "the typed text", |row| row.trim() == "draft").await;
     client.send(b"\x0e");
     client
         .wait_top("the focus on beta/bryn", |top| top.contains("[beta/bryn]"))
         .await;
     client.send(b"\x10");
-    wait_row(&client, 23, "the text of alpha/aria", |row| {
+    wait_row(&client, 24, "the text of alpha/aria", |row| {
         row.trim() == "draft"
-    })
-    .await;
-    wait_row(&client, 24, "the statusline", |row| {
-        row.starts_with("alpha/aria | ")
     })
     .await;
 }
@@ -2032,7 +2108,7 @@ async fn the_input_focus_after_a_change_of_the_world() {
         .wait_top("the focus on beta/bryn", |top| top.contains("[beta/bryn]"))
         .await;
     client.send(b"x");
-    wait_row(&client, 24, "the editor of beta/bryn", |row| {
+    wait_row(&client, 22, "the editor of beta/bryn", |row| {
         row.trim() == "x"
     })
     .await;
@@ -2107,7 +2183,7 @@ async fn a_save_from_a_built_in_layout() {
     assert!(shown.contains("#   1. output"), "{shown}");
     assert_eq!(
         place_of(config.path(), "laptop"),
-        ["output", "editor below main"]
+        ["output", "editor below main", "statusline below editor"]
     );
 }
 
@@ -2179,7 +2255,7 @@ async fn the_server_refuses() {
 
 #[tokio::test]
 async fn a_save_from_the_built_in_layout_of_one_world() {
-    let (session, mut client, config) = with_world_layouts("\"alpha/aria\" = \"classic\"\n").await;
+    let (session, mut client, config) = with_world_layouts("\"alpha/aria\" = \"default\"\n").await;
     let shown = after_save(
         &session,
         &mut client,
@@ -2194,18 +2270,18 @@ async fn a_save_from_the_built_in_layout_of_one_world() {
     )
     .await;
     assert!(
-        has_config_line(&shown, "layout = \"classic\" # default"),
+        has_config_line(&shown, "layout = \"default\" # default"),
         "{shown}"
     );
     assert_eq!(
         place_of(config.path(), "laptop.alpha.aria"),
-        ["output", "editor below main"]
+        ["output", "editor below main", "statusline below editor"]
     );
 }
 
 #[tokio::test]
 async fn the_other_world_keeps_its_layout() {
-    let (session, mut client, _config) = with_world_layouts("\"alpha/aria\" = \"classic\"\n").await;
+    let (session, mut client, _config) = with_world_layouts("\"alpha/aria\" = \"default\"\n").await;
     after_save(
         &session,
         &mut client,
@@ -2271,29 +2347,32 @@ async fn not_saved(config: &ConfigDir, device: &str) {
 async fn a_name_that_is_too_long() {
     let config = ConfigDir::empty().file(
         "clients/global.toml",
-        "[world-layouts]\n\"alpha/aria\" = \"classic\"\n",
+        "[world-layouts]\n\"alpha/aria\" = \"default\"\n",
     );
     not_saved(&config, &"a".repeat(60)).await;
 }
 
 #[tokio::test]
 async fn a_device_with_a_built_in_name() {
-    not_saved(&ConfigDir::empty(), "focus").await;
+    not_saved(&ConfigDir::empty(), "default").await;
 }
 
 #[tokio::test]
 async fn use_a_built_in_layout() {
-    let (session, mut client, _config) = with_layer(&["alpha/aria"], "").await;
+    let config = ConfigDir::empty()
+        .file("clients/layouts/bare.toml", &layout_file(BARE))
+        .file("clients/global.toml", "layout = \"bare\"\n");
+    let (session, mut client) = attached_with(&["alpha/aria"], &config, Answers::Default).await;
     let shown = after_save(
         &session,
         &mut client,
-        b"/layout use status\r",
+        b"/layout use default\r",
         "the layout of the device",
-        |shown| shown.contains("layout = \"status\""),
+        |shown| shown.contains("layout = \"default\" # clients/devices"),
     )
     .await;
     assert!(
-        has_config_line(&shown, "layout = \"status\" # clients/devices/laptop.toml"),
+        has_config_line(&shown, "layout = \"default\" # clients/devices/laptop.toml"),
         "{shown}"
     );
     wait_row(&client, 24, "the statusline", |row| {
@@ -2315,30 +2394,35 @@ async fn save_under_a_name() {
     .await;
     assert_eq!(
         place_of(config.path(), "evening"),
-        ["output", "tabs above main", "editor below main"]
+        [
+            "output",
+            "tabs above main",
+            "editor below main",
+            "statusline below editor"
+        ]
     );
 }
 
 #[tokio::test]
 async fn a_save_over_a_built_in_name() {
     let (_session, mut client, config) = with_layer(&["alpha/aria"], "").await;
-    client.send(b"/layout save focus\r");
+    client.send(b"/layout save default\r");
     client
         .wait_rows("the notice of the refused name", |rows| {
             rows.iter()
-                .any(|row| row.starts_with("-- ") && row.contains("focus"))
+                .any(|row| row.starts_with("-- ") && row.contains("default"))
         })
         .await;
-    assert!(!config.path().join("clients/layouts/focus.toml").exists());
+    assert!(!config.path().join("clients/layouts/default.toml").exists());
 }
 
 #[tokio::test]
 async fn a_layout_for_this_world() {
-    let (session, mut client, _config) = with_layer(TWO_WORLDS, "").await;
+    let (session, mut client, _config) = with_world_layouts("").await;
     let shown = after_save(
         &session,
         &mut client,
-        b"/layout here focus\r",
+        b"/layout here bare\r",
         "the entry of the world",
         |shown| shown.contains("world-layouts"),
     )
@@ -2346,7 +2430,7 @@ async fn a_layout_for_this_world() {
     assert!(
         has_config_line(
             &shown,
-            "world-layouts.\"alpha/aria\" = \"focus\" # clients/devices/laptop.toml"
+            "world-layouts.\"alpha/aria\" = \"bare\" # clients/devices/laptop.toml"
         ),
         "{shown}"
     );
@@ -2357,11 +2441,11 @@ async fn a_layout_for_this_world() {
 
 #[tokio::test]
 async fn remove_the_layout_of_this_world() {
-    let (session, mut client, _config) = with_layer(TWO_WORLDS, "").await;
+    let (session, mut client, _config) = with_world_layouts("").await;
     after_save(
         &session,
         &mut client,
-        b"/layout here focus\r",
+        b"/layout here bare\r",
         "the entry of the world",
         |shown| shown.contains("world-layouts"),
     )
@@ -2411,16 +2495,19 @@ async fn an_unknown_layout_for_this_world() {
 
 #[tokio::test]
 async fn a_use_behind_an_entry() {
-    let (session, mut client, _config) = with_world_layouts("\"alpha/aria\" = \"focus\"\n").await;
+    let (session, mut client, _config) = with_world_layouts("\"alpha/aria\" = \"bare\"\n").await;
     let shown = after_save(
         &session,
         &mut client,
-        b"/layout use status\r",
+        b"/layout use default\r",
         "the layout of the device",
-        |shown| shown.contains("layout = \"status\""),
+        |shown| shown.contains("layout = \"default\" # clients/devices"),
     )
     .await;
-    assert!(shown.contains("layout = \"status\""), "{shown}");
+    assert!(
+        has_config_line(&shown, "layout = \"default\" # clients/devices/laptop.toml"),
+        "{shown}"
+    );
     client
         .wait_rows("the notice that names /layout here", |rows| {
             rows.iter().any(|row| row.contains("/layout here"))
@@ -2431,21 +2518,23 @@ async fn a_use_behind_an_entry() {
 
 #[tokio::test]
 async fn the_next_layout_of_a_world_entry() {
-    let (session, mut client, _config) = with_layer(
-        &["alpha/aria"],
-        "[keys]\n\"alt+l\" = \"layout-next\"\n[world-layouts]\n\"alpha/aria\" = \"classic\"\n",
-    )
-    .await;
+    let config = ConfigDir::empty()
+        .file("clients/layouts/bare.toml", &layout_file(BARE))
+        .file(
+            "clients/global.toml",
+            "[keys]\n\"alt+l\" = \"layout-next\"\n[world-layouts]\n\"alpha/aria\" = \"default\"\n",
+        );
+    let (session, mut client) = attached_with(&["alpha/aria"], &config, Answers::Default).await;
     let shown = after_save(
         &session,
         &mut client,
         b"\x1bl",
         "the next layout of the entry",
-        |shown| shown.contains("world-layouts.\"alpha/aria\" = \"focus\""),
+        |shown| shown.contains("world-layouts.\"alpha/aria\" = \"bare\""),
     )
     .await;
     assert!(
-        has_config_line(&shown, "layout = \"classic\" # default"),
+        has_config_line(&shown, "layout = \"default\" # default"),
         "{shown}"
     );
 }
@@ -2461,7 +2550,7 @@ async fn arrange_mode_saves_through_the_server() {
     .await;
     // The tabs are block A, and the output is block B: A, B and Down put the tabs below it.
     client.send(b"ab\x1b[B");
-    wait_row(&client, 22, "the tabs above the editor", |row| {
+    wait_row(&client, 19, "the tabs above the editor", |row| {
         row.contains("alpha/aria]")
     })
     .await;
@@ -2475,7 +2564,12 @@ async fn arrange_mode_saves_through_the_server() {
     .await;
     assert_eq!(
         place_of(config.path(), "laptop"),
-        ["output", "editor below main", "tabs below main"]
+        [
+            "output",
+            "editor below main",
+            "statusline below editor",
+            "tabs below main"
+        ]
     );
 }
 
@@ -2494,11 +2588,9 @@ fn chat_rule() -> String {
     rule("chan", "pattern = '^You say, \"\\['\nstream = \"chat\"")
 }
 
-/// The lines of the built-in layout `sidebar`.
+/// The lines of the layout file `sidebar` of the scenarios.
 fn sidebar_lines() -> &'static [&'static str] {
-    mu_config::layout::BuiltIn::named("sidebar")
-        .expect("mu ships the layout sidebar")
-        .lines
+    SIDEBAR
 }
 
 const CHAT_OF_ALL: &[&str] = &[
@@ -2580,12 +2672,23 @@ async fn unknown_focus(client: &mut PtyClient) {
         .await;
 }
 
+/// The lines of the layout file `sidebar` of the scenarios.
+const SIDEBAR: &[&str] = &[
+    "output as main showing main",
+    "tabs above main",
+    "editor below main",
+    "statusline below editor",
+    "output as notices right of main, 30%",
+];
+
 /// A server with the fake world `alpha/aria` and the layout `sidebar` from
 /// `clients/global.toml`, and a client on it.
 async fn sidebar() -> (Session, PtyClient, ConfigDir) {
     with_config(
         &["alpha/aria"],
-        ConfigDir::empty().file("clients/global.toml", "layout = \"sidebar\"\n"),
+        ConfigDir::empty()
+            .file("clients/layouts/sidebar.toml", &layout_file(SIDEBAR))
+            .file("clients/global.toml", "layout = \"sidebar\"\n"),
     )
     .await
 }

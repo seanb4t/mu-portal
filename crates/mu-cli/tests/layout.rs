@@ -50,6 +50,23 @@ async fn bad_layout<S: AsRef<str>>(lines: &[S], texts: &[&str]) {
 const FILE: &str = "clients/layouts/mine.toml";
 
 #[tokio::test]
+async fn one_built_in_layout() {
+    let dir = ConfigDir::empty();
+    let server = start(dir.path()).await;
+    let output = layout(&server, &["list"]).await;
+    let text = stdout(&output);
+    let names: Vec<&str> = text
+        .lines()
+        .filter(|line| {
+            line.chars()
+                .next()
+                .is_some_and(|first| first.is_ascii_lowercase())
+        })
+        .collect();
+    assert_eq!(names, ["default (built-in)"], "{text}");
+}
+
+#[tokio::test]
 async fn the_list_with_one_player_layout() {
     let dir = mine(&["output", "editor below main"]);
     let server = start(dir.path()).await;

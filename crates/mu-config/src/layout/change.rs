@@ -95,9 +95,11 @@ pub struct Changed {
 /// of a pane, in a split of `total` cells. `None` if no percent does.
 fn percent_range(total: u16, dir: Dir) -> Option<(u32, u32)> {
     let total = u32::from(total);
-    let (least, divider) = match dir {
-        Dir::Columns => (u32::from(PANE_COLUMNS_MIN), 1),
-        Dir::Rows => (u32::from(PANE_ROWS_MIN), 0),
+    // A rule of one cell lies between the two parts in each direction.
+    let divider = 1;
+    let least = match dir {
+        Dir::Columns => u32::from(PANE_COLUMNS_MIN),
+        Dir::Rows => u32::from(PANE_ROWS_MIN),
     };
     if total == 0 {
         return None;

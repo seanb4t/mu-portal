@@ -22,12 +22,12 @@ use support::{
 mod support;
 
 fn app(worlds: &[&str]) -> Model {
-    Model::new(worlds.iter().map(|world| (*world).to_owned()))
+    support::clocked(Model::new(worlds.iter().map(|world| (*world).to_owned())))
 }
 
 /// A model of `run`, before its first list of the worlds ends.
 fn starting() -> Model {
-    Model::starting()
+    support::clocked(Model::starting())
 }
 
 /// A model of `run` after its first list of the worlds ends with `listed`.
@@ -36,6 +36,10 @@ fn after_list(listed: Result<Vec<World>, String>) -> Model {
     assert_eq!(update(&mut app, Msg::Listed(listed)), []);
     app
 }
+
+/// A rule of rows across a screen of 80 columns.
+const RULE: &str =
+    "────────────────────────────────────────────────────────────────────────────────";
 
 /// An 80 by 24 screen.
 fn draw(app: &mut Model) -> Buffer {
@@ -93,14 +97,9 @@ fn top(app: &mut Model) -> String {
     screen(app).remove(0)
 }
 
-/// The rows between the top row and the input line, with no empty row.
+/// The rows of the pane of `main`, with no empty row.
 fn rows(app: &mut Model) -> Vec<String> {
-    let screen = screen(app);
-    screen[1..screen.len() - 1]
-        .iter()
-        .filter(|row| !row.is_empty())
-        .cloned()
-        .collect()
+    support::block_rows(app, "main")
 }
 
 fn event(world: &str, source: Source, text: &str) -> ClientEvent {
@@ -167,7 +166,7 @@ fn two_worlds() -> Model {
 }
 
 #[test]
-fn first_view() {
+fn the_first_view() {
     let mut app = two_worlds();
     assert!(
         top(&mut app).starts_with("[alpha/aria] beta/bryn"),
@@ -175,20 +174,23 @@ fn first_view() {
         top(&mut app)
     );
     assert_eq!(rows(&mut app), ["Welcome, aria."]);
-    // The editor takes only the bottom row.
+    // The editor takes only the row above the rule over the statusline.
     type_text(&mut app, "look");
-    assert_eq!(screen(&mut app)[22..], ["", "look"]);
+    let screen = screen(&mut app);
+    assert_eq!(screen[19..22], ["", RULE, "look"]);
+    assert!(screen[23].starts_with("alpha/aria"), "{screen:?}");
 }
 
 #[test]
 fn first_view_snapshot() {
     let mut app = two_worlds();
     type_text(&mut app, "look");
-    let mut terminal = Terminal::new(TestBackend::new(40, 6)).unwrap();
+    // 7 rows hold each block of `default` and the three rules between them.
+    let mut terminal = Terminal::new(TestBackend::new(40, 7)).unwrap();
     terminal.draw(|frame| view(&mut app, frame)).unwrap();
     let rows = text_rows(terminal.backend().buffer());
     assert!(rows[0].starts_with("[alpha/aria] beta/bryn"), "{}", rows[0]);
-    assert!(rows[1..5].iter().any(|row| row == "Welcome, aria."));
+    assert_eq!(rows[2], "Welcome, aria.");
     assert!(rows.iter().all(|row| row != "Welcome, bryn."));
     insta::assert_snapshot!(terminal.backend());
 }
@@ -353,7 +355,7 @@ fn a_refused_line() {
         "-- alpha/aria is not connected"
     );
     assert_eq!(app.input(), "hi");
-    assert_eq!(screen(&mut app).last().unwrap(), "hi");
+    assert_eq!(screen(&mut app)[21], "hi");
 }
 
 #[test]
@@ -461,11 +463,12 @@ fn press_on_the_unfinished_line() {
     let mut app = app(&["alpha/aria"]);
     on_event(&mut app, game("alpha/aria", "Welcome, aria."));
     on_event(&mut app, prompt("alpha/aria", "Name: "));
-    assert_eq!(screen(&mut app)[22], "Name:");
+    // The last row of the output is row 19, above the rule over the editor.
+    assert_eq!(screen(&mut app)[19], "Name:");
     let press = MouseEvent {
         kind: MouseEventKind::Down(MouseButton::Left),
         column: 1,
-        row: 22,
+        row: 19,
         modifiers: Modifiers::NONE,
     };
     assert_eq!(update(&mut app, Msg::Terminal(TermEvent::Mouse(press))), []);
@@ -626,7 +629,7 @@ fn transcript_lines_convert() {
 fn prompt_with_no_line_end() {
     let mut app = app(&["alpha/aria"]);
     on_event(&mut app, prompt("alpha/aria", "Name: "));
-    assert_eq!(screen(&mut app)[22], "Name:");
+    assert_eq!(screen(&mut app)[19], "Name:");
 }
 
 #[test]
@@ -664,10 +667,11 @@ fn reset_clears_each_pane() {
     on_event(&mut app, game("alpha/aria", "\u{1b}[31mred"));
     on_event(&mut app, prompt("alpha/aria", "Name: "));
     draw(&mut app);
+    // Row 2 is the first row of the output, below the tabs and their rule.
     let press = MouseEvent {
         kind: MouseEventKind::Down(MouseButton::Left),
         column: 0,
-        row: 1,
+        row: 2,
         modifiers: Modifiers::NONE,
     };
     assert_eq!(update(&mut app, Msg::Terminal(TermEvent::Mouse(press))), []);
@@ -701,10 +705,11 @@ fn numbered(count: u32) -> Model {
     app
 }
 
-/// The rows of the pane on an 80 by 24 screen, with no scroll bar column.
+/// The rows of the pane on an 80 by 24 screen, with no scroll bar column. The pane takes
+/// rows 2 to 19.
 fn pane_rows(app: &mut Model) -> Vec<String> {
     let screen = screen(app);
-    screen[1..screen.len() - 1]
+    screen[2..20]
         .iter()
         .map(|row| {
             row.chars()
@@ -728,15 +733,16 @@ fn wheel(app: &mut Model, kind: MouseEventKind) -> Vec<Effect> {
 
 #[test]
 fn back_and_forward() {
-    let mut app = numbered(40);
+    // The pane of 18 rows shows the lines 18 to 35, and one page back shows 1 to 18.
+    let mut app = numbered(35);
     assert_eq!(press(&mut app, key(KeyCode::PageUp)), []);
     let back = pane_rows(&mut app);
     assert_eq!(
-        (back[0].as_str(), back.contains(&"40".to_owned())),
+        (back[0].as_str(), back.contains(&"35".to_owned())),
         ("1", false)
     );
     assert_eq!(press(&mut app, key(KeyCode::PageDown)), []);
-    assert_eq!(pane_rows(&mut app).last().unwrap(), "40");
+    assert_eq!(pane_rows(&mut app).last().unwrap(), "35");
 }
 
 #[test]
@@ -773,10 +779,10 @@ fn mouse_wheel_scrolls_three_rows() {
             pane_rows(&mut app)[0].as_str(),
             wheel(&mut app, MouseEventKind::ScrollUp)
         ),
-        ("19", vec![])
+        ("23", vec![])
     );
     let rows = pane_rows(&mut app);
-    assert_eq!((rows[0].as_str(), rows[21].as_str()), ("16", "37"));
+    assert_eq!((rows[0].as_str(), rows[17].as_str()), ("20", "37"));
 }
 
 #[test]
@@ -800,7 +806,8 @@ fn page_up_in_a_pane_of_one_row() {
     for n in 1..=5 {
         on_event(&mut app, game("alpha/aria", &n.to_string()));
     }
-    let first = |app: &mut Model| text_rows(&draw_sized(app, 3))[1].chars().next();
+    // At 6 rows, the output takes row 2 only.
+    let first = |app: &mut Model| text_rows(&draw_sized(app, 6))[2].chars().next();
     assert_eq!(first(&mut app), Some('5'));
     assert_eq!(press(&mut app, key(KeyCode::PageUp)), []);
     assert_eq!(first(&mut app), Some('4'));
@@ -850,15 +857,16 @@ fn click_clears_selection() {
     let mut app = app(&["alpha/aria"]);
     on_event(&mut app, game("alpha/aria", "You say, \"hello\""));
     draw(&mut app);
-    left(&mut app, MouseEventKind::Down(MouseButton::Left), 10, 1);
-    left(&mut app, MouseEventKind::Drag(MouseButton::Left), 14, 1);
-    let copied = left(&mut app, MouseEventKind::Up(MouseButton::Left), 14, 1);
+    // Row 2 is the first row of the output.
+    left(&mut app, MouseEventKind::Down(MouseButton::Left), 10, 2);
+    left(&mut app, MouseEventKind::Drag(MouseButton::Left), 14, 2);
+    let copied = left(&mut app, MouseEventKind::Up(MouseButton::Left), 14, 2);
     assert_eq!(
         (copied, reversed_cells(&mut app)),
         (vec![Effect::ClipboardWrite("hello".to_owned())], 5)
     );
-    left(&mut app, MouseEventKind::Down(MouseButton::Left), 3, 1);
-    let clicked = left(&mut app, MouseEventKind::Up(MouseButton::Left), 3, 1);
+    left(&mut app, MouseEventKind::Down(MouseButton::Left), 3, 2);
+    let clicked = left(&mut app, MouseEventKind::Up(MouseButton::Left), 3, 2);
     assert_eq!((clicked, reversed_cells(&mut app)), (vec![], 0));
 }
 
@@ -1225,7 +1233,7 @@ fn join_with_no_line_break() {
             .any(|row| row.starts_with("-- ") && row.contains("line break")),
         "{screen:?}"
     );
-    assert_eq!(screen[22..], ["one", "two"]);
+    assert_eq!(screen[20..22], ["one", "two"]);
 }
 
 // Sends that wait: the count, a lost server, and a quit.
@@ -1623,8 +1631,9 @@ fn connect_with_no_world_in_focus() {
 fn a_command_with_no_world_in_focus() {
     let mut app = app(&[]);
     assert_eq!(run_command(&mut app, "/help"), []);
+    // The screen is high enough for one row for each entry.
     assert!(
-        screen(&mut app)
+        text_rows(&draw_sized(&mut app, 80))
             .iter()
             .any(|row| row.starts_with("-- ") && row.contains("connect"))
     );
@@ -2478,7 +2487,7 @@ fn one_text_pane_has_no_title_row() {
 }
 
 #[test]
-fn two_text_panes_have_title_rows() {
+fn two_text_panes() {
     let mut app = two_worlds();
     with_layout(&mut app, SIDE_NOTICES);
     assert_eq!(block_rows(&mut app, "main")[0], "[main]");
@@ -2520,8 +2529,10 @@ fn a_block_beside_two_rows_gets_its_columns() {
             "output as notices right of main and editor, 33%",
         ],
     );
-    assert_eq!(rect_of(&app, "notices"), (55, 80, 2, 23));
-    assert_eq!(rect_of(&app, "editor"), (1, 53, 23, 23));
+    // A rule is on row 2 below the tabs, on row 21 above the editor, and on row 23 above the
+    // statusline.
+    assert_eq!(rect_of(&app, "notices"), (55, 80, 3, 22));
+    assert_eq!(rect_of(&app, "editor"), (1, 53, 22, 22));
     assert_eq!(rect_of(&app, "tabs"), (1, 80, 1, 1));
     assert_eq!(rect_of(&app, "statusline"), (1, 80, 24, 24));
 }
@@ -2546,7 +2557,7 @@ fn the_editor_before_the_notices_gets_its_columns() {
     let mut app = app(&["alpha/aria"]);
     with_layout(&mut app, SIDE_NOTICES);
     assert_eq!(rect_of(&app, "editor"), (1, 80, 24, 24));
-    assert_eq!(rect_of(&app, "notices"), (42, 80, 1, 23));
+    assert_eq!(rect_of(&app, "notices"), (42, 80, 1, 22));
 }
 
 // The streams.
@@ -2917,7 +2928,7 @@ fn the_default_max() {
     let lines: Vec<String> = (1..=12).map(|number| format!("line{number}")).collect();
     let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
     type_lines(&mut app, &lines);
-    assert_eq!(rect_of(&app, "editor"), (1, 80, 17, 24));
+    assert_eq!(rect_of(&app, "editor"), (1, 80, 15, 22));
 }
 
 // The commands of the layout.
@@ -2925,7 +2936,7 @@ fn the_default_max() {
 /// Two worlds on the device `laptop`.
 fn laptop() -> Model {
     let mut app = two_worlds().with_device("laptop");
-    assert_eq!(app.layout_name(), "classic");
+    assert_eq!(app.layout_name(), "default");
     draw(&mut app);
     app
 }
@@ -2995,7 +3006,7 @@ fn add_the_notices() {
     let effects = run_command(&mut app, "/place output as notices right of main, 30%");
     assert_eq!(divider_column(&mut app), Some(56));
     assert_eq!(block_rows(&mut app, "notices"), ["[notices]"]);
-    assert_eq!(saved(&effects, "laptop").len(), 4);
+    assert_eq!(saved(&effects, "laptop").len(), 5);
 }
 
 #[test]
@@ -3003,7 +3014,8 @@ fn move_the_tabs() {
     let mut app = laptop();
     run_command(&mut app, "/place tabs below main");
     let rows = screen(&mut app);
-    assert!(rows[22].starts_with("[alpha/aria]"), "{rows:?}");
+    // The tabs are on row 19, between the rules over and under them.
+    assert!(rows[19].starts_with("[alpha/aria]"), "{rows:?}");
 }
 
 #[test]
@@ -3027,7 +3039,7 @@ fn the_editor_stays() {
     let mut app = laptop();
     assert_eq!(run_command(&mut app, "/pane hide editor"), []);
     assert!(notice_with(&mut app, &["editor"]));
-    assert_eq!(app.layout().lines().len(), 3);
+    assert_eq!(app.layout().lines().len(), 4);
 }
 
 #[test]
@@ -3137,8 +3149,8 @@ fn insert_in_the_middle() {
     assert_eq!(app.layout().lines()[2], "output as notices right of main");
     assert_eq!(app.layout().lines()[3], "statusline below editor");
     // The notices are beside the output only, and the editor takes the whole width.
-    assert_eq!(rect_of(&app, "editor"), (1, 80, 23, 23));
-    assert_eq!(rect_of(&app, "notices"), (42, 80, 1, 22));
+    assert_eq!(rect_of(&app, "editor"), (1, 80, 22, 22));
+    assert_eq!(rect_of(&app, "notices"), (42, 80, 1, 20));
 }
 
 #[test]
@@ -3158,7 +3170,7 @@ fn edit_a_line_by_its_id() {
 fn delete_a_line_that_others_need() {
     let mut app = laptop();
     assert_eq!(run_command(&mut app, "/layout delete 1"), []);
-    assert_eq!(app.layout().lines().len(), 3);
+    assert_eq!(app.layout().lines().len(), 4);
     assert!(notice_with(&mut app, &["line 2", "main"]));
 }
 
@@ -3320,15 +3332,15 @@ fn enter_with_no_world_goes_to_the_notices_block() {
 // The main output, and a save that changes nothing.
 
 #[test]
-fn a_command_that_changes_nothing_saves_nothing() {
+fn a_command_that_changes_nothing() {
     let mut app = laptop();
     assert_eq!(run_command(&mut app, "/place tabs above main"), []);
-    assert_eq!(app.layout_name(), "classic");
+    assert_eq!(app.layout_name(), "default");
     assert_eq!(app.input(), "");
 }
 
 #[test]
-fn a_drag_back_to_its_start_saves_nothing() {
+fn a_drag_back_to_its_start() {
     let mut app = laptop_with(sidebar_lines());
     let name = app.layout_name().to_owned();
     draw(&mut app);

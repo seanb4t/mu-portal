@@ -16,7 +16,19 @@ use termina::Event as TermEvent;
 use termina::event::{KeyCode, Modifiers, MouseButton, MouseEvent, MouseEventKind};
 
 fn model() -> Model {
+    support::clocked(unclocked())
+}
+
+/// The two worlds, before the first read of the clock: no tick waits.
+fn unclocked() -> Model {
     Model::new(["alpha/aria".to_owned(), "beta/bryn".to_owned()])
+}
+
+/// The two worlds with a layout that has no statusline. No tick waits.
+fn timeless() -> Model {
+    let mut model = unclocked();
+    model.apply_config(layout_config(NO_STATUSLINE, &[], &["world"], &["idle"]));
+    model
 }
 
 use support::{block, block_rows, game_line, press, refused, run_command, type_text, world_of};
@@ -45,7 +57,9 @@ fn ctrl_n_moves_the_focus_with_no_effect() {
 
 #[test]
 fn ctrl_p_moves_the_focus_back_with_no_effect() {
-    let mut model = Model::new(["alpha/aria", "beta/bryn", "gamma/gale"].map(str::to_owned));
+    let mut model = support::clocked(Model::new(
+        ["alpha/aria", "beta/bryn", "gamma/gale"].map(str::to_owned),
+    ));
     let effects = press(&mut model, KeyCode::Char('p'), Modifiers::CONTROL);
     assert_eq!((effects, model.focused()), (vec![], Some("gamma/gale")));
 }
@@ -82,13 +96,14 @@ fn game_lines(model: &mut Model, lines: std::ops::Range<usize>) {
 fn press_after_a_trim() {
     let mut model = model();
     game_lines(&mut model, 0..CAPACITY);
-    let mut terminal = Terminal::new(TestBackend::new(20, 5)).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(20, 8)).unwrap();
     terminal.draw(|frame| view(&mut model, frame)).unwrap();
     game_lines(&mut model, 0..CAPACITY);
+    // Row 0 is the tabs, row 1 the rule below them, and row 2 the first row of the output.
     let press = MouseEvent {
         kind: MouseEventKind::Down(MouseButton::Left),
         column: 0,
-        row: 1,
+        row: 2,
         modifiers: Modifiers::NONE,
     };
     assert_eq!(
@@ -247,9 +262,9 @@ const WIDTH_NOTICE: &str =
 
 /// The count of rows of `model` on an 80 by 4 screen that read the width notice.
 fn notice_rows(model: &mut Model) -> usize {
-    let mut terminal = Terminal::new(TestBackend::new(80, 4)).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(80, 12)).unwrap();
     terminal.draw(|frame| view(model, frame)).unwrap();
-    (0..4)
+    (0..12)
         .filter(|&y| {
             let row: String = (0..80)
                 .map(|x| terminal.backend().buffer()[(x, y)].symbol())
@@ -285,7 +300,7 @@ fn reset() -> Msg {
 
 #[test]
 fn notice_with_no_world_shows_once_after_a_reset() {
-    let mut model = Model::new([]);
+    let mut model = support::clocked(Model::new([]));
     probe(&mut model, &Outcome::default());
     update(&mut model, reset());
     assert_eq!(notice_rows(&mut model), 1);
@@ -333,10 +348,10 @@ fn complete_probe_does_not_wait_for_late_replies() {
 
 /// True if the first cell of the first row that starts with `①` has its width forced to 2.
 fn forced_width_of_circled_one(model: &mut Model) -> bool {
-    let mut terminal = Terminal::new(TestBackend::new(20, 4)).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(20, 8)).unwrap();
     terminal.draw(|frame| view(model, frame)).unwrap();
     let buffer = terminal.backend().buffer();
-    (0..4)
+    (0..8)
         .find(|&y| buffer[(0, y)].symbol() == "①")
         .is_some_and(|y| {
             buffer[(0, y)].diff_option == CellDiffOption::ForcedWidth(NonZeroU16::new(2).unwrap())
@@ -388,7 +403,10 @@ fn mode_reply_with_no_late_wait_changes_nothing() {
 
 #[test]
 fn world_candidates_follow_the_top_row() {
-    let model = Model::new(["beta/bryn".to_owned(), "alpha/aria".to_owned()]);
+    let model = support::clocked(Model::new([
+        "beta/bryn".to_owned(),
+        "alpha/aria".to_owned(),
+    ]));
     assert_eq!(
         mu_tui::candidates(&model, mu_tui::ArgKind::World),
         ["alpha/aria", "beta/bryn"]
@@ -621,7 +639,7 @@ fn a_notice_shows_again_after_a_fix() {
 
 #[test]
 fn the_attach_notices_seed_the_last_reply() {
-    let mut model = Model::starting();
+    let mut model = support::clocked(Model::starting());
     model.apply_config(reply("h1", "r1", &["laptop.toml: bad"]));
     let at_attach = notices_of(&model, "laptop.toml: bad");
     new_config(&mut model, reply("h2", "r2", &["laptop.toml: bad"]));
@@ -788,8 +806,9 @@ fn a_hash_back_to_the_applied_one_resets_the_failures() {
 use mu_proto::{GetClientConfigResponse, NamedLayout};
 use proptest::prelude::*;
 
-const CLASSIC: &[&str] = &["output", "tabs above main", "editor below main"];
-const STATUS: &[&str] = &[
+const NO_STATUSLINE: &[&str] = &["output", "tabs above main", "editor below main"];
+/// The lines of the built-in layout `default`.
+const DEFAULT: &[&str] = &[
     "output",
     "tabs above main",
     "editor below main",
@@ -840,7 +859,7 @@ fn configure(model: &mut Model, config: GetClientConfigResponse) -> Vec<Effect> 
 /// waits.
 fn status_model(left: &[&str], right: &[&str]) -> Model {
     let mut model = model();
-    configure(&mut model, layout_config(STATUS, &[], left, right));
+    configure(&mut model, layout_config(DEFAULT, &[], left, right));
     model
 }
 
@@ -980,11 +999,11 @@ fn a_tick_moves_the_idle_time() {
 
 #[test]
 fn no_tick_without_a_time_segment() {
-    let mut model = model();
+    let mut model = timeless();
     assert_eq!(
         configure(
             &mut model,
-            layout_config(CLASSIC, &[], &["world"], &["idle"])
+            layout_config(NO_STATUSLINE, &[], &["world"], &["idle"])
         ),
         []
     );
@@ -993,7 +1012,7 @@ fn no_tick_without_a_time_segment() {
     assert_eq!(
         configure(
             &mut model,
-            layout_config(STATUS, &[], &["world"], &["typed"])
+            layout_config(DEFAULT, &[], &["world"], &["typed"])
         ),
         []
     );
@@ -1001,11 +1020,11 @@ fn no_tick_without_a_time_segment() {
 
 #[test]
 fn the_first_clock_read_starts_no_second_tick() {
-    let mut model = model();
+    let mut model = timeless();
     assert_eq!(
         configure(
             &mut model,
-            layout_config(STATUS, &[], &["world"], &["idle"])
+            layout_config(DEFAULT, &[], &["world"], &["idle"])
         ),
         [tick()]
     );
@@ -1018,11 +1037,11 @@ fn the_first_clock_read_starts_no_second_tick() {
 
 #[test]
 fn one_tick_waits_at_a_time() {
-    let mut model = model();
+    let mut model = timeless();
     assert_eq!(
         configure(
             &mut model,
-            layout_config(STATUS, &[], &["world"], &["idle"])
+            layout_config(DEFAULT, &[], &["world"], &["idle"])
         ),
         [tick()]
     );
@@ -1032,18 +1051,18 @@ fn one_tick_waits_at_a_time() {
 
 #[test]
 fn a_new_layout_with_a_time_segment_starts_the_tick() {
-    let mut model = model();
+    let mut model = timeless();
     assert_eq!(
         configure(
             &mut model,
-            layout_config(CLASSIC, &[], &["world"], &["idle"])
+            layout_config(NO_STATUSLINE, &[], &["world"], &["idle"])
         ),
         []
     );
     assert_eq!(
         configure(
             &mut model,
-            layout_config(STATUS, &[], &["world"], &["idle"])
+            layout_config(DEFAULT, &[], &["world"], &["idle"])
         ),
         [tick()]
     );
@@ -1051,8 +1070,13 @@ fn a_new_layout_with_a_time_segment_starts_the_tick() {
 
 #[test]
 fn a_focus_change_to_a_status_layout_starts_the_tick() {
-    let mut model = model();
-    let config = layout_config(CLASSIC, &[("beta/bryn", STATUS)], &["world"], &["idle"]);
+    let mut model = timeless();
+    let config = layout_config(
+        NO_STATUSLINE,
+        &[("beta/bryn", DEFAULT)],
+        &["world"],
+        &["idle"],
+    );
     assert_eq!(configure(&mut model, config), []);
     assert_eq!(
         press(&mut model, KeyCode::Char('n'), Modifiers::CONTROL),
@@ -1175,18 +1199,18 @@ fn a_layout_argument_lists_the_layouts() {
     let mut model = laptop();
     assert_eq!(
         mu_tui::candidates(&model, mu_tui::ArgKind::Layout),
-        ["classic", "focus", "sidebar", "status"]
+        ["default"]
     );
     update(
         &mut model,
         Msg::Layouts {
             next: false,
-            names: Ok(vec!["classic".to_owned(), "mine".to_owned()]),
+            names: Ok(vec!["default".to_owned(), "mine".to_owned()]),
         },
     );
     assert_eq!(
         mu_tui::candidates(&model, mu_tui::ArgKind::Layout),
-        ["classic", "mine"]
+        ["default", "mine"]
     );
 }
 
@@ -1198,7 +1222,7 @@ fn a_save_from_a_built_in_layout_takes_the_device_name() {
         effects,
         [Effect::SaveLayout {
             name: "laptop".to_owned(),
-            lines: vec!["output".to_owned(), "editor below main".to_owned()],
+            lines: texts(&["output", "editor below main", "statusline below editor"]),
             device: "laptop".to_owned(),
             then: Some(Choice::Default),
         }]
@@ -1209,23 +1233,23 @@ fn a_save_from_a_built_in_layout_takes_the_device_name() {
 #[test]
 fn a_save_from_the_built_in_layout_of_a_world_sets_its_entry() {
     let mut model = laptop();
-    let config = layout_config(CLASSIC, &[("alpha/aria", CLASSIC)], &["world"], &[]);
+    let config = layout_config(DEFAULT, &[("alpha/aria", DEFAULT)], &["world"], &[]);
     let mut config = config;
-    "classic".clone_into(&mut config.world_layouts[0].name);
+    "default".clone_into(&mut config.world_layouts[0].name);
     configure(&mut model, config);
     let effects = run_command(&mut model, "/pane hide tabs");
     assert_eq!(
         effects,
         [Effect::SaveLayout {
             name: "laptop.alpha.aria".to_owned(),
-            lines: vec!["output".to_owned(), "editor below main".to_owned()],
+            lines: texts(&["output", "editor below main", "statusline below editor"]),
             device: "laptop".to_owned(),
             then: Some(aria_entry()),
         }]
     );
     // The other world keeps the layout of the field `layout`.
     press(&mut model, KeyCode::Char('n'), Modifiers::CONTROL);
-    assert_eq!(model.layout().lines().len(), 3);
+    assert_eq!(model.layout().lines().len(), 4);
 }
 
 #[test]
@@ -1253,8 +1277,8 @@ fn a_save_to_a_player_layout_keeps_its_name() {
 #[test]
 fn a_failed_save_puts_the_layout_back() {
     let mut model = laptop();
-    let mut config = layout_config(CLASSIC, &[], &["world"], &[]);
-    "classic".clone_into(&mut config.layout_name);
+    let mut config = layout_config(DEFAULT, &[], &["world"], &[]);
+    "default".clone_into(&mut config.layout_name);
     configure(&mut model, config);
     run_command(&mut model, "/pane hide tabs");
     assert_eq!(model.layout_name(), "laptop");
@@ -1264,16 +1288,16 @@ fn a_failed_save_puts_the_layout_back() {
     );
     // The screen shows what the server holds, and the client asks for it again.
     assert_eq!(effects, [Effect::FetchConfig]);
-    assert_eq!(model.layout().lines(), CLASSIC);
-    assert_eq!(model.layout_name(), "classic");
+    assert_eq!(model.layout().lines(), DEFAULT);
+    assert_eq!(model.layout_name(), "default");
     assert_eq!(notices_of(&model, "clients/devices/laptop.toml"), 1);
 }
 
 #[test]
 fn a_change_after_a_failed_save_sets_the_choice_again() {
     let mut model = laptop();
-    let mut config = layout_config(CLASSIC, &[], &["world"], &[]);
-    "classic".clone_into(&mut config.layout_name);
+    let mut config = layout_config(DEFAULT, &[], &["world"], &[]);
+    "default".clone_into(&mut config.layout_name);
     configure(&mut model, config);
     run_command(&mut model, "/pane hide tabs");
     update(&mut model, Msg::LayoutSaved(Err("down".to_owned())));
@@ -1294,16 +1318,19 @@ fn a_failed_save_with_no_configuration_gives_the_default_layout() {
     run_command(&mut model, "/pane hide tabs");
     let effects = update(&mut model, Msg::LayoutSaved(Err("down".to_owned())));
     assert_eq!(effects, [Effect::FetchConfig]);
-    assert_eq!(model.layout_name(), "classic");
-    assert_eq!(model.layout().lines(), CLASSIC);
+    assert_eq!(model.layout_name(), "default");
+    assert_eq!(model.layout().lines(), DEFAULT);
 }
 
 #[test]
 fn a_device_with_no_good_layout_name_does_not_save() {
-    let mut model = model().with_device("focus");
+    let mut model = model().with_device("default");
     let effects = run_command(&mut model, "/pane hide tabs");
     assert_eq!(effects, []);
-    assert_eq!(model.layout().lines(), ["output", "editor below main"]);
+    assert_eq!(
+        model.layout().lines(),
+        ["output", "editor below main", "statusline below editor"]
+    );
     assert_eq!(notices_of(&model, "/layout save"), 1);
 }
 
@@ -1323,7 +1350,7 @@ fn a_list_for_show_makes_no_use_call() {
         &mut model,
         Msg::Layouts {
             next: false,
-            names: Ok(vec!["classic".to_owned(), "focus".to_owned()]),
+            names: Ok(vec!["default".to_owned(), "focus".to_owned()]),
         },
     );
     assert_eq!(effects, []);
@@ -1332,7 +1359,7 @@ fn a_list_for_show_makes_no_use_call() {
 #[test]
 fn the_next_layout_wraps() {
     let mut model = laptop();
-    let names = vec!["classic".to_owned(), "focus".to_owned()];
+    let names = vec!["default".to_owned(), "focus".to_owned()];
     let next = |model: &mut Model| {
         update(
             model,
@@ -1351,7 +1378,7 @@ fn the_next_layout_wraps() {
     let mut config = layout_config(&["output", "editor below main"], &[], &["world"], &[]);
     "focus".clone_into(&mut config.layout_name);
     configure(&mut model, config);
-    assert_eq!(next(&mut model), [use_of("classic")]);
+    assert_eq!(next(&mut model), [use_of("default")]);
 }
 
 #[test]
@@ -1402,21 +1429,21 @@ fn a_list_that_says_disconnected_clears_the_connect_time() {
 }
 
 #[test]
-fn a_failed_save_puts_back_the_last_good_layout_of_the_server() {
+fn the_last_good_layout_comes_back() {
     let mut model = laptop();
-    let mut good = layout_config(CLASSIC, &[], &["world"], &[]);
-    "classic".clone_into(&mut good.layout_name);
+    let mut good = layout_config(DEFAULT, &[], &["world"], &[]);
+    "default".clone_into(&mut good.layout_name);
     configure(&mut model, good);
     // The next reply holds a layout that this client cannot read, so the layout stays.
     let mut bad = layout_config(&["bogus"], &[], &["world"], &[]);
     "h2".clone_into(&mut bad.store_hash);
     store_hash(&mut model, "h2");
     update(&mut model, Msg::Config(Ok(Box::new(bad))));
-    assert_eq!(model.layout().lines(), CLASSIC);
+    assert_eq!(model.layout().lines(), DEFAULT);
     run_command(&mut model, "/pane hide tabs");
     update(&mut model, Msg::LayoutSaved(Err("down".to_owned())));
-    assert_eq!(model.layout().lines(), CLASSIC);
-    assert_eq!(model.layout_name(), "classic");
+    assert_eq!(model.layout().lines(), DEFAULT);
+    assert_eq!(model.layout_name(), "default");
     // The notice of the bad layout shows one time, not again at the restore.
     assert_eq!(notices_of(&model, "the bad layout"), 1);
 }
@@ -1647,7 +1674,7 @@ fn a_kept_notice_of_all_worlds_comes_back_once_after_a_reset() {
 
 #[test]
 fn a_notice_of_no_world_has_the_owner_client() {
-    let mut model = Model::new([]);
+    let mut model = support::clocked(Model::new([]));
     with_layouts(&mut model, NOTICES_OF_ALL, &[]);
     run_command(&mut model, "hi");
     let rows = rows_of(&mut model, "notices");
@@ -1777,7 +1804,7 @@ fn a_focus_change_replays_no_notice() {
 
 /// A model before its first list of the worlds, with the width notice of no world.
 fn starting_with_a_notice() -> Model {
-    let mut model = Model::starting();
+    let mut model = support::clocked(Model::starting());
     probe(&mut model, &incomplete());
     model
 }
@@ -1805,7 +1832,7 @@ fn the_first_focus_carries_the_notices_of_no_world() {
 
 #[test]
 fn a_replay_skips_a_pane_that_holds_the_notice() {
-    let mut model = Model::starting();
+    let mut model = support::clocked(Model::starting());
     with_layouts(&mut model, NOTICES_OF_ALL, &[]);
     probe(&mut model, &incomplete());
     list(&mut model);
@@ -1819,7 +1846,7 @@ fn a_replay_skips_a_pane_that_holds_the_notice() {
 
 #[test]
 fn the_first_focus_fills_a_shared_pane_that_lacks_the_notice() {
-    let mut model = Model::starting();
+    let mut model = support::clocked(Model::starting());
     with_layouts(
         &mut model,
         &["output", "editor below main"],
@@ -1850,7 +1877,7 @@ fn a_reset_clears_the_panes_of_all_worlds() {
 
 #[test]
 fn a_reset_keeps_the_pane_of_no_world() {
-    let mut model = Model::new([]);
+    let mut model = support::clocked(Model::new([]));
     run_command(&mut model, "hi");
     let before = rows_of(&mut model, "main");
     update(&mut model, reset());
@@ -1859,7 +1886,7 @@ fn a_reset_keeps_the_pane_of_no_world() {
 
 #[test]
 fn a_reset_shows_a_notice_of_no_world_once() {
-    let mut model = Model::new([]);
+    let mut model = support::clocked(Model::new([]));
     probe(&mut model, &incomplete());
     update(&mut model, reset());
     update(&mut model, reset());

@@ -5,17 +5,38 @@
 use mu_client::ClientEvent;
 use mu_config::layout::BlockId;
 use mu_proto::{Event, EventKind, Source, World};
-use mu_tui::{Effect, Model, Msg, Reply, update, view};
+use mu_tui::{Effect, Model, Msg, Reply, Timer, update, view};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use termina::Event as TermEvent;
 use termina::event::{KeyCode, KeyEvent, Modifiers};
 
-/// The lines of the built-in layout `sidebar`.
+/// The lines of the layout `sidebar` of the scenarios.
 pub fn sidebar_lines() -> &'static [&'static str] {
-    mu_config::layout::BuiltIn::named("sidebar")
-        .expect("mu ships the layout sidebar")
-        .lines
+    &[
+        "output as main showing main",
+        "tabs above main",
+        "editor below main",
+        "statusline below editor",
+        "output as notices right of main, 30%",
+    ]
+}
+
+/// `model` after the first read of the clock, as the loop of `run` sends it first. The
+/// statusline of the default layout shows a time, so that read starts the tick of the clock.
+pub fn clocked(mut model: Model) -> Model {
+    let effects = update(&mut model, Msg::Clock(0));
+    assert!(
+        matches!(
+            effects.as_slice(),
+            [Effect::Wait {
+                then: Timer::Tick,
+                ..
+            }]
+        ),
+        "{effects:?}"
+    );
+    model
 }
 
 /// The world `id` as the server lists it.
