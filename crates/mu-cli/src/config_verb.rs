@@ -188,12 +188,12 @@ mod tests {
             world_layouts: vec![
                 proto::NamedLayout {
                     key: "alpha/aria".to_owned(),
-                    name: "focus".to_owned(),
+                    name: "bare".to_owned(),
                     ..Default::default()
                 },
                 proto::NamedLayout {
                     key: "alpha".to_owned(),
-                    name: "status".to_owned(),
+                    name: "side".to_owned(),
                     ..Default::default()
                 },
             ],
@@ -206,10 +206,10 @@ mod tests {
         };
         let text = render(&reply);
         let world = text
-            .find("world-layouts.\"alpha/aria\" = \"focus\" # default")
+            .find("world-layouts.\"alpha/aria\" = \"bare\" # default")
             .expect("the world entry");
         let game = text
-            .find("world-layouts.alpha = \"status\" # default")
+            .find("world-layouts.alpha = \"side\" # default")
             .expect("the game entry");
         let keys = text.find("[keys]").expect("the header");
         assert!(world < keys && game < keys, "{text}");

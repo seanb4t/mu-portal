@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use support::process::{ServerBuilder, ServerProcess, server_url};
-use support::{BASE_GAME, ConfigDir, layout_file, mu_async, stderr, stdout};
+use support::{BARE, BASE_GAME, ConfigDir, layout_file, mu_async, stderr, stdout};
 
 mod support;
 
@@ -1025,8 +1025,8 @@ async fn a_bad_layout_file_at_start() {
 
 #[tokio::test]
 async fn a_file_with_a_built_in_name() {
-    let dir = ConfigDir::base().file("clients/layouts/classic.toml", &layout_file(&["editor"]));
-    one_notice(dir.path(), &["clients/layouts/classic.toml", "built-in"]).await;
+    let dir = ConfigDir::base().file("clients/layouts/default.toml", &layout_file(&["editor"]));
+    one_notice(dir.path(), &["clients/layouts/default.toml", "built-in"]).await;
 }
 
 #[tokio::test]
@@ -1041,11 +1041,12 @@ async fn an_unknown_field_of_a_layout_file() {
 #[tokio::test]
 async fn the_device_names_another_layout() {
     let dir = ConfigDir::empty()
-        .file("clients/global.toml", "layout = \"status\"\n")
-        .file("clients/devices/laptop.toml", "layout = \"focus\"\n");
+        .file("clients/layouts/bare.toml", &layout_file(BARE))
+        .file("clients/global.toml", "layout = \"default\"\n")
+        .file("clients/devices/laptop.toml", "layout = \"bare\"\n");
     let output = show_dir(&dir).await;
     assert!(
-        has_line(&output, "layout = \"focus\" # clients/devices/laptop.toml"),
+        has_line(&output, "layout = \"bare\" # clients/devices/laptop.toml"),
         "{}",
         stdout(&output)
     );
@@ -1062,7 +1063,8 @@ async fn a_layout_that_does_not_exist() {
             &[
                 "#   1. output",
                 "#   2. tabs above main",
-                "#   3. editor below main"
+                "#   3. editor below main",
+                "#   4. statusline below editor",
             ]
         ),
         "{}",
@@ -1094,7 +1096,7 @@ async fn a_change_to_a_layout_file_changes_the_revision() {
 async fn the_default_layout() {
     let output = show_dir(&ConfigDir::base()).await;
     assert!(
-        has_line(&output, "layout = \"classic\" # default"),
+        has_line(&output, "layout = \"default\" # default"),
         "{}",
         stdout(&output)
     );
@@ -1102,9 +1104,9 @@ async fn the_default_layout() {
 
 #[tokio::test]
 async fn the_three_new_fields() {
-    let dir = ConfigDir::empty().file(
+    let dir = ConfigDir::empty().file("clients/layouts/bare.toml", &layout_file(BARE)).file(
         "clients/global.toml",
-        "layout = \"focus\"\n[tabs]\nlabel = \"{character}\"\n[statusline]\nleft = [\"world\"]\n",
+        "layout = \"bare\"\n[tabs]\nlabel = \"{character}\"\n[statusline]\nleft = [\"world\"]\n",
     );
     let output = show_dir(&dir).await;
     assert!(stderr(&output).is_empty(), "{}", stderr(&output));
@@ -1112,7 +1114,7 @@ async fn the_three_new_fields() {
         has_lines(
             &output,
             &[
-                "layout = \"focus\" # clients/global.toml",
+                "layout = \"bare\" # clients/global.toml",
                 "tabs.label = \"{character}\" # clients/global.toml",
                 "statusline.left = [\"world\"] # clients/global.toml",
             ]
@@ -1208,16 +1210,18 @@ async fn a_device_sets_the_left_list() {
 
 #[tokio::test]
 async fn a_world_layouts_table() {
-    let dir = ConfigDir::empty().file(
-        "clients/global.toml",
-        "[world-layouts]\n\"alpha/aria\" = \"focus\"\n",
-    );
+    let dir = ConfigDir::empty()
+        .file("clients/layouts/bare.toml", &layout_file(BARE))
+        .file(
+            "clients/global.toml",
+            "[world-layouts]\n\"alpha/aria\" = \"bare\"\n",
+        );
     let output = show_dir(&dir).await;
     assert!(stderr(&output).is_empty(), "{}", stderr(&output));
     assert!(
         has_line(
             &output,
-            "world-layouts.\"alpha/aria\" = \"focus\" # clients/global.toml"
+            "world-layouts.\"alpha/aria\" = \"bare\" # clients/global.toml"
         ),
         "{}",
         stdout(&output)
@@ -1227,21 +1231,19 @@ async fn a_world_layouts_table() {
 #[tokio::test]
 async fn a_device_adds_an_entry() {
     let dir = ConfigDir::empty()
-        .file(
-            "clients/global.toml",
-            "[world-layouts]\nalpha = \"focus\"\n",
-        )
+        .file("clients/layouts/bare.toml", &layout_file(BARE))
+        .file("clients/global.toml", "[world-layouts]\nalpha = \"bare\"\n")
         .file(
             "clients/devices/laptop.toml",
-            "[world-layouts]\n\"alpha/aria\" = \"status\"\n",
+            "[world-layouts]\n\"alpha/aria\" = \"default\"\n",
         );
     let output = show_dir(&dir).await;
     assert!(
         has_lines(
             &output,
             &[
-                "world-layouts.alpha = \"focus\" # clients/global.toml",
-                "world-layouts.\"alpha/aria\" = \"status\" # clients/devices/laptop.toml",
+                "world-layouts.alpha = \"bare\" # clients/global.toml",
+                "world-layouts.\"alpha/aria\" = \"default\" # clients/devices/laptop.toml",
             ]
         ),
         "{}",
@@ -1252,20 +1254,18 @@ async fn a_device_adds_an_entry() {
 #[tokio::test]
 async fn a_device_replaces_an_entry() {
     let dir = ConfigDir::empty()
-        .file(
-            "clients/global.toml",
-            "[world-layouts]\nalpha = \"focus\"\n",
-        )
+        .file("clients/layouts/bare.toml", &layout_file(BARE))
+        .file("clients/global.toml", "[world-layouts]\nalpha = \"bare\"\n")
         .file(
             "clients/devices/laptop.toml",
-            "[world-layouts]\nalpha = \"status\"\n",
+            "[world-layouts]\nalpha = \"default\"\n",
         );
     let output = show_dir(&dir).await;
     assert!(
         has_line(
             &output,
-            "world-layouts.alpha = \"status\" # clients/devices/laptop.toml"
-        ) && !stdout(&output).contains("world-layouts.alpha = \"focus\""),
+            "world-layouts.alpha = \"default\" # clients/devices/laptop.toml"
+        ) && !stdout(&output).contains("world-layouts.alpha = \"bare\""),
         "{}",
         stdout(&output)
     );
@@ -1273,10 +1273,12 @@ async fn a_device_replaces_an_entry() {
 
 #[tokio::test]
 async fn an_entry_for_a_world_that_the_server_does_not_have() {
-    let dir = ConfigDir::empty().file(
-        "clients/global.toml",
-        "[world-layouts]\n\"zeta/zed\" = \"focus\"\n",
-    );
+    let dir = ConfigDir::empty()
+        .file("clients/layouts/bare.toml", &layout_file(BARE))
+        .file(
+            "clients/global.toml",
+            "[world-layouts]\n\"zeta/zed\" = \"bare\"\n",
+        );
     let output = show_dir(&dir).await;
     assert!(stderr(&output).is_empty(), "{}", stderr(&output));
 }
@@ -1284,6 +1286,7 @@ async fn an_entry_for_a_world_that_the_server_does_not_have() {
 #[tokio::test]
 async fn a_change_to_the_layout_file_of_an_entry_changes_the_revision() {
     let dir = ConfigDir::empty()
+        .file("clients/layouts/bare.toml", &layout_file(BARE))
         .file(
             "clients/layouts/mine.toml",
             &layout_file(&["output", "editor below main"]),
@@ -1303,10 +1306,12 @@ async fn a_change_to_the_layout_file_of_an_entry_changes_the_revision() {
 
 #[tokio::test]
 async fn a_key_with_two_slashes() {
-    let dir = ConfigDir::empty().file(
-        "clients/global.toml",
-        "[world-layouts]\n\"a/b/c\" = \"focus\"\n",
-    );
+    let dir = ConfigDir::empty()
+        .file("clients/layouts/bare.toml", &layout_file(BARE))
+        .file(
+            "clients/global.toml",
+            "[world-layouts]\n\"a/b/c\" = \"bare\"\n",
+        );
     one_line_with(&show_dir(&dir).await, &["clients/global.toml", "a/b/c"]);
 }
 

@@ -97,11 +97,11 @@ fn a_key_with_an_uppercase_letter() {
 
 #[test]
 fn a_layout_name_of_a_built_in_layout() {
-    let error = LayoutName::new("classic")
+    let error = LayoutName::new("default")
         .expect_err("built in")
         .to_string();
     assert!(
-        error.contains("classic") && error.contains("built-in"),
+        error.contains("default") && error.contains("built-in"),
         "{error}"
     );
 }
@@ -114,9 +114,7 @@ fn a_layout_name_of_one_dot() {
 }
 
 fn entries(keys: &[&str]) -> BTreeMap<String, &'static str> {
-    keys.iter()
-        .map(|key| ((*key).to_owned(), "focus"))
-        .collect()
+    keys.iter().map(|key| ((*key).to_owned(), "bare")).collect()
 }
 
 fn aria() -> WorldId {

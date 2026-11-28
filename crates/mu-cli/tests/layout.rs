@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::Output;
 
 use support::process::{ServerBuilder, ServerProcess, server_url};
-use support::{ConfigDir, layout_file, mu_async, place_of, stderr, stdout};
+use support::{BARE, ConfigDir, layout_file, mu_async, place_of, stderr, stdout};
 
 mod support;
 
@@ -63,17 +63,7 @@ async fn the_list_with_one_player_layout() {
                 .is_some_and(|first| first.is_ascii_lowercase())
         })
         .collect();
-    assert_eq!(
-        names,
-        [
-            "classic (built-in)",
-            "focus (built-in)",
-            "mine",
-            "sidebar (built-in)",
-            "status (built-in)"
-        ],
-        "{text}"
-    );
+    assert_eq!(names, ["default (built-in)", "mine"], "{text}");
     assert!(stderr(&output).is_empty(), "{}", stderr(&output));
 }
 
@@ -91,30 +81,65 @@ async fn the_list_with_a_bad_layout_file() {
     assert_eq!(matching.len(), 1, "{stderr}");
 }
 
+/// The row of the picture in `text` that holds `word`.
+fn row_of(text: &str, word: &str) -> usize {
+    text.lines()
+        .position(|line| line.starts_with('│') && line.contains(word))
+        .unwrap_or_else(|| panic!("no row of the picture holds {word}: {text}"))
+}
+
 #[tokio::test]
 async fn the_picture_of_classic() {
-    let dir = ConfigDir::empty();
+    let dir = ConfigDir::empty().file(
+        "clients/layouts/classic.toml",
+        &layout_file(&["output", "tabs above main", "editor below main"]),
+    );
     let server = start(dir.path()).await;
     let output = layout(&server, &["show", "classic"]).await;
     let text = stdout(&output);
-    let place = |word: &str| {
-        text.lines()
-            .position(|line| line.starts_with('│') && line.contains(word))
-            .unwrap_or_else(|| panic!("no row of the picture holds {word}: {text}"))
-    };
+    for line in ["1. output", "2. tabs above main", "3. editor below main"] {
+        assert!(text.lines().any(|each| each == line), "{text}");
+    }
     assert!(
-        place("tabs") < place("main") && place("main") < place("editor"),
+        row_of(&text, "tabs") < row_of(&text, "main")
+            && row_of(&text, "main") < row_of(&text, "editor"),
         "{text}"
     );
+}
+
+#[tokio::test]
+async fn the_picture_of_default() {
+    let dir = ConfigDir::empty();
+    let server = start(dir.path()).await;
+    let output = layout(&server, &["show", "default"]).await;
+    let text = stdout(&output);
+    for line in [
+        "1. output",
+        "2. tabs above main",
+        "3. editor below main",
+        "4. statusline below editor",
+    ] {
+        assert!(text.lines().any(|each| each == line), "{text}");
+    }
+    let rows: Vec<usize> = ["tabs", "main", "editor", "statusline"]
+        .iter()
+        .map(|word| row_of(&text, word))
+        .collect();
+    assert!(rows.windows(2).all(|pair| pair[0] < pair[1]), "{text}");
 }
 
 #[tokio::test]
 async fn the_numbers_of_the_lines() {
     let dir = ConfigDir::empty();
     let server = start(dir.path()).await;
-    let output = layout(&server, &["show", "classic"]).await;
+    let output = layout(&server, &["show", "default"]).await;
     let text = stdout(&output);
-    for line in ["1. output", "2. tabs above main", "3. editor below main"] {
+    for line in [
+        "1. output",
+        "2. tabs above main",
+        "3. editor below main",
+        "4. statusline below editor",
+    ] {
         assert!(text.lines().any(|each| each == line), "{text}");
     }
 }
@@ -498,11 +523,11 @@ async fn a_save_with_a_built_in_name() {
     let server = start(dir.path()).await;
     let error = server
         .client()
-        .save_layout("classic", lines(&["editor"]), None, None)
+        .save_layout("default", lines(&["editor"]), None, None)
         .await
         .expect_err("a built-in name")
         .to_string();
-    assert!(error.contains("classic"), "{error}");
+    assert!(error.contains("default"), "{error}");
 }
 
 #[tokio::test]
@@ -557,11 +582,11 @@ async fn a_device_file_with_a_comment() {
     let server = start(dir.path()).await;
     server
         .client()
-        .use_layout("laptop", "status", None)
+        .use_layout("laptop", "default", None)
         .await
         .expect("the use");
     let text = fs::read_to_string(device_file(dir.path())).unwrap();
-    for line in ["# my laptop", "echo = \"show\"", "layout = \"status\""] {
+    for line in ["# my laptop", "echo = \"show\"", "layout = \"default\""] {
         assert!(text.lines().any(|each| each == line), "{text}");
     }
 }
@@ -570,10 +595,10 @@ async fn a_device_file_with_a_comment() {
 async fn no_device_file() {
     let dir = ConfigDir::empty();
     let server = start(dir.path()).await;
-    let output = layout(&server, &["use", "focus", "--device", "laptop"]).await;
+    let output = layout(&server, &["use", "default", "--device", "laptop"]).await;
     assert!(output.status.success(), "{}", stderr(&output));
     let text = fs::read_to_string(device_file(dir.path())).unwrap();
-    assert_eq!(text.trim(), "layout = \"focus\"");
+    assert_eq!(text.trim(), "layout = \"default\"");
 }
 
 #[tokio::test]
@@ -595,7 +620,7 @@ async fn a_bad_device_layer() {
     let server = start(dir.path()).await;
     let error = server
         .client()
-        .use_layout("laptop", "status", None)
+        .use_layout("laptop", "default", None)
         .await
         .expect_err("a bad layer")
         .to_string();
@@ -608,7 +633,9 @@ async fn a_bad_device_layer() {
 
 #[tokio::test]
 async fn a_use_from_the_command_line() {
-    let config = ConfigDir::empty();
+    let config = ConfigDir::empty()
+        .file("clients/layouts/bare.toml", &layout_file(BARE))
+        .file("clients/devices/laptop.toml", "layout = \"bare\"\n");
     let mut session = Session::start(
         ServerBuilder::new()
             .fake_worlds(&["alpha/aria"])
@@ -625,7 +652,7 @@ async fn a_use_from_the_command_line() {
         &[],
     );
     client.wait_greeting().await;
-    let output = layout(&session.server, &["use", "status", "--device", "laptop"]).await;
+    let output = layout(&session.server, &["use", "default", "--device", "laptop"]).await;
     assert!(output.status.success(), "{}", stderr(&output));
     client
         .wait_rows("the statusline", |rows| {
@@ -637,30 +664,25 @@ async fn a_use_from_the_command_line() {
 
 #[tokio::test]
 async fn a_use_for_one_world() {
-    let dir = ConfigDir::empty().file(
-        "clients/devices/laptop.toml",
-        "# my laptop\nlayout = \"status\"\n",
-    );
+    let dir = ConfigDir::empty()
+        .file("clients/layouts/bare.toml", &layout_file(BARE))
+        .file(
+            "clients/devices/laptop.toml",
+            "# my laptop\nlayout = \"default\"\n",
+        );
     let server = start(dir.path()).await;
     let output = layout(
         &server,
-        &[
-            "use",
-            "focus",
-            "--world",
-            "alpha/aria",
-            "--device",
-            "laptop",
-        ],
+        &["use", "bare", "--world", "alpha/aria", "--device", "laptop"],
     )
     .await;
     assert!(output.status.success(), "{}", stderr(&output));
     let text = fs::read_to_string(device_file(dir.path())).unwrap();
     for line in [
         "# my laptop",
-        "layout = \"status\"",
+        "layout = \"default\"",
         "[world-layouts]",
-        "\"alpha/aria\" = \"focus\"",
+        "\"alpha/aria\" = \"bare\"",
     ] {
         assert!(text.lines().any(|each| each == line), "{text}");
     }
@@ -668,18 +690,18 @@ async fn a_use_for_one_world() {
 
 #[tokio::test]
 async fn a_use_for_a_game() {
-    let dir = ConfigDir::empty();
+    let dir = ConfigDir::empty().file("clients/layouts/bare.toml", &layout_file(BARE));
     let server = start(dir.path()).await;
     let output = layout(
         &server,
-        &["use", "focus", "--game", "alpha", "--device", "laptop"],
+        &["use", "bare", "--game", "alpha", "--device", "laptop"],
     )
     .await;
     assert!(output.status.success(), "{}", stderr(&output));
     let shown = show_config(&server).await;
     for line in [
-        "world-layouts.alpha = \"focus\" # clients/devices/laptop.toml",
-        "layout = \"classic\" # default",
+        "world-layouts.alpha = \"bare\" # clients/devices/laptop.toml",
+        "layout = \"default\" # default",
     ] {
         assert!(shown.lines().any(|each| each == line), "{shown}");
     }
@@ -687,10 +709,12 @@ async fn a_use_for_a_game() {
 
 #[tokio::test]
 async fn forget_the_layout_of_a_world() {
-    let dir = ConfigDir::empty().file(
-        "clients/devices/laptop.toml",
-        "[world-layouts]\n\"alpha/aria\" = \"focus\"\nalpha = \"status\"\n",
-    );
+    let dir = ConfigDir::empty()
+        .file("clients/layouts/bare.toml", &layout_file(BARE))
+        .file(
+            "clients/devices/laptop.toml",
+            "[world-layouts]\n\"alpha/aria\" = \"bare\"\nalpha = \"default\"\n",
+        );
     let server = start(dir.path()).await;
     let output = layout(
         &server,
@@ -700,7 +724,7 @@ async fn forget_the_layout_of_a_world() {
     assert!(output.status.success(), "{}", stderr(&output));
     let text = fs::read_to_string(device_file(dir.path())).unwrap();
     assert!(
-        text.lines().any(|line| line == "alpha = \"status\"") && !text.contains("alpha/aria"),
+        text.lines().any(|line| line == "alpha = \"default\"") && !text.contains("alpha/aria"),
         "{text}"
     );
 }
@@ -711,7 +735,7 @@ async fn a_use_with_a_bad_world_id() {
     let server = start(dir.path()).await;
     let output = layout(
         &server,
-        &["use", "focus", "--world", "a/b/c", "--device", "laptop"],
+        &["use", "bare", "--world", "a/b/c", "--device", "laptop"],
     )
     .await;
     assert!(
@@ -759,9 +783,12 @@ async fn an_edit_places_a_block() {
 async fn an_edit_of_a_built_in_layout() {
     let dir = ConfigDir::empty();
     let server = start(dir.path()).await;
-    let output = layout(&server, &["hide", "classic", "tabs", "--device", "laptop"]).await;
+    let output = layout(&server, &["hide", "default", "tabs", "--device", "laptop"]).await;
     assert!(output.status.success(), "{}", stderr(&output));
-    assert_eq!(place_of(dir.path(), "laptop"), TWO_LINES);
+    assert_eq!(
+        place_of(dir.path(), "laptop"),
+        ["output", "editor below main", "statusline below editor"]
+    );
     let shown = show_config(&server).await;
     assert!(
         shown
@@ -775,14 +802,14 @@ async fn an_edit_of_a_built_in_layout() {
 async fn an_edit_of_the_built_in_layout_of_one_world() {
     let dir = ConfigDir::empty().file(
         "clients/global.toml",
-        "[world-layouts]\n\"alpha/aria\" = \"focus\"\n",
+        "[world-layouts]\n\"alpha/aria\" = \"default\"\n",
     );
     let server = start(dir.path()).await;
     let output = layout(
         &server,
         &[
             "place",
-            "focus",
+            "default",
             "tabs at top",
             "--device",
             "laptop",
@@ -792,11 +819,11 @@ async fn an_edit_of_the_built_in_layout_of_one_world() {
     )
     .await;
     assert!(output.status.success(), "{}", stderr(&output));
-    assert_eq!(place_of(dir.path(), "laptop.alpha.aria").len(), 3);
+    assert_eq!(place_of(dir.path(), "laptop.alpha.aria").len(), 4);
     let shown = show_config(&server).await;
     for line in [
         "world-layouts.\"alpha/aria\" = \"laptop.alpha.aria\" # clients/devices/laptop.toml",
-        "layout = \"classic\" # default",
+        "layout = \"default\" # default",
     ] {
         assert!(shown.lines().any(|each| each == line), "{shown}");
     }
@@ -866,12 +893,21 @@ async fn an_edit_with_a_number_past_the_plan() {
 
 #[tokio::test]
 async fn describe_gives_each_block() {
-    let dir = ConfigDir::empty();
+    let dir = ConfigDir::empty().file(
+        "clients/layouts/side.toml",
+        &layout_file(&[
+            "output as main showing main",
+            "tabs above main",
+            "editor below main",
+            "statusline below editor",
+            "output as notices right of main, 30%",
+        ]),
+    );
     let server = start(dir.path()).await;
     let output = layout(
         &server,
         &[
-            "describe", "sidebar", "--width", "80", "--height", "24", "--json",
+            "describe", "side", "--width", "80", "--height", "24", "--json",
         ],
     )
     .await;
@@ -1061,7 +1097,7 @@ async fn describe_refuses_a_width_over_65535() {
     let server = start(dir.path()).await;
     let error = server
         .client()
-        .describe_layout("classic", 70_000, 24)
+        .describe_layout("default", 70_000, 24)
         .await
         .expect_err("a width over 65535")
         .to_string();

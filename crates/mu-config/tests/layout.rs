@@ -259,11 +259,15 @@ fn ids(layout: &Layout) -> BTreeSet<String> {
         .collect()
 }
 
-/// The lines of the built-in layout `sidebar`.
+/// The lines of the layout file `sidebar` of the scenarios.
 fn sidebar_lines() -> &'static [&'static str] {
-    mu_config::layout::BuiltIn::named("sidebar")
-        .expect("mu ships the layout sidebar")
-        .lines
+    &[
+        "output as main showing main",
+        "tabs above main",
+        "editor below main",
+        "statusline below editor",
+        "output as notices right of main, 30%",
+    ]
 }
 
 // The catalog.
@@ -602,7 +606,7 @@ fn each_built_in_layout_is_valid() {
         assert!(each.layout().is_ok(), "{}", each.name);
     }
     let names: Vec<&str> = BUILT_IN.iter().map(|each| each.name).collect();
-    assert_eq!(names, ["classic", "focus", "sidebar", "status"]);
+    assert_eq!(names, ["default"]);
 }
 
 #[test]
@@ -1133,9 +1137,9 @@ fn the_picture_of_the_sidebar() {
 
 use mu_config::{Choice, DeviceName, LayoutName, SaveTarget, WorldKey};
 
-/// The name that a save of a change of the built-in layout `classic` writes.
+/// The name that a save of a change of the built-in layout `default` writes.
 fn save_target(choice: &Choice, device: &DeviceName) -> Result<LayoutName, mu_config::NameError> {
-    mu_config::save_target(choice, "classic", Some(device.as_str()))
+    mu_config::save_target(choice, "default", Some(device.as_str()))
         .map(|target| target.name().clone())
 }
 
@@ -1184,7 +1188,7 @@ fn a_saved_name_of_65_characters() {
 
 #[test]
 fn a_device_with_a_built_in_name() {
-    let error = save_target(&Choice::Default, &device("focus")).expect_err("built in");
+    let error = save_target(&Choice::Default, &device("default")).expect_err("built in");
     assert!(error.to_string().contains("built-in"), "{error}");
 }
 
@@ -1237,7 +1241,7 @@ fn a_save_to_a_layout_of_the_player_keeps_its_name() {
 
 #[test]
 fn a_save_from_a_built_in_layout_gives_a_new_layout() {
-    let target = mu_config::save_target(&Choice::Default, "classic", Some("laptop"));
+    let target = mu_config::save_target(&Choice::Default, "default", Some("laptop"));
     assert_eq!(
         target,
         Ok(SaveTarget::New(LayoutName::new("laptop").expect("a name")))
@@ -1450,7 +1454,7 @@ fn a_step_with_no_anchor_is_an_error() {
 
 #[test]
 fn a_save_from_a_built_in_layout_with_no_device_is_an_error() {
-    assert!(mu_config::save_target(&Choice::Default, "classic", None).is_err());
+    assert!(mu_config::save_target(&Choice::Default, "default", None).is_err());
 }
 
 /// A plan of `main`, the editor, six outputs with ids of 32 characters above the editor, and

@@ -654,7 +654,7 @@ async fn a_write_that_makes_a_bad_layer_is_refused() {
         "[server]\nconnect_wait_seconds = 2\n",
     );
     let error = store
-        .use_layout("laptop", "status", None)
+        .use_layout("laptop", "default", None)
         .await
         .expect_err("the edited text is a bad layer")
         .to_string();
@@ -666,12 +666,17 @@ async fn a_write_that_makes_a_bad_layer_is_refused() {
 #[tokio::test]
 async fn a_use_sets_the_layout_of_the_device() {
     let dir = world_dir();
+    write(
+        dir.path(),
+        "clients/layouts/bare.toml",
+        "place = [\"output\", \"editor below main\"]\n",
+    );
     let store = open(dir.path());
     store
-        .use_layout("laptop", "status", None)
+        .use_layout("laptop", "bare", None)
         .await
         .expect("the use");
-    assert_eq!(laptop(&store).layout_name, "status");
+    assert_eq!(laptop(&store).layout_name, "bare");
 }
 
 /// One line of a device layer that the edit must keep.
@@ -706,7 +711,7 @@ proptest! {
         text.push('\n');
         prop_assume!(text.parse::<toml_edit::DocumentMut>().is_ok());
         let path: &[&str] = if set_layout { &["layout"] } else { &["world-layouts", key] };
-        let set = edit_field(&text, path, &FieldEdit::Set("status".to_owned()));
+        let set = edit_field(&text, path, &FieldEdit::Set("default".to_owned()));
         prop_assert!(set.is_ok(), "{:?}", set);
         let set = set.expect("checked");
         // Each line of the old text is in the new text, in its order.
@@ -780,7 +785,7 @@ async fn a_refused_edit_of_a_built_in_layout_writes_no_layout_file() {
     let store = open(dir.path());
     let hide = Change::Hide(BlockId::new("tabs").expect("an id"));
     store
-        .edit_layout("classic", hide, Some("laptop"), None)
+        .edit_layout("default", hide, Some("laptop"), None)
         .await
         .expect_err("the device layer is bad");
     assert!(
@@ -855,7 +860,7 @@ async fn a_key_with_a_part_over_64_characters_is_refused() {
     let store = open(dir.path());
     let key = format!("{}/{}", "a".repeat(64), "b".repeat(65));
     let error = store
-        .use_layout("laptop", "status", Some(&key))
+        .use_layout("laptop", "default", Some(&key))
         .await
         .expect_err("a long part")
         .to_string();
@@ -907,13 +912,13 @@ async fn a_write_to_a_linked_device_file_keeps_the_link() {
     std::os::unix::fs::symlink(&real, &link).expect("a link");
     let store = open(dir.path());
     store
-        .use_layout("laptop", "status", None)
+        .use_layout("laptop", "default", None)
         .await
         .expect("the write");
     assert!(link.is_symlink());
     let text = fs::read_to_string(&real).unwrap();
     assert!(text.contains("# shared"), "{text}");
-    assert!(text.contains("layout = \"status\""), "{text}");
+    assert!(text.contains("layout = \"default\""), "{text}");
 }
 
 #[tokio::test]
@@ -928,7 +933,7 @@ async fn a_write_keeps_the_permissions_of_the_file() {
     fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
     let store = open(dir.path());
     store
-        .use_layout("laptop", "status", None)
+        .use_layout("laptop", "default", None)
         .await
         .expect("the write");
     assert_eq!(
@@ -942,7 +947,7 @@ fn an_error_of_a_text_that_is_no_toml_holds_no_part_of_the_text() {
     let error = edit_field(
         "echo = \"show\"\npassword hunter2\n",
         &["layout"],
-        &FieldEdit::Set("status".to_owned()),
+        &FieldEdit::Set("default".to_owned()),
     )
     .expect_err("no TOML");
     assert!(!error.contains("hunter2"), "{error}");
@@ -994,9 +999,9 @@ async fn a_refused_call_makes_no_directory() {
 async fn a_removal_of_a_missing_entry_is_refused_for_each_form_of_the_file() {
     // The file has no final newline, CRLF line ends, or an empty table.
     for text in [
-        "layout = \"status\"",
-        "layout = \"status\"\r\necho = \"show\"\r\n",
-        "layout = \"status\"\n\n[world-layouts]\n",
+        "layout = \"default\"",
+        "layout = \"default\"\r\necho = \"show\"\r\n",
+        "layout = \"default\"\n\n[world-layouts]\n",
     ] {
         let dir = world_dir();
         write(dir.path(), "clients/devices/laptop.toml", text);

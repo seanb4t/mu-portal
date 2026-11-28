@@ -358,6 +358,9 @@ pub fn rule(id: &str, fields: &str) -> String {
     format!("[[rules]]\nid = \"{id}\"\n{fields}\n")
 }
 
+/// The lines of the layout file `bare` of the scenarios: an output and an editor.
+pub const BARE: &[&str] = &["output", "editor below main"];
+
 /// The content of a layout file with `lines`.
 pub fn layout_file<S: AsRef<str>>(lines: &[S]) -> String {
     let quoted: Vec<String> = lines
