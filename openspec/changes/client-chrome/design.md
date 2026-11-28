@@ -43,6 +43,8 @@ Alternative: keep `classic` under a new name. Rejected, because the requester as
 
 `split` pushes a divider only when a part with at least one cell follows it. Today it pushes one whenever a cell is left, so at a height of 2 the default layout puts a rule on the last row. With the change, a terminal smaller than the least size of the layout still has no rule on its outer edge.
 
+In a short terminal, `sizes` gives a part no cells when the room runs out. That part then has no divider, so `sizes` runs again with one gap less for each such part, and no row stays empty. If no row is left for the divider before a part with cells, the part keeps its cells and has no divider. So at a height of 2, `default` shows the tabs and the editor, as before the rules.
+
 The `line` of a `Border` of rows becomes the divider row. `cells_at` of rows then uses the same rule as columns, because the lower part starts after the divider. A press on a title row still starts the drag of the border above it. The drag maps the row of the mouse to the divider row by the offset of the press.
 
 Alternative: rules only between output and editor panes. Rejected, because the requester asked for a line at each boundary (clarify Q4), and every boundary of rows is then a handle.
@@ -121,6 +123,7 @@ A task runs the client by hand in Rex and in Ghostty on macOS. It covers the fak
 | One editor has the input focus | D1 |
 | A layout is a plan of numbered lines | D1 |
 | The editor grows with its text | D1, D2 |
+| The terminal cursor is at the insertion point | D2 |
 | The built-in layouts | D1 |
 | The client draws dividers and title rows | D2, D3, D8 |
 | The client applies a new layout live | D1 |

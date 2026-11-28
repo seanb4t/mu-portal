@@ -55,6 +55,7 @@ Every scenario passed while the screen looked barren, because the tests read the
 - `client-statusline`: the scenarios that name `status` or `classic` use `default`.
 - `config-store`: the default of the field `layout` is `default`, and `ListLayouts` gives `default` and the layout files. The scenarios that name an old built-in layout use `default` or a layout file.
 - `client-config`: the scenarios of the fields of a client layer that name `focus` use a layout file.
+- `input-editor`: the scenarios of the size of the editor and of the cursor name the rows of `default`, with the rules and the statusline below the editor. The editor leaves each other pane of its split its smallest size.
 
 ## Impact
 
