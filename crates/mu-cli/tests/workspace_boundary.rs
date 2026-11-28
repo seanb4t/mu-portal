@@ -108,6 +108,8 @@ const ALLOWED_CRATES: &[(&str, &[&str])] = &[
     (
         "mu-tui",
         &[
+            "anstyle-lossy",
+            "anstyle-query",
             "base64",
             "futures",
             "insta",

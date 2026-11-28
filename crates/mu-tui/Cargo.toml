@@ -12,6 +12,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+anstyle-lossy = { workspace = true }
+anstyle-query = { workspace = true }
 base64 = { workspace = true }
 futures = { workspace = true }
 mu-client = { path = "../mu-client" }
