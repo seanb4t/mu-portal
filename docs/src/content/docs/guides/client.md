@@ -82,6 +82,7 @@ A layer holds only these fields:
 | `[tabs]` | The table of the tab label, with the field `label` |
 | `[statusline]` | The table of the statusline, with the lists `left` and `right` |
 | `[world-layouts]` | A table from a world id or a game name to the name of a layout |
+| `[theme]` | A table of the style of each part of the chrome |
 | `[keys]` | A table from a key name to the name of an entry, or to `none` |
 
 The guide [The layout of the client](/guides/layouts/) describes `layout` and `[world-layouts]`.
@@ -133,6 +134,68 @@ right = ["idle"]
 The defaults are `left = ["world", "state"]` and `right = ["idle"]`. A segment with no value does not show. A time shows as `M:SS` under one hour, and as `H:MM:SS` from one hour. A layer that sets one list replaces the whole list of an earlier layer, and keeps the other list.
 
 If the two sides do not fit in the row, the right side shows in full and the left side is cut. With no world in focus, the row shows `no world`.
+
+## The theme
+
+The chrome is the part of the screen that is not text of a game: the tabs, the rules between panes, the title rows, the statusline and the hint with no world. The table `[theme]` sets the style of each part of the chrome. The lines of a game keep their own colors.
+
+```toml
+# clients/global.toml
+[theme.tab-focus]
+fg = "green"
+underline = true
+```
+
+| Part | Where it shows |
+|---|---|
+| `tab` | A tab of a world |
+| `tab-focus` | The tab of the world in focus |
+| `tab-unseen` | The tab of a world with lines that you did not see |
+| `rule` | A rule between two panes |
+| `rule-active` | The rule under the mouse, and the rule that you drag |
+| `title` | A name in a title row |
+| `title-front` | The name of the block in front of a stack |
+| `statusline` | The statusline |
+| `hint` | The hint when the server has no world |
+
+The table of a part holds any of these fields:
+
+| Field | Value |
+|---|---|
+| `fg` | The color of the text |
+| `bg` | The color behind the text |
+| `bold`, `dim`, `italic`, `underline`, `reverse` | `true` or `false` |
+
+A color is one of these values:
+
+- `default`: the color of the terminal.
+- A name of the 16 colors: `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan` and `white`, and each of these with the prefix `bright-`, such as `bright-cyan`.
+- An integer from 0 to 255: that color of the 256-color table.
+- `#` and six hexadecimal digits, in either case, such as `#61afef`: a 24-bit color.
+
+Each field merges apart, as each other field of a layer does. So a later layer changes only the fields that it names. An unknown part, an unknown field, a bad color and an attribute that is not `true` or `false` make the layer bad. The notice names the file and the path of the field, such as `theme.tab.blink`.
+
+The built-in theme sets no background color. Its values are:
+
+| Part | Values |
+|---|---|
+| `tab` | `fg = "#7f848e"` |
+| `tab-focus` | `fg = "#61afef"`, `bold = true` |
+| `tab-unseen` | `fg = "#e5c07b"`, `bold = true` |
+| `rule` | `fg = "#5c6370"` |
+| `rule-active` | `fg = "#61afef"`, `bold = true` |
+| `title` | `fg = "#7f848e"` |
+| `title-front` | `fg = "#61afef"`, `bold = true` |
+| `statusline` | `fg = "#9da5b4"` |
+| `hint` | `fg = "#7f848e"`, `italic = true` |
+
+`mu config show` prints each field of the theme with the layer that set it.
+
+The client draws a 24-bit color only if the environment variable `COLORTERM` is `truecolor` or `24bit`. Otherwise it draws the closest color of the 256-color table. A name, an index and `default` stay as they are. If your terminal shows 24-bit colors but does not set `COLORTERM`, set it before you start the client:
+
+```sh
+COLORTERM=truecolor mu client
+```
 
 ## The keys table
 
