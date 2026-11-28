@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use std::process::ExitCode;
 
 use clap::{Args, Subcommand};
+use mu_config::theme::{FIELDS, Part, THEME_TABLE};
 use mu_config::{
     FIELD_PATHS, KEYS_TABLE, Kind, Os, REPORT, STORE, WORLD_LAYOUTS_TABLE, filter, keyed_path,
 };
@@ -159,6 +160,15 @@ pub fn render(reply: &proto::GetClientConfigResponse) -> String {
             source(&keyed_path(WORLD_LAYOUTS_TABLE, &entry.key))
         );
     }
+    for part in Part::ALL {
+        for field in FIELDS {
+            let key = format!("{}.{field}", part.name());
+            if let Some(value) = reply.theme.get(&key) {
+                let path = format!("{THEME_TABLE}.{key}");
+                let _ = writeln!(text, "{path} = {value} # {}", source(&path));
+            }
+        }
+    }
     let _ = writeln!(text, "# the lines of the layout {}:", reply.layout_name);
     for line in mu_config::layout::numbered(&reply.layout) {
         let _ = writeln!(text, "#   {line}");
@@ -181,6 +191,33 @@ pub fn render(reply: &proto::GetClientConfigResponse) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn theme_entries_print_in_the_order_of_the_parts_before_the_keys_header() {
+        let reply = proto::GetClientConfigResponse {
+            theme: [
+                ("hint.italic", "true"),
+                ("tab-focus.fg", "\"#61afef\""),
+                ("tab-focus.bold", "true"),
+            ]
+            .into_iter()
+            .map(|(key, value)| (key.to_owned(), value.to_owned()))
+            .collect(),
+            bindings: vec![proto::Binding {
+                key: "alt+n".to_owned(),
+                entry: "focus-next".to_owned(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let text = render(&reply);
+        let at = |line: &str| text.find(line).unwrap_or_else(|| panic!("{line}: {text}"));
+        let fg = at("theme.tab-focus.fg = \"#61afef\" # default");
+        let bold = at("theme.tab-focus.bold = true # default");
+        let hint = at("theme.hint.italic = true # default");
+        assert!(fg < bold && bold < hint && hint < at("[keys]"), "{text}");
+        assert!(text.parse::<toml::Table>().is_ok(), "{text}");
+    }
 
     #[test]
     fn world_layouts_print_before_the_keys_header() {

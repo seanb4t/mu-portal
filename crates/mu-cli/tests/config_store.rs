@@ -1346,3 +1346,66 @@ async fn an_entry_with_a_layout_that_does_not_exist() {
         stdout(&output)
     );
 }
+
+// The theme of the chrome.
+
+#[tokio::test]
+async fn the_defaults_with_their_source() {
+    let output = show_dir(&ConfigDir::empty()).await;
+    for line in [
+        "theme.tab-focus.fg = \"#61afef\" # default",
+        "theme.tab-focus.bold = true # default",
+        "theme.hint.italic = true # default",
+    ] {
+        assert!(has_line(&output, line), "{line}: {}", stdout(&output));
+    }
+}
+
+#[tokio::test]
+async fn a_device_changes_one_field() {
+    let dir = ConfigDir::empty()
+        .file("clients/global.toml", "[theme.tab-focus]\nfg = \"green\"\n")
+        .file(
+            "clients/devices/laptop.toml",
+            "[theme.tab-focus]\nbold = false\n",
+        );
+    let output = show_dir(&dir).await;
+    for line in [
+        "theme.tab-focus.fg = \"green\" # clients/global.toml",
+        "theme.tab-focus.bold = false # clients/devices/laptop.toml",
+    ] {
+        assert!(has_line(&output, line), "{line}: {}", stdout(&output));
+    }
+}
+
+/// The notice of `mu config show` for `clients/global.toml` with the text `theme`.
+async fn bad_theme(theme: &str, path: &str) {
+    let dir = ConfigDir::empty().file("clients/global.toml", theme);
+    let output = show_dir(&dir).await;
+    one_line_with(&output, &["clients/global.toml", path]);
+}
+
+#[tokio::test]
+async fn an_unknown_part() {
+    bad_theme("[theme.banner]\nfg = \"red\"\n", "theme.banner").await;
+}
+
+#[tokio::test]
+async fn an_unknown_field_of_a_theme() {
+    bad_theme("[theme.tab]\nblink = true\n", "theme.tab.blink").await;
+}
+
+#[tokio::test]
+async fn a_bad_color() {
+    bad_theme("[theme.rule]\nfg = \"#12345\"\n", "theme.rule.fg").await;
+}
+
+#[tokio::test]
+async fn an_index_out_of_range() {
+    bad_theme("[theme.rule]\nfg = 256\n", "theme.rule.fg").await;
+}
+
+#[tokio::test]
+async fn an_attribute_that_is_not_a_boolean() {
+    bad_theme("[theme.rule]\nbold = \"yes\"\n", "theme.rule.bold").await;
+}

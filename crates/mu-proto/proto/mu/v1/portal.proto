@@ -187,6 +187,9 @@ message GetClientConfigResponse {
   repeated string statusline_right = 11;
   // The layout of a world or of a game, for each entry of `[world-layouts]` with a good layout.
   repeated NamedLayout world_layouts = 12;
+  // The style of each part of the chrome: the key `<part>.<field>`, such as `tab-focus.fg`, and
+  // the TOML text of its value, such as `"#61afef"`, `244` or `true`.
+  map<string, string> theme = 13;
 }
 
 // One layout with its lines.
