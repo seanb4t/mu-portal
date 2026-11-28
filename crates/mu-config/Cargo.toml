@@ -13,10 +13,10 @@ workspace = true
 
 [dependencies]
 serde = { workspace = true }
+toml = { workspace = true }
 vte = { workspace = true }
 wildmatch = { workspace = true }
 winnow = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
-toml = { workspace = true }

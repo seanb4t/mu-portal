@@ -1,0 +1,459 @@
+//! The theme of the client: the parts of the chrome, the style of each part, and the values
+//! of a color. The server checks the table `[theme]` of a layer with this module, and the
+//! client reads the theme of a reply with it.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::label::FieldError;
+
+/// The name of the table of the theme.
+pub const THEME_TABLE: &str = "theme";
+
+/// One part of the chrome.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Part {
+    /// A tab of a world.
+    Tab,
+    /// The tab of the world in focus.
+    TabFocus,
+    /// The tab of a world with unseen lines.
+    TabUnseen,
+    /// A rule between two panes.
+    Rule,
+    /// The rule under the mouse, or of a drag.
+    RuleActive,
+    /// A name in a title row.
+    Title,
+    /// The name of the block in front of a stack.
+    TitleFront,
+    /// The statusline.
+    Statusline,
+    /// The hint with no world.
+    Hint,
+}
+
+impl Part {
+    /// Every part, in the order of `mu config show`.
+    pub const ALL: [Self; 9] = [
+        Self::Tab,
+        Self::TabFocus,
+        Self::TabUnseen,
+        Self::Rule,
+        Self::RuleActive,
+        Self::Title,
+        Self::TitleFront,
+        Self::Statusline,
+        Self::Hint,
+    ];
+
+    /// The name of the part, as a layer writes it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Tab => "tab",
+            Self::TabFocus => "tab-focus",
+            Self::TabUnseen => "tab-unseen",
+            Self::Rule => "rule",
+            Self::RuleActive => "rule-active",
+            Self::Title => "title",
+            Self::TitleFront => "title-front",
+            Self::Statusline => "statusline",
+            Self::Hint => "hint",
+        }
+    }
+
+    /// The part named `name`.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        crate::names::by_name(&Self::ALL, Self::name, name)
+    }
+
+    const fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// The fields of the style of a part, in the order of `mu config show`.
+pub const FIELDS: [&str; 7] = ["fg", "bg", "bold", "dim", "italic", "underline", "reverse"];
+
+/// A value of a field of `[theme]`, as the file writes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ThemeValue {
+    /// A boolean.
+    Bool(bool),
+    /// An integer.
+    Int(i64),
+    /// A string.
+    Text(String),
+    /// A value of another kind, with the name of the kind. No field takes it.
+    Other(&'static str),
+}
+
+impl From<toml::Value> for ThemeValue {
+    fn from(value: toml::Value) -> Self {
+        match value {
+            toml::Value::Boolean(value) => Self::Bool(value),
+            toml::Value::Integer(value) => Self::Int(value),
+            toml::Value::String(value) => Self::Text(value),
+            toml::Value::Float(_) => Self::Other("float"),
+            toml::Value::Datetime(_) => Self::Other("date"),
+            toml::Value::Array(_) => Self::Other("array"),
+            toml::Value::Table(_) => Self::Other("table"),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ThemeValue {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        toml::Value::deserialize(deserializer).map(Self::from)
+    }
+}
+
+impl Serialize for ThemeValue {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        toml::Value::from(self.clone()).serialize(serializer)
+    }
+}
+
+impl From<ThemeValue> for toml::Value {
+    fn from(value: ThemeValue) -> Self {
+        match value {
+            ThemeValue::Bool(value) => Self::Boolean(value),
+            ThemeValue::Int(value) => Self::Integer(value),
+            ThemeValue::Text(value) => Self::String(value),
+            ThemeValue::Other(kind) => Self::String(kind.to_owned()),
+        }
+    }
+}
+
+/// The names of the 16 colors, by index.
+pub const COLOR_NAMES: [&str; 16] = [
+    "black",
+    "red",
+    "green",
+    "yellow",
+    "blue",
+    "magenta",
+    "cyan",
+    "white",
+    "bright-black",
+    "bright-red",
+    "bright-green",
+    "bright-yellow",
+    "bright-blue",
+    "bright-magenta",
+    "bright-cyan",
+    "bright-white",
+];
+
+/// The name of the color of the terminal.
+pub const DEFAULT_COLOR: &str = "default";
+
+/// A color of a style.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Color {
+    /// The color of the terminal.
+    Default,
+    /// One of the 16 colors, by its index in [`COLOR_NAMES`].
+    Named(u8),
+    /// An index of the 256-color table.
+    Indexed(u8),
+    /// A 24-bit color.
+    Rgb(u8, u8, u8),
+}
+
+impl Color {
+    /// The color of `value`: a name, `#` and six hexadecimal digits, or an integer from 0 to
+    /// 255.
+    ///
+    /// # Errors
+    ///
+    /// What is wrong with the value.
+    pub fn parse(value: &ThemeValue) -> Result<Self, FieldError> {
+        let bad = |reason: String| FieldError { reason };
+        match value {
+            ThemeValue::Int(index) => u8::try_from(*index)
+                .map(Self::Indexed)
+                .map_err(|_| bad(format!("{index} is no color index: an index is 0 to 255"))),
+            ThemeValue::Text(text) => Self::parse_text(text).ok_or_else(|| {
+                bad(format!(
+                    "{text:?} is no color: a color is {DEFAULT_COLOR}, a name of the 16 colors, \
+                     # and six hexadecimal digits, or an index from 0 to 255"
+                ))
+            }),
+            ThemeValue::Bool(_) => Err(bad("a boolean is no color".to_owned())),
+            ThemeValue::Other(kind) => Err(bad(format!("a {kind} is no color"))),
+        }
+    }
+
+    fn parse_text(text: &str) -> Option<Self> {
+        if text == DEFAULT_COLOR {
+            return Some(Self::Default);
+        }
+        if let Some(index) = COLOR_NAMES.iter().position(|name| *name == text) {
+            return u8::try_from(index).ok().map(Self::Named);
+        }
+        let digits = text.strip_prefix('#')?;
+        if digits.len() != 6 || !digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return None;
+        }
+        let part = |at: usize| u8::from_str_radix(&digits[at..at + 2], 16).ok();
+        Some(Self::Rgb(part(0)?, part(2)?, part(4)?))
+    }
+
+    /// The value of the color, as a layer writes it.
+    #[must_use]
+    pub fn value(self) -> ThemeValue {
+        match self {
+            Self::Default => ThemeValue::Text(DEFAULT_COLOR.to_owned()),
+            Self::Named(index) => ThemeValue::Text(
+                COLOR_NAMES
+                    .get(usize::from(index))
+                    .copied()
+                    .unwrap_or(DEFAULT_COLOR)
+                    .to_owned(),
+            ),
+            Self::Indexed(index) => ThemeValue::Int(i64::from(index)),
+            Self::Rgb(red, green, blue) => {
+                ThemeValue::Text(format!("#{red:02x}{green:02x}{blue:02x}"))
+            }
+        }
+    }
+}
+
+/// The style of one part. A field that is not set leaves the terminal as it is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Style {
+    /// The foreground color.
+    pub fg: Option<Color>,
+    /// The background color.
+    pub bg: Option<Color>,
+    /// Bold.
+    pub bold: Option<bool>,
+    /// Dim.
+    pub dim: Option<bool>,
+    /// Italic.
+    pub italic: Option<bool>,
+    /// Underlined.
+    pub underline: Option<bool>,
+    /// Reversed foreground and background.
+    pub reverse: Option<bool>,
+}
+
+impl Style {
+    fn attribute(&mut self, field: &str) -> Option<&mut Option<bool>> {
+        match field {
+            "bold" => Some(&mut self.bold),
+            "dim" => Some(&mut self.dim),
+            "italic" => Some(&mut self.italic),
+            "underline" => Some(&mut self.underline),
+            "reverse" => Some(&mut self.reverse),
+            _ => None,
+        }
+    }
+
+    /// Sets `field` to `value`.
+    ///
+    /// # Errors
+    ///
+    /// What is wrong with the field or the value.
+    fn set(&mut self, field: &str, value: &ThemeValue) -> Result<(), FieldError> {
+        match field {
+            "fg" => self.fg = Some(Color::parse(value)?),
+            "bg" => self.bg = Some(Color::parse(value)?),
+            _ => {
+                let slot = self.attribute(field).ok_or_else(|| FieldError {
+                    reason: format!(
+                        "{field} is no field of a style: the fields are {}",
+                        crate::listed(&FIELDS)
+                    ),
+                })?;
+                let ThemeValue::Bool(on) = value else {
+                    return Err(FieldError {
+                        reason: format!("{field} takes true or false"),
+                    });
+                };
+                *slot = Some(*on);
+            }
+        }
+        Ok(())
+    }
+
+    /// Each field that is set, with its value, in the order of [`FIELDS`].
+    #[must_use]
+    pub fn values(&self) -> Vec<(&'static str, ThemeValue)> {
+        let colors = [("fg", self.fg), ("bg", self.bg)]
+            .into_iter()
+            .filter_map(|(field, color)| color.map(|color| (field, color.value())));
+        let attributes = [
+            ("bold", self.bold),
+            ("dim", self.dim),
+            ("italic", self.italic),
+            ("underline", self.underline),
+            ("reverse", self.reverse),
+        ]
+        .into_iter()
+        .filter_map(|(field, on)| on.map(|on| (field, ThemeValue::Bool(on))));
+        colors.chain(attributes).collect()
+    }
+}
+
+/// The table `[theme]` of a layer: each part and the fields of its style.
+pub type ThemeTable = BTreeMap<String, BTreeMap<String, ThemeValue>>;
+
+/// A style for each part of the chrome.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Theme {
+    styles: [Style; 9],
+}
+
+impl Theme {
+    /// The built-in theme.
+    #[must_use]
+    pub fn builtin() -> Self {
+        let rgb = |text: &str| Color::parse_text(text);
+        let style = |fg: &str, bold: bool, italic: bool| Style {
+            fg: rgb(fg),
+            bold: bold.then_some(true),
+            italic: italic.then_some(true),
+            ..Style::default()
+        };
+        let mut theme = Self::default();
+        for (part, each) in [
+            (Part::Tab, style("#7f848e", false, false)),
+            (Part::TabFocus, style("#61afef", true, false)),
+            (Part::TabUnseen, style("#e5c07b", true, false)),
+            (Part::Rule, style("#5c6370", false, false)),
+            (Part::RuleActive, style("#61afef", true, false)),
+            (Part::Title, style("#7f848e", false, false)),
+            (Part::TitleFront, style("#61afef", true, false)),
+            (Part::Statusline, style("#9da5b4", false, false)),
+            (Part::Hint, style("#7f848e", false, true)),
+        ] {
+            *theme.style_mut(part) = each;
+        }
+        theme
+    }
+
+    /// The style of `part`.
+    #[must_use]
+    pub const fn style(&self, part: Part) -> &Style {
+        &self.styles[part.index()]
+    }
+
+    /// The style of `part`, to change.
+    pub const fn style_mut(&mut self, part: Part) -> &mut Style {
+        &mut self.styles[part.index()]
+    }
+
+    /// The theme of the table `[theme]` of a layer. A field that the table does not set is
+    /// not set.
+    ///
+    /// # Errors
+    ///
+    /// The path of the first bad part or field, such as `theme.tab.blink`, and what is wrong
+    /// with it.
+    pub fn from_table(table: &ThemeTable) -> Result<Self, (String, FieldError)> {
+        let mut theme = Self::default();
+        for (name, fields) in table {
+            let part = Part::named(name).ok_or_else(|| {
+                (
+                    path(name, None),
+                    FieldError {
+                        reason: format!(
+                            "{name} is no part of the theme: the parts are {}",
+                            crate::listed(&Part::ALL.map(Part::name))
+                        ),
+                    },
+                )
+            })?;
+            for (field, value) in fields {
+                theme
+                    .style_mut(part)
+                    .set(field, value)
+                    .map_err(|error| (path(name, Some(field)), error))?;
+            }
+        }
+        Ok(theme)
+    }
+
+    /// The table `[theme]` that gives this theme.
+    #[must_use]
+    pub fn to_table(&self) -> ThemeTable {
+        Part::ALL
+            .iter()
+            .filter_map(|part| {
+                let values = self.style(*part).values();
+                (!values.is_empty()).then(|| {
+                    let fields = values
+                        .into_iter()
+                        .map(|(field, value)| (field.to_owned(), value))
+                        .collect();
+                    (part.name().to_owned(), fields)
+                })
+            })
+            .collect()
+    }
+
+    /// The theme as the reply of the server carries it: the key `<part>.<field>` and the TOML
+    /// text of the value.
+    #[must_use]
+    pub fn to_reply(&self) -> BTreeMap<String, String> {
+        Part::ALL
+            .iter()
+            .flat_map(|part| {
+                self.style(*part)
+                    .values()
+                    .into_iter()
+                    .map(|(field, value)| {
+                        (
+                            format!("{}.{field}", part.name()),
+                            toml::Value::from(value).to_string(),
+                        )
+                    })
+            })
+            .collect()
+    }
+
+    /// The theme of the map of a reply, which [`Theme::to_reply`] writes.
+    ///
+    /// # Errors
+    ///
+    /// The path of the first bad entry, and what is wrong with it.
+    pub fn from_reply(reply: &BTreeMap<String, String>) -> Result<Self, (String, FieldError)> {
+        let mut table = ThemeTable::new();
+        for (key, text) in reply {
+            let (part, field) = key.split_once('.').ok_or_else(|| {
+                (
+                    path(key, None),
+                    FieldError {
+                        reason: format!("{key} names no field of a part"),
+                    },
+                )
+            })?;
+            let value = text.parse::<toml::Value>().map_err(|_| {
+                (
+                    path(part, Some(field)),
+                    FieldError {
+                        reason: format!("{text:?} is no TOML value"),
+                    },
+                )
+            })?;
+            table
+                .entry(part.to_owned())
+                .or_default()
+                .insert(field.to_owned(), ThemeValue::from(value));
+        }
+        Self::from_table(&table)
+    }
+}
+
+/// The path `theme.<part>` or `theme.<part>.<field>`.
+fn path(part: &str, field: Option<&str>) -> String {
+    match field {
+        Some(field) => format!("{THEME_TABLE}.{part}.{field}"),
+        None => format!("{THEME_TABLE}.{part}"),
+    }
+}
