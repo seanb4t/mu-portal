@@ -390,8 +390,8 @@ async fn line_in_two_reads() {
     assert_eq!(shown, ["hello"], "{}", client.contents());
 }
 
-/// The bytes of an SGR mouse report of the left button at the cell `col`, `row`, counted from
-/// 0: a press, a drag, a move with no button down, or a release.
+/// The bytes of an SGR mouse report at the cell `col`, `row`, counted from 0: a press, a drag or
+/// a release of the left button, or a move with no button down.
 fn mouse(kind: &str, col: usize, row: usize) -> Vec<u8> {
     let (button, end) = match kind {
         "press" => (0, 'M'),
@@ -437,8 +437,13 @@ async fn copy_by_drag() {
         .await;
 }
 
-/// The sequences that turn off mouse capture: SGR reports, drag, and press and release.
-const MOUSE_OFF: [&[u8]; 3] = [b"\x1b[?1006l", b"\x1b[?1002l", b"\x1b[?1000l"];
+/// The sequences that turn off mouse capture: SGR reports, any motion, drag, and press and release.
+const MOUSE_OFF: [&[u8]; 4] = [
+    b"\x1b[?1006l",
+    b"\x1b[?1003l",
+    b"\x1b[?1002l",
+    b"\x1b[?1000l",
+];
 
 /// Starts a client with `answers`, presses Ctrl+C, and returns every byte that the client wrote
 /// after the greeting. The exit from the alternate screen comes after the modes.
@@ -477,7 +482,7 @@ async fn modes_at_exit() {
         .chain([&&b"\x1b[?2027l"[..]])
         .map(|sequence| holds(&output, sequence))
         .collect();
-    assert_eq!(off, [true; 4], "{}", output.escape_ascii());
+    assert_eq!(off, [true; 5], "{}", output.escape_ascii());
 }
 
 #[tokio::test]
@@ -501,7 +506,7 @@ async fn mode_2027_already_on() {
         .collect();
     assert_eq!(
         (mouse_off, holds(&output, b"\x1b[?2027l")),
-        (vec![true; 3], false),
+        (vec![true; 4], false),
         "{}",
         output.escape_ascii()
     );
