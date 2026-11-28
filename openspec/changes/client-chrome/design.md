@@ -77,7 +77,7 @@ Alternative: parse colors with `Color::from_str` of ratatui. Rejected, because `
 
 `crates/mu-tui/src/theme.rs` (new) turns a `mu_config::theme::Style` into a `ratatui::style::Style`. `Rgb` becomes `Color::Rgb` on a terminal with 24-bit color, and `Color::Indexed` of `anstyle_lossy::rgb_to_xterm` on another. A name becomes the ratatui color of that name, an index becomes `Color::Indexed`, and `default` becomes `Color::Reset`. The client calls `anstyle_query::truecolor` once at the start and keeps the answer in `Caps`. The locked release of `anstyle-query` compares `COLORTERM` with `truecolor` and `24bit`, as the spec asks.
 
-`anstyle-lossy` is MIT or Apache-2.0, and the build already holds `anstyle` through `clap`. Its `rgb_to_xterm` gives index 75 for `#61afef`, as the scenario "No COLORTERM" expects.
+`anstyle-lossy` is MIT or Apache-2.0, and the build already holds `anstyle` through `clap`. Its `rgb_to_xterm` takes an `anstyle::RgbColor`, so `mu-tui` also names `anstyle` as a direct dependency. It gives index 75 for `#61afef`, as the scenario "No COLORTERM" expects.
 
 ### D7: Hover and drag state in the model
 

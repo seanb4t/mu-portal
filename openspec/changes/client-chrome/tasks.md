@@ -8,7 +8,7 @@ Each group lands its own tests and documentation before the next group starts.
 
 - [x] 1.1 Make sure that #213 has the Project status In progress and the milestone "Phase 1: Daily driver". Verify with `gh issue view 213 --json milestone,projectItems`. Covers: none
 - [x] 1.2 Read the documentation of the `vt100` crate for the color, bold, italic and underline of a cell. Make sure that the helpers of task 6.1 can read each of them. Verify with `rg -n 'italic' openspec/changes/client-chrome/tasks.md`. Covers: none
-- [x] 1.3 Add `anstyle-lossy` and `anstyle-query` to `[workspace.dependencies]` and to `crates/mu-tui/Cargo.toml`. Add each crate to the row of `mu-tui` in `workspace_boundary.rs`. Make sure that the boundary test and the license test pass. Verify with `cargo nextest run -p mu-cli --test workspace_boundary --locked && mise run deny`. Covers: none
+- [x] 1.3 Add `anstyle`, `anstyle-lossy` and `anstyle-query` to `[workspace.dependencies]` and to `crates/mu-tui/Cargo.toml`. Add each crate to the row of `mu-tui` in `workspace_boundary.rs`. Make sure that the boundary test and the license test pass. Verify with `cargo nextest run -p mu-cli --test workspace_boundary --locked && mise run deny`. Covers: none
 
 ## 2. One built-in layout
 
