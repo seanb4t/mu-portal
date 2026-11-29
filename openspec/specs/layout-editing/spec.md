@@ -22,7 +22,7 @@ The command `/place <sentence>` SHALL take one placement sentence that is not a 
 #### Scenario: A bad sentence
 - **GIVEN** the layout `default` is in use
 - **WHEN** the user runs the command `/place spawns right of main`
-- **THEN** the screen shows a line that starts with `-- ` and contains `spawns`
+- **THEN** the screen shows a warning line that contains `spawns`
 - **AND** the layout does not change
 
 ### Requirement: The pane commands hide and resize a block
@@ -36,7 +36,7 @@ The command `/place <sentence>` SHALL take one placement sentence that is not a 
 #### Scenario: The editor stays
 - **GIVEN** the layout `default` is in use
 - **WHEN** the user runs the command `/pane hide editor`
-- **THEN** the screen shows a line that starts with `-- ` and contains `editor`
+- **THEN** the screen shows a warning line that contains `editor`
 - **AND** the editor still shows
 
 #### Scenario: Hide a second editor
@@ -53,7 +53,7 @@ The command `/place <sentence>` SHALL take one placement sentence that is not a 
 - **GIVEN** the layout in use holds the lines `output as main showing main`, `tabs above main`, `editor below main`, `statusline below editor` and `output as notices right of main, 30%`
 - **WHEN** the user runs the command `/pane size main 60%`
 - **THEN** the layout does not change
-- **AND** the screen shows a line that starts with `-- ` and contains `notices`
+- **AND** the screen shows a warning line that contains `notices`
 
 ### Requirement: The plan commands list and edit the lines
 `/layout plan` SHALL show each line of the plan with its number and the id of its block. `/layout insert <number> <sentence>` SHALL put a new line at that number, and the lines from there SHALL move down. `/layout delete <line>` SHALL remove a line. `/layout edit <line> <sentence>` SHALL replace a line. A line SHALL be named by its number or by the id of its block. If the new plan is bad, the command SHALL change nothing, and SHALL show the reason with the number of the bad line.
@@ -79,7 +79,7 @@ The command `/place <sentence>` SHALL take one placement sentence that is not a 
 - **GIVEN** the layout `default` is in use
 - **WHEN** the user runs the command `/layout delete 1`
 - **THEN** the layout does not change
-- **AND** the screen shows a line that starts with `-- ` and contains `line 2` and `main`
+- **AND** the screen shows a warning line that contains `line 2` and `main`
 
 ### Requirement: A change keeps the other lines of the plan
 A change from `/place`, `/pane`, the mouse or arrange mode asks for one screen. It SHALL change only the line of its block, if that plan gives the screen. A line of a moved block SHALL go to the end of the plan if its new anchor comes later. If no such plan exists, mu SHALL write the whole plan again from the screen, and the client SHALL show a notice that the lines changed.
@@ -98,7 +98,7 @@ A change from `/place`, `/pane`, the mouse or arrange mode asks for one screen. 
 - **GIVEN** the layout in use holds the lines `output`, `output as notices right of main`, `tabs above notices` and `editor at bottom`
 - **WHEN** the user runs the command `/pane hide notices`
 - **THEN** the screen shows the tabs, the output and the editor, and no notices
-- **AND** the screen shows a line that starts with `-- ` and contains `plan`
+- **AND** the screen shows an info line that contains `plan`
 
 ### Requirement: A key or a click picks the block of a stack
 The entry `pane-next` SHALL show the next block of the stack of `output`, and after the last block the first. A click on a name in a title row SHALL show that block.
@@ -288,7 +288,7 @@ If the server refuses a save or does not answer, the client SHALL show a notice 
 #### Scenario: The server refuses
 - **GIVEN** `clients/devices/laptop.toml` holds `echo = `, and `mu client --device laptop` shows the layout `default`
 - **WHEN** the user runs the command `/pane hide tabs`
-- **THEN** the screen shows a line that starts with `-- ` and contains `clients/devices/laptop.toml`
+- **THEN** the screen shows a warning line that contains `clients/devices/laptop.toml`
 - **AND** the screen shows the tabs again, and `clients/layouts/laptop.toml` does not exist
 
 #### Scenario: The last good layout comes back
@@ -318,7 +318,7 @@ If the server refuses a save or does not answer, the client SHALL show a notice 
 #### Scenario: A save over a built-in name
 - **GIVEN** `mu client --device laptop` shows the layout `default`
 - **WHEN** the user runs the command `/layout save default`
-- **THEN** the screen shows a line that starts with `-- ` and contains `default`
+- **THEN** the screen shows a warning line that contains `default`
 - **AND** no file `clients/layouts/default.toml` exists
 
 ### Requirement: The name of a layout saved from a built-in layout
@@ -339,13 +339,13 @@ If the field `layout` is the choice in use, the new layout SHALL have the name o
 #### Scenario: A name that is too long
 - **GIVEN** `clients/global.toml` holds `[world-layouts]` with `"alpha/aria" = "default"`, and the device name of the client has 60 characters
 - **WHEN** the user runs the command `/pane hide tabs`
-- **THEN** the screen shows no tabs, and a line that starts with `-- ` and contains `/layout save`
+- **THEN** the screen shows no tabs, and a warning line that contains `/layout save`
 - **AND** the directory `clients/layouts` holds no file
 
 #### Scenario: A device with a built-in name
 - **GIVEN** the device name of the client is `default`, and the client shows the layout `default`
 - **WHEN** the user runs the command `/pane hide tabs`
-- **THEN** the screen shows no tabs, and a line that starts with `-- ` and contains `/layout save`
+- **THEN** the screen shows no tabs, and a warning line that contains `/layout save`
 - **AND** the directory `clients/layouts` holds no file
 
 ### Requirement: The layout here command sets the layout of one world
@@ -366,20 +366,20 @@ If the field `layout` is the choice in use, the new layout SHALL have the name o
 #### Scenario: No world in focus
 - **GIVEN** `clients/layouts/bare.toml` holds `place = ["output", "editor below main"]`, and `mu client --device laptop` on a server with no world
 - **WHEN** the user runs the command `/layout here bare`
-- **THEN** the screen shows a line that starts with `-- ` and contains `world`
+- **THEN** the screen shows a warning line that contains `world`
 - **AND** no file `clients/devices/laptop.toml` exists
 
 #### Scenario: An unknown layout for this world
 - **GIVEN** `mu client --device laptop` shows the fake world `alpha/aria`
 - **WHEN** the user runs the command `/layout here gone`
-- **THEN** the screen shows a line that starts with `-- ` and contains `gone`
+- **THEN** the screen shows a warning line that contains `gone`
 - **AND** no file `clients/devices/laptop.toml` exists
 
 #### Scenario: A use behind an entry
 - **GIVEN** `clients/global.toml` holds `[world-layouts]` with `"alpha/aria" = "bare"`, `clients/layouts/bare.toml` holds `place = ["output", "editor below main"]`, and `mu client --device laptop` shows the fake world `alpha/aria`
 - **WHEN** the user runs the command `/layout use default`
 - **THEN** `mu config show --device laptop` holds `layout = "default"` with the source `clients/devices/laptop.toml`
-- **AND** the screen shows a line that starts with `-- ` and contains `/layout here`
+- **AND** the screen shows a warning line that contains `/layout here`
 - **AND** row 1 shows no tab
 
 #### Scenario: The next layout of a world entry

@@ -11,8 +11,8 @@ The client SHALL have one registry of entries. Each entry SHALL have a unique na
 #### Scenario: Help lists the entries
 - **GIVEN** the client runs
 - **WHEN** the user types `/help` and presses Enter
-- **THEN** the screen shows a row that starts with `-- ` and holds `connect`
-- **AND** the screen shows a row that starts with `-- ` and holds `focus-next`
+- **THEN** the screen shows an info line that holds `connect`
+- **AND** the screen shows an info line that holds `focus-next`
 - **AND** the server records no player event
 
 #### Scenario: An entry takes the id of a block
@@ -30,7 +30,7 @@ A key and a command SHALL only choose an entry and its argument. The client SHAL
 
 #### Scenario: An editing entry is not a command
 - **WHEN** the user types `/undo` and presses Enter
-- **THEN** the screen shows a line that starts with `-- ` and contains `not a command`
+- **THEN** the screen shows a warning line that contains `not a command`
 - **AND** the editor holds `/undo`
 
 ### Requirement: A line that starts with a slash is a command
@@ -57,32 +57,32 @@ If the text is one line that starts with `//`, the client SHALL send it without 
 - **THEN** the server records a player event `/me waves` for `alpha/aria`
 
 ### Requirement: A bad command keeps its text
-A bad command names no entry, or an entry that does not run as a command. It can also lack a required world, or name a world that the client does not hold. It can also give an argument to an entry that takes none. An argument of only spaces SHALL count as no argument. For a bad command, the client SHALL show a line with the prefix `-- ` that says why. The text SHALL stay in the editor, and the client SHALL send nothing.
+A bad command names no entry, or an entry that does not run as a command. It can also lack a required world, or name a world that the client does not hold. It can also give an argument to an entry that takes none. An argument of only spaces SHALL count as no argument. For a bad command, the client SHALL show a warning line that says why. The text SHALL stay in the editor, and the client SHALL send nothing.
 
 #### Scenario: An unknown command
 - **WHEN** the user types `/fly` and presses Enter
-- **THEN** the screen shows a line that starts with `-- ` and contains `unknown command`
+- **THEN** the screen shows a warning line that contains `unknown command`
 - **AND** the editor holds `/fly`
 
 #### Scenario: A missing world
 - **WHEN** the user types `/focus` and presses Enter
-- **THEN** the screen shows a line that starts with `-- ` and contains `needs a world`
+- **THEN** the screen shows a warning line that contains `needs a world`
 - **AND** the editor holds `/focus`
 
 #### Scenario: An argument to an entry that takes none
 - **WHEN** the user types `/quit now` and presses Enter
-- **THEN** the screen shows a line that starts with `-- ` and contains `takes no argument`
+- **THEN** the screen shows a warning line that contains `takes no argument`
 - **AND** the editor holds `/quit now`
 - **AND** the client is still running
 
 #### Scenario: An unknown world
 - **GIVEN** a server with the fake world `alpha/aria`
 - **WHEN** the user types `/focus gamma/gil` and presses Enter
-- **THEN** the screen shows a line that starts with `-- ` and contains `gamma/gil`
+- **THEN** the screen shows a warning line that contains `gamma/gil`
 - **AND** the editor holds `/focus gamma/gil`
 
 ### Requirement: Connect and disconnect a world
-`/connect` SHALL ask the server to connect the world that it names, and `/disconnect` to disconnect it. With no world, each SHALL act on the world in focus. With no world and no world in focus, it SHALL be a bad command. If the server refuses, the client SHALL show the reason as a line with the prefix `-- `.
+`/connect` SHALL ask the server to connect the world that it names, and `/disconnect` to disconnect it. With no world, each SHALL act on the world in focus. With no world and no world in focus, it SHALL be a bad command. If the server refuses, the client SHALL show the reason as a warning line.
 
 #### Scenario: Connect the world in focus
 - **GIVEN** the world in focus is the fake world `alpha/aria`, and a test disconnected it through the API
@@ -99,13 +99,13 @@ A bad command names no entry, or an entry that does not run as a command. It can
 #### Scenario: A key bound to connect with no world in focus
 - **GIVEN** `clients/global.toml` holds `[keys]` with `"alt+c" = "connect"`, and a server serves that directory with no world
 - **WHEN** the user starts `mu client` and presses Alt+C
-- **THEN** the screen shows a line that starts with `-- ` and contains `no world`
+- **THEN** the screen shows a warning line that contains `no world`
 - **AND** the client is still running
 
 #### Scenario: Connect with no world in focus
 - **GIVEN** a server with no world
 - **WHEN** the user types `/connect` and presses Enter
-- **THEN** the screen shows a line that starts with `-- ` and contains `no world`
+- **THEN** the screen shows a warning line that contains `no world`
 - **AND** the editor holds `/connect`
 
 #### Scenario: A trailing space is no argument
@@ -116,7 +116,7 @@ A bad command names no entry, or an entry that does not run as a command. It can
 #### Scenario: Disconnect an unknown world
 - **GIVEN** a server with the fake world `alpha/aria`
 - **WHEN** the user types `/disconnect gamma/gil` and presses Enter
-- **THEN** the screen shows a line that starts with `-- ` and contains `gamma/gil`
+- **THEN** the screen shows a warning line that contains `gamma/gil`
 - **AND** `alpha/aria` is still connected
 
 ### Requirement: Focus a world by name
@@ -144,7 +144,7 @@ A bad command names no entry, or an entry that does not run as a command. It can
 #### Scenario: Quit twice while a text waits
 - **GIVEN** a text of `alpha/aria` waits for the server
 - **WHEN** the user types `/quit` and presses Enter
-- **THEN** the screen shows a line that starts with `-- ` and holds `1 line not sent yet`
+- **THEN** the screen shows a warning line and holds `1 line not sent yet`
 - **WHEN** the user types `/quit` and presses Enter again
 - **THEN** the client exits with status 0
 
@@ -152,10 +152,10 @@ A bad command names no entry, or an entry that does not run as a command. It can
 - **GIVEN** a text of `alpha/aria` waits for the server
 - **WHEN** the user types `/quit` and presses Enter, then types `/fly` and presses Enter, presses Ctrl+U to clear the editor, then types `/quit` and presses Enter
 - **THEN** the client is still running
-- **AND** after the last Enter the screen shows a line that starts with `-- ` and holds `1 line not sent yet`
+- **AND** after the last Enter the screen shows a warning line and holds `1 line not sent yet`
 
 #### Scenario: A command with no world in focus
 - **GIVEN** a server with no world
 - **WHEN** the user types `/help` and presses Enter
-- **THEN** the screen shows a row that starts with `-- ` and holds `connect`
+- **THEN** the screen shows an info line that holds `connect`
 - **AND** the client is still running

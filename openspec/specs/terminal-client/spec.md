@@ -28,14 +28,14 @@ The client SHALL use the alternate screen. With the layout `default`, the top ro
 - **AND** the main output shows the hint of no worlds
 
 ### Requirement: Lines show their source
-The client SHALL show a line from the game with the styles of its SGR sequences, and drop each other escape sequence. It SHALL show a line from the player with the prefix `> `. It SHALL show an event of the system or a credential with the prefix `-- `. After that, the client SHALL show a tab as a space and each other control character as U+FFFD. Thus no text sends a sequence to the terminal.
+The client SHALL show a line from the game with the styles of its SGR sequences, and drop each other escape sequence. It SHALL show a line from the player with the prefix `> `. It SHALL show an event of the system or a credential as a system line. After that, the client SHALL show a tab as a space and each other control character as U+FFFD. Thus no text sends a sequence to the terminal.
 
 #### Scenario: Prefixes
 - **GIVEN** the client shows `alpha/aria`
 - **WHEN** the user types `hello` and presses Enter
 - **THEN** the screen shows `> hello`
 - **AND** the next row shows `You say, "hello"`
-- **AND** the screen shows `-- connect aria ****`
+- **AND** the screen shows the system line `connect aria ****`
 
 #### Scenario: Control characters
 - **GIVEN** the client shows `alpha/aria`
@@ -55,7 +55,7 @@ The client SHALL show a line from the game with the styles of its SGR sequences,
 - **AND** the rows of the screen above that line do not change
 
 ### Requirement: Enter sends the input to the world in focus
-If the user presses Enter, the client SHALL send the whole text of the editor to the world in focus and clear the editor. Ctrl+M SHALL do the same as Enter. A line break of the text SHALL go to the server as LF. An empty editor SHALL send an empty line. If the server refuses the text, the client SHALL put the text back in the editor of that world. The requirement "A refused text stops the sends after it" gives the rule. It SHALL show the reason as a line with the prefix `-- `.
+If the user presses Enter, the client SHALL send the whole text of the editor to the world in focus and clear the editor. Ctrl+M SHALL do the same as Enter. A line break of the text SHALL go to the server as LF. An empty editor SHALL send an empty line. If the server refuses the text, the client SHALL put the text back in the editor of that world. The requirement "A refused text stops the sends after it" gives the rule. It SHALL show the reason as a warning line.
 
 #### Scenario: A line goes to the world in focus
 - **GIVEN** the world in focus is `beta/bryn`
@@ -71,13 +71,13 @@ If the user presses Enter, the client SHALL send the whole text of the editor to
 #### Scenario: Enter with no world
 - **GIVEN** a server with no world
 - **WHEN** the user types `hi` and presses Enter
-- **THEN** the screen shows a line that starts with `-- ` and contains `no world`
+- **THEN** the screen shows a warning line that contains `no world`
 - **AND** the input line still holds `hi`
 
 #### Scenario: A refused line
 - **GIVEN** the world in focus is `alpha/aria`, and it is disconnected
 - **WHEN** the user types `hi` and presses Enter
-- **THEN** the screen shows a line that starts with `-- ` and contains `not connected`
+- **THEN** the screen shows a warning line that contains `not connected`
 - **AND** the input line still holds `hi`
 
 #### Scenario: A refused line after more text
@@ -101,7 +101,7 @@ If the user presses Enter, the client SHALL send the whole text of the editor to
 #### Scenario: A line break that the world refuses
 - **GIVEN** the world in focus is a configured world with no `line_break`, on a scripted game
 - **WHEN** the user types `one`, presses Ctrl+J, types `two` and presses Enter
-- **THEN** the screen shows a line that starts with `-- ` and contains `line break`
+- **THEN** the screen shows a warning line that contains `line break`
 - **AND** the editor still holds `one` and `two` on 2 rows
 
 ### Requirement: Keys move the focus
@@ -157,7 +157,7 @@ If the event stream ends, the client SHALL show `disconnected` in the top row an
 - **THEN** the top row no longer shows `disconnected`
 
 ### Requirement: Ctrl+C quits the client only
-If the user presses Ctrl+C, the client SHALL leave the alternate screen, restore the terminal and exit with status 0. The server and its worlds SHALL keep running. If a text of a world waits for the server, the first Ctrl+C SHALL NOT quit. It SHALL show a line with the prefix `-- ` that holds the count of those texts. A second Ctrl+C SHALL then quit. Any other key between the two SHALL cancel the second one.
+If the user presses Ctrl+C, the client SHALL leave the alternate screen, restore the terminal and exit with status 0. The server and its worlds SHALL keep running. If a text of a world waits for the server, the first Ctrl+C SHALL NOT quit. It SHALL show a warning line that holds the count of those texts. A second Ctrl+C SHALL then quit. Any other key between the two SHALL cancel the second one.
 
 #### Scenario: Quit
 - **GIVEN** the client is attached to a server
@@ -168,7 +168,7 @@ If the user presses Ctrl+C, the client SHALL leave the alternate screen, restore
 #### Scenario: Quit while lines wait
 - **GIVEN** the user pressed Alt+Enter on the lines `one`, `two` and `three`, and the server did not answer `one` yet
 - **WHEN** the user presses Ctrl+C
-- **THEN** the client does not quit, and the screen shows a line that starts with `-- ` and contains `3 lines not sent yet`
+- **THEN** the client does not quit, and the screen shows a warning line that contains `3 lines not sent yet`
 - **WHEN** the user presses Ctrl+C again
 - **THEN** the client quits
 
@@ -383,13 +383,13 @@ The client SHALL send the texts of a world to the server in the order of the key
 - **THEN** the client sends `one` to `beta/bryn` at once
 
 ### Requirement: A refused text stops the sends after it
-If the server refuses a text, the client SHALL send none of the texts that wait for the same world. A send with no reply in time counts as a refusal. The requirement "A send with no reply is refused" gives the time. The client SHALL put the refused text alone in the editor of the refused world, with the cursor at its start. It SHALL put each text that waited behind it, and then the text that this editor held, into the input history of that world. Up in that world SHALL then give them in that order. The client SHALL NOT change the editor or the history of another world. It SHALL show the reason as a line with the prefix `-- ` in the pane of the refused world. If texts went into the history, the line SHALL also hold their count, as `(<n> in history)`. A key that sends after that SHALL send at once. If the event stream ends, or the server resets, the client SHALL take back each text that waits behind the text with the server. For each world, the first of them SHALL go alone in the editor of that world, with the cursor at its start, and the others and the text that this editor held SHALL go into the input history of that world. During a walk of the history, the text that an editor held is the draft that the walk saved, not the entry on screen. The client SHALL show a line with the prefix `-- ` that holds their count and the count of each world. The text with the server SHALL stay, and its reply SHALL act on it alone.
+If the server refuses a text, the client SHALL send none of the texts that wait for the same world. A send with no reply in time counts as a refusal. The requirement "A send with no reply is refused" gives the time. The client SHALL put the refused text alone in the editor of the refused world, with the cursor at its start. It SHALL put each text that waited behind it, and then the text that this editor held, into the input history of that world. Up in that world SHALL then give them in that order. The client SHALL NOT change the editor or the history of another world. It SHALL show the reason as a warning line in the pane of the refused world. If texts went into the history, the line SHALL also hold their count, as `(<n> in history)`. A key that sends after that SHALL send at once. If the event stream ends, or the server resets, the client SHALL take back each text that waits behind the text with the server. For each world, the first of them SHALL go alone in the editor of that world, with the cursor at its start, and the others and the text that this editor held SHALL go into the input history of that world. During a walk of the history, the text that an editor held is the draft that the walk saved, not the entry on screen. The client SHALL show an error line that holds their count and the count of each world. The text with the server SHALL stay, and its reply SHALL act on it alone.
 
 #### Scenario: A line that the server refuses
 - **GIVEN** the editor holds the lines `one`, `two` and `three`, and a test server that accepts `one` and refuses `two`
 - **WHEN** the user presses Alt+Enter
 - **THEN** the server gets `one` and `two`, and it does not get `three`
-- **AND** the screen shows a line that starts with `-- `
+- **AND** the screen shows a warning line
 - **AND** the editor holds `two` alone
 - **AND** after Up the editor holds `three`
 
@@ -416,7 +416,7 @@ If the server refuses a text, the client SHALL send none of the texts that wait 
 - **GIVEN** the user pressed Alt+Enter on the lines `one`, `two` and `three`, and the server did not answer `one` yet
 - **WHEN** the user types `later`, and the event stream ends
 - **THEN** the editor holds `two` alone
-- **AND** the screen shows a line that starts with `-- ` and contains `2 lines that waited`
+- **AND** the screen shows an error line that contains `2 lines that waited`
 - **AND** after Up the editor holds `three`, and after a second Up it holds `later`
 - **WHEN** the server answers `one`
 - **THEN** the server records no player event after `one`
@@ -445,7 +445,7 @@ If the server refuses a text, the client SHALL send none of the texts that wait 
 - **GIVEN** the user sent `old` to `alpha/aria`, then typed `one` and pressed Enter, and the server did not answer yet
 - **WHEN** the user types `draft`, presses Up, and the server refuses `one`
 - **THEN** the editor holds `one` alone
-- **AND** the screen shows a line that starts with `-- ` and contains `(1 in history)`
+- **AND** the screen shows a warning line that contains `(1 in history)`
 - **AND** after Up the editor holds `draft`
 
 #### Scenario: A refusal after the stream ended
@@ -455,7 +455,7 @@ If the server refuses a text, the client SHALL send none of the texts that wait 
 - **AND** after Up the editor holds `two`, and after a second Up it holds `three`
 
 ### Requirement: Alt+R joins the lines in place
-If the user presses Alt+R, the client SHALL replace each line break of the editor with the `line_break` of the world in focus. It SHALL send nothing. If that world has no `line_break`, or no world is in focus, the client SHALL NOT change the editor. A `line_break` from the server that is empty or holds a control character SHALL count as no `line_break`. It SHALL then show a line with the prefix `-- ` that contains `line break`. If no list of the worlds held the world in focus yet, the client SHALL NOT change the editor. It SHALL show a line with the prefix `-- ` that contains `does not know the line break`, and ask the server for the list of the worlds. The client SHALL also ask for that list after the first event of a world that it did not hold, and after the server resets. It SHALL ask for one list at a time. A list with no reply within 30 seconds SHALL count as failed. A list SHALL set the `line_break` of each world in it, and SHALL add each world in it that the client does not hold. If the last list failed, the line about the unknown line break SHALL also hold the reason of that failure. With no world in focus, the client SHALL ask for no list.
+If the user presses Alt+R, the client SHALL replace each line break of the editor with the `line_break` of the world in focus. It SHALL send nothing. If that world has no `line_break`, or no world is in focus, the client SHALL NOT change the editor. A `line_break` from the server that is empty or holds a control character SHALL count as no `line_break`. It SHALL then show a warning line that contains `line break`. If no list of the worlds held the world in focus yet, the client SHALL NOT change the editor. It SHALL show a warning line that contains `does not know the line break`, and ask the server for the list of the worlds. The client SHALL also ask for that list after the first event of a world that it did not hold, and after the server resets. It SHALL ask for one list at a time. A list with no reply within 30 seconds SHALL count as failed. A list SHALL set the `line_break` of each world in it, and SHALL add each world in it that the client does not hold. If the last list failed, the line about the unknown line break SHALL also hold the reason of that failure. With no world in focus, the client SHALL ask for no list.
 
 #### Scenario: The lines become one line
 - **GIVEN** the world in focus is the fake world `alpha/aria`
@@ -467,7 +467,7 @@ If the user presses Alt+R, the client SHALL replace each line break of the edito
 - **GIVEN** the world in focus is a configured world with no `line_break`
 - **WHEN** the user types `one`, Ctrl+J and `two`, and presses Alt+R
 - **THEN** the editor still holds `one` and `two` on 2 rows
-- **AND** the screen shows a line that starts with `-- ` and contains `line break`
+- **AND** the screen shows a warning line that contains `line break`
 
 #### Scenario: A line break that the editor cannot hold
 - **GIVEN** the list of the worlds gives `alpha/aria` an empty `line_break`, or one with ESC or LF
@@ -499,14 +499,14 @@ If the user presses Alt+R, the client SHALL replace each line break of the edito
 - **GIVEN** the first list of the worlds failed, and no world sent an event
 - **WHEN** the user types `one`, Ctrl+J and `two`, and presses Alt+R
 - **THEN** the editor still holds `one` and `two`
-- **AND** the screen shows a line that starts with `-- ` and contains `line break`
+- **AND** the screen shows a warning line that contains `line break`
 - **AND** the client asks the server for no list
 
 #### Scenario: A line break that the client does not know
 - **GIVEN** the first list of the worlds failed, the first event of `alpha/aria` came, and the list after it failed too
 - **WHEN** the user types `one`, Ctrl+J and `two`, and presses Alt+R
 - **THEN** the editor still holds `one` and `two`
-- **AND** the screen shows a line that starts with `-- ` and contains `does not know the line break`
+- **AND** the screen shows a warning line that contains `does not know the line break`
 - **AND** the client asks the server for the list of the worlds
 
 ### Requirement: The client turns on the kitty keyboard protocol
@@ -682,7 +682,7 @@ The client SHALL open the screen before its first list of the worlds for the scr
 #### Scenario: A send before the first list
 - **GIVEN** the client opened the screen, and its first list of the worlds did not end yet
 - **WHEN** the user types `hi` and presses Enter
-- **THEN** the screen shows a line that starts with `-- ` and contains `no world`
+- **THEN** the screen shows a warning line that contains `no world`
 - **AND** the server records no player event, and the editor holds `hi`
 
 #### Scenario: Text typed before the first list
@@ -695,13 +695,13 @@ The client SHALL open the screen before its first list of the worlds for the scr
 #### Scenario: An event before the first list
 - **GIVEN** the client opened the screen, and its first list of the worlds did not end yet
 - **WHEN** an event of `alpha/aria` arrives, and the user types `hi` and presses Enter
-- **THEN** the screen shows a line that starts with `-- ` and contains `no world`
+- **THEN** the screen shows a warning line that contains `no world`
 - **AND** the server records no player event for `alpha/aria`
 
 #### Scenario: A focus key before the first list
 - **GIVEN** the client opened the screen, its first list of the worlds did not end yet, and an event of `alpha/aria` arrived
 - **WHEN** the user presses Alt+1, types `hi` and presses Enter
-- **THEN** the screen shows a line that starts with `-- ` and contains `no world`
+- **THEN** the screen shows a warning line that contains `no world`
 
 #### Scenario: A failed first list after an event
 - **GIVEN** the client opened the screen, its first list of the worlds did not end yet, and an event of `alpha/aria` arrived
@@ -711,13 +711,13 @@ The client SHALL open the screen before its first list of the worlds for the scr
 #### Scenario: A notice before the first list
 - **GIVEN** the terminal does not answer the probe of its width, and the first list of the worlds did not end yet
 - **WHEN** the list ends with the world `alpha/aria`
-- **THEN** the pane of `alpha/aria` shows a line that starts with `-- ` and contains `the terminal gave no character widths`
+- **THEN** the pane of `alpha/aria` shows a warning line that contains `the terminal gave no character widths`
 
 #### Scenario: The first list fails
 - **GIVEN** the client opened the screen, and its first list of the worlds did not end yet
 - **WHEN** the reply to the list is the error `boom`
 - **THEN** the top row shows `no worlds`, not `listing worlds`
-- **AND** the screen shows a line that starts with `-- ` and contains `boom`
+- **AND** the screen shows an error line that contains `boom`
 
 ### Requirement: The top row is the tabs block
 In this spec, the top row SHALL be the block `tabs` of the layout. With the layout `default`, it SHALL be the first row of the screen. The text of each world in it SHALL be the tab label of the world, which is the world id by default.
