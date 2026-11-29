@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve
 phase: implementation
-reviewed_at: 2026-11-29T00:25:18+00:00
-head: ed95322b5322b4799bb0e24fbab3037d55351d9a
-round: 5
+reviewed_at: 2026-11-29T00:35:43+00:00
+head: 11de1c7506702fc047e8c8e379266aaa55a77885
+round: 6
 next_id: 220
 lenses:
   spec-lint: not-applicable
@@ -19,12 +19,6 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-217 | verify | blocker | in-change | the requirement 'The editor grows with its text' is PARTIAL: The code gives each scenario, and the tests of eight of the nine scenarios of both specs assert their THEN. The only test of A short terminal does not assert its AND step, the output pane on rows 3 and 4 (ver-1), so that step is unproved. | review > requirement — "The editor grows with its text" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
-| R-218 | verify | blocker | in-change | the requirement 'A stream with no output gets one notice' is PARTIAL: The code names the stream and the world in the notice, and the scenarios of the Reset and of the world of the line hold with tests. The only test of A channel with no output finds alpha/aria anywhere on the screen, where the tabs and the statusline hold it, so a notice that does not name the world still passes (ver-1). | review > requirement — "A stream with no output gets one notice" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
-| R-219 | verify | blocker | in-change | the requirement 'Each part of the chrome has a style' is PARTIAL: The tab in focus, The rules and the statusline, and A title row hold, and their tests assert the colors and bold of the THEN. The only test of A game line keeps its colors runs the default layout, which draws no title row, so the title style of its GIVEN never reaches the screen and the test cannot fail for a leak of it (ver-1). | review > requirement — "Each part of the chrome has a style" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
-| R-214 | verify | should-fix | in-change | short_terminal, the only test of the scenario A short terminal, asserts rows 5 to 8 alone. The AND step names the output pane on rows 3 and 4, and nothing checks it. If the rule under the tabs went missing at a height of 10, the output would take rows 2 to 4 and the test would still pass. | crates/mu-tui/tests/editor.rs:164 — "assert_eq!(rows[4..8], [RULE, "10", "11", "12"]);" | In short_terminal, also assert that row 2 is RULE and that the pane of main spans rows 3 and 4, for example with mu_tui::solved(&app, 80, 10).pane_of(main). |  |  | false-test |
-| R-215 | verify | should-fix | in-change | a_channel_with_no_output checks alpha/aria on the whole screen, not in the notice. The tab row and the statusline of default always hold alpha/aria, so a notice that does not name the world still passes. No other test asserts that the notice names the world. | crates/mu-cli/tests/client.rs:3061 — "wait_notice(&client, &["chan-public", "alpha/aria"]).await;" | Assert on the notice itself: take the packed text from the row that starts with -- and holds chan-public, and check that it holds layoutofalpha/aria, or check that text in the pane of main with the tab row and the statusline left out. |  |  | false-test |
-| R-216 | verify | should-fix | in-change | a_game_line_keeps_its_colors sets bg and italic on the part title, but runs the default layout, whose one output pane has no title row. So no title cell is ever drawn, and a title style that spreads over the pane area under a title row (the leak I6 guards) still passes the test. | crates/mu-cli/tests/client.rs:3365 — ""[theme.title]\\nbg = \\"blue\\"\\nitalic = true\\n"," | Give the scenario and the test a layout whose game output has a title row, such as output, output as notices with main and editor below main, and check that the title row itself has the blue background, so the test proves the title style is drawn and stays off the game lines. |  |  | false-test |
 
 ## Repeats
 
@@ -50,10 +44,11 @@ lenses:
 | 3 | implementation | pass | c9d8d7d4a01a04ef2df57211173b92e669fd2f9a | 4125eaad71d6fdecd675c7af5c6bc2b02b144e48721e33624b8b4e0a7efade2a | 225b4f7ad062 | changes-requested | 181 | 0 | 0 | 0 |  |
 | 4 | implementation | retry | d0affd06101a711b6fdc31dc40c020694ac1680a | f59b75d4d8679161cf4593018f921770e5c6477eec7cf4179595482925df739e | 225b4f7ad062 | changes-requested | 12 | 1 | 1 | 191 |  |
 | 5 | implementation | pass | ed95322b5322b4799bb0e24fbab3037d55351d9a | 39049f4cb88f1bf1b4dec6832d006a7206aa08228659ff3329b90a921814015f | 006638b8900a | changes-requested | 6 | 2 | 0 | 18 |  |
+| 6 | implementation | retry | 11de1c7506702fc047e8c8e379266aaa55a77885 | 39049f4cb88f1bf1b4dec6832d006a7206aa08228659ff3329b90a921814015f | 006638b8900a | approve | 0 | 2 | 0 | 6 |  |
 
 ## Judge
 
-judge: 6 questions, 0.000 USD
+judge: 0 questions, 0.000 USD
 
 ## Requirements
 
@@ -64,14 +59,14 @@ judge: 6 questions, 0.000 USD
 | A line stays in the output where it arrived | MET | crates/mu-config/src/layout/builtin.rs:28 — "pub const BUILT_IN: &[BuiltIn] = &[BuiltIn {"; crates/mu-tui/tests/app.rs:3446 — "assert_eq!(block_rows(&mut app, "notices").last().unwrap(), "-- down");"; crates/mu-tui/tests/update.rs:1688 — "assert_eq!(count(&rows, \|row\| row == "-- down"), 1, "{rows:?}");" |  | 5 |
 | One editor has the input focus | MET | crates/mu-tui/src/view.rs:324 — "if has_input && let Some(cursor) = state.cursor() {"; crates/mu-tui/tests/app.rs:2752 — "assert_eq!(text_of(&app, "alpha/aria", "scratch"), "x");"; crates/mu-tui/tests/app.rs:2755 — "assert!(inside(&app, "scratch", cursor), "{cursor:?}");"; crates/mu-cli/tests/client.rs:2159 — "wait_row(&client, 22, "the editor of beta/bryn", \|row\| {" |  | 5 |
 | A layout is a plan of numbered lines | MET | crates/mu-config/src/layout/solve.rs:381 — "divider = Some(area.slice(dir, at, gap));"; crates/mu-cli/tests/client.rs:1673 — "wait_row(&client, 22, "the tabs", \|row\| {"; crates/mu-cli/tests/client.rs:1705 — "assert_eq!(column_of(&client, 3, "│"), Some(41));"; crates/mu-cli/tests/layout.rs:158 — ""4. statusline below editor"," |  | 5 |
-| The editor grows with its text | PARTIAL | crates/mu-config/src/layout/solve.rs:267 — "None if dir == Dir::Rows => self.wanted_rows(&part.node, cross, total),"; crates/mu-cli/tests/client.rs:1826 — "[rows[21].trim(), rows[22].trim(), rows[23].trim()],"; crates/mu-tui/tests/app.rs:2962 — "assert_eq!(rect_of(&app, "editor"), (1, 80, 15, 22));"; crates/mu-tui/tests/editor.rs:147 — "assert_eq!(rows[17..22], ["", RULE, "one", "two", "three"]);"; crates/mu-tui/tests/editor.rs:164 — "assert_eq!(rows[4..8], [RULE, "10", "11", "12"]);" | The code gives each scenario, and the tests of eight of the nine scenarios of both specs assert their THEN. The only test of A short terminal does not assert its AND step, the output pane on rows 3 and 4 (ver-1), so that step is unproved. | 5 |
+| The editor grows with its text | MET | crates/mu-config/src/layout/solve.rs:206 — "let limit = block"; crates/mu-config/src/layout/solve.rs:209 — ".min(total / 2)"; crates/mu-config/src/layout/solve.rs:211 — "Some((self.rows_of)(&block.id, width).clamp(1, limit))"; crates/mu-tui/tests/editor.rs:164 — "assert_eq!(rows[4..8], [RULE, "10", "11", "12"]);"; crates/mu-tui/tests/editor.rs:171 — "assert_eq!((main.y, main.height), (2, 2));"; crates/mu-tui/tests/editor.rs:147 — "assert_eq!(rows[17..22], ["", RULE, "one", "two", "three"]);"; crates/mu-tui/tests/app.rs:2962 — "assert_eq!(rect_of(&app, "editor"), (1, 80, 15, 22));"; crates/mu-cli/tests/client.rs:1825 — "[rows[21].trim(), rows[22].trim(), rows[23].trim()]," |  | 6 |
 | The built-in layouts | MET | crates/mu-config/src/layout/builtin.rs:28 — "pub const BUILT_IN: &[BuiltIn] = &[BuiltIn {"; crates/mu-config/src/layout/builtin.rs:25 — "pub const DEFAULT_LAYOUT: &str = "default";"; crates/mu-cli/tests/client.rs:1899 — "assert_eq!(rules, [1, 20, 22], "{}", client.contents());"; crates/mu-cli/tests/layout.rs:66 — "assert_eq!(names, ["default (built-in)"], "{text}");"; crates/mu-cli/tests/config_store.rs:1079 — "one_line_with(&output, &["clients/global.toml", "classic"]);" |  | 5 |
 | The client draws dividers and title rows | MET | crates/mu-tui/src/view.rs:55 — "for cell in mu_config::layout::rule_cells(solved, Area::new(area.width, area.height)) {"; crates/mu-config/src/layout/solve.rs:326 — "let title = is_text(node) && (blocks.len() > 1 \|\| self.titles);"; crates/mu-tui/tests/app.rs:2498 — "assert_eq!(block_rows(&mut app, "main")[0], "[main]");"; crates/mu-tui/tests/app.rs:2491 — "assert_eq!(block_rows(&mut app, "main"), ["Welcome, aria."]);" |  | 5 |
 | The client applies a new layout live | MET | crates/mu-tui/src/config.rs:95 — "self.apply_layouts(&reply);"; crates/mu-cli/tests/client.rs:1866 — "wait_row(&client, 24, "the editor", \|row\| row.trim() == "draft").await;" |  | 5 |
 | The client checks the layout that it gets | MET | crates/mu-tui/src/config.rs:166 — "match Layout::parse(&reply.layout) {"; crates/mu-tui/src/config.rs:172 — ""the server sent the bad layout {}: {error}","; crates/mu-tui/tests/app.rs:2662 — ".any(\|row\| row.starts_with("-- ") && row.contains("layout"))," |  | 5 |
 | The client draws the layout of the world in focus | MET | crates/mu-tui/src/model.rs:566 — "pub(crate) fn layout_of(&self, world: Option<&str>) -> &Layout {"; crates/mu-cli/tests/client.rs:2062 — "wait_row(&client, 24, "the editor", \|row\| row.trim() == "x").await;"; crates/mu-cli/tests/client.rs:2101 — ".wait_top("the tabs", \|top\| top.starts_with("[alpha/aria]"))"; crates/mu-cli/tests/client.rs:2130 — "wait_row(&client, 24, "the text of alpha/aria", \|row\| {" |  | 5 |
 | A line shows in each output that matches it | MET | crates/mu-tui/src/update.rs:1369 — "model.push_to(key, &owner, text, spans);"; crates/mu-cli/tests/client.rs:3026 — ".all(\|rows\| rows.iter().any(\|row\| row.trim() == "Welcome, aria."))"; crates/mu-cli/tests/client.rs:3053 — "assert_eq!(shown, 1, "{}", client.contents());" |  | 5 |
-| A stream with no output gets one notice | PARTIAL | crates/mu-tui/src/update.rs:1379 — ""no output of the layout of {id} shows the stream {stream}, so its lines do not show""; crates/mu-cli/tests/client.rs:3061 — "wait_notice(&client, &["chan-public", "alpha/aria"]).await;"; crates/mu-tui/tests/update.rs:2020 — "(0, 1)," | The code names the stream and the world in the notice, and the scenarios of the Reset and of the world of the line hold with tests. The only test of A channel with no output finds alpha/aria anywhere on the screen, where the tabs and the statusline hold it, so a notice that does not name the world still passes (ver-1). | 5 |
+| A stream with no output gets one notice | MET | crates/mu-tui/src/update.rs:1375 — "if model.first_no_output(stream.as_str(), &id) {"; crates/mu-tui/src/update.rs:1379 — ""no output of the layout of {id} shows the stream {stream}, so its lines do not show""; crates/mu-tui/src/update.rs:1263 — "model.no_output.clear();"; crates/mu-cli/tests/client.rs:3062 — "wait_notice(&client, &["layoutofalpha/ariashowsthestreamchan-public"]).await;"; crates/mu-cli/tests/client.rs:3071 — "(1, false),"; crates/mu-tui/tests/update.rs:2003 — "count(&rows, \|row\| row.contains("chan-public")),"; crates/mu-tui/tests/update.rs:2020 — "(0, 1)," |  | 6 |
 | The client remembers a limited number of streams with no output | MET | crates/mu-tui/src/model.rs:971 — "if self.no_output.len() == NO_OUTPUT_MAX {"; crates/mu-tui/tests/update.rs:2052 — "assert_eq!((kept, last_hint_names(&mut model, "chan-0")), (true, true));" |  | 5 |
 | A layout always keeps main and the notices | MET | crates/mu-config/src/layout/mod.rs:275 — ""a layout holds an `output` that shows the stream `notices`","; crates/mu-cli/tests/client.rs:3083 — ".any(\|row\| row.trim_start().starts_with("-- ") && row.contains("main"))"; crates/mu-cli/tests/client.rs:3114 — "client.rows().iter().any(\|row\| row.contains("[notices]")),"; crates/mu-cli/tests/client.rs:3136 — ".any(\|row\| row.contains("[notices]") \|\| row.contains('│'))" |  | 5 |
 | An output can show the streams of all worlds | MET | crates/mu-config/src/layout/mod.rs:264 — ""the output `main` shows the world in focus, so it takes no `of all worlds`","; crates/mu-cli/tests/client.rs:3153 — ".any(\|row\| row.trim() == "beta/bryn: You say, \\"[Public] hi\\"")"; crates/mu-cli/tests/layout.rs:444 — "shown_line(&["output", "editor below main", line], 3, line).await;"; crates/mu-cli/tests/client.rs:3176 — ".any(\|row\| row.trim_start().starts_with("alpha/aria: -- "))" |  | 5 |
@@ -81,7 +76,7 @@ judge: 6 questions, 0.000 USD
 | The segments of the statusline | MET | crates/mu-tui/src/statusline.rs:30 — "Segment::Connected => world.connected_ms.map(\|since\| time(model.now_ms - since)),"; crates/mu-tui/src/statusline.rs:32 — "Segment::Typed => Some(model.input().chars().count().to_string()),"; crates/mu-tui/src/update.rs:1313 — "world.connected_ms = None;"; crates/mu-tui/tests/app.rs:2887 — "assert_eq!(bottom_row(&mut app), "5");"; crates/mu-cli/tests/client.rs:2011 — "row.starts_with("alpha/aria \| disconnected")"; crates/mu-cli/tests/client.rs:2025 — "row.split_whitespace().last().is_some_and(is_a_young_time)"; crates/mu-cli/tests/client.rs:2038 — "is_a_young_time(row.trim())"; crates/mu-tui/tests/app.rs:2912 — "assert_eq!(bottom_row(&mut app), "alpha/aria");" |  | 5 |
 | No world in focus | MET | crates/mu-tui/src/statusline.rs:50 — "if model.focused_world().is_none() {"; crates/mu-tui/src/statusline.rs:51 — "return "no world".to_owned();"; crates/mu-tui/tests/app.rs:2919 — "assert_eq!(bottom_row(&mut app), "no world");" |  | 5 |
 | The times count each second | MET | crates/mu-tui/src/update.rs:293 — "if model.tick == TickWait::Idle && model.shows_a_time() {"; crates/mu-tui/src/model.rs:587 — "self.layout().ids_of(BlockKind::Statusline).next().is_some()"; crates/mu-tui/tests/update.rs:1014 — "status_row(&model).ends_with("0:03"),"; crates/mu-tui/tests/update.rs:1036 — "assert_eq!(update(&mut model, Msg::Tick(1_000)), []);" |  | 5 |
-| Each part of the chrome has a style | PARTIAL | crates/mu-tui/src/view.rs:396 — "let mut spans = vec![Span::styled(text, model.part(part))];"; crates/mu-tui/src/view.rs:50 — "let style = model.part(Part::Rule);"; crates/mu-tui/src/view.rs:227 — "spans.push(Span::styled(text, model.part(part)));"; crates/mu-tui/src/view.rs:344 — "Paragraph::new(text).style(model.part(Part::Statusline)),"; crates/mu-cli/tests/client.rs:3311 — ".all(\|look\| look.fg == rgb(127, 132, 142) && !look.bold),"; crates/mu-cli/tests/client.rs:3326 — "rule.iter().all(\|(_, look)\| look.fg == rgb(92, 99, 112))"; crates/mu-cli/tests/client.rs:3347 — "wait_cells(&client, "[main]", \|look\| look.fg == ACCENT && look.bold).await;" | The tab in focus, The rules and the statusline, and A title row hold, and their tests assert the colors and bold of the THEN. The only test of A game line keeps its colors runs the default layout, which draws no title row, so the title style of its GIVEN never reaches the screen and the test cannot fail for a leak of it (ver-1). | 5 |
+| Each part of the chrome has a style | MET | crates/mu-tui/src/view.rs:391 — "let (text, part) = if model.focus == Some(index) {"; crates/mu-tui/src/view.rs:59 — ".set_style(if lit { accent } else { style });"; crates/mu-tui/src/view.rs:344 — "Paragraph::new(text).style(model.part(Part::Statusline)),"; crates/mu-tui/src/view.rs:227 — "spans.push(Span::styled(text, model.part(part)));"; crates/mu-tui/src/view.rs:283 — "frame.render_stateful_widget(OutputPane, rect(area), state);"; crates/mu-cli/tests/client.rs:3312 — ".all(\|look\| look.fg == rgb(127, 132, 142) && !look.bold),"; crates/mu-cli/tests/client.rs:3327 — "rule.iter().all(\|(_, look)\| look.fg == rgb(92, 99, 112))"; crates/mu-cli/tests/client.rs:3348 — "wait_cells(&client, "[main]", \|look\| look.fg == ACCENT && look.bold).await;"; crates/mu-cli/tests/client.rs:3394 — ".all(\|look\| look.bg != vt100::Color::Default && look.italic)"; crates/mu-cli/tests/client.rs:3397 — "look.fg == vt100::Color::Default && look.bg == vt100::Color::Default && !look.italic" |  | 6 |
 | The built-in theme | MET | crates/mu-config/src/theme.rs:332 — "(Part::TabFocus, style("#61afef", true, false)),"; crates/mu-config/src/layer.rs:138 — "theme: Some(Theme::builtin().to_table()),"; crates/mu-cli/src/config_verb.rs:168 — "let _ = writeln!(text, "{path} = {value} # {}", source(&path));"; crates/mu-config/tests/theme.rs:114 — "assert_eq!(theme.style(part), &style, "{}", part.name());"; crates/mu-cli/tests/config_store.rs:1360 — "assert!(has_line(&output, line), "{line}: {}", stdout(&output));"; crates/mu-cli/tests/client.rs:3403 — ".filter(\|(_, look)\| look.bg != vt100::Color::Default)" |  | 5 |
 | The theme table sets each field of a style | MET | crates/mu-server/src/store.rs:661 — ".map(move \|field\| format!("{THEME_TABLE}.{part}.{field}"))"; crates/mu-server/src/store.rs:621 — "theme: theme.to_reply(),"; crates/mu-cli/tests/config_store.rs:1375 — ""theme.tab-focus.bold = false # clients/devices/laptop.toml","; crates/mu-cli/tests/client.rs:3419 — "look.fg == vt100::Color::Idx(2) && look.bold && look.underline" |  | 5 |
 | The values of a color | MET | crates/mu-config/src/theme.rs:182 — "ThemeValue::Int(index) => u8::try_from(*index)"; crates/mu-config/src/theme.rs:204 — "if digits.len() != 6 \|\| !digits.bytes().all(\|byte\| byte.is_ascii_hexdigit()) {"; crates/mu-tui/src/theme.rs:12 — "Color::Default => style::Color::Reset,"; crates/mu-cli/tests/client.rs:3433 — "look.fg == vt100::Color::Idx(244)"; crates/mu-cli/tests/client.rs:3449 — "!client.contents().contains("theme.tab.fg"),"; crates/mu-config/tests/theme.rs:58 — "assert_eq!(color_of("\\"#7F848E\\""), Ok(Color::Rgb(127, 132, 142)));"; crates/mu-cli/tests/client.rs:3464 — "look.fg == vt100::Color::Default && look.bold" |  | 5 |
@@ -154,15 +149,15 @@ judge: 6 questions, 0.000 USD
 | The output above the tabs | crates/mu-cli/tests/client.rs: the_output_above_the_tabs | covered | pass | 5 |
 | A block beside another | crates/mu-cli/tests/client.rs: a_block_beside_another | covered | pass | 5 |
 | The numbers of the lines | crates/mu-cli/tests/layout.rs: the_numbers_of_the_lines | covered | pass | 5 |
-| The editor stops at its max | crates/mu-cli/tests/client.rs: the_editor_stops_at_its_max | covered | pass | 5 |
-| The default max | crates/mu-tui/tests/app.rs: the_default_max | covered | pass | 5 |
-| Three lines | crates/mu-tui/tests/editor.rs: three_lines | covered | pass | 5 |
-| More rows than the limit | crates/mu-tui/tests/editor.rs: more_rows_than_the_limit | covered | pass | 5 |
-| A short terminal | crates/mu-tui/tests/editor.rs: short_terminal | partial | pass | 5 |
-| A terminal of 17 rows | crates/mu-tui/tests/editor.rs: terminal_of_17_rows | covered | pass | 5 |
-| A terminal of 3 rows | crates/mu-tui/tests/editor.rs: terminal_of_3_rows | covered | pass | 5 |
-| A terminal of 1 row | crates/mu-tui/tests/editor.rs: terminal_of_1_row | covered | pass | 5 |
-| Back to one row | crates/mu-tui/tests/editor.rs: back_to_one_row | covered | pass | 5 |
+| The editor stops at its max | crates/mu-cli/tests/client.rs: the_editor_stops_at_its_max | covered | pass | 6 |
+| The default max | crates/mu-tui/tests/app.rs: the_default_max | covered | pass | 6 |
+| Three lines | crates/mu-tui/tests/editor.rs: three_lines | covered | pass | 6 |
+| More rows than the limit | crates/mu-tui/tests/editor.rs: more_rows_than_the_limit | covered | pass | 6 |
+| A short terminal | crates/mu-tui/tests/editor.rs: short_terminal | covered | pass | 6 |
+| A terminal of 17 rows | crates/mu-tui/tests/editor.rs: terminal_of_17_rows | covered | pass | 6 |
+| A terminal of 3 rows | crates/mu-tui/tests/editor.rs: terminal_of_3_rows | covered | pass | 6 |
+| A terminal of 1 row | crates/mu-tui/tests/editor.rs: terminal_of_1_row | covered | pass | 6 |
+| Back to one row | crates/mu-tui/tests/editor.rs: back_to_one_row | covered | pass | 6 |
 | The default layout | crates/mu-cli/tests/config_store.rs: the_default_layout | covered | pass | 5 |
 | The default screen | crates/mu-cli/tests/client.rs: the_default_screen | covered | pass | 5 |
 | The sidebar layout | crates/mu-cli/tests/client.rs: the_sidebar_layout | covered | pass | 5 |
@@ -181,9 +176,9 @@ judge: 6 questions, 0.000 USD
 | A world keeps its text across a change of layout | crates/mu-cli/tests/client.rs: a_world_keeps_its_text_across_a_change_of_layout | covered | pass | 5 |
 | Two outputs show main | crates/mu-cli/tests/client.rs: two_outputs_show_main | covered | pass | 5 |
 | A line in two streams of one output | crates/mu-cli/tests/client.rs: a_line_in_two_streams_of_one_output | covered | pass | 5 |
-| A channel with no output | crates/mu-cli/tests/client.rs: a_channel_with_no_output | partial | pass | 5 |
-| The notice of a stream comes back after a Reset | crates/mu-tui/tests/update.rs: the_hint_of_a_stream_with_no_output_comes_back_after_a_reset | covered | pass | 5 |
-| The notice of a stream goes to the world of the line | crates/mu-tui/tests/update.rs: the_hint_of_a_stream_with_no_output_goes_to_the_world_of_the_line | covered | pass | 5 |
+| A channel with no output | crates/mu-cli/tests/client.rs: a_channel_with_no_output | covered | pass | 6 |
+| The notice of a stream comes back after a Reset | crates/mu-tui/tests/update.rs: the_hint_of_a_stream_with_no_output_comes_back_after_a_reset | covered | pass | 6 |
+| The notice of a stream goes to the world of the line | crates/mu-tui/tests/update.rs: the_hint_of_a_stream_with_no_output_goes_to_the_world_of_the_line | covered | pass | 6 |
 | The oldest stream gets its notice again | crates/mu-tui/tests/update.rs: the_oldest_stream_with_no_output_gives_its_hint_again | covered | pass | 5 |
 | Hide the main output | crates/mu-cli/tests/client.rs: hide_the_main_output | covered | pass | 5 |
 | Hide the only output of the notices | crates/mu-cli/tests/client.rs: hide_the_only_output_of_the_notices | covered | pass | 5 |
@@ -207,10 +202,10 @@ judge: 6 questions, 0.000 USD
 | No worlds | crates/mu-tui/tests/app.rs: no_world_in_the_statusline | covered | pass | 5 |
 | A tick moves the idle time | crates/mu-tui/tests/update.rs: a_tick_moves_the_idle_time | covered | pass | 5 |
 | No tick without a time segment | crates/mu-tui/tests/update.rs: no_tick_without_a_time_segment | covered | pass | 5 |
-| The tab in focus | crates/mu-cli/tests/client.rs: the_tab_in_focus | covered | pass | 5 |
-| The rules and the statusline | crates/mu-cli/tests/client.rs: the_rules_and_the_statusline | covered | pass | 5 |
-| A title row | crates/mu-cli/tests/client.rs: a_title_row | covered | pass | 5 |
-| A game line keeps its colors | crates/mu-cli/tests/client.rs: a_game_line_keeps_its_colors | partial | pass | 5 |
+| The tab in focus | crates/mu-cli/tests/client.rs: the_tab_in_focus | covered | pass | 6 |
+| The rules and the statusline | crates/mu-cli/tests/client.rs: the_rules_and_the_statusline | covered | pass | 6 |
+| A title row | crates/mu-cli/tests/client.rs: a_title_row | covered | pass | 6 |
+| A game line keeps its colors | crates/mu-cli/tests/client.rs: a_game_line_keeps_its_colors | covered | pass | 6 |
 | The defaults with their source | crates/mu-cli/tests/config_store.rs: the_defaults_with_their_source | covered | pass | 5 |
 | No background | crates/mu-cli/tests/client.rs: no_background | covered | pass | 5 |
 | A device changes one field | crates/mu-cli/tests/config_store.rs: a_device_changes_one_field | covered | pass | 5 |
@@ -352,6 +347,9 @@ None.
 
 ## Verification runs
 
+- exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=two_editors_keep_two_texts)'`
+- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=a_failed_save_puts_the_layout_back)'`
+- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=two_outputs_show_main)'`
 - exit 0: `gh issue view 213 --json milestone,projectItems`
 - exit 0: `rg -n 'italic' openspec/changes/client-chrome/tasks.md`
 - exit 0: `cargo nextest run -p mu-cli --test workspace_boundary --locked && mise run deny`
@@ -423,6 +421,7 @@ None.
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=no_rule_on_the_outer_edge)'`
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=no_world_in_focus_for_layout_here)'`
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=no_world_in_focus_takes_the_default_layout)'`
+- exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=no_worlds)'`
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=one_output_shows_the_notices_too)'`
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=remove_the_layout_of_this_world)'`
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=save_under_a_name)'`
@@ -513,6 +512,7 @@ None.
 - exit 0: `cargo nextest run -p mu-cli --test layout --locked -E 'test(=the_picture_of_classic)'`
 - exit 0: `cargo nextest run -p mu-cli --test layout --locked -E 'test(=the_picture_of_default)'`
 - exit 0: `cargo nextest run -p mu-cli --test layout --locked -E 'test(=the_scope_after_the_place)'`
+- exit 0: `cargo nextest run -p mu-config --test theme --locked -E 'test(=upper_case_digits)'`
 - exit 0: `cargo nextest run -p mu-server --test store --locked -E 'test(=a_link_to_a_directory_is_not_written)'`
 - exit 0: `cargo nextest run -p mu-server --test store --locked -E 'test(=a_link_to_nothing_is_not_written)'`
 - exit 0: `cargo nextest run -p mu-server --test store --locked -E 'test(=a_refused_call_makes_no_directory)'`
@@ -568,7 +568,6 @@ None.
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=the_hint_goes)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=the_key_moves_the_input_focus)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=the_typed_count)'`
-- exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=two_editors_keep_two_texts)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=two_text_panes)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=world_order)'`
 - exit 0: `cargo nextest run -p mu-tui --test arrange --locked -E 'test(=a_change_that_writes_the_plan_again_gives_a_notice_at_the_save)'`
@@ -585,19 +584,6 @@ None.
 - exit 0: `cargo nextest run -p mu-tui --test arrange --locked -E 'test(=the_tabs_go_below_the_output)'`
 - exit 0: `cargo nextest run -p mu-tui --test arrange --locked -E 'test(=typing_in_arrange_mode)'`
 - exit 0: `cargo nextest run -p mu-tui --test arrange --locked -E 'test(=undo)'`
-- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=a_change_after_a_failed_save_sets_the_choice_again)'`
-- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=a_disconnect_event_clears_the_connect_time)'`
-- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=a_failed_save_puts_the_layout_back)'`
-- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=a_refused_line_notice_comes_back_after_a_reset)'`
-- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=a_tick_moves_the_idle_time)'`
-- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=no_tick_without_a_time_segment)'`
-- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=the_hint_of_a_stream_with_no_output_comes_back_after_a_reset)'`
-- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=the_hint_of_a_stream_with_no_output_goes_to_the_world_of_the_line)'`
-- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=the_last_good_layout_comes_back)'`
-- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=the_oldest_stream_with_no_output_gives_its_hint_again)'`
-- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=two_outputs_show_main)'`
-- exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=no_worlds)'`
-- exit 0: `cargo nextest run -p mu-config --test theme --locked -E 'test(=upper_case_digits)'`
 - exit 0: `cargo nextest run -p mu-tui --test editor --locked -E 'test(=back_to_one_row)'`
 - exit 0: `cargo nextest run -p mu-tui --test editor --locked -E 'test(=more_rows_than_the_limit)'`
 - exit 0: `cargo nextest run -p mu-tui --test editor --locked -E 'test(=short_terminal)'`
@@ -605,6 +591,15 @@ None.
 - exit 0: `cargo nextest run -p mu-tui --test editor --locked -E 'test(=terminal_of_1_row)'`
 - exit 0: `cargo nextest run -p mu-tui --test editor --locked -E 'test(=terminal_of_3_rows)'`
 - exit 0: `cargo nextest run -p mu-tui --test editor --locked -E 'test(=three_lines)'`
+- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=a_change_after_a_failed_save_sets_the_choice_again)'`
+- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=a_disconnect_event_clears_the_connect_time)'`
+- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=a_refused_line_notice_comes_back_after_a_reset)'`
+- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=a_tick_moves_the_idle_time)'`
+- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=no_tick_without_a_time_segment)'`
+- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=the_hint_of_a_stream_with_no_output_comes_back_after_a_reset)'`
+- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=the_hint_of_a_stream_with_no_output_goes_to_the_world_of_the_line)'`
+- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=the_last_good_layout_comes_back)'`
+- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=the_oldest_stream_with_no_output_gives_its_hint_again)'`
 
 ## Dropped
 
@@ -612,45 +607,13 @@ None.
 
 ## Lens notes
 
-- verify: Batch 1 grades only The fields of a client layer. The two failed verification runs are the Verify lines of tasks 9.1 and 9.2, and neither names a test of this requirement.
-- verify: Task 9.1 is the review itself and stays open while it runs. Task 9.2 is open, but its row R-21 is closed as accepted and this round has no new evidence, so no open-task finding is raised again.
-- verify: Each of the eight tests of this requirement starts a server over its own config directory and runs mu config show. one_line_with asserts exactly one stderr line with each text and exit status 0, so the assertions can fail for the reason that each scenario names.
-- verify: Open tasks: 9.1 is this review, and 9.2 (the by-hand run) is the accepted row R-21. Their failed verification runs are those two tasks, and no requirement of this batch depends on them.
-- verify: The requirement heading The editor grows with its text is MODIFIED in both specs/client-layout/spec.md and specs/input-editor/spec.md. This one entry grades the scenarios of both, and the matrix rows Three lines to Back to one row answer the open absent-row rows R-138 to R-144.
-- verify: The two MODIFIED texts of The editor grows with its text differ: client-layout says at most half the rows of its split, and input-editor says at most half the rows of the terminal. The tests of both pass at head. The archive merges two different texts of one requirement name.
-- verify: The client applies the configuration of the reply before the first frame (crates/mu-tui/src/run.rs:38), so the tests that check the screen at the greeting see the layout of the reply, not a layout from before it.
-- verify: a_line_in_two_streams_of_one_output leaves out the line statusline below editor that the default layout of the scenario holds. The THEN does not depend on the statusline.
-- verify: preview calls the private helper joins with its frame, not rule_cells as task 3.2 words it. Both use the one join algorithm, as the first goal of design.md asks.
-- verify: Tasks 9.1 and 9.2 are open. 9.1 is this review. 9.2 is the accepted row R-21, and no new evidence raises it again. The two failed verification runs are their Verify commands.
-- verify: the_default_segments writes an empty clients/global.toml through with_layer, where the scenario The default segments names a configuration directory with no clients directory. An empty layer merges to the same defaults at head, so the THEN is proved, but attached_with with ConfigDir::empty() would match the GIVEN exactly.
-- verify: no_connected_time_while_disconnected uses a world that never connected, so it alone cannot catch a connected time that outlives a disconnect. a_disconnect_event_clears_the_connect_time in crates/mu-tui/tests/update.rs covers that path, so the row is graded covered on the pair.
-- verify: Task 9.2 is still open, as prior row R-21 (accepted) records. This batch raises no open-task finding for it: the row is closed and there is no new evidence. Task 9.1 is this review and stays open while it runs.
-- verify: The two failed verification runs are the Verify commands of tasks 9.1 and 9.2. Every run of a test of this batch exited 0.
-- verify: The two failed verification runs are the Verify lines of task 9.1 (this review) and task 9.2 (the by-hand run, row R-21, accepted). Neither is a test of a requirement of this batch.
-- verify: Task 9.2 is open. Its row R-21 is accepted, and this batch has no new evidence on it, so it gets no finding here.
-- verify: upper_case_digits in client.rs uses the built-in value of tab, so its color wait alone cannot fail. Its check that no notice names theme.tab.fg can, because run applies the reply before the first draw and the default layout shows notices in main. The unit test upper_case_digits in crates/mu-config/tests/theme.rs asserts the parse.
-- verify: unlisted-edge: a part of [theme] whose value is not a table, such as theme.tab = 5, fails serde for the whole layer. The layer is bad, but the notice is the TOML error and may not hold the path theme.tab. No requirement of this batch names that input.
-- verify: The two failed verification runs are the Verify lines of task 9.1 (this review, which stays open while it runs) and task 9.2 (the by-hand run, row R-21 accepted until the pull request). No open-task finding: 9.1 is exempt and R-21 is closed with no new evidence.
-- verify: D3 says that preview calls rule_cells. preview in crates/mu-config/src/layout/solve.rs:573 calls joins on the frame plus the dividers, and rule_cells (solve.rs:528) is a wrapper of the same joins. So one join algorithm serves both, and no copy can drift. No finding.
-- verify: a_use_from_the_command_line does not wait for the layout bare before the use, and its THEN is the default layout. The GIVEN still holds: run in crates/mu-tui/src/run.rs:38 applies the reply before the first frame, so the screen of the greeting already shows bare, and a missing watch hash fails the wait.
-- verify: The scenario A link to a directory says the directory holds what it held. The test checks that keep.txt is unchanged, not that no file was added. The store refuses before any write (crates/mu-server/src/write.rs:54), so the THEN holds.
-- verify: Task 9.1 is the review itself and stays open while it runs. Task 9.2 is open and its run gh pr view --json body exited 1; prior row R-21 accepted it until the pull request, so this batch raises no open-task finding for it.
-- verify: The failed run rg -n '^verdict: approve' review.md is the review step of task 9.1, which this review is.
-- verify: unlisted-edge: Target::key in crates/mu-cli/src/layout_verb.rs takes --world and --game as one key, and WorldKey accepts both forms. So mu layout use bare --world alpha sets the entry of the game alpha, and --game alpha/aria sets the entry of one world. No scenario covers a flag with the other kind of key, and Not covered of design.md does not list it.
-- verify: R-202 and R-203 are fixed at head: cursor_with_rows waits for the cursor cell together with the editor rows of the final frame, so no frame drawn before the last key passes.
-- verify: cursor_after_typing still waits for the cursor cell alone. A cursor one cell right of the insertion point could match the frame after hell, but cursor_on_a_wrapped_row_after_a_wide_grapheme catches that class, and every frame of the first scenario has the editor on row 22, so the row that D2 moved is proven.
-- verify: Task 9.2 is open, but its row R-21 is accepted, and task 9.1 is this review, so this batch raises no open-task finding.
-- verify: unlisted-edge: Esc after + with no block picked only ends the list of blocks to add (crates/mu-tui/src/arrange.rs:358, mode.picked.is_some() \|\| mode.adding), where the requirement Enter saves and Esc restores says Esc with no block picked leaves the mode. The code is unchanged by this change, and the list is a pick in progress, so no finding.
-- verify: Task 9.2 (the by-hand run in Rex and Ghostty) is still open; its row R-21 is accepted, so this batch raises no open-task finding. Task 9.1 is this review.
-- verify: The fixed rows R-204 (list_the_plan now asserts the fourth line) and R-205 (the scenario Delete a line that others need now names main) are gone at head.
-- verify: All verification runs of the tests of this batch exited 0; the two failed runs are the Verify lines of tasks 9.1 and 9.2.
-- verify: R-206 is gone: the_server_refuses now waits for the text of the refusal and the tabs on row 1 before it checks for no layout file (crates/mu-cli/tests/client.rs:2292).
-- verify: R-207 and R-213 are gone: no_world_in_focus_for_layout_here writes clients/layouts/bare.toml and sends /layout here bare (crates/mu-cli/tests/client.rs:2522).
-- verify: Tasks 9.1 and 9.2 are open. 9.1 is this review, and 9.2 is the accepted row R-21, with no new evidence in this batch.
-- verify: a_save_over_a_built_in_name would also pass if the client sent the save, because the server refuses a built-in name with a notice that names default. The scenario as written still holds, so this is no finding.
-- verify: unlisted-edge: when the main pane has fewer rows than the hint (four rows at 80 columns, more where the second line wraps in a narrow main), view.rs:263-277 gives every row to the hint and the OutputPane gets none, so a notice that main shows with no world, such as the notice of a bad layer, is hidden. No scenario covers this, and Not covered of design.md lists only a terminal smaller than the least size of the layout.
-- verify: Task 9.2 is still open, and its verification run gh pr view --json body exited 1. Row R-21 of prior.json already holds it as accepted and this batch has no new evidence, so it raises no finding. Task 9.1 is this review.
-- verify: The two failed verification runs (rg verdict and gh pr view) do not touch the tests of this batch. Every test that this batch cites passed: in the run of cargo nextest run -p mu-tui -p mu-cli and in its own single run.
+- verify: R-214 is gone: short_terminal now asserts the rule on row 2 and the pane of main at y 2 with a height of 2, the rows 3 and 4 of the AND step.
+- verify: R-215 is gone: a_channel_with_no_output now waits for the packed text of the notice, layout of alpha/aria shows the stream chan-public, which the tabs and the statusline never hold.
+- verify: R-216 and R-219 belong to the requirement Each part of the chrome has a style, which is not in verify batch 1, so this batch did not check them.
+- verify: The two failed verification runs (rg of the verdict in review.md, gh pr view) belong to tasks 9.1 and 9.2 and touch no requirement of this batch.
+- verify: R-216 and R-219 are gone at head: a_game_line_keeps_its_colors now uses a layout file whose main pane holds the notices, so a title row is drawn above the lines. The test asserts the title cells are italic with a background, and the plain line has default colors and no italic. look_of panics when no row holds notices, so the title check cannot pass when nothing matches.
+- verify: Rows R-214, R-215, R-217 and R-218 of the retry rows are for requirements of other batches (The editor grows with its text, A stream with no output gets one notice), so this batch does not judge them.
+- verify: Task 9.2 (the by-hand run) is still open, and its gh pr view run exited 1. It is row R-21, already accepted, and it does not affect this requirement, so this batch raises no finding for it. Task 9.1 is the review itself.
 
 ## Ledger
 
@@ -685,7 +648,7 @@ None.
 | R-27 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","unmatched-failure"],"cargo nextest run -p mu-cli --test client --locked"] | resolved | resolved in round 4 from fixed 53f7072b98804be9eac3789e84b8522b1f32daa6 | 3 |  |  | a verification run failed and matches no matrix row: exit 100 |
 | R-28 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","unmatched-failure"],"cargo nextest run -p mu-tui --test screen --test app --locked && cargo nextest run -p mu-cli --test client --locked"] | resolved | resolved in round 4 from fixed 53f7072b98804be9eac3789e84b8522b1f32daa6 | 3 |  |  | a verification run failed and matches no matrix row: exit 100 |
 | R-29 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","unmatched-failure"],"rg -n 'Verdict' openspec/changes/client-chrome/review.md"] | refuted | No run of round 4 records the command rg -n 'Verdict'. The merge carried the failed run of round 3 forward, see seanb4t/dotfiles#360. | 3 | operator override |  | a verification run failed and matches no matrix row: exit 1 |
-| R-30 | 3 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","unmatched-failure"],"gh pr view --json body"] | accepted | ticket: none; reason: Task 9.2 is the by-hand run with screenshots in the pull request. It runs after the pull request opens, and the owner sees the screenshots before the merge. |  | operator override |  | a verification run failed and matches no matrix row: exit 1 |
+| R-30 | 3 | 6 | blocker | in-change | unmet-requirement | ["artifact",["review","unmatched-failure"],"gh pr view --json body"] | accepted | ticket: none; reason: Task 9.2 is the by-hand run with screenshots in the pull request. It runs after the pull request opens, and the owner sees the screenshots before the merge. |  | operator override |  | a verification run failed and matches no matrix row: exit 1 |
 | R-31 | 3 | 4 | should-fix | in-change | unmet-requirement | ["artifact",["review","absent-row"],"A server table"] | resolved | resolved in round 4: the merge no longer raises it |  |  |  | delta scenario 'A server table' has no matrix row |
 | R-32 | 3 | 4 | should-fix | in-change | unmet-requirement | ["artifact",["review","absent-row"],"An unknown field"] | resolved | resolved in round 4: the merge no longer raises it |  |  |  | delta scenario 'An unknown field' has no matrix row |
 | R-33 | 3 | 4 | should-fix | in-change | unmet-requirement | ["artifact",["review","absent-row"],"Not TOML"] | resolved | resolved in round 4: the merge no longer raises it |  |  |  | delta scenario 'Not TOML' has no matrix row |
@@ -863,18 +826,18 @@ None.
 | R-205 | 4 | 5 | should-fix | in-change | unmet-requirement | ["path","crates/mu-config/src/layout/change.rs",223] | resolved | resolved in round 5 from fixed 4fd9b6c23ed5c92e072e7489b123699285700072 | 4 |  |  | The scenario Delete a line that others need asks for a notice that contains output. The code writes the block id main and no word output, and the test checks main, so the THEN as written does not hold. |
 | R-206 | 4 | 5 | should-fix | in-change | false-test | ["path","crates/mu-cli/tests/client.rs",2266] | resolved | resolved in round 5 from fixed 12596a4cd42665184135220328e70bcb47d404f4 | 4 |  |  | the_server_refuses waits for a row that starts with -- and a screen that names clients/devices/laptop.toml, with the tabs on row 1. The bad device layer already gives that notice at attach, and the tabs show at attach, so the wait can end before /pane hide tabs is handled. The test then checks for no layout file before the save reaches the server. It can pass with the restore or the refusal broken. |
 | R-207 | 4 | 5 | should-fix | in-change | false-test | ["path","crates/mu-cli/tests/client.rs",2497] | resolved | resolved in round 5 from fixed 12596a4cd42665184135220328e70bcb47d404f4 | 4 |  |  | The test of the scenario No world in focus runs /layout here focus, and writes no layout file. The scenario names bare and writes clients/layouts/bare.toml. D1 removed the built-in layout focus, so no layout of that name exists, and the server refuses any use of it. The check that clients/devices/laptop.toml does not exist then cannot fail, even if the client sent the use. The test was not moved off the old built-in name. |
-| R-208 | 4 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","unmatched-failure"],"rg -n '^verdict: approve' openspec/changes/client-chrome/review.md"] | accepted | ticket: none; reason: Task 9.1 is this review. Its Verify passes only after the review approves, and the archive gate already refuses a change without an approve verdict. |  | operator override |  | a verification run failed and matches no matrix row: exit 1 |
+| R-208 | 4 | 6 | blocker | in-change | unmet-requirement | ["artifact",["review","unmatched-failure"],"rg -n '^verdict: approve' openspec/changes/client-chrome/review.md"] | accepted | ticket: none; reason: Task 9.1 is this review. Its Verify passes only after the review approves, and the archive gate already refuses a change without an approve verdict. |  | operator override |  | a verification run failed and matches no matrix row: exit 1 |
 | R-209 | 4 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"One editor has the input focus"] | resolved | resolved in round 5 from fixed 12596a4cd42665184135220328e70bcb47d404f4 | 4 |  |  | the requirement 'One editor has the input focus' is PARTIAL: The code puts typed text and the cursor in the editor with the input focus, but three scenarios are proved only by input_id. No test asserts the terminal cursor in scratch (The key moves the input focus), and a_click_moves_the_input_focus and one_editor type nothing, so the THEN that the editor holds x is not asserted. Fix: in those tests type x and assert the text of the editor, and assert the cursor position inside the rect of scratch after Alt+E. |
 | R-210 | 4 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A layout is a plan of numbered lines"] | resolved | resolved in round 5 from fixed 4fd9b6c23ed5c92e072e7489b123699285700072 | 4 |  |  | the requirement 'A layout is a plan of numbered lines' is PARTIAL: The scenario The output above the tabs does not hold as written. With the rule rows of D2, the plan output, tabs below main, editor below tabs gives main rows 1-20, a rule on 21, the tabs on 22, a rule on 23 and the editor on 24. The test was moved to row 22 in this change, but the delta spec still says row 23. Fix: change the THEN of the scenario to row 22. The other two scenarios hold and are covered. |
 | R-211 | 4 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The terminal cursor is at the insertion point"] | resolved | resolved in round 5 from fixed 12596a4cd42665184135220328e70bcb47d404f4 | 4 |  |  | the requirement 'The terminal cursor is at the insertion point' is PARTIAL: The code produces each scenario, and cursor_after_typing proves the first. The tests of the wrapped row after a wide grapheme and of the full row wait for a cursor cell that an earlier frame of the same typing already shows, so they pass with those THEN steps broken (ver-1, ver-2). |
 | R-212 | 4 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The plan commands list and edit the lines"] | resolved | resolved in round 5 from fixed 12596a4cd42665184135220328e70bcb47d404f4 | 4 |  |  | the requirement 'The plan commands list and edit the lines' is PARTIAL: Insert in the middle and Edit a line by its id hold with tests. The only test of List the plan does not assert the fourth line (ver-1). For Delete a line that others need, the notice names `main` and not `output`, so the THEN as written does not hold, and the test asserts `main` (ver-2). |
 | R-213 | 4 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The layout here command sets the layout of one world"] | resolved | resolved in round 5 from fixed 12596a4cd42665184135220328e70bcb47d404f4 | 4 |  |  | the requirement 'The layout here command sets the layout of one world' is PARTIAL: The only test of the scenario No world in focus sends /layout here focus with no layout of that name, where the scenario writes bare.toml and sends /layout here bare. The check that clients/devices/laptop.toml does not exist then cannot fail (ver-2). The other five scenarios hold and their tests assert them. |
-| R-214 | 5 | 5 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/editor.rs",164] | fixed | 4bd60acc68ac84b5be95cf2df678b66807a8afcc | 5 |  |  | short_terminal, the only test of the scenario A short terminal, asserts rows 5 to 8 alone. The AND step names the output pane on rows 3 and 4, and nothing checks it. If the rule under the tabs went missing at a height of 10, the output would take rows 2 to 4 and the test would still pass. |
-| R-215 | 5 | 5 | should-fix | in-change | false-test | ["path","crates/mu-cli/tests/client.rs",3061] | fixed | 4bd60acc68ac84b5be95cf2df678b66807a8afcc | 5 |  |  | a_channel_with_no_output checks alpha/aria on the whole screen, not in the notice. The tab row and the statusline of default always hold alpha/aria, so a notice that does not name the world still passes. No other test asserts that the notice names the world. |
-| R-216 | 5 | 5 | should-fix | in-change | false-test | ["path","crates/mu-cli/tests/client.rs",3365] | fixed | 4bd60acc68ac84b5be95cf2df678b66807a8afcc | 5 |  |  | a_game_line_keeps_its_colors sets bg and italic on the part title, but runs the default layout, whose one output pane has no title row. So no title cell is ever drawn, and a title style that spreads over the pane area under a title row (the leak I6 guards) still passes the test. |
-| R-217 | 5 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The editor grows with its text"] | fixed | 4bd60acc68ac84b5be95cf2df678b66807a8afcc | 5 |  |  | the requirement 'The editor grows with its text' is PARTIAL: The code gives each scenario, and the tests of eight of the nine scenarios of both specs assert their THEN. The only test of A short terminal does not assert its AND step, the output pane on rows 3 and 4 (ver-1), so that step is unproved. |
-| R-218 | 5 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A stream with no output gets one notice"] | fixed | 4bd60acc68ac84b5be95cf2df678b66807a8afcc | 5 |  |  | the requirement 'A stream with no output gets one notice' is PARTIAL: The code names the stream and the world in the notice, and the scenarios of the Reset and of the world of the line hold with tests. The only test of A channel with no output finds alpha/aria anywhere on the screen, where the tabs and the statusline hold it, so a notice that does not name the world still passes (ver-1). |
-| R-219 | 5 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"Each part of the chrome has a style"] | fixed | 4bd60acc68ac84b5be95cf2df678b66807a8afcc | 5 |  |  | the requirement 'Each part of the chrome has a style' is PARTIAL: The tab in focus, The rules and the statusline, and A title row hold, and their tests assert the colors and bold of the THEN. The only test of A game line keeps its colors runs the default layout, which draws no title row, so the title style of its GIVEN never reaches the screen and the test cannot fail for a leak of it (ver-1). |
+| R-214 | 5 | 6 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/editor.rs",164] | resolved | resolved in round 6 from fixed 4bd60acc68ac84b5be95cf2df678b66807a8afcc | 5 |  |  | short_terminal, the only test of the scenario A short terminal, asserts rows 5 to 8 alone. The AND step names the output pane on rows 3 and 4, and nothing checks it. If the rule under the tabs went missing at a height of 10, the output would take rows 2 to 4 and the test would still pass. |
+| R-215 | 5 | 6 | should-fix | in-change | false-test | ["path","crates/mu-cli/tests/client.rs",3061] | resolved | resolved in round 6 from fixed 4bd60acc68ac84b5be95cf2df678b66807a8afcc | 5 |  |  | a_channel_with_no_output checks alpha/aria on the whole screen, not in the notice. The tab row and the statusline of default always hold alpha/aria, so a notice that does not name the world still passes. No other test asserts that the notice names the world. |
+| R-216 | 5 | 6 | should-fix | in-change | false-test | ["path","crates/mu-cli/tests/client.rs",3365] | resolved | resolved in round 6 from fixed 4bd60acc68ac84b5be95cf2df678b66807a8afcc | 5 |  |  | a_game_line_keeps_its_colors sets bg and italic on the part title, but runs the default layout, whose one output pane has no title row. So no title cell is ever drawn, and a title style that spreads over the pane area under a title row (the leak I6 guards) still passes the test. |
+| R-217 | 5 | 6 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The editor grows with its text"] | resolved | resolved in round 6 from fixed 4bd60acc68ac84b5be95cf2df678b66807a8afcc | 5 |  |  | the requirement 'The editor grows with its text' is PARTIAL: The code gives each scenario, and the tests of eight of the nine scenarios of both specs assert their THEN. The only test of A short terminal does not assert its AND step, the output pane on rows 3 and 4 (ver-1), so that step is unproved. |
+| R-218 | 5 | 6 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A stream with no output gets one notice"] | resolved | resolved in round 6 from fixed 4bd60acc68ac84b5be95cf2df678b66807a8afcc | 5 |  |  | the requirement 'A stream with no output gets one notice' is PARTIAL: The code names the stream and the world in the notice, and the scenarios of the Reset and of the world of the line hold with tests. The only test of A channel with no output finds alpha/aria anywhere on the screen, where the tabs and the statusline hold it, so a notice that does not name the world still passes (ver-1). |
+| R-219 | 5 | 6 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"Each part of the chrome has a style"] | resolved | resolved in round 6 from fixed 4bd60acc68ac84b5be95cf2df678b66807a8afcc | 5 |  |  | the requirement 'Each part of the chrome has a style' is PARTIAL: The tab in focus, The rules and the statusline, and A title row hold, and their tests assert the colors and bold of the THEN. The only test of A game line keeps its colors runs the default layout, which draws no title row, so the title style of its GIVEN never reaches the screen and the test cannot fail for a leak of it (ver-1). |
 
 ## Reviewed files
 
@@ -883,7 +846,7 @@ None.
 | Cargo.lock | 80e2083114cbebaaf811b0cb2c373a85d210f9ae |
 | Cargo.toml | 211c769a12b764d23a97e5315eca8d1194cf0259 |
 | crates/mu-cli/src/config_verb.rs | aa34551f989c13bf4ca1ac487ec044b0d160d1b4 |
-| crates/mu-cli/tests/client.rs | c9376959aac5344a668e4f02c13597242faf4d56 |
+| crates/mu-cli/tests/client.rs | 9ba1554c4f8f7a83f88130b984885820d19a268b |
 | crates/mu-cli/tests/config_store.rs | b31a3456bc8f980f05d0c4f416b2b9481dab61c1 |
 | crates/mu-cli/tests/layout.rs | 989d85df59a3df134f8a6b8253265a2ac8a2ccf6 |
 | crates/mu-cli/tests/support/mod.rs | 8974789cd8eb7640a2f27dc12ecc8bb275d8f07b |
@@ -916,7 +879,7 @@ None.
 | crates/mu-tui/src/view.rs | d12772b0a26c6aeaa7038e1dbbe9e7d7800a9e3e |
 | crates/mu-tui/tests/app.rs | ca29fd63b04158f7b941595a275f62e1ff0ec3f4 |
 | crates/mu-tui/tests/arrange.rs | dc1fc969750fbf1de2c0f35c23dc0f34751187c3 |
-| crates/mu-tui/tests/editor.rs | 15977fe556fe45f46cc2eaea72652e0ccede6897 |
+| crates/mu-tui/tests/editor.rs | 0acf63186fca1f94c6e8c20ad90e3706d03f043c |
 | crates/mu-tui/tests/keymap.rs | 84b5f79f9362cf6f40c94e55c5c9dcc9cbb5ee78 |
 | crates/mu-tui/tests/pane.rs | 4f66c335a5597e82f31d419ede664242bdf1d5af |
 | crates/mu-tui/tests/screen.rs | a1b74cbbbf84e8281a9bdda771ee1ee158f175bb |
