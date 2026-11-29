@@ -15,6 +15,7 @@ pub mod history;
 mod keymap;
 pub mod kitty;
 mod layouts;
+pub mod modal;
 mod model;
 mod pane;
 pub mod probe;

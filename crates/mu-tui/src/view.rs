@@ -10,7 +10,7 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Clear, Paragraph};
+use ratatui::widgets::{Block as Boxed, BorderType, Clear, Paragraph};
 
 use crate::editor::Editor;
 use crate::model::Model;
@@ -133,6 +133,61 @@ pub fn view(model: &mut Model, frame: &mut Frame) {
     if model.arrange.is_some() {
         draw_arrange(model, &solved, frame);
     }
+    draw_modal(model, frame);
+}
+
+/// The open modal, over every other cell. Each cell of the screen first takes the fields of
+/// `modal-backdrop`. Then the box of the modal is cleared and drawn: a rounded frame in
+/// `modal-frame`, the title in `modal-title`, and the lines in view in `modal`, with one column
+/// of padding on each side. If the lines do not fit, the bottom row of the frame shows the rows
+/// in view. The offset is clamped to the rows of this frame, so a resize leaves no empty row
+/// after the last line. A box too small for a frame, the padding and one cell draws nothing.
+fn draw_modal(model: &mut Model, frame: &mut Frame) {
+    let screen = frame.area();
+    let backdrop =
+        crate::theme::patch(model.theme.style(Part::ModalBackdrop), model.caps.truecolor);
+    let (lines, border, title) = (
+        model.part(Part::Modal),
+        model.part(Part::ModalFrame),
+        model.part(Part::ModalTitle),
+    );
+    let Some(open) = model.modal.as_mut() else {
+        return;
+    };
+    frame.buffer_mut().set_style(screen, backdrop);
+    let area = open.area(screen);
+    let rows = open.rows_in_view(screen);
+    open.clamp(rows);
+    if area.width < 5 || area.height < 3 {
+        return;
+    }
+    let count = open.lines.len();
+    let mut block = Boxed::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(border)
+        .title(Line::styled(open.title.clone(), title));
+    if count > rows {
+        let last = (open.offset + rows).min(count);
+        block = block.title_bottom(
+            Line::styled(format!("{}-{last}/{count}", open.offset + 1), border).right_aligned(),
+        );
+    }
+    let inner = block.inner(area);
+    let padded = Rect {
+        x: inner.x + 1,
+        width: inner.width.saturating_sub(2),
+        ..inner
+    };
+    let shown: Vec<Line<'static>> = open
+        .lines
+        .iter()
+        .skip(open.offset)
+        .take(rows)
+        .cloned()
+        .collect();
+    frame.render_widget(Clear, area);
+    frame.render_widget(block, area);
+    frame.render_widget(Paragraph::new(shown).style(lines), padded);
 }
 
 /// The alert bar: the newest warning or error, over the top row of the lines of the pane of

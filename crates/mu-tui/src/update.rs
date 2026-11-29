@@ -7,9 +7,11 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use mu_client::ClientEvent;
+use mu_config::KeyContext;
 use mu_config::stream::Streams;
 use mu_proto::{EventKind, Source, World as ProtoWorld};
 use ratatui::style::{Modifier, Style};
+use ratatui::text::Line;
 use ratatui_textarea::{CursorMove, Input, Key};
 use termina::Event as TermEvent;
 use termina::escape::csi::{Csi, DecPrivateMode, DecPrivateModeCode, Device, Mode};
@@ -22,6 +24,7 @@ use crate::config::Echo;
 use crate::convert::convert;
 use crate::history::HISTORY_LIMIT;
 use crate::keymap::Wheel;
+use crate::modal::{Modal, ModalKind};
 use crate::model::{
     ConfigRetry, Drag, Late, Level, Listing, Model, Owner, QuitArm, TickWait, WorldStatus,
 };
@@ -139,6 +142,10 @@ pub enum Action {
     LayoutHere(Option<String>),
     /// Start arrange mode.
     Arrange,
+    /// Close the modal.
+    ModalClose,
+    /// Move the lines of the modal.
+    ModalScroll(crate::modal::ModalMove),
     /// Send the text of the pose editor to the world in focus as one command, and return its
     /// pane to the bottom.
     Submit,
@@ -339,8 +346,7 @@ fn step(model: &mut Model, msg: Msg) -> Vec<Effect> {
         Msg::Terminal(TermEvent::Key(key)) => on_key(model, key),
         Msg::Terminal(TermEvent::Mouse(mouse)) => on_mouse(model, mouse),
         Msg::Terminal(TermEvent::Paste(text)) => {
-            // A paste replaces a selection, and one undo removes its text.
-            model.pose().textarea().insert_str(clean_paste(&text));
+            on_paste(model, &text);
             Vec::new()
         }
         Msg::Terminal(TermEvent::Csi(Csi::Device(Device::DeviceAttributes(())))) => {
@@ -551,9 +557,26 @@ fn on_cut_reply_key(model: &mut Model, mut bytes: Vec<u8>, key: KeyEvent) -> Vec
     on_key(model, key)
 }
 
+/// A paste replaces a selection of the pose editor, and one undo removes its text. An open modal
+/// drops it.
+fn on_paste(model: &mut Model, text: &str) {
+    if model.modal.is_none() {
+        model.pose().textarea().insert_str(clean_paste(text));
+    }
+}
+
+/// A key goes to arrange mode first, then to the keymap of an open modal, then to the keymap of
+/// the panes, and last to the pose editor. A key that the modal context does not bind does
+/// nothing.
 fn on_input_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
     if model.arrange.is_some() {
         return model.arrange_key(key);
+    }
+    if model.modal.is_some() {
+        return match model.modal_keymap.get(&key) {
+            Some(entry) => run_entry(model, entry, None),
+            None => Vec::new(),
+        };
     }
     if let Some(entry) = model.keymap.get(&key) {
         run_entry(model, entry, None)
@@ -570,7 +593,21 @@ fn on_input_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
 /// press of the left button on a rule or on a title row starts a drag of the border or a click on a name, and a press on an editor gives it the
 /// input focus. Any other drag of the left button selects in the pane of the press, and its
 /// release copies the selection. A press on no position clears the selection.
+///
+/// An open modal takes each report first: a step of the wheel moves it, and any other report
+/// does nothing, so no rule lights and no pane takes a press.
 fn on_mouse(model: &mut Model, mouse: MouseEvent) -> Vec<Effect> {
+    if model.modal.is_some() {
+        let step = match mouse.kind {
+            MouseEventKind::ScrollUp => Wheel::Up,
+            MouseEventKind::ScrollDown => Wheel::Down,
+            _ => return Vec::new(),
+        };
+        return match model.modal_keymap.wheel(step) {
+            Some(entry) => run_entry(model, entry, None),
+            None => Vec::new(),
+        };
+    }
     model.hover = Some((mouse.column, mouse.row));
     if model.arrange.is_some() {
         model.arrange_mouse(mouse);
@@ -872,6 +909,11 @@ fn check_command(model: &Model, parse: Parse<'_>) -> Result<(EntryId, Option<Str
             "/{name} is not a command, because it edits the text"
         ));
     }
+    if !entry.runs_in(KeyContext::Panes) {
+        return Err(format!(
+            "/{name} is not a command, because it acts only on an open modal"
+        ));
+    }
     let shown = format!("/{name}");
     let arg = match (entry.arg, arity(id, given.map(str::to_owned), &shown)?) {
         (Some(arg), given) => match arg.kind {
@@ -903,6 +945,22 @@ fn editor_next(model: &mut Model) {
     let place = editors.iter().position(|id| **id == now).unwrap_or(0);
     if let Some(next) = editors.get((place + 1) % editors.len().max(1)) {
         model.input = (*next).clone();
+    }
+}
+
+/// The actions of the help and of an open modal.
+fn act_modal(model: &mut Model, action: &Action) {
+    match *action {
+        Action::Help => help(model),
+        Action::ModalClose => model.modal = None,
+        Action::ModalScroll(step) => {
+            let screen = model.screen_rect();
+            if let Some(open) = model.modal.as_mut() {
+                let rows = open.rows_in_view(screen);
+                open.scroll(step, rows);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -1023,8 +1081,8 @@ fn act(model: &mut Model, action: &Action) -> Vec<Effect> {
             }
             Vec::new()
         }
-        Action::Help => {
-            help(model);
+        Action::Help | Action::ModalClose | Action::ModalScroll(_) => {
+            act_modal(model, action);
             Vec::new()
         }
         Action::HistoryPrev => {
@@ -1114,8 +1172,22 @@ fn control(model: &mut Model, world: Option<String>, connect: bool) -> Vec<Effec
     }
 }
 
-/// Adds one reply for each entry of the registry: its name, its argument and its description.
+/// Opens the help modal, with one line for each entry of the registry: its name, its argument
+/// and its description. If the help modal is open, closes it. Arrange mode keeps its keys, so
+/// help does nothing while it is on.
 fn help(model: &mut Model) {
+    if model.arrange.is_some() {
+        return;
+    }
+    if model
+        .modal
+        .as_ref()
+        .is_some_and(|modal| modal.kind == ModalKind::Help)
+    {
+        model.modal = None;
+        return;
+    }
+    let mut lines = Vec::new();
     for entry in crate::registry::ENTRIES {
         let arg = match entry.arg {
             None => String::new(),
@@ -1128,8 +1200,12 @@ fn help(model: &mut Model) {
                 }
             }
         };
-        model.reply(&format!("{}{arg}: {}", entry.name, entry.description));
+        lines.push(Line::from(format!(
+            "{}{arg}: {}",
+            entry.name, entry.description
+        )));
     }
+    model.modal = Some(Modal::new(ModalKind::Help, "Help".to_owned(), lines));
 }
 
 /// The world in focus, or a notice that no world has the focus.

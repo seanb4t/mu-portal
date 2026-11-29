@@ -329,6 +329,10 @@ pub struct Model {
     pub(crate) sends: HashMap<String, VecDeque<String>>,
     pub(crate) lost: bool,
     pub(crate) keymap: Keymap,
+    /// The keymap of the modal context, which applies while a modal is open.
+    pub(crate) modal_keymap: Keymap,
+    /// The open modal.
+    pub(crate) modal: Option<crate::modal::Modal>,
     /// The layout of the field `layout`, and its name.
     pub(crate) layout: Layout,
     pub(crate) layout_name: String,
@@ -479,6 +483,8 @@ impl Model {
             theme: Theme::builtin(),
             lost: false,
             keymap: Keymap::default(),
+            modal_keymap: Keymap::modal(),
+            modal: None,
             layout: default_layout(),
             layout_name: DEFAULT_LAYOUT.to_owned(),
             world_layouts: BTreeMap::new(),
@@ -610,6 +616,24 @@ impl Model {
             "a cut answer starts with ESC, and a longer one with ESC [: {bytes:?}"
         );
         self.late = Late::Csi(bytes);
+    }
+
+    /// This model with `keymap` in place of the keymap of the modal context.
+    #[must_use]
+    pub fn with_modal_keymap(mut self, keymap: Keymap) -> Self {
+        self.modal_keymap = keymap;
+        self
+    }
+
+    /// The open modal.
+    #[must_use]
+    pub const fn modal(&self) -> Option<&crate::modal::Modal> {
+        self.modal.as_ref()
+    }
+
+    /// The screen of the last frame, as a rectangle at the origin.
+    pub(crate) const fn screen_rect(&self) -> ratatui::layout::Rect {
+        ratatui::layout::Rect::new(0, 0, self.screen.0, self.screen.1)
     }
 
     /// This model with `keymap` in place of its keymap.

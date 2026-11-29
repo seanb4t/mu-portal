@@ -362,14 +362,14 @@ fn state(path: &str, entry: &SnapEntry) -> State {
 /// The table `[keys]` of a layer with each key by its canonical name, or the text of the notice
 /// of its first bad binding.
 fn canonical_keys(keys: &BTreeMap<String, KeyValue>) -> Result<BTreeMap<String, KeyValue>, String> {
-    let named = |error: KeyError, context: KeyContext| {
+    let notice_of = |error: KeyError, context: KeyContext| {
         format!("{}: {}", context.path(&error.key), error.reason)
     };
-    let tables = key_tables(keys).map_err(|error| named(error, KeyContext::Panes))?;
+    let tables = key_tables(keys).map_err(|error| notice_of(error, KeyContext::Panes))?;
     let mut canonical = KeyTables::default();
     for context in [KeyContext::Panes, KeyContext::Modal] {
         let table = tables.of(context);
-        let bindings = check_keys(context, table).map_err(|error| named(error, context))?;
+        let bindings = check_keys(context, table).map_err(|error| notice_of(error, context))?;
         let names: BTreeMap<String, String> = bindings
             .iter()
             .zip(table.values())
