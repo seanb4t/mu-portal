@@ -75,7 +75,7 @@ The command `/place <sentence>` SHALL take one placement sentence that is not a 
 - **GIVEN** the layout `default` is in use
 - **WHEN** the user runs the command `/layout delete 1`
 - **THEN** the layout does not change
-- **AND** the screen shows a line that starts with `-- ` and contains `line 2` and `output`
+- **AND** the screen shows a line that starts with `-- ` and contains `line 2` and `main`
 
 ### Requirement: A change keeps the other lines of the plan
 A change from `/place`, `/pane`, the mouse or arrange mode asks for one screen. It SHALL change only the line of its block, if that plan gives the screen. A line of a moved block SHALL go to the end of the plan if its new anchor comes later. If no such plan exists, mu SHALL write the whole plan again from the screen, and the client SHALL show a notice that the lines changed.

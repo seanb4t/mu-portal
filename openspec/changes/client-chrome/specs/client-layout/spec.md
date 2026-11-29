@@ -89,7 +89,7 @@ A layout SHALL be a plan: a list of 1 to 32 lines in order. mu SHALL show each l
 - **GIVEN** the layout in use holds the lines `output`, `tabs below main` and `editor below tabs`
 - **AND** a server has the fake world `alpha/aria`
 - **WHEN** the user starts `mu client` in a terminal of 80 columns and 24 rows
-- **THEN** row 23 shows `[alpha/aria]`, and `Welcome, aria.` shows above it
+- **THEN** row 22 shows `[alpha/aria]`, and `Welcome, aria.` shows above it
 
 #### Scenario: A block beside another
 - **GIVEN** the layout in use holds the lines `output`, `tabs above main`, `editor below main` and `output as notices right of main`
