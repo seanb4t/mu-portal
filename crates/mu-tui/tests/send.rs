@@ -94,8 +94,8 @@ async fn a_notice_takes_the_time_of_its_message() {
     mu_tui::update_at(&mut model, clock(), mu_tui::Msg::Reply(refused));
     tokio::time::advance(Duration::from_millis(9_999)).await;
     mu_tui::update_at(&mut model, clock(), mu_tui::Msg::Tick(clock()));
-    let before = model.shows_a_strip();
+    let before = model.shows_an_alert();
     tokio::time::advance(Duration::from_millis(1)).await;
     mu_tui::update_at(&mut model, clock(), mu_tui::Msg::Tick(clock()));
-    assert_eq!((before, model.shows_a_strip()), (true, false));
+    assert_eq!((before, model.shows_an_alert()), (true, false));
 }

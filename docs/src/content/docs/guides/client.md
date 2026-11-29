@@ -151,14 +151,14 @@ A system line is a line about a world, such as a connect or a disconnect. It has
 Each notice goes to the block `notices` of its world. If the layout has no block `notices`, the notice goes to `main`. A notice also shows in one more place, by its level:
 
 - An info notice shows in the segment `notice` of the statusline for 5 seconds. A reply to a command, such as the text of `/help`, does not show there.
-- A warning shows in the strip for 10 seconds.
-- An error shows in the strip until you dismiss it.
+- A warning shows in the alert bar for 10 seconds.
+- An error shows in the alert bar until you dismiss it.
 
-The strip is one row over the top row of the lines of `main`. It shows the leader and the text in reverse, cut to the width of the pane. It moves no pane. A newer warning or error replaces it. The strip and the statusline notice show only while their world has the focus. A notice of no world shows with each focus.
+The alert bar is one row over the top row of the lines of `main`. It shows the leader and the text in reverse, cut to the width of the pane. It moves no pane. A newer warning or error replaces it. The alert bar and the statusline notice show only while their world has the focus. A notice of no world shows with each focus.
 
-Press Esc to dismiss the strip. The text stays in the block of the notices, and the editor keeps its text. With no strip, Esc does nothing. The entry is `notice-dismiss`, so a layer can bind it to another key. In arrange mode, Esc keeps its meaning of that mode.
+Press Esc to dismiss the alert bar. The text stays in the block of the notices, and the editor keeps its text. With no alert bar, Esc does nothing. The entry is `alert-dismiss`, so a layer can bind it to another key. In arrange mode, Esc keeps its meaning of that mode.
 
-If the server starts again, the client puts each kept notice back in its block once. The strip and the statusline notice do not come back.
+If the server starts again, the client puts each kept notice back in its block once. The alert bar and the statusline notice do not come back.
 
 ## The theme
 

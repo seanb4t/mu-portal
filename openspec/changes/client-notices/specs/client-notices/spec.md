@@ -1,6 +1,6 @@
 ## Purpose
 
-Defines how the terminal client shows its notices and the events of the system: the level of a notice, the leader and the style of each kind of line, and where each level shows. It also covers the statusline notice, the strip, their times, and `notice-dismiss`.
+Defines how the terminal client shows its notices and the events of the system: the level of a notice, the leader and the style of each kind of line, and where each level shows. It also covers the statusline notice, the alert bar, their times, and `alert-dismiss`.
 
 An info, warning, error or system line is a line of one of the four kinds of the requirement "Each kind of line has a leader and a style". A notice line is an info, warning or error line. "The warning line `x`" is the leader of `notice-warning`, one space and `x`.
 
@@ -84,8 +84,8 @@ An info notice that is not a reply SHALL show in the segment `notice` of the sta
 - **THEN** the row of the statusline still holds the notice
 - **AND** when the clock reaches 5000 milliseconds, the row of the statusline holds no text of that notice
 
-### Requirement: A warning or an error shows in the strip
-A warning or an error SHALL show in the strip: one row over the top row of the pane of `main` of the world in focus. The strip SHALL show the leader and the text of the newest warning or error. Its cells SHALL have the style of the part of its level, with `reverse` added. The strip SHALL NOT move a pane or change the rows of a pane. It SHALL cover the top row of `main` while it shows.
+### Requirement: A warning or an error shows in the alert bar
+A warning or an error SHALL show in the alert bar: one row over the top row of the pane of `main` of the world in focus. The alert bar SHALL show the leader and the text of the newest warning or error. Its cells SHALL have the style of the part of its level, with `reverse` added. The alert bar SHALL NOT move a pane or change the rows of a pane. It SHALL cover the top row of `main` while it shows.
 
 #### Scenario: A refused hide
 - **GIVEN** the layout `default` is in use in a terminal of 80 columns and 24 rows
@@ -95,47 +95,64 @@ A warning or an error SHALL show in the strip: one row over the top row of the p
 - **AND** the cells of that row are reversed
 - **AND** each other pane has the same rows as before the command
 
-#### Scenario: A newer warning replaces the strip
-- **GIVEN** the strip shows the warning of the command `/pane hide main`
+#### Scenario: A newer warning replaces the alert bar
+- **GIVEN** the alert bar shows the warning of the command `/pane hide main`
 - **WHEN** the user runs the command `/nosuch`
-- **THEN** the strip contains `unknown command` and not `main`
+- **THEN** the alert bar contains `unknown command` and not `main`
 
-### Requirement: The strip goes after its time or a dismiss
-A warning SHALL leave the strip 10 seconds after the client adds it, by the clock of the client. An error SHALL stay in the strip until the user dismisses it. The entry `notice-dismiss` SHALL remove the strip, and Esc SHALL run it by default. With no strip, `notice-dismiss` SHALL do nothing. A line of the notices output SHALL stay after the strip goes.
+### Requirement: The alert bar and the statusline notice belong to a world
+Each warning or error in the alert bar, and each info notice in the statusline, SHALL belong to the world that had the focus when the notice came, or to no world when none had the focus. It SHALL show only while its world has the focus. A notice of no world SHALL show with each focus. The line of the notice SHALL stay in the notices output of its own world.
+
+#### Scenario: A refused line of a world that lost the focus
+- **GIVEN** the fake worlds `alpha/aria` and `beta/bryn`, and `alpha/aria` in focus
+- **AND** the user sent a line to `alpha/aria`, and its reply did not come yet
+- **WHEN** the focus moves to `beta/bryn`, and then the server refuses the line
+- **THEN** no cell of the pane of `main` of `beta/bryn` is reversed
+- **AND** when the focus moves back to `alpha/aria` within 10 seconds, the alert bar shows the warning of the refusal
+- **AND** the notices output of `alpha/aria` holds the warning line
+
+#### Scenario: A notice of no world
+- **GIVEN** the client has no world in focus
+- **WHEN** the user presses Enter with text in the editor
+- **AND** the first list of the worlds then puts `alpha/aria` in focus
+- **THEN** the alert bar shows a warning line that contains `no world`
+
+### Requirement: The alert bar goes after its time or a dismiss
+A warning SHALL leave the alert bar 10 seconds after the client adds it, by the clock of the client. An error SHALL stay in the alert bar until the user dismisses it. The entry `alert-dismiss` SHALL remove the alert bar, and Esc SHALL run it by default. With no alert bar, `alert-dismiss` SHALL do nothing. A line of the notices output SHALL stay after the alert bar goes.
 
 #### Scenario: A warning goes after 10 seconds
-- **GIVEN** the strip shows a warning that came at the time 0 of the clock of the client
+- **GIVEN** the alert bar shows a warning that came at the time 0 of the clock of the client
 - **WHEN** the clock of the client reaches 9999 milliseconds
-- **THEN** the strip still shows the warning
-- **AND** when the clock reaches 10000 milliseconds, the top row of the pane of `main` shows no strip
+- **THEN** the alert bar still shows the warning
+- **AND** when the clock reaches 10000 milliseconds, the top row of the pane of `main` shows no alert bar
 
 #### Scenario: An error stays
-- **GIVEN** the strip shows an error that came at the time 0 of the clock of the client
+- **GIVEN** the alert bar shows an error that came at the time 0 of the clock of the client
 - **WHEN** the clock of the client reaches 60 seconds
-- **THEN** the strip still shows the error
+- **THEN** the alert bar still shows the error
 
-#### Scenario: Esc dismisses the strip
-- **GIVEN** the strip shows an error, and the editor holds `hi`
+#### Scenario: Esc dismisses the alert bar
+- **GIVEN** the alert bar shows an error, and the editor holds `hi`
 - **WHEN** the user presses Esc
-- **THEN** the top row of the pane of `main` shows no strip
+- **THEN** the top row of the pane of `main` shows no alert bar
 - **AND** the editor holds `hi`
 - **AND** the outputs that show the stream `notices` still show the error line
 
-#### Scenario: Esc with no strip
-- **GIVEN** no strip shows, and the editor holds `hi`
+#### Scenario: Esc with no alert bar
+- **GIVEN** no alert bar shows, and the editor holds `hi`
 - **WHEN** the user presses Esc
 - **THEN** the editor holds `hi`, and each pane shows the same rows as before
 
-### Requirement: The strip and the statusline notice do not come back
-A Reset SHALL replay the kept notices into the outputs. Each SHALL keep its level, and SHALL take the leader and the style of the theme at the time of the Reset. A Reset SHALL NOT show a replayed notice in the strip or the statusline again. A new notice that the Reset makes SHALL show as any other notice.
+### Requirement: The alert bar and the statusline notice do not come back
+A Reset SHALL replay the kept notices into the outputs. Each SHALL keep its level, and SHALL take the leader and the style of the theme at the time of the Reset. A Reset SHALL NOT show a replayed notice in the alert bar or the statusline again. A new notice that the Reset makes SHALL show as any other notice.
 
 #### Scenario: A Reset after a dismiss
-- **GIVEN** the server refused a line of `alpha/aria` with the reason `down`, and the user dismissed the strip
+- **GIVEN** the server refused a line of `alpha/aria` with the reason `down`, and the user dismissed the alert bar
 - **WHEN** the server sends a Reset
 - **THEN** the pane of `main` shows the warning line `down` one time
-- **AND** the top row of the pane of `main` shows no strip
+- **AND** the top row of the pane of `main` shows no alert bar
 
 #### Scenario: A Reset while lines wait
 - **GIVEN** the user pressed Alt+Enter on the lines `one`, `two` and `three`, and the server did not answer `one` yet
 - **WHEN** the server sends a Reset
-- **THEN** the strip shows an error that contains `2 lines that waited`
+- **THEN** the alert bar shows an error that contains `2 lines that waited`

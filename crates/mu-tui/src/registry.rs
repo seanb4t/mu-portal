@@ -244,10 +244,10 @@ pub static ENTRIES: &[Entry] = &[
     focus_place!(8),
     focus_place!(9),
     plain(
-        "notice-dismiss",
-        "remove the strip of a warning or an error",
+        "alert-dismiss",
+        "remove the alert bar of a warning or an error",
         false,
-        |_| Action::NoticeDismiss,
+        |_| Action::AlertDismiss,
     ),
     plain(
         "focus-next",

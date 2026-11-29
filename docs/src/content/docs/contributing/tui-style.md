@@ -31,7 +31,7 @@ A glyph never needs a Nerd Font, because a Nerd Font is not on every machine. Th
 
 ## Background
 
-The built-in theme sets no background color on a pane. The client keeps the background of the terminal, so the built-in theme works on a dark terminal and on a light one. An element that must stand out, such as the strip of a warning, uses the attribute `reverse` and not a background color.
+The built-in theme sets no background color on a pane. The client keeps the background of the terminal, so the built-in theme works on a dark terminal and on a light one. An element that must stand out, such as the alert bar of a warning, uses the attribute `reverse` and not a background color.
 
 ## Overlays
 

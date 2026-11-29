@@ -211,10 +211,10 @@ pub fn builtin_theme<M: FromIterator<(String, String)>>() -> M {
         .collect()
 }
 
-/// Presses Esc to remove the strip, so that the top row of `main` shows its line again. With no
-/// strip, nothing changes.
+/// Presses Esc to remove the alert bar, so that the top row of `main` shows its line again. With no
+/// alert bar, nothing changes.
 pub fn dismiss(model: &mut Model) {
-    if model.shows_a_strip() {
+    if model.shows_an_alert() {
         assert_eq!(press(model, KeyCode::Escape, Modifiers::NONE), []);
     }
 }

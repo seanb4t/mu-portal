@@ -113,8 +113,8 @@ impl Level {
 /// How long an info notice shows in the statusline, in milliseconds.
 pub const STATUS_NOTICE_MS: i64 = 5_000;
 
-/// How long a warning shows in the strip, in milliseconds. An error shows until a dismiss.
-pub const STRIP_WARNING_MS: i64 = 10_000;
+/// How long a warning shows in the alert bar, in milliseconds. An error shows until a dismiss.
+pub const ALERT_WARNING_MS: i64 = 10_000;
 
 /// A notice that shows in one place for a time. It knows nothing of the place.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -370,8 +370,8 @@ pub struct Model {
     pub(crate) tick: TickWait,
     /// The info notice of the segment `notice` of the statusline.
     pub(crate) status_notice: Option<Shown>,
-    /// The warning or the error of the strip over the top row of `main`.
-    pub(crate) strip: Option<Shown>,
+    /// The warning or the error of the alert bar over the top row of `main`.
+    pub(crate) alert: Option<Shown>,
     /// The columns and the rows of the last frame.
     pub(crate) screen: (u16, u16),
     /// The name of this device, which a save of the layout needs.
@@ -504,7 +504,7 @@ impl Model {
             now_ms: 0,
             tick: TickWait::Idle,
             status_notice: None,
-            strip: None,
+            alert: None,
             screen: (0, 0),
             device: String::new(),
             layout_names: BUILT_IN.iter().map(|each| each.name.to_owned()).collect(),
@@ -660,7 +660,7 @@ impl Model {
     /// notice shows that goes at a later time.
     pub(crate) fn needs_tick(&self) -> bool {
         self.shows_a_time()
-            || [&self.status_notice, &self.strip]
+            || [&self.status_notice, &self.alert]
                 .into_iter()
                 .flatten()
                 .any(|shown| shown.ends_after(self.now_ms))
@@ -673,9 +673,9 @@ impl Model {
             .filter(|shown| self.shows(shown))
     }
 
-    /// The warning or the error that the strip shows now.
-    pub(crate) fn strip(&self) -> Option<&Shown> {
-        self.strip.as_ref().filter(|shown| self.shows(shown))
+    /// The warning or the error that the alert bar shows now.
+    pub(crate) fn alert(&self) -> Option<&Shown> {
+        self.alert.as_ref().filter(|shown| self.shows(shown))
     }
 
     /// Whether `shown` shows now: its time did not end, and its owner is the world in focus or
@@ -685,25 +685,25 @@ impl Model {
             && (shown.owner == Owner::Client || shown.owner == Owner::of(self.focused()))
     }
 
-    /// Whether the strip shows now.
+    /// Whether the alert bar shows now.
     #[must_use]
-    pub fn shows_a_strip(&self) -> bool {
-        self.strip().is_some()
+    pub fn shows_an_alert(&self) -> bool {
+        self.alert().is_some()
     }
 
-    /// Removes the strip.
-    pub(crate) fn dismiss_notice(&mut self) {
-        self.strip = None;
+    /// Removes the alert bar.
+    pub(crate) fn dismiss_alert(&mut self) {
+        self.alert = None;
     }
 
     /// Shows the new notice `text` of `level` in its place: an info notice in the statusline,
-    /// and a warning or an error in the strip. A newer notice of a place replaces the one that
+    /// and a warning or an error in the alert bar. A newer notice of a place replaces the one that
     /// shows there. A later change can choose another place here, such as a toast.
     fn place_notice(&mut self, owner: &Owner, level: Level, text: &str) {
         let (place, lasts) = match level {
             Level::Info => (&mut self.status_notice, Some(STATUS_NOTICE_MS)),
-            Level::Warning => (&mut self.strip, Some(STRIP_WARNING_MS)),
-            Level::Error => (&mut self.strip, None),
+            Level::Warning => (&mut self.alert, Some(ALERT_WARNING_MS)),
+            Level::Error => (&mut self.alert, None),
         };
         *place = Some(Shown {
             level,

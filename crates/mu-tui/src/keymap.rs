@@ -215,7 +215,7 @@ impl Default for Keymap {
         let mut keymap = Self::empty();
         keymap.bind(Chord::ctrl('c'), EntryId::of("quit"));
         keymap.bind(Chord::ctrl('n'), EntryId::of("focus-next"));
-        keymap.bind(Chord::plain(KeyCode::Escape), EntryId::of("notice-dismiss"));
+        keymap.bind(Chord::plain(KeyCode::Escape), EntryId::of("alert-dismiss"));
         keymap.bind(Chord::ctrl('p'), EntryId::of("focus-prev"));
         keymap.bind(
             Chord::with(KeyCode::Char('e'), Modifiers::ALT),

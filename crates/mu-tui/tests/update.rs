@@ -2011,7 +2011,7 @@ fn the_hint_of_a_stream_with_no_output_comes_back_after_a_reset() {
     send_line(&mut model, "alpha/aria", "[Public] one", &["chan-public"]);
     update(&mut model, reset());
     send_line(&mut model, "alpha/aria", "[Public] one", &["chan-public"]);
-    // The strip shows the hint too, so the dismiss leaves the line of the pane alone.
+    // The alert bar shows the hint too, so the dismiss leaves the line of the pane alone.
     support::dismiss(&mut model);
     let rows = rows_of(&mut model, "main");
     assert_eq!(
@@ -2101,7 +2101,7 @@ fn shows(model: &mut Model, start: &str, text: &str) -> bool {
 fn the_leader_and_the_style_of_a_warning() {
     let mut model = model();
     run_command(&mut model, "/nosuch");
-    // The strip shows the same text, so the check reads the line after a dismiss.
+    // The alert bar shows the same text, so the check reads the line after a dismiss.
     support::dismiss(&mut model);
     let (row, styles) = line_starting(&mut model, support::WARNING).expect("a warning line");
     assert!(
@@ -2265,7 +2265,7 @@ fn a_reset_after_a_dismiss() {
     assert_eq!(
         (
             count(&rows, |row| row == support::warning("down")),
-            model.shows_a_strip()
+            model.shows_an_alert()
         ),
         (1, false),
         "{rows:?}"
@@ -2280,7 +2280,7 @@ fn a_reset_while_lines_wait() {
     update(&mut model, reset());
     let top = block_rows(&mut model, "main").remove(0);
     assert!(
-        model.shows_a_strip()
+        model.shows_an_alert()
             && top.starts_with(support::ERROR)
             && top.contains("2 lines that waited"),
         "{top}"
@@ -2288,11 +2288,11 @@ fn a_reset_while_lines_wait() {
 }
 
 #[test]
-fn a_reset_shows_no_strip() {
+fn a_reset_shows_no_alert() {
     let mut model = model();
     update(&mut model, Msg::Reply(refused("alpha/aria", "hi", "down")));
     update(&mut model, Msg::Tick(10_000));
-    let before = model.shows_a_strip();
+    let before = model.shows_an_alert();
     update(&mut model, reset());
-    assert_eq!((before, model.shows_a_strip()), (false, false));
+    assert_eq!((before, model.shows_an_alert()), (false, false));
 }

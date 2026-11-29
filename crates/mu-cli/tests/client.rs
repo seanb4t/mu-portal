@@ -2725,12 +2725,12 @@ fn command(client: &mut PtyClient, text: &str) {
     client.send(format!("{text}\r").as_bytes());
 }
 
-/// Presses Esc to remove the strip over the top row of `main`, and waits until the strip goes.
-/// The strip is the only row that the client draws in reverse.
+/// Presses Esc to remove the alert bar over the top row of `main`, and waits until the alert bar goes.
+/// The alert bar is the only row that the client draws in reverse.
 async fn dismiss(client: &mut PtyClient) {
     client.send(b"\x1b");
     client
-        .wait_screen("no strip", |screen| {
+        .wait_screen("no alert bar", |screen| {
             let (rows, cols) = screen.size();
             !(0..rows.get()).any(|row| {
                 (0..cols.get()).any(|col| {
@@ -3732,7 +3732,7 @@ async fn a_leader_of_the_user() {
 async fn the_leader_and_the_style_of_a_warning() {
     let (_session, mut client, _config) = themed(&["alpha/aria"], None, TRUECOLOR).await;
     command(&mut client, "/nosuch");
-    // The strip shows the same text in the same color, so the check reads the line after a
+    // The alert bar shows the same text in the same color, so the check reads the line after a
     // dismiss.
     wait_notice(&client, &["unknowncommand"]).await;
     dismiss(&mut client).await;

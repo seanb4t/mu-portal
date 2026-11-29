@@ -3739,7 +3739,7 @@ fn no_line_has_the_mark() {
     );
 }
 
-// The statusline notice and the strip.
+// The statusline notice and the alert bar.
 
 /// The layout of the scenario "A rewritten plan".
 const REWRITE: &[&str] = &[
@@ -3872,7 +3872,7 @@ fn clear_input(app: &mut Model) {
 }
 
 #[test]
-fn a_newer_warning_replaces_the_strip() {
+fn a_newer_warning_replaces_the_alert() {
     let mut app = two_worlds();
     run_command(&mut app, "/pane hide main");
     clear_input(&mut app);
@@ -3890,11 +3890,11 @@ fn a_warning_goes_after_10_seconds() {
     update(&mut app, Msg::Clock(0));
     run_command(&mut app, "/pane hide main");
     tick(&mut app, 9999);
-    let before = app.shows_a_strip();
+    let before = app.shows_an_alert();
     tick(&mut app, 10_000);
     let (row, reversed) = top_of_main(&mut app);
     assert_eq!(
-        (before, app.shows_a_strip(), reversed, row),
+        (before, app.shows_an_alert(), reversed, row),
         (true, false, false, "Welcome, aria.".to_owned())
     );
 }
@@ -3924,12 +3924,12 @@ fn an_error_stays() {
 }
 
 #[test]
-fn the_strip_moves_no_pane() {
+fn the_alert_bar_moves_no_pane() {
     let mut app = laptop_with(sidebar_lines());
     let ids = ["main", "notices", "editor"];
     let before = ids.map(|id| support::rect_of(&app, id));
     an_error(&mut app);
-    assert!(app.shows_a_strip());
+    assert!(app.shows_an_alert());
     assert_eq!(ids.map(|id| support::rect_of(&app, id)), before);
 }
 
@@ -3939,7 +3939,7 @@ fn no_chrome_cell_blinks() {
     run_command(&mut app, "/pane hide notices");
     clear_input(&mut app);
     run_command(&mut app, "/nosuch");
-    assert!(app.shows_a_strip());
+    assert!(app.shows_an_alert());
     let buffer = draw(&mut app);
     let blinking = buffer
         .content
@@ -3953,14 +3953,14 @@ fn no_chrome_cell_blinks() {
 }
 
 #[test]
-fn esc_dismisses_the_strip() {
+fn esc_dismisses_the_alert() {
     let mut app = two_worlds();
     an_error(&mut app);
     type_text(&mut app, "hi");
     assert_eq!(press(&mut app, key(KeyCode::Escape)), []);
     let (row, reversed) = top_of_main(&mut app);
     assert_eq!(
-        (app.shows_a_strip(), reversed, app.input().as_str()),
+        (app.shows_an_alert(), reversed, app.input().as_str()),
         (false, false, "hi")
     );
     assert!(row == "Welcome, aria.", "{row}");
@@ -3968,10 +3968,52 @@ fn esc_dismisses_the_strip() {
 }
 
 #[test]
-fn esc_with_no_strip() {
+fn esc_with_no_alert() {
     let mut app = two_worlds();
     type_text(&mut app, "hi");
     let before = screen(&mut app);
     assert_eq!(press(&mut app, key(KeyCode::Escape)), []);
     assert_eq!((screen(&mut app), app.input()), (before, "hi".to_owned()));
+}
+
+/// The reversed row in the pane of `main` on an 80 by 24 screen, if one shows: the row of the
+/// alert bar. A title row of the pane stays above it.
+fn alert_row(app: &mut Model) -> Option<String> {
+    let buffer = draw(app);
+    let (left, right, top, bottom) = support::rect_of(app, "main");
+    (top - 1..bottom)
+        .find(|&y| buffer[(left - 1, y)].modifier.contains(Modifier::REVERSED))
+        .map(|y| support::row_of(&buffer, y, left - 1..right))
+}
+
+#[test]
+fn a_refused_line_of_a_world_that_lost_the_focus() {
+    let mut app = laptop_with(sidebar_lines());
+    type_text(&mut app, "hi");
+    assert_ne!(press(&mut app, key(KeyCode::Enter)), [] as [Effect; 0]);
+    run_command(&mut app, "/focus beta/bryn");
+    on_reply(&mut app, refused("alpha/aria", "hi", "down"));
+    let on_beta = alert_row(&mut app);
+    run_command(&mut app, "/focus alpha/aria");
+    assert_eq!(
+        (on_beta, alert_row(&mut app)),
+        (None, Some(support::warning("down")))
+    );
+    assert_eq!(block_rows(&mut app, "notices").last().unwrap(), "🔶 down");
+}
+
+#[test]
+fn a_notice_of_no_world() {
+    let mut app = starting();
+    type_text(&mut app, "hi");
+    assert_eq!(press(&mut app, key(KeyCode::Enter)), []);
+    assert_eq!(
+        update(&mut app, Msg::Listed(Ok(vec![world_of("alpha/aria")]))),
+        []
+    );
+    let (row, reversed) = top_of_main(&mut app);
+    assert!(
+        reversed && row.starts_with(support::WARNING) && row.contains("no world"),
+        "{row}"
+    );
 }

@@ -14,11 +14,11 @@ See proposal.md, Why. The state of the code now:
 
 ## Goals / Non-Goals
 
-Goals: one function makes each notice line and each system line, and the level of a notice is data. The strip and the statusline notice are state of the model that the draw reads. No test waits for the wall clock.
+Goals: one function makes each notice line and each system line, and the level of a notice is data. The alert bar and the statusline notice are state of the model that the draw reads. No test waits for the wall clock.
 
 Goals also: a later change can move a notice to a floating toast or to a pane in the upper right. That move changes no level and no call site (D5).
 
-Non-Goals: a style that follows a line after a theme change (see Not covered). A queue of strips. A level in the protocol. The toast itself.
+Non-Goals: a style that follows a line after a theme change (see Not covered). A queue of alert bars. A level in the protocol. The toast itself.
 
 ## Decisions
 
@@ -61,31 +61,31 @@ Alternative: a tag on each line of a pane, styled at draw time. It needs a chang
 
 The server checks the field through `mu-config`, as it checks the other fields. `mu config show` lists it with its source.
 
-### D5: The strip and the statusline notice are state of the model
+### D5: The alert bar and the statusline notice are state of the model
 
-The model gets `status_notice: Option<Shown>` for the statusline and `strip: Option<Shown>`. A `Shown` holds the level, the full text, the owner and the time of its arrival. It shows while its owner, a world, has the focus. A notice of no world shows with each focus. So a refused line of a world that lost the focus shows no strip over the `main` of the world in focus. That time is the `now_ms` that D11 sets for the message that made the notice. A new notice sets one of them: an info notice that is not a reply sets `status_notice`, and a warning or an error sets `strip`. A replay of `Kept` at a Reset changes neither (I4). A new notice that the Reset makes, such as the error of the sends that wait, sets the strip as any other notice.
+The model gets `status_notice: Option<Shown>` for the statusline and `alert: Option<Shown>`. A `Shown` holds the level, the full text, the owner and the time of its arrival. It shows while its owner, a world, has the focus. A notice of no world shows with each focus. So a refused line of a world that lost the focus shows no alert bar over the `main` of the world in focus. That time is the `now_ms` that D11 sets for the message that made the notice. A new notice sets one of them: an info notice that is not a reply sets `status_notice`, and a warning or an error sets `alert`. A replay of `Kept` at a Reset changes neither (I4). A new notice that the Reset makes, such as the error of the sends that wait, sets the alert bar as any other notice.
 
 Room for a toast: a later change can show the notices in a floating toast or in a pane carved out of the upper right of the screen. So this change keeps three things apart:
 
 - One function chooses the place of a notice from its level and whether it is a reply. The calls of D1 do not know the place.
-- `Shown` and its times know nothing of the statusline or the strip. A toast reuses them as they are.
+- `Shown` and its times know nothing of the statusline or the alert bar. A toast reuses them as they are.
 - Each place has its own draw function, which reads a `Shown` and cuts the text at draw time. A toast is a new draw function, or a new place for that function to choose. No call site and no test of a level changes.
 
 The segment `notice` stays optional. When a toast comes, a configuration can leave it out of the statusline.
 
-The draw reads them with `now_ms`. `status_notice` shows while `now_ms - since < 5000`. A warning in `strip` shows while `now_ms - since < 10000`, and an error shows until a dismiss. `update` asks for a tick while one of them can still end, through a new `Model::needs_tick` in place of `shows_a_time`. Tests set the time with `Msg::Clock` (D11), so no test waits.
+The draw reads them with `now_ms`. `status_notice` shows while `now_ms - since < 5000`. A warning in `alert` shows while `now_ms - since < 10000`, and an error shows until a dismiss. `update` asks for a tick while one of them can still end, through a new `Model::needs_tick` in place of `shows_a_time`. Tests set the time with `Msg::Clock` (D11), so no test waits.
 
-### D6: The strip draws over the top row of main
+### D6: The alert bar draws over the top row of main
 
-`crates/mu-tui/src/view.rs` draws the strip after the panes. It draws over the first row of the content of the pane of `main` of the world in focus. If the pane has a title row, that row is below it. The row holds the leader, one space and the text, cut to the width with the width profile of the client. The cells take the style of the part with `Modifier::REVERSED` added. The solve of the layout does not know of the strip, so no pane moves (I3). With no pane of `main` on the screen, the strip does not draw, and the line stays in the notices output.
+`crates/mu-tui/src/view.rs` draws the alert bar after the panes. It draws over the first row of the content of the pane of `main` of the world in focus. If the pane has a title row, that row is below it. The row holds the leader, one space and the text, cut to the width with the width profile of the client. The cells take the style of the part with `Modifier::REVERSED` added. The solve of the layout does not know of the alert bar, so no pane moves (I3). With no pane of `main` on the screen, the alert bar does not draw, and the line stays in the notices output.
 
 ### D7: The segment `notice`
 
 `Segment` in `crates/mu-config/src/label.rs` gets `Notice`, named `notice`, and `Segment::LEFT_DEFAULT` becomes `world`, `state`, `notice`. `crates/mu-tui/src/statusline.rs` gives it the leader and the text of `status_notice`. The segment holds no world, so `statusline::row` shows it after `no world` too. `statusline::row` gives the row as spans. The cells of the segment `notice` take the style of `notice-info`, and the other cells keep the style of the statusline.
 
-### D8: The entry `notice-dismiss`
+### D8: The entry `alert-dismiss`
 
-`crates/mu-tui/src/registry.rs` gets the plain entry `notice-dismiss`, with the action `Action::NoticeDismiss`, which sets `strip` to none. `Keymap::default` binds plain Esc to it. Arrange mode and the late answers keep Esc first, as now. A user binding of Esc in a client layer replaces the default, as for each key.
+`crates/mu-tui/src/registry.rs` gets the plain entry `alert-dismiss`, with the action `Action::AlertDismiss`, which sets `alert` to none. `Keymap::default` binds plain Esc to it. Arrange mode and the late answers keep Esc first, as now. A user binding of Esc in a client layer replaces the default, as for each key.
 
 ### D9: The specs and tests name the level, not the mark
 
@@ -93,7 +93,7 @@ The scenarios of four specs change from `-- ` to "a warning line", "an info line
 
 ### D10: The cell tests are the proof of the look, and a decision page records it
 
-The proof of the look is the tests that read the cells: the text, the color and the attributes of each cell of the strip, the statusline notice and each kind of line. ratatui proves its own widgets the same way, with `TestBackend` and an expected `Buffer`. Its images come from VHS tapes and serve only its documentation. A screenshot depends on the font, the theme, the size of the window and the terminal, and no check reads it, so the change has none. A decision page, `docs/src/content/docs/decisions/client-notices.md`, records the levels, the places and the glyph leaders.
+The proof of the look is the tests that read the cells: the text, the color and the attributes of each cell of the alert bar, the statusline notice and each kind of line. ratatui proves its own widgets the same way, with `TestBackend` and an expected `Buffer`. Its images come from VHS tapes and serve only its documentation. A screenshot depends on the font, the theme, the size of the window and the terminal, and no check reads it, so the change has none. A decision page, `docs/src/content/docs/decisions/client-notices.md`, records the levels, the places and the glyph leaders.
 
 ### D12: A style guide holds the rules of the look
 
@@ -104,7 +104,7 @@ A new Contributing page, `docs/src/content/docs/contributing/tui-style.md`, is t
 - Only the cursor blinks by default. No other element blinks, flashes or moves by a timer. A notice shows steadily, and goes away once.
 - A glyph is Unicode with a wide default presentation, which the probe measures. No glyph needs a Nerd Font. The theme sets each glyph, and an empty glyph is allowed.
 - The built-in theme sets no background color on a pane.
-- Floating windows and toasts come after Phase 1. Until then, an overlay is a row of the layout or a row drawn over a pane, as the strip is.
+- Floating windows and toasts come after Phase 1. Until then, an overlay is a row of the layout or a row drawn over a pane, as the alert bar is.
 - Each new element of the chrome has a test of the style of its cells. A screenshot is not proof.
 - The bar is set by lazygit, Helix, Zellij and starship, and by the statusline of Claude Code.
 
@@ -114,7 +114,7 @@ Enforced: review, and the tests that each rule names in its change. The page nam
 
 ### D11: The clock is injected, and tests use virtual time
 
-Today `crates/mu-tui/src/run.rs` reads `SystemTime` in `now_ms`, and the model sees the time only at `Msg::Clock` and `Msg::Tick`. So a notice after a quiet minute gets an old time, and a warning can leave the strip within one second. `run` takes a clock, as `run::ended` already does: a function that gives the milliseconds. The loop sets `Model::now_ms` from it before each `update`, so each notice takes the time of its own message. The program passes the system clock.
+Today `crates/mu-tui/src/run.rs` reads `SystemTime` in `now_ms`, and the model sees the time only at `Msg::Clock` and `Msg::Tick`. So a notice after a quiet minute gets an old time, and a warning can leave the alert bar within one second. `run` takes a clock, as `run::ended` already does: a function that gives the milliseconds. The loop sets `Model::now_ms` from it before each `update`, so each notice takes the time of its own message. The program passes the system clock.
 
 Tests use virtual time and never the wall clock. A test of the model sets the time with `Msg::Clock`. A test of the loop passes a fake clock, and its tokio timers run under `#[tokio::test(start_paused = true)]` with `tokio::time::advance`. The `test-util` feature of tokio is already a dev dependency of `mu-tui`. No test sleeps. Enforced: the sleep check of `/sb:review-lint`, and the test `a_notice_takes_the_time_of_its_message` in `crates/mu-tui/tests/send.rs`.
 
@@ -122,8 +122,8 @@ Alternative: a tick each second while a notice shows, to refresh the time. It st
 
 ## Risks / Trade-offs
 
-- [A terminal draws an emoji in one column, or not at all] → The probe measures the width of the wide class. The width profile cuts the strip and the statusline by it. A user sets `leader` to an ASCII text or to `""`.
-- [The strip covers a game line] → It covers one row, a warning goes after 10 seconds, and Esc removes it. The line stays in the output under the strip.
+- [A terminal draws an emoji in one column, or not at all] → The probe measures the width of the wide class. The width profile cuts the alert bar and the statusline by it. A user sets `leader` to an ASCII text or to `""`.
+- [The alert bar covers a game line] → It covers one row, a warning goes after 10 seconds, and Esc removes it. The line stays in the output under the alert bar.
 - [A burst of warnings shows only the newest] → Each one is in the notices output.
 - [A new call site picks the wrong level] → The type makes each call name a level. Review checks it against the rule of D2.
 
@@ -146,9 +146,10 @@ None.
 | No line has the mark of a notice | D3, D9 |
 | A reply shows only in the notices output | D1, D5 |
 | An info notice shows in the statusline | D5, D7, D11 |
-| A warning or an error shows in the strip | D5, D6 |
-| The strip goes after its time or a dismiss | D5, D8, D11 |
-| The strip and the statusline notice do not come back | D1, D5, D11 |
+| A warning or an error shows in the alert bar | D5, D6 |
+| The alert bar and the statusline notice belong to a world | D5 |
+| The alert bar goes after its time or a dismiss | D5, D8, D11 |
+| The alert bar and the statusline notice do not come back | D1, D5, D11 |
 | Each part of the chrome has a style | D4 |
 | The built-in styles of the notice parts | D4 |
 | The theme table sets each field of a style | D4 |
@@ -193,9 +194,9 @@ None.
 - The line of a kind follows `text::clean_styled` in `crates/mu-tui/src/text.rs`, and replaces `text::marked` (removed in the same file).
 - The four parts and `leader` follow `Part` and `Style::set` in `crates/mu-config/src/theme.rs`. The grapheme count uses `unicode-segmentation`, as `crates/mu-tui/src/width.rs` does.
 - The display state and its time follow `TickWait` and `Model::shows_a_time` in `crates/mu-tui/src/model.rs`, and the tick of `update` in `crates/mu-tui/src/update.rs`.
-- The strip follows the draw of the hint with no world in `draw_output` of `crates/mu-tui/src/view.rs`. Its cut follows the width profile in `crates/mu-tui/src/statusline.rs`.
+- The alert bar follows the draw of the hint with no world in `draw_output` of `crates/mu-tui/src/view.rs`. Its cut follows the width profile in `crates/mu-tui/src/statusline.rs`.
 - The segment `notice` follows `Segment` in `crates/mu-config/src/label.rs`.
-- The entry `notice-dismiss` follows `plain` entries in `crates/mu-tui/src/registry.rs`, and its key follows `Keymap::default` in `crates/mu-tui/src/keymap.rs`.
+- The entry `alert-dismiss` follows `plain` entries in `crates/mu-tui/src/registry.rs`, and its key follows `Keymap::default` in `crates/mu-tui/src/keymap.rs`.
 - The test helpers follow `crates/mu-cli/tests/support/mod.rs`.
 - The decision page follows `docs/src/content/docs/decisions/client-chrome.md`, and adds `docs/src/content/docs/decisions/client-notices.md` (new).
 - The guide text goes into `docs/src/content/docs/guides/client.md`.
@@ -205,20 +206,20 @@ None.
 
 - I1: No line that the client adds holds `-- ` in front of its text, also after an owner prefix. Enforced: `crates/mu-tui/src/text.rs`. Test: `no_line_has_the_mark` in `crates/mu-tui/tests/app.rs`, with an output of all worlds for the notices.
 - I2: A leader with a control character never reaches the terminal. The server refuses it, and the client refuses a reply that holds one and keeps its last theme. Enforced: `crates/mu-config/src/theme.rs`. Test: `a_leader_with_a_control_character` in `crates/mu-cli/tests/config_store.rs`, and `a_reply_leader_with_a_control_character` in `crates/mu-tui/tests/update.rs`.
-- I3: The strip changes the rows of no pane. Enforced: `crates/mu-tui/src/view.rs`. Test: `the_strip_moves_no_pane` in `crates/mu-tui/tests/app.rs`.
-- I4: A Reset shows no replayed notice in the strip or the statusline. A new notice of the Reset shows as any other. Enforced: `crates/mu-tui/src/model.rs`. Test: `a_reset_shows_no_strip` and `a_reset_while_lines_wait` in `crates/mu-tui/tests/update.rs`.
+- I3: The alert bar changes the rows of no pane. Enforced: `crates/mu-tui/src/view.rs`. Test: `the_alert_bar_moves_no_pane` in `crates/mu-tui/tests/app.rs`.
+- I4: A Reset shows no replayed notice in the alert bar or the statusline. A new notice of the Reset shows as any other. Enforced: `crates/mu-tui/src/model.rs`. Test: `a_reset_shows_no_alert` and `a_reset_while_lines_wait` in `crates/mu-tui/tests/update.rs`.
 - I6: The time of a notice is the clock at its own message. Enforced: `crates/mu-tui/src/run.rs`. Test: `a_notice_takes_the_time_of_its_message` in `crates/mu-tui/tests/send.rs`.
-- I7: No chrome blinks or flashes. The strip and the statusline notice show steadily, and go away once. No part of the theme takes `blink`, and the chrome uses no blink modifier. Enforced: `crates/mu-config/src/theme.rs` and `crates/mu-tui/src/view.rs`. Test: `no_chrome_cell_blinks` in `crates/mu-tui/tests/app.rs`.
+- I7: No chrome blinks or flashes. The alert bar and the statusline notice show steadily, and go away once. No part of the theme takes `blink`, and the chrome uses no blink modifier. Enforced: `crates/mu-config/src/theme.rs` and `crates/mu-tui/src/view.rs`. Test: `no_chrome_cell_blinks` in `crates/mu-tui/tests/app.rs`.
 - I5: Each default leader is two columns by the width rules of the client. Enforced: `crates/mu-config/src/theme.rs`. Test: `each_default_leader_is_two_columns` in `crates/mu-tui/tests/width.rs`.
 
 ## Not covered
 
 - A theme change does not restyle the notice lines that an output holds. New lines and the lines of a Reset take the new theme (D3).
-- A warning that comes during arrange mode shows in the strip after arrange mode draws. Arrange mode keeps its own last row.
-- With no pane of `main` on the screen, for example in a layout that the change refuses, the strip does not draw (D6).
+- A warning that comes during arrange mode shows in the alert bar after arrange mode draws. Arrange mode keeps its own last row.
+- With no pane of `main` on the screen, for example in a layout that the change refuses, the alert bar does not draw (D6).
 - The look of an emoji on a terminal that the probe did not measure. The by-hand step covers Rex and Ghostty on macOS only.
-- A user binding that takes Esc from `notice-dismiss` leaves an error in the strip until a binding of `notice-dismiss` runs.
+- A user binding that takes Esc from `alert-dismiss` leaves an error in the alert bar until a binding of `alert-dismiss` runs.
 - A save of a layout with no answer shows as a warning, as a refusal does. The reply of the save does not tell a refusal from a failed call.
-- A wall clock that steps back keeps a warning in the strip until the clock passes its arrival time again. Esc still removes it.
-- The strip holds only the newest warning or error. If a newer one comes for a world without the focus, it replaces the strip, and the strip shows nothing until that world has the focus again (D5). The older warning stays in the notices output of its own world.
+- A wall clock that steps back keeps a warning in the alert bar until the clock passes its arrival time again. Esc still removes it.
+- The alert bar holds only the newest warning or error. If a newer one comes for a world without the focus, it replaces the alert bar, and the alert bar shows nothing until that world has the focus again (D5). The older warning stays in the notices output of its own world.
 - A game line keeps its own SGR blink, as the client keeps each SGR style of a game today. The rule of D12 says that only the cursor blinks by default, so a later change drops it (#223).

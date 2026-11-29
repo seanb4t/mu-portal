@@ -22,4 +22,4 @@ The ask is the `goal` of `.openspec.yaml`, in the requester's words.
 
 ### Q5: Where does each level of a notice show?
 
-**Answer:** The requester's comment on #218 gives the table. Info shows in a statusline segment for a few seconds. A warning or an error shows in a strip below the tab bar, until the user dismisses it or a timeout ends it. The strip covers the top row of `main` and does not push the panes down. Each level stays in the `notices` output.
+**Answer:** The requester's comment on #218 gives the table. Info shows in a statusline segment for a few seconds. A warning or an error shows in an alert bar below the tab bar, until the user dismisses it or a timeout ends it. The alert bar covers the top row of `main` and does not push the panes down. Each level stays in the `notices` output.

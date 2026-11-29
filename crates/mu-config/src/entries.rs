@@ -50,7 +50,7 @@ pub const ENTRY_NAMES: &[EntryName] = &[
     plain("focus-7"),
     plain("focus-8"),
     plain("focus-9"),
-    plain("notice-dismiss"),
+    plain("alert-dismiss"),
     plain("focus-next"),
     plain("focus-prev"),
     plain("editor-next"),

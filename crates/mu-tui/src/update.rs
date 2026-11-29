@@ -98,8 +98,8 @@ pub enum Action {
     FocusNext,
     /// Give the focus to the previous world, before the first world the last.
     FocusPrev,
-    /// Remove the strip of a warning or an error.
-    NoticeDismiss,
+    /// Remove the alert bar of a warning or an error.
+    AlertDismiss,
     /// Give the input focus to the next editor of the plan, after the last one the first.
     EditorNext,
     /// Put the block of this sentence on the screen.
@@ -931,7 +931,7 @@ fn act(model: &mut Model, action: &Action) -> Vec<Effect> {
             model.hint(Level::Warning, &text);
             Vec::new()
         }
-        Action::NoticeDismiss => dismissed(model),
+        Action::AlertDismiss => dismissed(model),
         Action::FocusNext => {
             move_focus(model, true);
             Vec::new()
@@ -1559,8 +1559,8 @@ fn input_key(key: KeyEvent) -> Input {
     }
 }
 
-/// Removes the strip. With no strip, nothing changes.
+/// Removes the alert bar. With no alert bar, nothing changes.
 fn dismissed(model: &mut Model) -> Vec<Effect> {
-    model.dismiss_notice();
+    model.dismiss_alert();
     Vec::new()
 }

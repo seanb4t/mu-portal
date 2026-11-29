@@ -129,17 +129,17 @@ pub fn view(model: &mut Model, frame: &mut Frame) {
             draw(model, pane, frame);
         }
     }
-    draw_strip(model, &solved, frame);
+    draw_alert_bar(model, &solved, frame);
     if model.arrange.is_some() {
         draw_arrange(model, &solved, frame);
     }
 }
 
-/// The strip: the newest warning or error, over the top row of the lines of the pane of
-/// `main`, in the style of its level with `reverse` added. The strip moves no pane. With no
+/// The alert bar: the newest warning or error, over the top row of the lines of the pane of
+/// `main`, in the style of its level with `reverse` added. The alert bar moves no pane. With no
 /// pane of `main` on the screen, it does not draw.
-fn draw_strip(model: &Model, solved: &Solved, frame: &mut Frame) {
-    let Some(shown) = model.strip() else {
+fn draw_alert_bar(model: &Model, solved: &Solved, frame: &mut Frame) {
+    let Some(shown) = model.alert() else {
         return;
     };
     let main = BlockId::of(BlockKind::Output);
