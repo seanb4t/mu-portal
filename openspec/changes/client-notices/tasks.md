@@ -46,7 +46,7 @@ Each group lands its own tests and documentation before the next group starts.
 ## 7. Acceptance
 
 - [ ] 7.1 Run `/sb:openspec-review client-notices implementation`. Make sure that its verdict is not changes-requested. Verify with `rg -n '^verdict:' openspec/changes/client-notices/review.md`. Covers: none
-- [ ] 7.2 Run the client by hand on Rex and Ghostty on macOS. Make sure that the pull request holds screenshots of a warning strip, an error strip, a statusline notice and a system line (design.md D10). Verify with `gh pr view --json body`. Covers: none
+- [ ] 7.2 Add the task `screenshots` to `mise.toml` and its script (design.md D10). Find the capture of a window for Rex through the `rex` CLI and for Ghostty, and record each in design.md. Run it on Rex and on Ghostty on macOS with no step by hand. Make sure that the pull request holds its screenshots of a warning strip, an error strip, a statusline notice and a system line. Verify with `mise run screenshots && gh pr view --json body`. Covers: none
 - [ ] 7.3 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding. Make sure that every check passes. Verify with `mise run check`. Covers: none
 
 ## Workflow follow-up

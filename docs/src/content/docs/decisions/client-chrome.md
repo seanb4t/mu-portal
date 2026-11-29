@@ -1,6 +1,6 @@
 ---
 title: The chrome of the client
-description: One built-in layout, rules of one cell between panes, a theme in the client layers, and a check by hand of each change to the look.
+description: One built-in layout, rules of one cell between panes, a theme in the client layers, and a screenshot of each change to the look.
 sidebar:
   order: 25
 ---
@@ -12,7 +12,7 @@ The chrome is the part of the screen that is not text of a game. It holds the ta
 1. There is one built-in layout, `default`. It has the tabs on the first row and the output of the world in focus below them. The pose editor comes next, and the statusline is on the last row. Each other layout is a layout file.
 2. A rule of one cell lies at each boundary between two panes. A row of `─` lies between two parts of a split of rows. A column of `│` lies between two parts of a split of columns. Where rules meet, the client draws the joined box character, such as `┬` or `┼`. The client draws no frame on the outer edge of the screen.
 3. The style of each part of the chrome comes from the table `[theme]` of the client layers. One built-in theme gives each part a 24-bit color and sets no background. A layer changes only the fields that it names. The guide [The client configuration](/guides/client/#the-theme) lists the parts and the values.
-4. Each change to the look of the client gets a run by hand on a real terminal. The pull request holds a screenshot of that run.
+4. Each change to the look of the client gets screenshots in a real terminal, and the pull request holds them. A script captures them, and no person runs the client to make them. The page [The style of the client](/contributing/tui-style/#the-proof-of-a-change-to-the-look) names the terminals.
 
 ## Reason
 

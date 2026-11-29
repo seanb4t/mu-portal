@@ -42,7 +42,7 @@ The client has no floating windows yet. Until it has them, an overlay is a row o
 Each change to the look needs two kinds of proof:
 
 - A test that reads the style of the cells of each new element. The tests of the built binary read the color and the attributes of each cell.
-- A screenshot of a run by hand on a real terminal, in the pull request.
+- A screenshot of each new element in a real terminal, in the pull request. A script captures it, and no person runs the client to make it. The terminal is the one whose behavior the screenshot shows: Rex for Rex, and Ghostty for libghostty.
 
 ## The bar
 

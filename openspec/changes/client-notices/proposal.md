@@ -28,7 +28,7 @@ This change is the first of two for #218. It gives each notice a level, a leader
 - New key: Esc runs `notice-dismiss`. With no strip, Esc does nothing, as now.
 - Limits: a leader holds at most 4 graphemes and no control character.
 - Refusals: `leader` on any other part, a leader that is too long, and a leader with a control character each make the layer bad. The existing notice of a bad layer names the field.
-- Not tested by a test: how the emoji and the colors look on a real terminal. The tests read the text, the style and the place of each cell. A run by hand on Rex and Ghostty on macOS is an acceptance step, with screenshots in the pull request.
+- Not tested by a test: how the emoji and the colors look on a real terminal. The tests read the text, the style and the place of each cell. A script captures screenshots of the client on Rex and on Ghostty on macOS, and the pull request holds them (design.md D10).
 
 ## Where this differs from the convention
 
