@@ -1409,3 +1409,70 @@ async fn an_index_out_of_range() {
 async fn an_attribute_that_is_not_a_boolean() {
     bad_theme("[theme.rule]\nbold = \"yes\"\n", "theme.rule.bold").await;
 }
+
+#[tokio::test]
+async fn the_leader_defaults_with_their_source() {
+    let output = show_dir(&ConfigDir::empty()).await;
+    for line in [
+        "theme.notice-error.leader = \"⛔\" # default",
+        "theme.notice-error.bold = true # default",
+        "theme.system.fg = \"#7f848e\" # default",
+    ] {
+        assert!(has_line(&output, line), "{line}: {}", stdout(&output));
+    }
+}
+
+#[tokio::test]
+async fn a_leader_on_another_part() {
+    bad_theme("[theme.tab]\nleader = \"x\"\n", "theme.tab.leader").await;
+}
+
+#[tokio::test]
+async fn a_leader_that_is_too_long() {
+    bad_theme(
+        "[theme.system]\nleader = \"abcde\"\n",
+        "theme.system.leader",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_leader_with_a_control_character() {
+    bad_theme(
+        "[theme.system]\nleader = \"\\u001b\"\n",
+        "theme.system.leader",
+    )
+    .await;
+}
+
+/// Four flags are eight chars, but four graphemes.
+#[tokio::test]
+async fn four_flags() {
+    let dir = ConfigDir::empty().file(
+        "clients/global.toml",
+        "[theme.system]\nleader = \"🇺🇸🇺🇸🇺🇸🇺🇸\"\n",
+    );
+    let output = show_dir(&dir).await;
+    let line = "theme.system.leader = \"🇺🇸🇺🇸🇺🇸🇺🇸\" # clients/global.toml";
+    assert!(has_line(&output, line), "{line}: {}", stdout(&output));
+}
+
+#[tokio::test]
+async fn five_flags() {
+    bad_theme(
+        "[theme.system]\nleader = \"🇺🇸🇺🇸🇺🇸🇺🇸🇺🇸\"\n",
+        "theme.system.leader",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn four_wide_graphemes() {
+    let dir = ConfigDir::empty().file(
+        "clients/global.toml",
+        "[theme.notice-info]\nleader = \"🔵🔵🔵🔵\"\n",
+    );
+    let output = show_dir(&dir).await;
+    let line = "theme.notice-info.leader = \"🔵🔵🔵🔵\" # clients/global.toml";
+    assert!(has_line(&output, line), "{line}: {}", stdout(&output));
+}

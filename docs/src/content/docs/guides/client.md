@@ -137,7 +137,7 @@ If the two sides do not fit in the row, the right side shows in full and the lef
 
 ## The theme
 
-The chrome is the part of the screen that is not text of a game. It holds the tabs, the rules between panes, the title rows, the statusline and the hint with no world. The table `[theme]` sets the style of each part of the chrome. The lines of a game keep their own colors.
+The chrome is the part of the screen that is not text of a game. It holds the tabs, the rules between panes, the title rows, the statusline, the hint with no world and the lines of the client. The table `[theme]` sets the style of each part of the chrome. The lines of a game keep their own colors.
 
 ```toml
 # clients/global.toml
@@ -157,6 +157,10 @@ underline = true
 | `title-front` | The name of the block in front of a stack |
 | `statusline` | The statusline |
 | `hint` | The hint when the server has no world |
+| `notice-info` | A notice of the level info |
+| `notice-warning` | A notice of the level warning |
+| `notice-error` | A notice of the level error |
+| `system` | An event of the system, and a credential that you sent |
 
 The table of a part holds any of these fields:
 
@@ -165,6 +169,15 @@ The table of a part holds any of these fields:
 | `fg` | The color of the text |
 | `bg` | The color behind the text |
 | `bold`, `dim`, `italic`, `underline`, `reverse` | `true` or `false` |
+| `leader` | The text in front of each line of the part. Only `notice-info`, `notice-warning`, `notice-error` and `system` take it. |
+
+A leader is a string of at most 4 graphemes with no control character. A grapheme is one character as you see it, such as a letter, an emoji or a flag. A line of the part starts with the leader and one space, and the text follows. If the leader is `""`, the line shows its text alone:
+
+```toml
+# clients/global.toml
+[theme.notice-warning]
+leader = "!!"
+```
 
 A color is one of these values:
 
@@ -173,7 +186,7 @@ A color is one of these values:
 - An integer from 0 to 255: that color of the 256-color table.
 - `#` and six hexadecimal digits, in either case, such as `#61afef`: a 24-bit color.
 
-Each field merges apart, as each other field of a layer does. So a later layer changes only the fields that it names. An unknown part, an unknown field, a bad color and an attribute that is not `true` or `false` make the layer bad. The notice names the file and the path of the field, such as `theme.tab.blink`.
+Each field merges apart, as each other field of a layer does. So a later layer changes only the fields that it names. An unknown part, an unknown field, a bad color an attribute that is not `true` or `false`, and a bad leader make the layer bad. A leader is bad if it is not a string, if it holds more than 4 graphemes or a control character, or if its part takes no leader. The notice names the file and the path of the field, such as `theme.tab.blink`.
 
 The built-in theme sets no background color. Its values are:
 
@@ -188,6 +201,12 @@ The built-in theme sets no background color. Its values are:
 | `title-front` | `fg = "#61afef"`, `bold = true` |
 | `statusline` | `fg = "#9da5b4"` |
 | `hint` | `fg = "#7f848e"`, `italic = true` |
+| `notice-info` | `fg = "#61afef"`, `leader = "💬"` |
+| `notice-warning` | `fg = "#e5c07b"`, `leader = "🔶"` |
+| `notice-error` | `fg = "#e06c75"`, `bold = true`, `leader = "⛔"` |
+| `system` | `fg = "#7f848e"`, `leader = "🔌"` |
+
+Each built-in leader is an emoji that the terminal draws in two columns. The client needs no special font for them.
 
 `mu config show` prints each field of the theme with the layer that set it.
 
