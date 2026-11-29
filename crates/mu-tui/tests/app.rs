@@ -3800,14 +3800,23 @@ fn a_rewritten_plan() {
         .and_then(|y| u16::try_from(y).ok())
         .unwrap_or_else(|| panic!("an info line in main: {rows:#?}"));
     let status = &rows[23];
-    let notice_fg = buffer[(0, 23)].fg;
     assert!(
-        status.starts_with(support::INFO)
-            && status.contains("plan")
-            && notice_fg == INFO_FG
-            && notice_fg == buffer[(0, main_row)].fg,
-        "{notice_fg:?} {rows:#?}"
+        status.starts_with(support::INFO) && status.contains("plan"),
+        "{rows:#?}"
     );
+    // Each cell of the notice, the leader and the text, takes the color of info, in the
+    // statusline and in the pane of main.
+    let width = |text: &str| u16::try_from(unicode_width::UnicodeWidthStr::width(text)).unwrap();
+    let (left, right, _, _) = support::rect_of(&app, "main");
+    let main_text = support::row_of(&buffer, main_row, left - 1..right);
+    let off: Vec<(u16, u16)> = (0..width(status))
+        .map(|x| (x, 23))
+        .chain((left - 1..left - 1 + width(&main_text)).map(|x| (x, main_row)))
+        // The cell after a wide leader is hidden behind it, as on a terminal.
+        .filter(|&(x, y)| x == 0 || width(buffer[(x - 1, y)].symbol()) < 2)
+        .filter(|&(x, y)| buffer[(x, y)].fg != INFO_FG)
+        .collect();
+    assert_eq!(off, [], "{rows:#?}");
 }
 
 #[test]

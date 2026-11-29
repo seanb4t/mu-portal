@@ -67,7 +67,7 @@ fn side(model: &Model, segments: &[Segment]) -> (String, Option<Range<usize>>) {
 /// The row of the statusline in `width` columns: the left segments from the left edge, and the
 /// right segments to the right edge. If the two sides do not fit, the right side shows in
 /// full and the left side is cut at its end. With no world in focus, the row is `no world` and
-/// the segment `notice` of the left side.
+/// the segment `notice` of either side.
 #[must_use]
 pub fn row(model: &Model, width: u16) -> String {
     cells(model, width).0
