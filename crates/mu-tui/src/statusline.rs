@@ -78,10 +78,8 @@ pub(crate) fn cells(model: &Model, width: u16) -> (String, Option<Range<usize>>)
     let width = usize::from(width);
     let profile = &model.caps.profile;
     if model.focused_world().is_none() {
-        let notice = model
-            .segments
-            .0
-            .contains(&Segment::Notice)
+        let (left, right) = &model.segments;
+        let notice = (left.contains(&Segment::Notice) || right.contains(&Segment::Notice))
             .then(|| value(model, Segment::Notice))
             .flatten();
         let mut text = NO_WORLD.to_owned();

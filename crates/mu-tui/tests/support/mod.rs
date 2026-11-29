@@ -180,6 +180,21 @@ pub fn system(text: &str) -> String {
     format!("{SYSTEM}{text}")
 }
 
+/// Whether `row` starts with the leader of a warning line of the built-in theme.
+pub fn is_warning(row: &str) -> bool {
+    row.starts_with(WARNING)
+}
+
+/// Whether `row` starts with the leader of an error line of the built-in theme.
+pub fn is_error(row: &str) -> bool {
+    row.starts_with(ERROR)
+}
+
+/// Whether `row` starts with the leader of an info line of the built-in theme.
+pub fn is_info(row: &str) -> bool {
+    row.starts_with(INFO)
+}
+
 /// Whether `row` starts with the leader of a notice line of the built-in theme.
 pub fn is_notice(row: &str) -> bool {
     [INFO, WARNING, ERROR]

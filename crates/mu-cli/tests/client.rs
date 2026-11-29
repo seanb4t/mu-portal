@@ -585,7 +585,7 @@ async fn a_line_break_that_the_world_refuses() {
     client
         .wait_rows("the refusal, and the two lines in the editor", |rows| {
             rows.iter()
-                .any(|row| support::is_notice(row) && row.contains("line break"))
+                .any(|row| support::is_warning(row) && row.contains("line break"))
                 && editor_rows(rows, 2) == ["one", "two"]
         })
         .await;
@@ -858,7 +858,7 @@ async fn disconnect_an_unknown_world() {
     client
         .wait_rows("a hint that names the world", |rows| {
             rows.iter()
-                .any(|row| support::is_notice(row) && row.contains("gamma/gil"))
+                .any(|row| support::is_warning(row) && row.contains("gamma/gil"))
         })
         .await;
     assert!(connected(&session, "alpha/aria").await);
@@ -906,7 +906,7 @@ async fn quit_twice_while_a_text_waits() {
     client
         .wait_rows("the quit hint", |rows| {
             rows.iter()
-                .any(|row| support::is_notice(row) && row.contains("1 line not sent yet"))
+                .any(|row| support::is_warning(row) && row.contains("1 line not sent yet"))
         })
         .await;
     client.send(b"/quit\r");
@@ -918,7 +918,7 @@ async fn quit_twice_while_a_text_waits() {
 fn last_hint_holds(rows: &[String], text: &str) -> bool {
     rows.iter()
         .rev()
-        .find(|row| support::is_notice(row))
+        .find(|row| support::is_warning(row))
         .is_some_and(|row| row.contains(text))
 }
 
@@ -1413,7 +1413,7 @@ async fn a_key_bound_to_connect_with_no_world_in_focus() {
     client
         .wait_rows("the hint", |rows| {
             rows.iter()
-                .any(|row| support::is_notice(row) && row.contains("no world"))
+                .any(|row| support::is_warning(row) && row.contains("no world"))
         })
         .await;
     // The client still reads keys.
@@ -1556,7 +1556,7 @@ async fn a_clients_directory_that_turns_unlistable() {
     client
         .wait_rows("the notice", |rows| {
             rows.iter()
-                .any(|row| support::is_notice(row) && row.contains("clients"))
+                .any(|row| support::is_warning(row) && row.contains("clients"))
         })
         .await;
     std::fs::set_permissions(&clients, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -2300,8 +2300,10 @@ async fn the_server_refuses() {
             // The bad layer gives its own notice at attach, so the wait names the refusal. The
             // refusal names the bad layer, and the tabs are back on the screen.
             let shown = joined(rows);
-            rows.iter().any(|row| support::is_notice(row))
-                && shown.contains("the server did not take the change of the layout")
+            rows.iter().any(|row| {
+                support::is_warning(row.trim_start())
+                    && row.contains("the server did not take the change")
+            }) && shown.contains("the server did not take the change of the layout")
                 && shown.contains("clients/devices/laptop.toml")
                 && rows[0].starts_with("[alpha/aria]")
         })
@@ -2473,7 +2475,7 @@ async fn a_save_over_a_built_in_name() {
     client
         .wait_rows("the notice of the refused name", |rows| {
             rows.iter()
-                .any(|row| support::is_notice(row) && row.contains("default"))
+                .any(|row| support::is_warning(row) && row.contains("default"))
         })
         .await;
     assert!(!config.path().join("clients/layouts/default.toml").exists());
@@ -2537,7 +2539,7 @@ async fn no_world_in_focus_for_layout_here() {
     client
         .wait_rows("the notice", |rows| {
             rows.iter()
-                .any(|row| support::is_notice(row) && row.contains("no world has the focus"))
+                .any(|row| support::is_warning(row) && row.contains("no world has the focus"))
         })
         .await;
     assert!(!config.path().join("clients/devices/laptop.toml").exists());
@@ -2574,7 +2576,10 @@ async fn a_use_behind_an_entry() {
     );
     client
         .wait_rows("the notice that names /layout here", |rows| {
-            rows.iter().any(|row| row.contains("/layout here"))
+            rows.iter().any(|row| {
+                support::is_warning(row.trim_start())
+                    && row.contains("this world has a layout of its own")
+            }) && joined(rows).contains("/layout here")
                 && !rows[0].starts_with("[alpha/aria]")
         })
         .await;
@@ -2688,6 +2693,13 @@ fn packed(rows: &[String]) -> String {
 
 /// The count of rows that start a notice of the client. The system lines of a connect and a
 /// disconnect have another leader, and do not count.
+/// The count of the rows of `rows` that are warning lines.
+fn warning_rows(rows: &[String]) -> usize {
+    rows.iter()
+        .filter(|row| support::is_warning(row.trim_start()))
+        .count()
+}
+
 fn notice_rows(rows: &[String]) -> usize {
     rows.iter()
         .map(|row| row.trim_start())
@@ -2778,7 +2790,7 @@ async fn one_output_shows_the_notices_too() {
     unknown_focus(&mut client).await;
     let rows = client.rows();
     assert!(
-        rows.iter().any(|row| row.trim() == "Welcome, aria.") && notice_rows(&rows) == 1,
+        rows.iter().any(|row| row.trim() == "Welcome, aria.") && warning_rows(&rows) == 1,
         "{}",
         client.contents()
     );
@@ -2801,7 +2813,7 @@ async fn an_output_for_the_notices() {
         (
             main.iter().any(|row| row.trim() == "Welcome, aria."),
             notice_rows(&main),
-            notice_rows(&notices)
+            warning_rows(&notices)
         ),
         (true, 0, 1),
         "{}",
@@ -2846,7 +2858,7 @@ async fn the_main_output_is_not_the_first_output_line() {
     assert_eq!(
         (
             main.iter().any(|row| row.trim() == "You say, \"A line.\""),
-            notice_rows(&notices)
+            warning_rows(&notices)
         ),
         (true, 1),
         "{}",
@@ -2915,7 +2927,7 @@ async fn a_line_with_no_world_goes_to_the_notices() {
     let (_session, mut client) = attached_with(&[], &config, Answers::Default).await;
     client.send(b"hi\r");
     client
-        .wait_rows("the notice", |rows| notice_rows(&sides(rows).1) > 0)
+        .wait_rows("the notice", |rows| warning_rows(&sides(rows).1) > 0)
         .await;
     dismiss(&mut client).await;
     assert_eq!(
@@ -2962,7 +2974,7 @@ async fn an_output_that_comes_later_starts_with_new_lines() {
     assert_eq!(shown, ["[notices]"], "{}", client.contents());
     assert!(
         main.iter()
-            .any(|row| support::is_notice(row.trim_start()) && row.contains("nowhere/nobody")),
+            .any(|row| support::is_warning(row.trim_start()) && row.contains("nowhere/nobody")),
         "{}",
         client.contents()
     );
@@ -2974,7 +2986,7 @@ async fn the_sidebar_keeps_notices_out_of_main() {
     unknown_focus(&mut client).await;
     let (main, notices) = sides(&client.rows());
     assert_eq!(
-        (notice_rows(&main), notice_rows(&notices)),
+        (notice_rows(&main), warning_rows(&notices)),
         (0, 1),
         "{}",
         client.contents()
@@ -3095,7 +3107,7 @@ async fn a_channel_with_no_output() {
     let rows = client.rows();
     assert_eq!(
         (
-            notice_rows(&rows),
+            warning_rows(&rows),
             packed(&rows).contains("Yousay,\"[Public]")
         ),
         (1, false),
@@ -3111,7 +3123,7 @@ async fn hide_the_main_output() {
     client
         .wait_rows("the refusal", |rows| {
             rows.iter()
-                .any(|row| support::is_notice(row.trim_start()) && row.contains("main"))
+                .any(|row| support::is_warning(row.trim_start()) && row.contains("main"))
         })
         .await;
     assert!(
@@ -3137,7 +3149,7 @@ async fn hide_the_only_output_of_the_notices() {
                 .collect();
             notices
                 .iter()
-                .rposition(|row| support::is_notice(row.trim_start()))
+                .rposition(|row| support::is_warning(row.trim_start()))
                 .is_some_and(|last| packed(&notices[last..]).contains("notices"))
         })
         .await;
@@ -3205,7 +3217,7 @@ async fn a_place_command_with_the_scope() {
             notices.iter().any(|row| {
                 row.trim_start()
                     .strip_prefix("alpha/aria: ")
-                    .is_some_and(support::is_notice)
+                    .is_some_and(support::is_warning)
             }) && packed(&notices).contains("nowhere/nobody")
         })
         .await;
@@ -3258,7 +3270,7 @@ async fn a_notice_in_an_output_of_all_worlds() {
             sides(rows).1.iter().any(|row| {
                 row.trim_start()
                     .strip_prefix("client: ")
-                    .is_some_and(support::is_notice)
+                    .is_some_and(support::is_warning)
             })
         })
         .await;
@@ -3720,6 +3732,10 @@ async fn a_leader_of_the_user() {
 async fn the_leader_and_the_style_of_a_warning() {
     let (_session, mut client, _config) = themed(&["alpha/aria"], None, TRUECOLOR).await;
     command(&mut client, "/nosuch");
+    // The strip shows the same text in the same color, so the check reads the line after a
+    // dismiss.
+    wait_notice(&client, &["unknowncommand"]).await;
+    dismiss(&mut client).await;
     wait_cells(&client, "unknown command", |look| {
         look.fg == rgb(229, 192, 123)
     })

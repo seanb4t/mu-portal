@@ -454,7 +454,7 @@ fn command(text: &str) -> (String, Vec<Effect>, String) {
     let notice = rows
         .iter()
         .rev()
-        .find(|row| support::is_notice(row))
+        .find(|row| support::is_warning(row))
         .map_or_else(String::new, |row| row.trim_end().to_owned());
     (model.input(), effects, notice)
 }
@@ -1618,9 +1618,10 @@ fn a_stream_with_no_output_gives_one_notice() {
     let mut model = model();
     send_line(&mut model, "alpha/aria", "[Public] one", &["chan-public"]);
     send_line(&mut model, "alpha/aria", "[Public] two", &["chan-public"]);
+    support::dismiss(&mut model);
     let rows = rows_of(&mut model, "main");
     let named = count(&rows, |row| {
-        support::is_notice(row) && row.contains("chan-public") && row.contains("alpha/aria")
+        support::is_warning(row) && row.contains("chan-public") && row.contains("alpha/aria")
     });
     assert_eq!(
         (
@@ -1647,7 +1648,7 @@ fn a_line_in_two_streams_gives_a_notice_for_the_stream_with_no_output() {
     assert_eq!(
         (
             count(&rows, |row| row == "Bob pages: hi"),
-            count(&rows, |row| support::is_notice(row)
+            count(&rows, |row| support::is_warning(row)
                 && row.contains("pages"))
         ),
         (1, 1),
@@ -1707,7 +1708,7 @@ fn a_notice_of_no_world_has_the_owner_client() {
     assert_eq!(
         count(&rows, |row| row
             .strip_prefix("client: ")
-            .is_some_and(support::is_notice)),
+            .is_some_and(support::is_warning)),
         1,
         "{rows:?}"
     );
@@ -1816,7 +1817,7 @@ fn a_notice_in_a_pane_of_all_worlds_has_its_world() {
     assert_eq!(
         count(&rows, |row| row
             .strip_prefix("alpha/aria: ")
-            .is_some_and(support::is_notice)),
+            .is_some_and(support::is_warning)),
         1,
         "{rows:?}"
     );
@@ -1894,7 +1895,7 @@ fn the_first_focus_fills_a_shared_pane_that_lacks_the_notice() {
                 .starts_with("alpha/aria: 🔶 the terminal gave no")),
             count(&rows, |row| row
                 .split_once(": ")
-                .is_some_and(|(_, rest)| support::is_notice(rest)))
+                .is_some_and(|(_, rest)| support::is_warning(rest)))
         ),
         (1, 1),
         "{rows:?}"
@@ -2010,6 +2011,8 @@ fn the_hint_of_a_stream_with_no_output_comes_back_after_a_reset() {
     send_line(&mut model, "alpha/aria", "[Public] one", &["chan-public"]);
     update(&mut model, reset());
     send_line(&mut model, "alpha/aria", "[Public] one", &["chan-public"]);
+    // The strip shows the hint too, so the dismiss leaves the line of the pane alone.
+    support::dismiss(&mut model);
     let rows = rows_of(&mut model, "main");
     assert_eq!(
         count(&rows, |row| row.contains("chan-public")),
@@ -2098,6 +2101,8 @@ fn shows(model: &mut Model, start: &str, text: &str) -> bool {
 fn the_leader_and_the_style_of_a_warning() {
     let mut model = model();
     run_command(&mut model, "/nosuch");
+    // The strip shows the same text, so the check reads the line after a dismiss.
+    support::dismiss(&mut model);
     let (row, styles) = line_starting(&mut model, support::WARNING).expect("a warning line");
     assert!(
         row.contains("unknown command")

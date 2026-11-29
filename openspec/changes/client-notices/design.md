@@ -222,5 +222,5 @@ None.
 - A user binding that takes Esc from `notice-dismiss` leaves an error in the strip until a binding of `notice-dismiss` runs.
 - A save of a layout with no answer shows as a warning, as a refusal does. The reply of the save does not tell a refusal from a failed call.
 - A wall clock that steps back keeps a warning in the strip until the clock passes its arrival time again. Esc still removes it.
-- The strip shows the newest warning or error of any world, over `main` of the world in focus. So a warning of a world without the focus can show there. Its line also stays in the notices output of its own world.
+- The strip holds only the newest warning or error. If a newer one comes for a world without the focus, it replaces the strip, and the strip shows nothing until that world has the focus again (D5). The older warning stays in the notices output of its own world.
 - A game line keeps its own SGR blink, as the client keeps each SGR style of a game today. The rule of D12 says that only the cursor blinks by default, so a later change drops it (#223).

@@ -555,6 +555,16 @@ impl Model {
         self.notices.iter().map(|kept| kept.text.as_str()).collect()
     }
 
+    /// The text of each kept notice of the level `level`, oldest first.
+    #[must_use]
+    pub fn notices_of(&self, level: Level) -> Vec<&str> {
+        self.notices
+            .iter()
+            .filter(|kept| kept.level == level)
+            .map(|kept| kept.text.as_str())
+            .collect()
+    }
+
     /// The model with `device` as the name of this device.
     #[must_use]
     pub fn with_device(mut self, device: &str) -> Self {

@@ -5,7 +5,7 @@ use mu_client::ClientEvent;
 use mu_proto::{Event, EventKind, Source, World};
 use mu_tui::convert::convert;
 use mu_tui::history::HISTORY_LIMIT;
-use mu_tui::{Effect, Model, Msg, Reply, update, view};
+use mu_tui::{Effect, Level, Model, Msg, Reply, update, view};
 use proptest::prelude::*;
 use ratatui::Terminal;
 use ratatui::backend::{Backend, TestBackend};
@@ -334,7 +334,7 @@ fn enter_with_no_world() {
     let rows = rows(&mut app);
     assert!(
         rows.iter()
-            .any(|row| support::is_notice(row) && row.contains("no world")),
+            .any(|row| support::is_warning(row) && row.contains("no world")),
         "{rows:?}"
     );
     assert_eq!(app.input(), "hi");
@@ -961,10 +961,16 @@ fn shows(app: &mut Model, text: &str) -> bool {
 }
 
 /// True if a row of the screen is a notice that holds `text`.
+/// Whether a row of the screen is a warning line that holds `text`.
 fn has_notice(app: &mut Model, text: &str) -> bool {
+    has_line(app, support::WARNING, text)
+}
+
+/// Whether a row of the screen starts with `leader` and holds `text`.
+fn has_line(app: &mut Model, leader: &str, text: &str) -> bool {
     screen(app)
         .iter()
-        .any(|row| support::is_notice(row) && row.contains(text))
+        .any(|row| row.starts_with(leader) && row.contains(text))
 }
 
 #[test]
@@ -1154,7 +1160,7 @@ fn the_sends_stay_apart() {
     assert_eq!(app.input(), "a\nb");
     // The returned `c` equals the newest entry, so the history keeps no new entry.
     assert!(has_notice(&mut app, "not connected"));
-    assert!(!has_notice(&mut app, "in history"));
+    assert!(!shows(&mut app, "in history"));
     up(&mut app);
     assert_eq!(app.input(), "c");
 }
@@ -1173,7 +1179,7 @@ fn hint_does_not_come_back_after_a_reset() {
             instance_id: "i".to_owned(),
         },
     );
-    assert!(!has_notice(&mut app, "sets no line break"));
+    assert!(!shows(&mut app, "sets no line break"));
 }
 
 #[test]
@@ -1227,7 +1233,7 @@ fn join_with_no_line_break() {
     assert!(
         screen
             .iter()
-            .any(|row| support::is_notice(row) && row.contains("line break")),
+            .any(|row| support::is_warning(row) && row.contains("line break")),
         "{screen:?}"
     );
     assert_eq!(screen[20..22], ["one", "two"]);
@@ -1260,7 +1266,11 @@ fn the_stream_ends_while_lines_wait() {
     type_text(&mut app, "later");
     on_event(&mut app, ClientEvent::Lost);
     assert_eq!(app.input(), "two");
-    assert!(has_notice(&mut app, "2 lines that waited went back"));
+    assert!(has_line(
+        &mut app,
+        support::ERROR,
+        "2 lines that waited went back"
+    ));
     assert!(screen(&mut app).join(" ").contains("(2 in history)"));
     up(&mut app);
     assert_eq!(app.input(), "three");
@@ -1280,7 +1290,11 @@ fn the_server_resets_while_lines_wait() {
         },
     );
     assert_eq!(app.input(), "two");
-    assert!(has_notice(&mut app, "the server started again"));
+    assert!(has_line(
+        &mut app,
+        support::ERROR,
+        "the server started again"
+    ));
     up(&mut app);
     assert_eq!(app.input(), "three");
 }
@@ -1360,7 +1374,7 @@ fn unknown_line_break_asks_the_server() {
     type_lines(&mut app, &["one", "two"]);
     assert_eq!(press(&mut app, alt_r()), [Effect::ListWorlds]);
     assert!(has_notice(&mut app, "does not know the line break"));
-    assert!(!has_notice(&mut app, "sets no line break"));
+    assert!(!shows(&mut app, "sets no line break"));
     assert_eq!(app.input(), "one\ntwo");
 }
 
@@ -1443,14 +1457,14 @@ fn notice_of_the_returned_lines_does_not_come_back_after_a_reset() {
     let mut app = three_lines_sent();
     on_event(&mut app, ClientEvent::Lost);
     support::dismiss(&mut app);
-    assert!(has_notice(&mut app, "lines that waited"));
+    assert!(has_line(&mut app, support::ERROR, "lines that waited"));
     let reset = ClientEvent::Reset {
         instance_id: "i".to_owned(),
     };
     on_event(&mut app, reset);
     // The reset clears the pane and does not bring hints back, and nothing waits any more, so no
     // line about returned lines is on the screen.
-    assert!(!has_notice(&mut app, "lines that waited"));
+    assert!(!shows(&mut app, "lines that waited"));
 }
 
 #[test]
@@ -1633,7 +1647,7 @@ fn a_command_with_no_world_in_focus() {
     assert!(
         text_rows(&draw_sized(&mut app, 80))
             .iter()
-            .any(|row| support::is_notice(row) && row.contains("connect"))
+            .any(|row| support::is_info(row) && row.contains("connect"))
     );
 }
 
@@ -1659,7 +1673,7 @@ fn help_lists_the_entries() {
     let rows = text_rows(&draw_sized(&mut app, 80));
     let notice = |name: &str| {
         rows.iter()
-            .any(|row| support::is_notice(row) && row.contains(name))
+            .any(|row| support::is_info(row) && row.contains(name))
     };
     assert_eq!((notice("connect"), notice("focus-next")), (true, true));
 }
@@ -2308,7 +2322,11 @@ fn the_first_list_fails() {
     let mut app = starting();
     list_ends(&mut app, Err("boom".to_owned()));
     assert_eq!(top(&mut app), "no worlds");
-    assert!(has_notice(&mut app, "boom"), "{:?}", rows(&mut app));
+    assert!(
+        has_line(&mut app, support::ERROR, "boom"),
+        "{:?}",
+        rows(&mut app)
+    );
 }
 
 #[test]
@@ -2362,7 +2380,7 @@ fn the_hint_of_returned_lines_counts_what_history_kept() {
     type_text(&mut app, "y");
     on_event(&mut app, ClientEvent::Lost);
     // The held `y` goes into history, and the second returned `y` equals it, so Up has one.
-    assert!(has_notice(&mut app, "2 lines that waited"));
+    assert!(has_line(&mut app, support::ERROR, "2 lines that waited"));
     let joined = screen(&mut app).join(" ");
     assert!(joined.contains("(1 in history)"), "{joined}");
 }
@@ -2566,7 +2584,7 @@ fn the_editor_before_the_notices_gets_its_columns() {
 // The streams.
 
 fn notice_lines(rows: &[String]) -> Vec<&String> {
-    rows.iter().filter(|row| support::is_notice(row)).collect()
+    rows.iter().filter(|row| support::is_warning(row)).collect()
 }
 
 #[test]
@@ -2615,7 +2633,7 @@ fn the_first_output_merges_in_the_order_of_arrival() {
     let rows = block_rows(&mut app, "main");
     assert_eq!(rows.len(), 3, "{rows:?}");
     assert_eq!(rows[0], "Welcome, aria.");
-    assert!(support::is_notice(&rows[1]), "{rows:?}");
+    assert!(support::is_warning(&rows[1]), "{rows:?}");
     assert_eq!(rows[2], "A bell rings.");
 }
 
@@ -2630,7 +2648,7 @@ fn an_output_that_comes_later_starts_with_new_lines() {
     let main = block_rows(&mut app, "main");
     assert!(
         main.iter()
-            .any(|row| support::is_notice(row) && row.contains("nowhere/nobody")),
+            .any(|row| support::is_warning(row) && row.contains("nowhere/nobody")),
         "{main:?}"
     );
 }
@@ -2661,7 +2679,7 @@ fn a_layout_with_no_editor_from_the_server() {
     let rows = rows(&mut app);
     assert!(
         rows.iter()
-            .any(|row| support::is_notice(row) && row.contains("layout")),
+            .any(|row| support::is_error(row) && row.contains("layout")),
         "{rows:?}"
     );
 }
@@ -3028,7 +3046,7 @@ fn drag_from_to(app: &mut Model, from: (u16, u16), to: (u16, u16)) -> Vec<Effect
 /// Whether a notice of the client holds each of `texts`. A narrow pane wraps a notice over
 /// several rows, so the check reads the notices and not the rows.
 fn notice_with(app: &mut Model, texts: &[&str]) -> bool {
-    app.notices()
+    app.notices_of(Level::Warning)
         .iter()
         .any(|line| texts.iter().all(|text| line.contains(text)))
 }
@@ -3135,7 +3153,11 @@ fn a_hide_of_an_anchor_shows_a_notice() {
         .collect();
     assert_eq!(ids.len(), 3);
     assert!(!ids.contains(&"notices".to_owned()), "{ids:?}");
-    assert!(notice_with(&mut app, &["plan"]));
+    assert!(
+        app.notices_of(Level::Info)
+            .iter()
+            .any(|text| text.contains("plan"))
+    );
 }
 
 #[test]
@@ -3483,7 +3505,11 @@ fn enter_with_no_world_goes_to_the_notices_block() {
     type_text(&mut app, "hi");
     assert_eq!(press(&mut app, key(KeyCode::Enter)), []);
     support::dismiss(&mut app);
-    assert!(has_a_notice_row(&mut app, "notices"));
+    assert!(
+        block_rows(&mut app, "notices")
+            .iter()
+            .any(|row| row.starts_with(support::WARNING))
+    );
     assert!(!has_a_notice_row(&mut app, "main"));
 }
 
@@ -3738,25 +3764,29 @@ fn tick(app: &mut Model, now_ms: i64) {
     update(app, Msg::Tick(now_ms));
 }
 
+/// The color 97/175/239 of an info line. The model of a test has no `COLORTERM`, so it draws
+/// the nearest color of the 256-color table.
+const INFO_FG: Color = Color::Indexed(75);
+
 #[test]
 fn a_rewritten_plan() {
     let mut app = rewrite_app(&["alpha/aria"], &["notice"]);
     run_command(&mut app, "/pane hide notices");
     let buffer = draw(&mut app);
     let rows = text_rows(&buffer);
-    let main_row = rows
+    let main_row = rows[..23]
         .iter()
-        .position(|row| row.starts_with(support::INFO) && row.contains("plan"))
+        .position(|row| row.starts_with(support::INFO) && row.contains("no change"))
         .and_then(|y| u16::try_from(y).ok())
-        .expect("an info line in main");
+        .unwrap_or_else(|| panic!("an info line in main: {rows:#?}"));
     let status = &rows[23];
     let notice_fg = buffer[(0, 23)].fg;
     assert!(
         status.starts_with(support::INFO)
             && status.contains("plan")
-            && notice_fg != Color::Reset
+            && notice_fg == INFO_FG
             && notice_fg == buffer[(0, main_row)].fg,
-        "{rows:#?}"
+        "{notice_fg:?} {rows:#?}"
     );
 }
 
@@ -3776,6 +3806,24 @@ fn the_notice_goes_after_5_seconds() {
 #[test]
 fn a_notice_with_no_world() {
     let mut app = rewrite_app(&[], &["world", "state", "notice"]);
+    run_command(&mut app, "/pane hide notices");
+    let row = bottom_row(&mut app);
+    assert!(
+        row.starts_with(&format!("no world | {}", support::INFO)),
+        "{row}"
+    );
+}
+
+#[test]
+fn a_notice_on_the_right_with_no_world() {
+    let mut app = rewrite_app(&[], &["world"]);
+    app.apply_config(config_with(
+        REWRITE,
+        &[],
+        "{world}",
+        &["world"],
+        &["notice"],
+    ));
     run_command(&mut app, "/pane hide notices");
     let row = bottom_row(&mut app);
     assert!(
@@ -3916,7 +3964,7 @@ fn esc_dismisses_the_strip() {
         (false, false, "hi")
     );
     assert!(row == "Welcome, aria.", "{row}");
-    assert!(app.notices().iter().any(|text| text.contains("boom")));
+    assert!(has_line(&mut app, support::ERROR, "boom"));
 }
 
 #[test]
