@@ -30,6 +30,7 @@ fn value(model: &Model, segment: Segment) -> Option<String> {
         Segment::Connected => world.connected_ms.map(|since| time(model.now_ms - since)),
         Segment::Idle => world.sent_ms.map(|since| time(model.now_ms - since)),
         Segment::Typed => Some(model.input().chars().count().to_string()),
+        Segment::Notice => None,
     }
 }
 

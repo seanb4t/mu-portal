@@ -164,19 +164,22 @@ pub enum Segment {
     Idle,
     /// The count of characters in the editor with the input focus.
     Typed,
+    /// The info notice that shows now. It holds no world.
+    Notice,
 }
 
 impl Segment {
     /// Every segment.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::World,
         Self::State,
         Self::Connected,
         Self::Idle,
         Self::Typed,
+        Self::Notice,
     ];
     /// The segments of the left side of a statusline whose configuration gives none.
-    pub const LEFT_DEFAULT: [Self; 2] = [Self::World, Self::State];
+    pub const LEFT_DEFAULT: [Self; 3] = [Self::World, Self::State, Self::Notice];
     /// The segments of the right side of a statusline whose configuration gives none.
     pub const RIGHT_DEFAULT: [Self; 1] = [Self::Idle];
 
@@ -189,6 +192,7 @@ impl Segment {
             Self::Connected => "connected",
             Self::Idle => "idle",
             Self::Typed => "typed",
+            Self::Notice => "notice",
         }
     }
 

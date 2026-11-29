@@ -1204,6 +1204,13 @@ async fn a_segment_twice() {
 }
 
 #[tokio::test]
+async fn the_default_left_side_holds_the_notice() {
+    let output = show_dir(&ConfigDir::empty()).await;
+    let line = "statusline.left = [\"world\", \"state\", \"notice\"] # default";
+    assert!(has_line(&output, line), "{line}: {}", stdout(&output));
+}
+
+#[tokio::test]
 async fn a_device_sets_the_left_list() {
     let dir = ConfigDir::empty()
         .file(

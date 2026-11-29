@@ -20,7 +20,7 @@ Each group lands its own tests and documentation before the next group starts.
 
 ## 3. The segment `notice`
 
-- [ ] 3.1 Add `Segment::Notice` and the new `LEFT_DEFAULT` to `crates/mu-config/src/label.rs` (design.md D7). Make sure that `the_default_left_side_holds_the_notice` passes in `crates/mu-cli/tests/config_store.rs`, and that each other test of the statusline in that file passes. Verify with `cargo nextest run -p mu-config -p mu-cli --test config_store --locked`. Covers: The segments of the statusline; The segment notice
+- [x] 3.1 Add `Segment::Notice` and the new `LEFT_DEFAULT` to `crates/mu-config/src/label.rs` (design.md D7). Make sure that `the_default_left_side_holds_the_notice` passes in `crates/mu-cli/tests/config_store.rs`, and that each other test of the statusline in that file passes. Verify with `cargo nextest run -p mu-config -p mu-cli --test config_store --locked`. Covers: The segments of the statusline; The segment notice
 
 ## 4. The level and the kinds of line
 

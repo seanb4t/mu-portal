@@ -131,7 +131,7 @@ fn a_segment_twice() {
 #[test]
 fn the_segments_of_a_list() {
     assert_eq!(
-        Segment::check(&["world", "state"]),
+        Segment::check(&["world", "state", "notice"]),
         Ok(Segment::LEFT_DEFAULT.to_vec())
     );
 }
