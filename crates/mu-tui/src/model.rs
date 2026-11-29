@@ -17,6 +17,7 @@ use crate::editor::EditorState;
 use crate::history::History;
 use crate::keymap::Keymap;
 use crate::pane::{Caps, PaneState};
+use crate::text::Kind;
 
 /// The handle of an output pane. A [`PaneKey`] names the pane that it stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -87,11 +88,69 @@ impl PaneKey {
     }
 }
 
+/// The level of a notice of the client.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Level {
+    /// A fact that the user can read or skip.
+    Info,
+    /// The client or the server refused what the user asked, or a result does not show.
+    Warning,
+    /// A call to the server failed, the server sent bad data, or the event stream ended.
+    Error,
+}
+
+impl Level {
+    /// The kind of the line of a notice of the level.
+    pub(crate) const fn kind(self) -> Kind {
+        match self {
+            Self::Info => Kind::Info,
+            Self::Warning => Kind::Warning,
+            Self::Error => Kind::Error,
+        }
+    }
+}
+
+/// How long an info notice shows in the statusline, in milliseconds.
+pub const STATUS_NOTICE_MS: i64 = 5_000;
+
+/// How long a warning shows in the alert bar, in milliseconds. An error shows until a dismiss.
+pub const ALERT_WARNING_MS: i64 = 10_000;
+
+/// A notice that shows in one place for a time. It knows nothing of the place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Shown {
+    /// The level of the notice.
+    pub(crate) level: Level,
+    /// The full text of the notice, with no leader. A draw function cuts it.
+    pub(crate) text: String,
+    /// The world of the notice, or `Client` for none. The notice shows while that world has
+    /// the focus. A notice of no world shows with each focus.
+    pub(crate) owner: Owner,
+    /// The time of the clock when the notice came, in milliseconds.
+    pub(crate) since: i64,
+    /// How long the notice shows, in milliseconds, or none to show until a dismiss.
+    pub(crate) lasts: Option<i64>,
+}
+
+impl Shown {
+    /// Whether the notice shows at the clock time `now`.
+    pub(crate) fn shows_at(&self, now: i64) -> bool {
+        self.lasts.is_none_or(|lasts| now - self.since < lasts)
+    }
+
+    /// Whether the notice shows at `now` and goes at a later time of the clock.
+    fn ends_after(&self, now: i64) -> bool {
+        self.lasts.is_some() && self.shows_at(now)
+    }
+}
+
 /// A notice of the client, which a reset of the panes keeps.
 #[derive(Clone, Debug)]
 pub(crate) struct Kept {
-    /// The line, with its `-- `.
-    pub(crate) line: String,
+    /// The level of the notice.
+    pub(crate) level: Level,
+    /// The text of the notice, with no leader. A replay draws it with the theme of that time.
+    pub(crate) text: String,
     /// The world that the notice belongs to, or `Client` for none.
     pub(crate) owner: Owner,
     /// The panes that hold the line.
@@ -309,6 +368,10 @@ pub struct Model {
     /// The time of the last tick of the clock, in milliseconds since the Unix epoch.
     pub(crate) now_ms: i64,
     pub(crate) tick: TickWait,
+    /// The info notice of the segment `notice` of the statusline.
+    pub(crate) status_notice: Option<Shown>,
+    /// The warning or the error of the alert bar over the top row of `main`.
+    pub(crate) alert: Option<Shown>,
     /// The columns and the rows of the last frame.
     pub(crate) screen: (u16, u16),
     /// The name of this device, which a save of the layout needs.
@@ -440,6 +503,8 @@ impl Model {
             config_retry: ConfigRetry::Idle,
             now_ms: 0,
             tick: TickWait::Idle,
+            status_notice: None,
+            alert: None,
             screen: (0, 0),
             device: String::new(),
             layout_names: BUILT_IN.iter().map(|each| each.name.to_owned()).collect(),
@@ -484,10 +549,20 @@ impl Model {
         self.config.as_ref()
     }
 
-    /// The notice lines of the client, which a reset of the panes keeps.
+    /// The texts of the notices of the client, which a reset of the panes keeps.
     #[must_use]
     pub fn notices(&self) -> Vec<&str> {
-        self.notices.iter().map(|kept| kept.line.as_str()).collect()
+        self.notices.iter().map(|kept| kept.text.as_str()).collect()
+    }
+
+    /// The text of each kept notice of the level `level`, oldest first.
+    #[must_use]
+    pub fn notices_of(&self, level: Level) -> Vec<&str> {
+        self.notices
+            .iter()
+            .filter(|kept| kept.level == level)
+            .map(|kept| kept.text.as_str())
+            .collect()
     }
 
     /// The model with `device` as the name of this device.
@@ -581,9 +656,70 @@ impl Model {
         layout_for(world.as_ref(), &self.world_layouts)
     }
 
+    /// Whether the screen changes with the clock: the layout on the screen shows a time, or a
+    /// notice shows that goes at a later time.
+    pub(crate) fn needs_tick(&self) -> bool {
+        self.shows_a_time()
+            || [&self.status_notice, &self.alert]
+                .into_iter()
+                .flatten()
+                .any(|shown| shown.ends_after(self.now_ms))
+    }
+
+    /// The info notice that the segment `notice` shows now.
+    pub(crate) fn status_notice(&self) -> Option<&Shown> {
+        self.status_notice
+            .as_ref()
+            .filter(|shown| self.shows(shown))
+    }
+
+    /// The warning or the error that the alert bar shows now.
+    pub(crate) fn alert(&self) -> Option<&Shown> {
+        self.alert.as_ref().filter(|shown| self.shows(shown))
+    }
+
+    /// Whether `shown` shows now: its time did not end, and its owner is the world in focus or
+    /// no world.
+    fn shows(&self, shown: &Shown) -> bool {
+        shown.shows_at(self.now_ms)
+            && (shown.owner == Owner::Client || shown.owner == Owner::of(self.focused()))
+    }
+
+    /// Whether the alert bar shows now.
+    #[must_use]
+    pub fn shows_an_alert(&self) -> bool {
+        self.alert().is_some()
+    }
+
+    /// Removes the alert bar if it shows. An alert of a world without the focus stays until
+    /// that world has the focus again.
+    pub(crate) fn dismiss_alert(&mut self) {
+        if self.alert().is_some() {
+            self.alert = None;
+        }
+    }
+
+    /// Shows the new notice `text` of `level` in its place: an info notice in the statusline,
+    /// and a warning or an error in the alert bar. A newer notice of a place replaces the one that
+    /// shows there.
+    fn place_notice(&mut self, owner: &Owner, level: Level, text: &str) {
+        let (place, lasts) = match level {
+            Level::Info => (&mut self.status_notice, Some(STATUS_NOTICE_MS)),
+            Level::Warning => (&mut self.alert, Some(ALERT_WARNING_MS)),
+            Level::Error => (&mut self.alert, None),
+        };
+        *place = Some(Shown {
+            level,
+            text: text.to_owned(),
+            owner: owner.clone(),
+            since: self.now_ms,
+            lasts,
+        });
+    }
+
     /// Whether the layout on the screen shows a time, so that the screen changes with the
     /// clock.
-    pub(crate) fn shows_a_time(&self) -> bool {
+    fn shows_a_time(&self) -> bool {
         self.layout().ids_of(BlockKind::Statusline).next().is_some()
             && self
                 .segments
@@ -757,9 +893,10 @@ impl Model {
         let mut kept = std::mem::take(&mut self.notices);
         for notice in &mut kept {
             let (keys, _) = self.route(notice.owner.world(), &notices_stream());
+            let (line, spans) = self.line_of(notice.level.kind(), &notice.text);
             for key in keys {
                 if notice.panes.insert(key.clone()) {
-                    self.push_to(&key, &notice.owner, &notice.line, &[]);
+                    self.push_to(&key, &notice.owner, &line, &spans);
                 }
             }
         }
@@ -935,6 +1072,12 @@ impl Model {
         crate::theme::style(self.theme.style(part), self.caps.truecolor)
     }
 
+    /// The line of `text` of `kind`, with the leader and the style of its part.
+    pub(crate) fn line_of(&self, kind: Kind, text: &str) -> (String, Vec<(usize, Style)>) {
+        let leader = self.theme.style(kind.part()).leader.as_deref();
+        crate::text::of_kind(leader, self.part(kind.part()), text)
+    }
+
     /// Wraps and draws every pane for a terminal with `caps`.
     pub(crate) fn set_caps(&mut self, caps: Caps) {
         self.caps = Arc::new(caps);
@@ -975,35 +1118,61 @@ impl Model {
         true
     }
 
-    /// Adds the system line `-- <text>` of the world in focus, or of no world, as a line of the
-    /// stream `notices`. After a Reset clears the panes of the worlds, the line comes back in
-    /// each pane that shows it then.
-    pub(crate) fn notice(&mut self, text: &str) {
+    /// Adds the notice `text` of `level` of the world in focus, or of no world, as a line of
+    /// the stream `notices`. After a Reset clears the panes of the worlds, the line comes back
+    /// in each pane that shows it then.
+    pub(crate) fn notice(&mut self, level: Level, text: &str) {
         let owner = Owner::of(self.focused());
-        self.keep_notice(owner, crate::text::marked(text));
+        self.keep_notice(owner, level, text);
     }
 
-    /// Adds `line` as a line of the stream `notices` of `owner`. After a Reset clears the panes
-    /// of the worlds, the line comes back in each pane that shows it then.
-    pub(crate) fn keep_notice(&mut self, owner: Owner, line: String) {
-        let panes = self.show_notice(&owner, &line);
-        self.notices.push(Kept { line, owner, panes });
+    /// Adds the notice `text` of `level` as a line of the stream `notices` of `owner`. After a
+    /// Reset clears the panes of the worlds, the line comes back in each pane that shows it then.
+    pub(crate) fn keep_notice(&mut self, owner: Owner, level: Level, text: &str) {
+        let panes = self.show_notice(&owner, level, text);
+        self.notices.push(Kept {
+            level,
+            text: text.to_owned(),
+            owner,
+            panes,
+        });
     }
 
-    /// Adds the line `-- <text>` of the world in focus, or of no world, as a line of the
-    /// stream `notices`. Unlike [`Self::notice`], the line does not come back after a Reset,
-    /// because it is about one moment.
-    pub(crate) fn hint(&mut self, text: &str) {
+    /// Adds the notice `text` of `level` of the world in focus, or of no world, as a line of
+    /// the stream `notices`. Unlike [`Self::notice`], the line does not come back after a
+    /// Reset, because it is about one moment.
+    pub(crate) fn hint(&mut self, level: Level, text: &str) {
         let owner = Owner::of(self.focused());
-        self.show_notice(&owner, &crate::text::marked(text));
+        self.show_notice(&owner, level, text);
     }
 
-    /// Adds `line` as a line of the stream `notices` of `owner`, and gives the keys of the
-    /// panes that took it.
-    pub(crate) fn show_notice(&mut self, owner: &Owner, line: &str) -> HashSet<PaneKey> {
+    /// Adds the reply `text` to a command of the user, as an info line of the stream `notices`
+    /// of the world in focus. A reply shows only in the outputs of that stream.
+    pub(crate) fn reply(&mut self, text: &str) {
+        let owner = Owner::of(self.focused());
+        self.add_line(&owner, Kind::Info, text);
+    }
+
+    /// Adds the notice `text` of `level` as a line of the stream `notices` of `owner`, and
+    /// gives the keys of the panes that took it. The notice also shows in the place of its
+    /// level: the statusline for info, and the alert bar for a warning or an error.
+    pub(crate) fn show_notice(
+        &mut self,
+        owner: &Owner,
+        level: Level,
+        text: &str,
+    ) -> HashSet<PaneKey> {
+        self.place_notice(owner, level, text);
+        self.add_line(owner, level.kind(), text)
+    }
+
+    /// Adds the line `text` of `kind` to the stream `notices` of `owner`, and gives the keys of
+    /// the panes that took it.
+    fn add_line(&mut self, owner: &Owner, kind: Kind, text: &str) -> HashSet<PaneKey> {
         let (keys, _) = self.route(owner.world(), &notices_stream());
+        let (line, spans) = self.line_of(kind, text);
         for key in &keys {
-            self.push_to(key, owner, line, &[]);
+            self.push_to(key, owner, &line, &spans);
         }
         keys.into_iter().collect()
     }

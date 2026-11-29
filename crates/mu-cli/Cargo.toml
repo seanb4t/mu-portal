@@ -59,6 +59,7 @@ syn = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 tonic = { workspace = true, features = ["router", "server"] }
+unicode-width = { workspace = true }
 vt100 = { workspace = true }
 
 [[bin]]

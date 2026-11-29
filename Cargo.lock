@@ -1945,6 +1945,7 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
+ "unicode-width",
  "url",
  "vt100",
 ]
@@ -1970,6 +1971,7 @@ dependencies = [
  "proptest",
  "serde",
  "toml",
+ "unicode-segmentation",
  "vte",
  "wildmatch",
  "winnow",

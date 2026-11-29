@@ -23,13 +23,13 @@ use crate::convert::convert;
 use crate::history::HISTORY_LIMIT;
 use crate::keymap::Wheel;
 use crate::model::{
-    ConfigRetry, Drag, Late, Listing, Model, Owner, QuitArm, TickWait, WorldStatus,
+    ConfigRetry, Drag, Late, Level, Listing, Model, Owner, QuitArm, TickWait, WorldStatus,
 };
 use crate::pane::{Caps, PaneState};
 use crate::probe::{self, Outcome};
 use crate::registry::{ArgKind, EntryId, candidates};
 use crate::store::Image;
-use crate::text::{clean, clean_paste, echo_rows, line, marked};
+use crate::text::{Kind, clean_paste, echo_rows};
 use mu_config::Choice;
 use mu_config::layout::{BlockId, BlockKind};
 
@@ -82,10 +82,19 @@ pub enum Msg {
     Control {
         /// The world of the call.
         world: String,
-        /// `Ok` if the server took the call, else the reason that it failed: a refusal, an error
-        /// of the connection, or no answer in time.
-        result: Result<(), String>,
+        /// `Ok` if the server took the call, else why it did not.
+        result: Result<(), ControlError>,
     },
+}
+
+/// Why a connect or a disconnect did not happen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ControlError {
+    /// The server refused the call, for example for a world that it does not know.
+    Refused(String),
+    /// The call failed: an error of the connection, an error of the server, or no answer in
+    /// time.
+    Failed(String),
 }
 
 /// What an entry of the registry does. [`Entry::build`](crate::registry::Entry::build) of each
@@ -98,6 +107,8 @@ pub enum Action {
     FocusNext,
     /// Give the focus to the previous world, before the first world the last.
     FocusPrev,
+    /// Remove the alert bar of a warning or an error.
+    AlertDismiss,
     /// Give the input focus to the next editor of the plan, after the last one the first.
     EditorNext,
     /// Put the block of this sentence on the screen.
@@ -285,12 +296,18 @@ pub enum Reply {
     },
 }
 
+/// [`update`] at the clock time `now_ms`, in milliseconds. A notice of `msg` takes that time.
+pub fn update_at(model: &mut Model, now_ms: i64, msg: Msg) -> Vec<Effect> {
+    model.now_ms = now_ms;
+    update(model, msg)
+}
+
 /// Changes `model` for `msg` and returns the effects for the loop to perform, in order. If
-/// the layout on the screen shows a time and no tick of the clock waits, the last effect is
-/// the wait of the next tick.
+/// the screen changes with the clock and no tick of the clock waits, the last effect is the
+/// wait of the next tick.
 pub fn update(model: &mut Model, msg: Msg) -> Vec<Effect> {
     let mut effects = step(model, msg);
-    if model.tick == TickWait::Idle && model.shows_a_time() {
+    if model.tick == TickWait::Idle && model.needs_tick() {
         model.tick = TickWait::Waiting;
         effects.push(Effect::Wait {
             after: TICK,
@@ -313,9 +330,8 @@ fn step(model: &mut Model, msg: Msg) -> Vec<Effect> {
         }
         Msg::LayoutSaved(Err(reason)) => {
             // The screen goes back to what the server holds, and the next fetch confirms it.
-            model.notice(&format!(
-                "the server did not take the change of the layout: {reason}"
-            ));
+            let text = format!("the server did not take the change of the layout: {reason}");
+            model.notice(Level::Warning, &text);
             model.restore_layouts();
             vec![Effect::FetchConfig]
         }
@@ -373,7 +389,10 @@ fn step(model: &mut Model, msg: Msg) -> Vec<Effect> {
                 }
                 Err(reason) => {
                     if model.first_list && !again {
-                        model.notice(&format!("could not list the worlds: {reason}"));
+                        model.notice(
+                            Level::Error,
+                            &format!("could not list the worlds: {reason}"),
+                        );
                     }
                     model.list_failure = Some(reason);
                 }
@@ -401,11 +420,21 @@ fn step(model: &mut Model, msg: Msg) -> Vec<Effect> {
         }
         Msg::Reply(reply) => on_reply(model, reply),
         Msg::Control { world, result } => {
-            if let Err(reason) = result {
-                model.hint(&format!("{world}: {reason}"));
+            if let Err(error) = result {
+                on_control_error(model, &world, error);
             }
             Vec::new()
         }
+    }
+}
+
+/// The notice of a connect or a disconnect of `world` that did not happen: a warning for a
+/// refusal, and an error for a failed call. The error comes back after a Reset, as the other
+/// errors of a call to the server do.
+fn on_control_error(model: &mut Model, world: &str, error: ControlError) {
+    match error {
+        ControlError::Refused(reason) => model.hint(Level::Warning, &format!("{world}: {reason}")),
+        ControlError::Failed(reason) => model.notice(Level::Error, &format!("{world}: {reason}")),
     }
 }
 
@@ -419,7 +448,7 @@ fn on_probe(model: &mut Model, outcome: &Outcome) {
         model.await_late_replies();
     }
     if !outcome.measured {
-        model.notice(WIDTH_NOTICE);
+        model.notice(Level::Warning, WIDTH_NOTICE);
     }
 }
 
@@ -567,7 +596,10 @@ fn on_mouse(model: &mut Model, mouse: MouseEvent) -> Vec<Effect> {
 fn on_layouts(model: &mut Model, next: bool, names: Result<Vec<String>, String>) -> Vec<Effect> {
     match names {
         Err(reason) => {
-            model.notice(&format!("could not list the layouts: {reason}"));
+            model.notice(
+                Level::Error,
+                &format!("could not list the layouts: {reason}"),
+            );
             Vec::new()
         }
         Ok(names) => {
@@ -575,7 +607,7 @@ fn on_layouts(model: &mut Model, next: bool, names: Result<Vec<String>, String>)
             if next {
                 model.layout_after(&names)
             } else {
-                model.hint(&format!("layouts: {}", names.join(", ")));
+                model.reply(&format!("layouts: {}", names.join(", ")));
                 Vec::new()
             }
         }
@@ -692,7 +724,7 @@ fn release_left(model: &mut Model) -> Vec<Effect> {
             if model.layout() == &drag.from {
                 // A border that the rules do not let move says why.
                 if let Some(reason) = &drag.refused {
-                    model.hint(reason);
+                    model.hint(Level::Warning, reason);
                 }
                 return Vec::new();
             }
@@ -744,7 +776,7 @@ fn run_entry(model: &mut Model, entry: EntryId, arg: Option<String>) -> Vec<Effe
     let arg = match arity(entry, arg, name) {
         Ok(arg) => arg,
         Err(reason) => {
-            model.hint(&reason);
+            model.hint(Level::Warning, &reason);
             return Vec::new();
         }
     };
@@ -800,7 +832,7 @@ fn run_command(model: &mut Model, text: &str, parse: Parse<'_>) -> Vec<Effect> {
     }
     match checked {
         Err(reason) => {
-            model.hint(&reason);
+            model.hint(Level::Warning, &reason);
             Vec::new()
         }
         Ok((entry, arg)) => {
@@ -912,12 +944,12 @@ fn act(model: &mut Model, action: &Action) -> Vec<Effect> {
                 return vec![Effect::Quit];
             }
             model.quit_arm = Some(QuitArm::Key);
-            model.hint(&format!(
-                "{} not sent yet, quit again to leave and drop them",
-                line_count(waiting)
-            ));
+            let count = line_count(waiting);
+            let text = format!("{count} not sent yet, quit again to leave and drop them");
+            model.hint(Level::Warning, &text);
             Vec::new()
         }
+        Action::AlertDismiss => dismissed(model),
         Action::FocusNext => {
             move_focus(model, true);
             Vec::new()
@@ -975,7 +1007,10 @@ fn act(model: &mut Model, action: &Action) -> Vec<Effect> {
         Action::Disconnect(ref world) => control(model, world.clone(), false),
         Action::Focus(ref world) => {
             if model.first_list {
-                model.hint("the worlds are not listed yet, so the focus does not move");
+                model.hint(
+                    Level::Warning,
+                    "the worlds are not listed yet, so the focus does not move",
+                );
                 return Vec::new();
             }
             match world_arg(model, Some(world.clone()), "/focus") {
@@ -984,7 +1019,7 @@ fn act(model: &mut Model, action: &Action) -> Vec<Effect> {
                         model.set_focus(index);
                     }
                 }
-                Err(reason) => model.hint(&reason),
+                Err(reason) => model.hint(Level::Warning, &reason),
             }
             Vec::new()
         }
@@ -1073,13 +1108,13 @@ fn control(model: &mut Model, world: Option<String>, connect: bool) -> Vec<Effec
         Ok(world) if connect => vec![Effect::Connect { world }],
         Ok(world) => vec![Effect::Disconnect { world }],
         Err(reason) => {
-            model.hint(&reason);
+            model.hint(Level::Warning, &reason);
             Vec::new()
         }
     }
 }
 
-/// Adds one hint for each entry of the registry: its name, its argument and its description.
+/// Adds one reply for each entry of the registry: its name, its argument and its description.
 fn help(model: &mut Model) {
     for entry in crate::registry::ENTRIES {
         let arg = match entry.arg {
@@ -1093,7 +1128,7 @@ fn help(model: &mut Model) {
                 }
             }
         };
-        model.hint(&format!("{}{arg}: {}", entry.name, entry.description));
+        model.reply(&format!("{}{arg}: {}", entry.name, entry.description));
     }
 }
 
@@ -1101,7 +1136,7 @@ fn help(model: &mut Model) {
 fn world_to_send_to(model: &mut Model) -> Option<String> {
     let world = model.focused().map(str::to_owned);
     if world.is_none() {
-        model.hint(&no_world("the line goes nowhere"));
+        model.hint(Level::Warning, &no_world("the line goes nowhere"));
     }
     world
 }
@@ -1154,7 +1189,7 @@ fn submit(model: &mut Model, lines: bool) -> Vec<Effect> {
 /// the client asks for the list of the worlds.
 fn join_lines(model: &mut Model) -> Option<Effect> {
     let Some(world) = model.focused_world() else {
-        model.hint(&no_world("no line break joins the lines"));
+        model.hint(Level::Warning, &no_world("no line break joins the lines"));
         return None;
     };
     let (listed, line_break) = (world.listed, world.line_break.clone());
@@ -1167,11 +1202,14 @@ fn join_lines(model: &mut Model) -> Option<Effect> {
             None => "the client does not know the line break of the world in focus yet, try again"
                 .to_owned(),
         };
-        model.hint(&hint);
+        model.hint(Level::Warning, &hint);
         return list_worlds(model);
     }
     let Some(line_break) = line_break else {
-        model.hint("the world in focus sets no line break, so the lines stay as they are");
+        model.hint(
+            Level::Warning,
+            "the world in focus sets no line break, so the lines stay as they are",
+        );
         return None;
     };
     let text = model.input();
@@ -1198,7 +1236,10 @@ fn config_failed(model: &mut Model, reason: &str) -> Vec<Effect> {
         return Vec::new();
     }
     if model.config_failures == 0 {
-        model.notice(&format!("could not get the client configuration: {reason}"));
+        model.notice(
+            Level::Error,
+            &format!("could not get the client configuration: {reason}"),
+        );
     }
     let failures = model.config_failures;
     model.config_failures = failures.saturating_add(1);
@@ -1344,7 +1385,9 @@ fn on_event(model: &mut Model, event: &mu_proto::Event) -> Vec<Effect> {
                 .map(|row| (row, spans.clone()))
                 .collect()
         }
-        Some(Source::SOURCE_SYSTEM | Source::SOURCE_CREDENTIAL) => vec![(line(event), Vec::new())],
+        Some(Source::SOURCE_SYSTEM | Source::SOURCE_CREDENTIAL) => {
+            vec![model.line_of(Kind::System, &event.text)]
+        }
         _ if prompt => {
             // A prompt is the unfinished line of each pane of its world that shows one of its
             // streams. A pane of all worlds is shared, so it shows no prompt.
@@ -1375,9 +1418,10 @@ fn on_event(model: &mut Model, event: &mu_proto::Event) -> Vec<Effect> {
         if model.first_no_output(stream.as_str(), &id) {
             model.show_notice(
                 &owner,
-                &marked(&format!(
+                Level::Warning,
+                &format!(
                     "no output of the layout of {id} shows the stream {stream}, so its lines do not show"
-                )),
+                ),
             );
         }
     }
@@ -1406,9 +1450,9 @@ fn on_reply(model: &mut Model, reply: Reply) -> Vec<Effect> {
         vec![text]
     };
     let kept = put_back(model, &world, lines);
-    let notice = marked(&format!("{}{}", clean(&reason), in_history(kept)));
+    let notice = format!("{reason}{}", in_history(kept));
     // The notice is about a line of `world`, so it goes to the notices of that world.
-    model.keep_notice(Owner::World(world), notice);
+    model.keep_notice(Owner::World(world), Level::Warning, &notice);
     Vec::new()
 }
 
@@ -1478,12 +1522,15 @@ fn return_waiting(model: &mut Model, why: &str) {
         .into_iter()
         .map(|(world, texts)| put_back(model, &world, texts))
         .sum();
-    model.hint(&format!(
-        "{why}, so {} that waited went back to the editor: {}{}",
-        line_count(total),
-        counts.join(", "),
-        in_history(kept)
-    ));
+    model.hint(
+        Level::Error,
+        &format!(
+            "{why}, so {} that waited went back to the editor: {}{}",
+            line_count(total),
+            counts.join(", "),
+            in_history(kept)
+        ),
+    );
 }
 
 /// The next send of `world`, after the server took `text`. Only the reply of the first send
@@ -1528,4 +1575,10 @@ fn input_key(key: KeyEvent) -> Input {
         alt: key.modifiers.contains(Modifiers::ALT),
         shift: key.modifiers.contains(Modifiers::SHIFT),
     }
+}
+
+/// Removes the alert bar. With no alert bar, nothing changes.
+fn dismissed(model: &mut Model) -> Vec<Effect> {
+    model.dismiss_alert();
+    Vec::new()
 }

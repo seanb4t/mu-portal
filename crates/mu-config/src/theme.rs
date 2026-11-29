@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::label::FieldError;
 
@@ -32,11 +33,19 @@ pub enum Part {
     Statusline,
     /// The hint with no world.
     Hint,
+    /// A notice of the level info.
+    NoticeInfo,
+    /// A notice of the level warning.
+    NoticeWarning,
+    /// A notice of the level error.
+    NoticeError,
+    /// An event of the system or a credential.
+    System,
 }
 
 impl Part {
     /// Every part, in the order of `mu config show`.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 13] = [
         Self::Tab,
         Self::TabFocus,
         Self::TabUnseen,
@@ -46,6 +55,10 @@ impl Part {
         Self::TitleFront,
         Self::Statusline,
         Self::Hint,
+        Self::NoticeInfo,
+        Self::NoticeWarning,
+        Self::NoticeError,
+        Self::System,
     ];
 
     /// The name of the part, as a layer writes it.
@@ -61,7 +74,20 @@ impl Part {
             Self::TitleFront => "title-front",
             Self::Statusline => "statusline",
             Self::Hint => "hint",
+            Self::NoticeInfo => "notice-info",
+            Self::NoticeWarning => "notice-warning",
+            Self::NoticeError => "notice-error",
+            Self::System => "system",
         }
+    }
+
+    /// Whether the style of the part takes the field `leader`.
+    #[must_use]
+    pub const fn has_leader(self) -> bool {
+        matches!(
+            self,
+            Self::NoticeInfo | Self::NoticeWarning | Self::NoticeError | Self::System
+        )
     }
 
     /// The part named `name`.
@@ -76,7 +102,19 @@ impl Part {
 }
 
 /// The fields of the style of a part, in the order of `mu config show`.
-pub const FIELDS: [&str; 7] = ["fg", "bg", "bold", "dim", "italic", "underline", "reverse"];
+pub const FIELDS: [&str; 8] = [
+    "fg",
+    "bg",
+    "bold",
+    "dim",
+    "italic",
+    "underline",
+    "reverse",
+    "leader",
+];
+
+/// The most graphemes that a leader holds.
+pub const LEADER_GRAPHEMES: usize = 4;
 
 /// A value of a field of `[theme]`, as the file writes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -230,7 +268,7 @@ impl Color {
 
 /// The style of one part. A color that is not set is the color of the terminal, and an attribute
 /// that is not set is off.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Style {
     /// The foreground color.
     pub fg: Option<Color>,
@@ -246,6 +284,9 @@ pub struct Style {
     pub underline: Option<bool>,
     /// Reversed foreground and background.
     pub reverse: Option<bool>,
+    /// The text in front of each line of the part. Only the parts of
+    /// [`Part::has_leader`] take it.
+    pub leader: Option<String>,
 }
 
 impl Style {
@@ -260,15 +301,16 @@ impl Style {
         }
     }
 
-    /// Sets `field` to `value`.
+    /// Sets `field` of the style of `part` to `value`.
     ///
     /// # Errors
     ///
     /// What is wrong with the field or the value.
-    fn set(&mut self, field: &str, value: &ThemeValue) -> Result<(), FieldError> {
+    fn set(&mut self, part: Part, field: &str, value: &ThemeValue) -> Result<(), FieldError> {
         match field {
             "fg" => self.fg = Some(Color::parse(value)?),
             "bg" => self.bg = Some(Color::parse(value)?),
+            "leader" => self.leader = Some(leader(part, value)?),
             _ => {
                 let slot = self.attribute(field).ok_or_else(|| FieldError {
                     reason: format!(
@@ -302,7 +344,11 @@ impl Style {
         ]
         .into_iter()
         .filter_map(|(field, on)| on.map(|on| (field, ThemeValue::Bool(on))));
-        colors.chain(attributes).collect()
+        let leader = self
+            .leader
+            .clone()
+            .map(|leader| ("leader", ThemeValue::Text(leader)));
+        colors.chain(attributes).chain(leader).collect()
     }
 }
 
@@ -312,7 +358,7 @@ pub type ThemeTable = BTreeMap<String, BTreeMap<String, ThemeValue>>;
 /// A style for each part of the chrome.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Theme {
-    styles: [Style; 9],
+    styles: [Style; 13],
 }
 
 impl Theme {
@@ -326,6 +372,10 @@ impl Theme {
             italic: italic.then_some(true),
             ..Style::default()
         };
+        let led = |fg: &str, bold: bool, leader: &str| Style {
+            leader: Some(leader.to_owned()),
+            ..style(fg, bold, false)
+        };
         let mut theme = Self::default();
         for (part, each) in [
             (Part::Tab, style("#7f848e", false, false)),
@@ -337,6 +387,10 @@ impl Theme {
             (Part::TitleFront, style("#61afef", true, false)),
             (Part::Statusline, style("#9da5b4", false, false)),
             (Part::Hint, style("#7f848e", false, true)),
+            (Part::NoticeInfo, led("#61afef", false, "💬")),
+            (Part::NoticeWarning, led("#e5c07b", false, "🔶")),
+            (Part::NoticeError, led("#e06c75", true, "⛔")),
+            (Part::System, led("#7f848e", false, "🔌")),
         ] {
             *theme.style_mut(part) = each;
         }
@@ -378,7 +432,7 @@ impl Theme {
             for (field, value) in fields {
                 theme
                     .style_mut(part)
-                    .set(field, value)
+                    .set(part, field, value)
                     .map_err(|error| (path(name, Some(field)), error))?;
             }
         }
@@ -454,6 +508,41 @@ impl Theme {
         }
         Self::from_table(&table)
     }
+}
+
+/// The leader of `part` in `value`.
+///
+/// # Errors
+///
+/// The part takes no leader, or the value is not a string of at most
+/// [`LEADER_GRAPHEMES`] graphemes with no control character.
+fn leader(part: Part, value: &ThemeValue) -> Result<String, FieldError> {
+    let bad = |reason: String| Err(FieldError { reason });
+    if !part.has_leader() {
+        return bad(format!(
+            "{} takes no leader: only {} take one",
+            part.name(),
+            crate::listed(
+                &Part::ALL
+                    .into_iter()
+                    .filter(|part| part.has_leader())
+                    .map(Part::name)
+                    .collect::<Vec<_>>()
+            )
+        ));
+    }
+    let ThemeValue::Text(text) = value else {
+        return bad("a leader is a string".to_owned());
+    };
+    if !crate::filter::STORE.keeps(text) {
+        return bad("a leader holds no control character".to_owned());
+    }
+    if text.graphemes(true).count() > LEADER_GRAPHEMES {
+        return bad(format!(
+            "{text:?} is too long: a leader holds at most {LEADER_GRAPHEMES} graphemes"
+        ));
+    }
+    Ok(text.clone())
 }
 
 /// The path `theme.<part>` or `theme.<part>.<field>`.

@@ -98,6 +98,10 @@ fn the_built_in_values() {
         italic: italic.then_some(true),
         ..Style::default()
     };
+    let led = |fg, bold: bool, leader: &str| Style {
+        leader: Some(leader.to_owned()),
+        ..style(fg, bold, false)
+    };
     let theme = Theme::builtin();
     let wanted = [
         (Part::Tab, style(rgb(0x7f, 0x84, 0x8e), false, false)),
@@ -109,6 +113,10 @@ fn the_built_in_values() {
         (Part::TitleFront, style(rgb(0x61, 0xaf, 0xef), true, false)),
         (Part::Statusline, style(rgb(0x9d, 0xa5, 0xb4), false, false)),
         (Part::Hint, style(rgb(0x7f, 0x84, 0x8e), false, true)),
+        (Part::NoticeInfo, led(rgb(0x61, 0xaf, 0xef), false, "💬")),
+        (Part::NoticeWarning, led(rgb(0xe5, 0xc0, 0x7b), false, "🔶")),
+        (Part::NoticeError, led(rgb(0xe0, 0x6c, 0x75), true, "⛔")),
+        (Part::System, led(rgb(0x7f, 0x84, 0x8e), false, "🔌")),
     ];
     for (part, style) in wanted {
         assert_eq!(theme.style(part), &style, "{}", part.name());
@@ -150,6 +158,60 @@ fn an_attribute_that_is_not_a_boolean() {
     assert_eq!(
         bad_path("[theme.rule]\nbold = \"yes\"\n").as_deref(),
         Some("theme.rule.bold")
+    );
+}
+
+#[test]
+fn a_leader_on_another_part() {
+    assert_eq!(
+        bad_path("[theme.tab]\nleader = \"x\"\n").as_deref(),
+        Some("theme.tab.leader")
+    );
+}
+
+#[test]
+fn a_leader_that_is_too_long() {
+    assert_eq!(
+        bad_path("[theme.system]\nleader = \"abcde\"\n").as_deref(),
+        Some("theme.system.leader")
+    );
+}
+
+#[test]
+fn a_leader_with_a_control_character() {
+    assert_eq!(
+        bad_path("[theme.system]\nleader = \"\\u001b\"\n").as_deref(),
+        Some("theme.system.leader")
+    );
+}
+
+#[test]
+fn a_leader_that_is_not_a_string() {
+    assert_eq!(
+        bad_path("[theme.notice-info]\nleader = 1\n").as_deref(),
+        Some("theme.notice-info.leader")
+    );
+}
+
+#[test]
+fn four_wide_graphemes() {
+    assert_eq!(
+        bad_path("[theme.notice-info]\nleader = \"🔵🔵🔵🔵\"\n"),
+        None
+    );
+}
+
+/// Four flags are eight chars, but four graphemes.
+#[test]
+fn four_flags() {
+    assert_eq!(bad_path("[theme.system]\nleader = \"🇺🇸🇺🇸🇺🇸🇺🇸\"\n"), None);
+}
+
+#[test]
+fn five_flags() {
+    assert_eq!(
+        bad_path("[theme.system]\nleader = \"🇺🇸🇺🇸🇺🇸🇺🇸🇺🇸\"\n").as_deref(),
+        Some("theme.system.leader")
     );
 }
 
@@ -197,14 +259,37 @@ fn a_style() -> impl Strategy<Value = Style> {
             italic,
             underline,
             reverse,
+            leader: None,
         })
 }
 
+/// A leader of zero to four graphemes, some of them wide or of more than one char.
+fn a_leader() -> impl Strategy<Value = String> {
+    proptest::collection::vec(
+        prop_oneof![
+            Just("x"),
+            Just("!"),
+            Just("💬"),
+            Just("🇺🇸"),
+            Just("e\u{301}")
+        ],
+        0..=4,
+    )
+    .prop_map(|graphemes| graphemes.concat())
+}
+
 fn a_theme() -> impl Strategy<Value = Theme> {
-    proptest::array::uniform9(a_style()).prop_map(|styles| {
+    proptest::collection::vec(
+        (a_style(), proptest::option::of(a_leader())),
+        Part::ALL.len(),
+    )
+    .prop_map(|styles| {
         let mut theme = Theme::default();
-        for (part, style) in Part::ALL.into_iter().zip(styles) {
-            *theme.style_mut(part) = style;
+        for (part, (style, leader)) in Part::ALL.into_iter().zip(styles) {
+            *theme.style_mut(part) = Style {
+                leader: leader.filter(|_| part.has_leader()),
+                ..style
+            };
         }
         theme
     })

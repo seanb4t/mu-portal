@@ -66,6 +66,7 @@ If the server has no world, the top row shows `no worlds`, and the output shows 
 | Ctrl+P | Moves the focus to the world before |
 | Alt+1 to Alt+9 | Moves the focus to that world of the top row |
 | Up, Down | Walks through the texts that you sent to the world in focus |
+| Esc | Removes the alert bar of a warning or an error |
 | Alt+Home, Alt+End | Scrolls the lines to the oldest line, or back to the bottom |
 | Ctrl+C | Quits the client. The server and its worlds keep running. If lines are not sent yet, the first Ctrl+C shows their count, and a second Ctrl+C quits and drops them. |
 
@@ -73,7 +74,7 @@ The [input editor decision](/decisions/input-editor/) lists the other keys of th
 
 A text that starts with `/` is a client command, for example `/focus beta/bryn` or `/quit`. The command `/help` lists each command and each key. To send a text that starts with `/` to the game, start it with `//`.
 
-Type `hello` and press Enter. The screen shows `> hello`, and then the answer of the fake world, `You say, "hello"`. A line from the system has the prefix `-- `, for example `-- connect aria ****`. The server replaced the password with `****`.
+Type `hello` and press Enter. The screen shows `> hello`, and then the answer of the fake world, `You say, "hello"`. A line from the system starts with the leader of the theme part `system`, by default 🔌, for example `🔌 connect aria ****`. The server replaced the password with `****`.
 
 Each step of the mouse wheel scrolls the lines by 3 rows. When the lines do not fit, a scroll bar shows in the last column. If you scroll back, new lines do not move the rows on the screen. If you scroll forward to the newest line, the pane follows new lines again. Each world keeps its own scroll position when the focus moves.
 

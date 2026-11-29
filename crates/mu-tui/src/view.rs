@@ -10,7 +10,7 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
+use ratatui::widgets::{Clear, Paragraph};
 
 use crate::editor::Editor;
 use crate::model::Model;
@@ -129,9 +129,41 @@ pub fn view(model: &mut Model, frame: &mut Frame) {
             draw(model, pane, frame);
         }
     }
+    draw_alert_bar(model, &solved, frame);
     if model.arrange.is_some() {
         draw_arrange(model, &solved, frame);
     }
+}
+
+/// The alert bar: the newest warning or error, over the top row of the lines of the pane of
+/// `main`, in the style of its level with `reverse` added. The alert bar moves no pane. With no
+/// pane of `main` on the screen, it does not draw.
+fn draw_alert_bar(model: &Model, solved: &Solved, frame: &mut Frame) {
+    let Some(shown) = model.alert() else {
+        return;
+    };
+    let main = BlockId::of(BlockKind::Output);
+    let Some(pane) = solved
+        .panes
+        .iter()
+        .find(|pane| front(model, pane).is_some_and(|block| block.id == main))
+    else {
+        return;
+    };
+    let row = Area {
+        height: content(pane).height.min(1),
+        ..content(pane)
+    };
+    let kind = shown.level.kind();
+    let (text, _) = model.line_of(kind, &shown.text);
+    let text = model
+        .caps
+        .profile
+        .cut(&text, usize::from(row.width), false)
+        .0;
+    let style = model.part(kind.part()).add_modifier(Modifier::REVERSED);
+    frame.render_widget(Clear, rect(row));
+    frame.render_widget(Paragraph::new(text.to_owned()).style(style), rect(row));
 }
 
 /// The rectangle of each pane of the layout on the screen, in the area of the last frame. In
@@ -150,7 +182,7 @@ pub fn solved_now(model: &Model) -> Solved {
 /// The marks of arrange mode: the letter of each block on the first cells of its pane, the part
 /// where a dragged block lands, and the keys of the mode on the last row.
 fn draw_arrange(model: &Model, solved: &Solved, frame: &mut Frame) {
-    let marked = Style::default().add_modifier(Modifier::REVERSED);
+    let reversed = Style::default().add_modifier(Modifier::REVERSED);
     for pane in &solved.panes {
         let letters = crate::arrange::marks(model.layout(), pane);
         let row = Area {
@@ -161,14 +193,14 @@ fn draw_arrange(model: &Model, solved: &Solved, frame: &mut Frame) {
                 .min(u16::try_from(letters.len()).unwrap_or(u16::MAX)),
             ..pane.area
         };
-        frame.render_widget(Paragraph::new(letters).style(marked), rect(row));
+        frame.render_widget(Paragraph::new(letters).style(reversed), rect(row));
     }
     let drag = model.arrange.as_ref().and_then(|mode| mode.drag.as_ref());
     if let Some((from, column, row)) = drag
         && let Some((pane, drop)) = crate::arrange::drop_target(solved, from, *column, *row)
     {
         let part = rect(crate::arrange::drop_area(pane.area, drop));
-        frame.buffer_mut().set_style(part, marked);
+        frame.buffer_mut().set_style(part, reversed);
     }
     let (width, height) = model.screen;
     if height > 0 {
@@ -339,11 +371,21 @@ fn draw_statusline(model: &mut Model, pane: &Placed, frame: &mut Frame) {
         height: 1,
         ..pane.area
     };
-    let text = crate::statusline::row(model, row.width);
-    frame.render_widget(
-        Paragraph::new(text).style(model.part(Part::Statusline)),
-        rect(row),
-    );
+    let (text, notices) = crate::statusline::cells(model, row.width);
+    let style = model.part(Part::Statusline);
+    let mut spans = Vec::new();
+    let mut at = 0;
+    for range in notices {
+        spans.push(Span::styled(text[at..range.start].to_owned(), style));
+        spans.push(Span::styled(
+            text[range.clone()].to_owned(),
+            model.part(Part::NoticeInfo),
+        ));
+        at = range.end;
+    }
+    spans.push(Span::styled(text[at..].to_owned(), style));
+    let line = Line::from(spans);
+    frame.render_widget(Paragraph::new(line).style(style), rect(row));
 }
 
 /// The tab row: each tab in the style `tab`, the tab in focus in `tab-focus`, and the mark of

@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use mu_proto::{Event, Source};
+use mu_config::theme::Part;
 use ratatui::style::Style;
 
 /// `text` with no control character, so remote text cannot send a sequence to the terminal.
@@ -92,17 +92,41 @@ pub fn echo_rows(text: &str, line_break: Option<&str>) -> Vec<String> {
         .collect()
 }
 
-/// `text` with the mark `-- ` of a notice in front.
-pub(crate) fn marked(text: &str) -> String {
-    format!("-- {text}")
+/// A kind of line that the client adds: a notice of one level, or a line of the system.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    /// A notice of the level info.
+    Info,
+    /// A notice of the level warning.
+    Warning,
+    /// A notice of the level error.
+    Error,
+    /// An event of the system or a credential.
+    System,
 }
 
-/// The text of an event on the screen with its control characters replaced: a line of the
-/// system or a credential after `-- `, and any other line alone. [`echo_rows`] gives the rows of
-/// a player line.
-pub(crate) fn line(event: &Event) -> String {
-    match event.source.as_known() {
-        Some(Source::SOURCE_SYSTEM | Source::SOURCE_CREDENTIAL) => marked(&clean(&event.text)),
-        _ => clean(&event.text),
+impl Kind {
+    /// The part of the theme that styles a line of the kind.
+    pub(crate) const fn part(self) -> Part {
+        match self {
+            Self::Info => Part::NoticeInfo,
+            Self::Warning => Part::NoticeWarning,
+            Self::Error => Part::NoticeError,
+            Self::System => Part::System,
+        }
     }
+}
+
+/// A line of a kind: `leader`, one space and `text`, each with no control character, and one
+/// span of `style` over the line. With no leader or an empty one, the line is `text` alone.
+pub(crate) fn of_kind(
+    leader: Option<&str>,
+    style: Style,
+    text: &str,
+) -> (String, Vec<(usize, Style)>) {
+    let text = match leader.filter(|leader| !leader.is_empty()) {
+        Some(leader) => format!("{} {}", clean(leader), clean(text)),
+        None => clean(text),
+    };
+    (text, vec![(0, style)])
 }

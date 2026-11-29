@@ -119,7 +119,7 @@ The block `statusline` shows one row of segments about the world in focus. A lay
 ```toml
 # clients/global.toml
 [statusline]
-left = ["world", "state"]
+left = ["world", "state", "notice"]
 right = ["idle"]
 ```
 
@@ -130,14 +130,39 @@ right = ["idle"]
 | `connected` | The time since the world connected, while it is connected |
 | `idle` | The time since the last send to the world from any client |
 | `typed` | The count of characters in the editor with the input focus |
+| `notice` | The newest info notice that is not a reply, for 5 seconds |
 
-The defaults are `left = ["world", "state"]` and `right = ["idle"]`. A segment with no value does not show. A time shows as `M:SS` under one hour, and as `H:MM:SS` from one hour. A layer that sets one list replaces the whole list of an earlier layer, and keeps the other list.
+The defaults are `left = ["world", "state", "notice"]` and `right = ["idle"]`. A segment with no value does not show. A time shows as `M:SS` under one hour, and as `H:MM:SS` from one hour. A layer that sets one list replaces the whole list of an earlier layer, and keeps the other list.
 
-If the two sides do not fit in the row, the right side shows in full and the left side is cut. With no world in focus, the row shows `no world`.
+If the two sides do not fit in the row, the right side shows in full and the left side is cut. With no world in focus, the row shows `no world`. If a side lists `notice`, the notice follows after ` | `, such as `no world | 💬 no change of one line gives this screen`.
+
+## Notices
+
+A notice is a line from the client about the client itself, such as a refused send or a bad command. Each notice has a level:
+
+| Level | Use | Leader |
+|---|---|---|
+| info | A fact, such as the list of the layouts | 💬 |
+| warning | A thing that did not happen, such as an unknown command | 🔶 |
+| error | A thing that failed and needs you, such as a failed list | ⛔ |
+
+A system line is a line about a world, such as a connect or a disconnect. It has the leader 🔌. The table `[theme]` sets the style and the leader of each level, and of the system line.
+
+Each notice goes to the block `notices` of its world. If the layout has no block `notices`, the notice goes to `main`. A notice also shows in one more place, by its level:
+
+- An info notice shows in the segment `notice` of the statusline for 5 seconds. A reply to a command, such as the text of `/help`, does not show there.
+- A warning shows in the alert bar for 10 seconds.
+- An error shows in the alert bar until you dismiss it.
+
+The alert bar is one row over the top row of the lines of `main`. It shows the leader and the text in reverse, cut to the width of the pane. It moves no pane. A newer warning or error replaces it. The alert bar and the statusline notice show only while their world has the focus. A notice of no world shows with each focus.
+
+Press Esc to dismiss the alert bar. The text stays in the block of the notices, and the editor keeps its text. With no alert bar, Esc does nothing. The entry is `alert-dismiss`, so a layer can bind it to another key. In arrange mode, Esc keeps its meaning of that mode.
+
+If the server starts again, the client puts each kept notice back in its block once. The alert bar and the statusline notice do not come back.
 
 ## The theme
 
-The chrome is the part of the screen that is not text of a game. It holds the tabs, the rules between panes, the title rows, the statusline and the hint with no world. The table `[theme]` sets the style of each part of the chrome. The lines of a game keep their own colors.
+The chrome is the part of the screen that is not text of a game. It holds the tabs, the rules between panes, the title rows, the statusline, the hint with no world and the lines of the client. The table `[theme]` sets the style of each part of the chrome. The lines of a game keep their own colors.
 
 ```toml
 # clients/global.toml
@@ -157,6 +182,10 @@ underline = true
 | `title-front` | The name of the block in front of a stack |
 | `statusline` | The statusline |
 | `hint` | The hint when the server has no world |
+| `notice-info` | A notice of the level info |
+| `notice-warning` | A notice of the level warning |
+| `notice-error` | A notice of the level error |
+| `system` | An event of the system, and a credential that you sent |
 
 The table of a part holds any of these fields:
 
@@ -165,6 +194,15 @@ The table of a part holds any of these fields:
 | `fg` | The color of the text |
 | `bg` | The color behind the text |
 | `bold`, `dim`, `italic`, `underline`, `reverse` | `true` or `false` |
+| `leader` | The text in front of each line of the part. Only `notice-info`, `notice-warning`, `notice-error` and `system` take it. |
+
+A leader is a string of at most 4 graphemes with no control character. A grapheme is one character as you see it, such as a letter, an emoji or a flag. A line of the part starts with the leader and one space, and the text follows. If the leader is `""`, the line shows its text alone:
+
+```toml
+# clients/global.toml
+[theme.notice-warning]
+leader = "!!"
+```
 
 A color is one of these values:
 
@@ -173,7 +211,7 @@ A color is one of these values:
 - An integer from 0 to 255: that color of the 256-color table.
 - `#` and six hexadecimal digits, in either case, such as `#61afef`: a 24-bit color.
 
-Each field merges apart, as each other field of a layer does. So a later layer changes only the fields that it names. An unknown part, an unknown field, a bad color and an attribute that is not `true` or `false` make the layer bad. The notice names the file and the path of the field, such as `theme.tab.blink`.
+Each field merges apart, as each other field of a layer does. So a later layer changes only the fields that it names. An unknown part, an unknown field, a bad color, an attribute that is not `true` or `false`, and a bad leader make the layer bad. A leader is bad if it is not a string, if it holds more than 4 graphemes or a control character, or if its part takes no leader. The notice names the file and the path of the field, such as `theme.tab.blink`.
 
 The built-in theme sets no background color. Its values are:
 
@@ -188,6 +226,12 @@ The built-in theme sets no background color. Its values are:
 | `title-front` | `fg = "#61afef"`, `bold = true` |
 | `statusline` | `fg = "#9da5b4"` |
 | `hint` | `fg = "#7f848e"`, `italic = true` |
+| `notice-info` | `fg = "#61afef"`, `leader = "💬"` |
+| `notice-warning` | `fg = "#e5c07b"`, `leader = "🔶"` |
+| `notice-error` | `fg = "#e06c75"`, `bold = true`, `leader = "⛔"` |
+| `system` | `fg = "#7f848e"`, `leader = "🔌"` |
+
+Each built-in leader is an emoji that the terminal draws in two columns. The client needs no special font for them.
 
 `mu config show` prints each field of the theme with the layer that set it.
 

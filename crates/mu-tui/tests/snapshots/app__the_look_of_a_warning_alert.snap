@@ -1,0 +1,16 @@
+---
+source: crates/mu-tui/tests/app.rs
+expression: look(&mut app)
+---
+ [alpha/aria] beta/bryn*
+ ────────────────────────────────────────────────────────────
+▐🔶 unknown command /nosuch
+ 🔶 unknown command /nosuch
+ 
+ 
+ 
+ 
+ ────────────────────────────────────────────────────────────
+ /nosuch
+ ────────────────────────────────────────────────────────────
+ alpha/aria

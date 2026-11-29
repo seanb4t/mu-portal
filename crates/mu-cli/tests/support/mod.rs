@@ -385,3 +385,54 @@ pub fn place_of(dir: &Path, name: &str) -> Vec<String> {
         .map(|line| line.as_str().expect("a line is text").to_owned())
         .collect()
 }
+
+/// The leader of an info line in the built-in theme, with the space after it.
+pub const INFO: &str = "💬 ";
+/// The leader of a warning line in the built-in theme, with the space after it.
+pub const WARNING: &str = "🔶 ";
+/// The leader of an error line in the built-in theme, with the space after it.
+pub const ERROR: &str = "⛔ ";
+/// The leader of a system line in the built-in theme, with the space after it.
+pub const SYSTEM: &str = "🔌 ";
+
+/// The info line `text` of the built-in theme.
+pub fn info(text: &str) -> String {
+    format!("{INFO}{text}")
+}
+
+/// The warning line `text` of the built-in theme.
+pub fn warning(text: &str) -> String {
+    format!("{WARNING}{text}")
+}
+
+/// The error line `text` of the built-in theme.
+pub fn error(text: &str) -> String {
+    format!("{ERROR}{text}")
+}
+
+/// The system line `text` of the built-in theme.
+pub fn system(text: &str) -> String {
+    format!("{SYSTEM}{text}")
+}
+
+/// Whether `row` starts with the leader of a warning line of the built-in theme.
+pub fn is_warning(row: &str) -> bool {
+    row.starts_with(WARNING)
+}
+
+/// Whether `row` starts with the leader of an error line of the built-in theme.
+pub fn is_error(row: &str) -> bool {
+    row.starts_with(ERROR)
+}
+
+/// Whether `row` starts with the leader of an info line of the built-in theme.
+pub fn is_info(row: &str) -> bool {
+    row.starts_with(INFO)
+}
+
+/// Whether `row` starts with the leader of a notice line of the built-in theme.
+pub fn is_notice(row: &str) -> bool {
+    [INFO, WARNING, ERROR]
+        .iter()
+        .any(|leader| row.starts_with(leader))
+}
