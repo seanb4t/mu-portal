@@ -41,7 +41,7 @@ Each group lands its own tests and documentation before the next group starts.
 
 ## 6. The decision page
 
-- [ ] 6.1 Write `docs/src/content/docs/decisions/client-notices.md` with the levels, the places, the glyph leaders and the choice of a strip over a toast (design.md D10). Make sure that the docs build. Verify with `mise run docs:check`. Covers: none
+- [x] 6.1 Write `docs/src/content/docs/decisions/client-notices.md` with the levels, the places, the glyph leaders and the choice of a strip over a toast (design.md D10). Make sure that the docs build. Verify with `mise run docs:check`. Covers: none
 
 ## 7. Acceptance
 
