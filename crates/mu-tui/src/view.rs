@@ -371,16 +371,20 @@ fn draw_statusline(model: &mut Model, pane: &Placed, frame: &mut Frame) {
         height: 1,
         ..pane.area
     };
-    let (text, notice) = crate::statusline::cells(model, row.width);
+    let (text, notices) = crate::statusline::cells(model, row.width);
     let style = model.part(Part::Statusline);
-    let line = match notice {
-        Some(range) => Line::from(vec![
-            Span::styled(text[..range.start].to_owned(), style),
-            Span::styled(text[range.clone()].to_owned(), model.part(Part::NoticeInfo)),
-            Span::styled(text[range.end..].to_owned(), style),
-        ]),
-        None => Line::from(Span::styled(text, style)),
-    };
+    let mut spans = Vec::new();
+    let mut at = 0;
+    for range in notices {
+        spans.push(Span::styled(text[at..range.start].to_owned(), style));
+        spans.push(Span::styled(
+            text[range.clone()].to_owned(),
+            model.part(Part::NoticeInfo),
+        ));
+        at = range.end;
+    }
+    spans.push(Span::styled(text[at..].to_owned(), style));
+    let line = Line::from(spans);
     frame.render_widget(Paragraph::new(line).style(style), rect(row));
 }
 

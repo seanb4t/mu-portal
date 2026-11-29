@@ -3820,6 +3820,26 @@ fn a_rewritten_plan() {
 }
 
 #[test]
+fn a_notice_on_both_sides() {
+    let mut app = rewrite_app(&["alpha/aria"], &["notice"]);
+    app.apply_config(config_with(
+        REWRITE,
+        &[],
+        "{world}",
+        &["notice"],
+        &["notice"],
+    ));
+    run_command(&mut app, "/pane hide notices");
+    let buffer = draw(&mut app);
+    assert_eq!(
+        (buffer[(0, 23)].fg, buffer[(79, 23)].fg),
+        (INFO_FG, INFO_FG),
+        "{:?}",
+        support::row_of(&buffer, 23, 0..80)
+    );
+}
+
+#[test]
 fn the_notice_goes_after_5_seconds() {
     let mut app = rewrite_app(&["alpha/aria"], &["notice"]);
     run_command(&mut app, "/pane hide notices");

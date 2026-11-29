@@ -73,8 +73,8 @@ pub fn row(model: &Model, width: u16) -> String {
     cells(model, width).0
 }
 
-/// The row of [`row`], and the bytes of the segment `notice` in it.
-pub(crate) fn cells(model: &Model, width: u16) -> (String, Option<Range<usize>>) {
+/// The row of [`row`], and the bytes of each copy of the segment `notice` in it, in order.
+pub(crate) fn cells(model: &Model, width: u16) -> (String, Vec<Range<usize>>) {
     let width = usize::from(width);
     let profile = &model.caps.profile;
     if model.focused_world().is_none() {
@@ -91,7 +91,7 @@ pub(crate) fn cells(model: &Model, width: u16) -> (String, Option<Range<usize>>)
         });
         let cut = profile.cut(&text, width, false).0.len();
         text.truncate(cut);
-        return (text, within(range, 0, cut));
+        return (text, within(range, 0, cut).into_iter().collect());
     }
     let (left, left_notice) = side(model, &model.segments.0);
     let (right, right_notice) = side(model, &model.segments.1);
@@ -100,18 +100,18 @@ pub(crate) fn cells(model: &Model, width: u16) -> (String, Option<Range<usize>>)
     let right_start = right.len() - right_cut.len();
     if right_cut.is_empty() {
         let left_cut = profile.cut(&left, width, false).0;
-        return (left_cut.to_owned(), within(left_notice, 0, left_cut.len()));
+        let notice = within(left_notice, 0, left_cut.len());
+        return (left_cut.to_owned(), notice.into_iter().collect());
     }
     // One column stays free between the two sides.
     let (left_cut, left_width) = profile.cut(&left, (width - right_width).saturating_sub(1), false);
     let gap = " ".repeat(width - right_width - left_width);
     let text = format!("{left_cut}{gap}{right_cut}");
     let right_at = left_cut.len() + gap.len();
-    let notice = within(left_notice, 0, left_cut.len()).or_else(|| {
-        within(right_notice, right_start, right.len())
-            .map(|range| range.start - right_start + right_at..range.end - right_start + right_at)
-    });
-    (text, notice)
+    let left_range = within(left_notice, 0, left_cut.len());
+    let right_range = within(right_notice, right_start, right.len())
+        .map(|range| range.start - right_start + right_at..range.end - right_start + right_at);
+    (text, left_range.into_iter().chain(right_range).collect())
 }
 
 /// The part of `range` between the bytes `start` and `end`, if it is not empty.
