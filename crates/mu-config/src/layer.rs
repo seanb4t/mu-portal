@@ -100,13 +100,46 @@ pub struct ClientLayer {
 }
 
 /// A value of `[keys]`: a binding, or the table of the bindings of a key context.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(untagged)]
 pub enum KeyValue {
     /// The name of an entry, or `none`.
     Binding(String),
     /// Each key name of the table and what it runs.
     Table(BTreeMap<String, String>),
+}
+
+// An untagged derive reports only that no variant matched. This visitor keeps the reason, such as
+// a number where the name of an entry goes.
+impl<'de> Deserialize<'de> for KeyValue {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = KeyValue;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+                formatter.write_str("the name of an entry, or the table keys.modal")
+            }
+
+            fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<KeyValue, E> {
+                Ok(KeyValue::Binding(value.to_owned()))
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<KeyValue, A::Error> {
+                let mut table = BTreeMap::new();
+                while let Some((key, value)) = map.next_entry::<String, String>()? {
+                    table.insert(key, value);
+                }
+                Ok(KeyValue::Table(table))
+            }
+        }
+
+        deserializer.deserialize_any(Visitor)
+    }
 }
 
 /// The bindings of `[keys]` and of `[keys.modal]`, apart.

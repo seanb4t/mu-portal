@@ -150,3 +150,24 @@ fn a_layer_reads_the_modal_table_inside_keys() {
         (Some("focus-next"), Some("modal-close"))
     );
 }
+
+#[test]
+fn a_number_in_keys_names_what_goes_there() {
+    let error = toml::from_str::<ClientLayer>("[keys]\nesc = 1\n").expect_err("a number");
+    let text = error.to_string();
+    assert!(
+        text.contains("the name of an entry, or the table keys.modal")
+            && !text.contains("untagged"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_number_in_the_modal_table_asks_for_a_string() {
+    let error = toml::from_str::<ClientLayer>("[keys.modal]\nesc = 1\n").expect_err("a number");
+    let text = error.to_string();
+    assert!(
+        text.contains("expected a string") && !text.contains("untagged"),
+        "{text}"
+    );
+}
