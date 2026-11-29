@@ -34,4 +34,4 @@ Only the cursor blinks, so the strip shows steadily and goes away once. A blink 
 - One strip shows at a time. The block of the notices keeps each notice that a newer one replaced.
 - The strip hides the top line of `main` while it shows. Esc removes it, and the line shows again.
 - The place of a notice is apart from its level and its times. A later change can show the notices in a toast and change no call site.
-- A screenshot of each state is captured by a script on Rex and on Ghostty. The page [The style of the client](/contributing/tui-style/) holds the rules of the look.
+- The tests read the text, the color and the attributes of the cells of each state. The page [The style of the client](/contributing/tui-style/) holds the rules of the look.

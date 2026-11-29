@@ -39,10 +39,9 @@ The client has no floating windows yet. Until it has them, an overlay is a row o
 
 ## The proof of a change to the look
 
-Each change to the look needs two kinds of proof:
+Each new element of the chrome has a test that reads the text, the color and the attributes of its cells. The tests of `mu-tui` read the cells that the client draws. The tests of the built binary read what the terminal gets, through a terminal emulator in the test.
 
-- A test that reads the style of the cells of each new element. The tests of the built binary read the color and the attributes of each cell.
-- A screenshot of each new element in a real terminal, in the pull request. A script captures it, and no person runs the client to make it. The terminal is the one whose behavior the screenshot shows: Rex for Rex, and Ghostty for libghostty.
+A screenshot is not proof. It depends on the font, the theme, the size of the window and the terminal, and no check reads it. A picture in the documentation is allowed, but no review asks for one.
 
 ## The bar
 

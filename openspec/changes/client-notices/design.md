@@ -91,11 +91,9 @@ The draw reads them with `now_ms`. `status_notice` shows while `now_ms - since <
 
 The scenarios of four specs change from `-- ` to "a warning line", "an info line", "an error line" or "a system line". The spec of `client-notices` defines the words. `crates/mu-cli/tests/support/mod.rs` gets one helper for each kind that gives the leader of the built-in theme. The tests in `crates/mu-cli/tests/client.rs`, `crates/mu-tui/tests/app.rs` and `crates/mu-tui/tests/update.rs` that look for `-- ` use the helpers.
 
-### D10: A script captures the look, and a decision page records it
+### D10: The cell tests are the proof of the look, and a decision page records it
 
-A script captures each screenshot of the look. No person runs the client to make one. The script starts the fake server and the client in a real terminal, and drives each state by the input of the terminal. It waits for the text of the state on the screen, and then it captures the window. The terminal is the one whose behavior the screenshot shows: Rex through the `rex` CLI, and Ghostty, so that the look on libghostty shows too. The script is `mise run screenshots`, and it writes the images to a directory outside the repository.
-
-The states are a warning strip, an error strip, a statusline notice and a system line. Their screenshots go in the pull request. The owner reads them, and that is the only step by hand. If a terminal gives no way to capture its window by a tool, the script stops with an error that names the terminal. The script does not fall back to a run by hand. A decision page, `docs/src/content/docs/decisions/client-notices.md`, records the levels, the places and the glyph leaders.
+The proof of the look is the tests that read the cells: the text, the color and the attributes of each cell of the strip, the statusline notice and each kind of line. ratatui proves its own widgets the same way, with `TestBackend` and an expected `Buffer`. Its images come from VHS tapes and serve only its documentation. A screenshot depends on the font, the theme, the size of the window and the terminal, and no check reads it, so the change has none. A decision page, `docs/src/content/docs/decisions/client-notices.md`, records the levels, the places and the glyph leaders.
 
 ### D12: A style guide holds the rules of the look
 
@@ -107,7 +105,7 @@ A new Contributing page, `docs/src/content/docs/contributing/tui-style.md`, is t
 - A glyph is Unicode with a wide default presentation, which the probe measures. No glyph needs a Nerd Font. The theme sets each glyph, and an empty glyph is allowed.
 - The built-in theme sets no background color on a pane.
 - Floating windows and toasts come after Phase 1. Until then, an overlay is a row of the layout or a row drawn over a pane, as the strip is.
-- Each new element of the chrome has a test of the style of its cells, and a screenshot in its pull request. A script captures the screenshot in a real terminal: Rex for Rex, and Ghostty for libghostty. No person runs the client to make it.
+- Each new element of the chrome has a test of the style of its cells. A screenshot is not proof.
 - The bar is set by lazygit, Helix, Zellij and starship, and by the statusline of Claude Code.
 
 The page stands on its own: it links no issue and no change. Work that the rules still need goes in the issue tracker.
