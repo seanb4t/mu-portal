@@ -61,7 +61,7 @@ The server checks the field through `mu-config`, as it checks the other fields. 
 
 ### D5: The strip and the statusline notice are state of the model
 
-The model gets `flash: Option<Shown>` for the statusline and `strip: Option<Shown>`. A `Shown` holds the level, the full text and the time of its arrival. That time is the `now_ms` that D11 sets for the message that made the notice. A new notice sets one of them: an info notice that is not a reply sets `flash`, and a warning or an error sets `strip`. A replay of `Kept` at a Reset changes neither (I4). A new notice that the Reset makes, such as the error of the sends that wait, sets the strip as any other notice.
+The model gets `status_notice: Option<Shown>` for the statusline and `strip: Option<Shown>`. A `Shown` holds the level, the full text and the time of its arrival. That time is the `now_ms` that D11 sets for the message that made the notice. A new notice sets one of them: an info notice that is not a reply sets `status_notice`, and a warning or an error sets `strip`. A replay of `Kept` at a Reset changes neither (I4). A new notice that the Reset makes, such as the error of the sends that wait, sets the strip as any other notice.
 
 Room for a toast: a later change can show the notices in a floating toast or in a pane carved out of the upper right of the screen. So this change keeps three things apart:
 
@@ -71,7 +71,7 @@ Room for a toast: a later change can show the notices in a floating toast or in 
 
 The segment `notice` stays optional. When a toast comes, a configuration can leave it out of the statusline.
 
-The draw reads them with `now_ms`. `flash` shows while `now_ms - since < 5000`. A warning in `strip` shows while `now_ms - since < 10000`, and an error shows until a dismiss. `update` asks for a tick while one of them can still end, through a new `Model::needs_tick` in place of `shows_a_time`. Tests set the time with `Msg::Clock` (D11), so no test waits.
+The draw reads them with `now_ms`. `status_notice` shows while `now_ms - since < 5000`. A warning in `strip` shows while `now_ms - since < 10000`, and an error shows until a dismiss. `update` asks for a tick while one of them can still end, through a new `Model::needs_tick` in place of `shows_a_time`. Tests set the time with `Msg::Clock` (D11), so no test waits.
 
 ### D6: The strip draws over the top row of main
 
@@ -79,7 +79,7 @@ The draw reads them with `now_ms`. `flash` shows while `now_ms - since < 5000`. 
 
 ### D7: The segment `notice`
 
-`Segment` in `crates/mu-config/src/label.rs` gets `Notice`, named `notice`, and `Segment::LEFT_DEFAULT` becomes `world`, `state`, `notice`. `crates/mu-tui/src/statusline.rs` gives it the leader and the text of `flash`. The segment holds no world, so `statusline::row` shows it after `no world` too. `statusline::row` gives the row as spans. The cells of the segment `notice` take the style of `notice-info`, and the other cells keep the style of the statusline.
+`Segment` in `crates/mu-config/src/label.rs` gets `Notice`, named `notice`, and `Segment::LEFT_DEFAULT` becomes `world`, `state`, `notice`. `crates/mu-tui/src/statusline.rs` gives it the leader and the text of `status_notice`. The segment holds no world, so `statusline::row` shows it after `no world` too. `statusline::row` gives the row as spans. The cells of the segment `notice` take the style of `notice-info`, and the other cells keep the style of the statusline.
 
 ### D8: The entry `notice-dismiss`
 
@@ -188,6 +188,7 @@ None.
 - I3: The strip changes the rows of no pane. Enforced: `crates/mu-tui/src/view.rs`. Test: `the_strip_moves_no_pane` in `crates/mu-tui/tests/app.rs`.
 - I4: A Reset shows no replayed notice in the strip or the statusline. A new notice of the Reset shows as any other. Enforced: `crates/mu-tui/src/model.rs`. Test: `a_reset_shows_no_strip` and `a_reset_while_lines_wait` in `crates/mu-tui/tests/update.rs`.
 - I6: The time of a notice is the clock at its own message. Enforced: `crates/mu-tui/src/run.rs`. Test: `a_notice_takes_the_time_of_its_message` in `crates/mu-tui/tests/send.rs`.
+- I7: No chrome blinks or flashes. The strip and the statusline notice show steadily, and go away once. No part of the theme takes `blink`, and the chrome uses no blink modifier. Enforced: `crates/mu-config/src/theme.rs` and `crates/mu-tui/src/view.rs`. Test: `no_chrome_cell_blinks` in `crates/mu-tui/tests/app.rs`.
 - I5: Each default leader is two columns by the width rules of the client. Enforced: `crates/mu-config/src/theme.rs`. Test: `each_default_leader_is_two_columns` in `crates/mu-tui/tests/width.rs`.
 
 ## Not covered
@@ -200,3 +201,4 @@ None.
 - A save of a layout with no answer shows as a warning, as a refusal does. The reply of the save does not tell a refusal from a failed call.
 - A wall clock that steps back keeps a warning in the strip until the clock passes its arrival time again. Esc still removes it.
 - The strip shows the newest warning or error of any world, over `main` of the world in focus. So a warning of a world without the focus can show there. Its line also stays in the notices output of its own world.
+- A game line keeps its own SGR blink, as the client keeps each SGR style of a game today. This change makes no setting to drop it.
