@@ -38,8 +38,7 @@ pub async fn run(
     config: mu_proto::GetClientConfigResponse,
     clock: fn() -> i64,
 ) -> io::Result<()> {
-    let mut model = Model::starting().with_device(&device);
-    model.apply_config(config);
+    let mut model = start(&device, config, clock());
     // The probe sets mode 2027, so a panic before its replies turns the mode off.
     let restore = Arc::new(Restore::default());
     restore.set_grapheme_mode(true);
@@ -267,8 +266,17 @@ pub fn ended(timer: Timer, clock: impl Fn() -> i64) -> Msg {
     }
 }
 
-/// Updates `model` with `msg` at the time that `clock` gives now. The loop reads the clock
-/// for each message, so a notice takes the time of its own message.
+/// The model of the device `device` at the clock time `now_ms`, with the first configuration
+/// `config`. The clock is set first, so the notices of `config` take that time.
+#[must_use]
+pub fn start(device: &str, config: mu_proto::GetClientConfigResponse, now_ms: i64) -> Model {
+    let mut model = Model::starting().with_device(device);
+    model.now_ms = now_ms;
+    model.apply_config(config);
+    model
+}
+
+/// Updates `model` with `msg` at the time that `clock` gives now.
 pub fn step(model: &mut Model, clock: &impl Fn() -> i64, msg: Msg) -> Vec<Effect> {
     update_at(model, clock(), msg)
 }
@@ -389,7 +397,7 @@ const REFUSALS: [&str; 5] = [
 ];
 
 /// The [`ControlError`] of a connect or a disconnect that gave `error`: a refusal for a code
-/// of [`REFUSALS`], else a failed call.
+/// of `REFUSALS`, else a failed call.
 #[must_use]
 pub fn control_error(error: &ClientError) -> ControlError {
     let reason = error.to_string();

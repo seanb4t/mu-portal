@@ -40,7 +40,8 @@ The requirement "The level follows the cause" gives the rule. The task of D2 vis
 | A command whose result does not show, such as `/layout use` behind a world entry | warning |
 | A stream that no output shows | warning |
 | A notice of a bad layer from the server, the terminal with no character widths | warning |
-| A failed list of the worlds or of the layouts | error |
+| A refused connect or disconnect | warning |
+| A failed list of the worlds or of the layouts, a failed connect or disconnect (kept for a Reset) | error |
 | A bad field of the reply of the server, a failed fetch of the configuration | error |
 | The end of the event stream | error |
 | The return of the sends that wait, at the end of the stream or at a Reset | error |
@@ -106,6 +107,7 @@ A new Contributing page, `docs/src/content/docs/contributing/tui-style.md`, is t
 - The built-in theme sets no background color on a pane.
 - Floating windows and toasts come after Phase 1. Until then, an overlay is a row of the layout or a row drawn over a pane, as the alert bar is.
 - Each new element of the chrome has a test of the style of its cells. A screenshot is not proof.
+- Each new state of the chrome has an `insta` snapshot test of the screen as text, which a person accepts with `cargo insta review`.
 - The bar is set by lazygit, Helix, Zellij and starship, and by the statusline of Claude Code.
 
 The page stands on its own: it links no issue and no change. Work that the rules still need goes in the issue tracker.
@@ -208,7 +210,7 @@ None.
 - I2: A leader with a control character never reaches the terminal. The server refuses it, and the client refuses a reply that holds one and keeps its last theme. Enforced: `crates/mu-config/src/theme.rs`. Test: `a_leader_with_a_control_character` in `crates/mu-cli/tests/config_store.rs`, and `a_reply_leader_with_a_control_character` in `crates/mu-tui/tests/update.rs`.
 - I3: The alert bar changes the rows of no pane. Enforced: `crates/mu-tui/src/view.rs`. Test: `the_alert_bar_moves_no_pane` in `crates/mu-tui/tests/app.rs`.
 - I4: A Reset shows no replayed notice in the alert bar or the statusline. A new notice of the Reset shows as any other. Enforced: `crates/mu-tui/src/model.rs`. Test: `a_reset_shows_no_alert` and `a_reset_while_lines_wait` in `crates/mu-tui/tests/update.rs`.
-- I6: The time of a notice is the clock at its own message. Enforced: `step` in `crates/mu-tui/src/run.rs`, which the loop calls for each message. Test: `a_notice_takes_the_time_of_its_message` in `crates/mu-tui/tests/send.rs`.
+- I6: The time of a notice is the clock at its own message. Enforced: `start` and `step` in `crates/mu-tui/src/run.rs`. `start` sets the clock before the first configuration, and the loop calls `step` for each message. Test: `a_notice_takes_the_time_of_its_message` in `crates/mu-tui/tests/send.rs`, and `a_warning_of_the_first_configuration_shows` in `crates/mu-tui/tests/update.rs`.
 - I7: No chrome blinks or flashes. The alert bar and the statusline notice show steadily, and go away once. No part of the theme takes `blink`, and the chrome uses no blink modifier. Enforced: `crates/mu-config/src/theme.rs` and `crates/mu-tui/src/view.rs`. Test: `no_chrome_cell_blinks` in `crates/mu-tui/tests/app.rs`.
 - I5: Each default leader is two columns by the width rules of the client. Enforced: `crates/mu-config/src/theme.rs`. Test: `each_default_leader_is_two_columns` in `crates/mu-tui/tests/width.rs`.
 

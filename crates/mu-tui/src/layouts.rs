@@ -164,7 +164,7 @@ impl Model {
         self.fronts.insert(first, next);
     }
 
-    /// The hints of `/layout plan`: each line with its number.
+    /// The replies of `/layout plan`: each line with its number.
     pub(crate) fn layout_plan(&mut self) {
         for line in self.layout().numbered() {
             self.reply(&line);

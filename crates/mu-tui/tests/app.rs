@@ -3770,7 +3770,7 @@ const REWRITE: &[&str] = &[
     "statusline below editor",
 ];
 
-/// Two worlds at the time 0 of the clock, with the layout [`REWRITE`] and the statusline
+/// The worlds `worlds` at the clock time 0, with the layout [`REWRITE`] and the statusline
 /// `left`.
 fn rewrite_app(worlds: &[&str], left: &[&str]) -> Model {
     let mut app = app(worlds);
@@ -3928,7 +3928,7 @@ fn a_warning_goes_after_10_seconds() {
     );
 }
 
-/// An error at the time 0 of the clock: a failed list of the layouts.
+/// An error at the clock time 0: a failed list of the layouts.
 fn an_error(app: &mut Model) {
     update(app, Msg::Clock(0));
     update(
@@ -4029,6 +4029,18 @@ fn a_refused_line_of_a_world_that_lost_the_focus() {
         (None, Some(support::warning("down")))
     );
     assert_eq!(block_rows(&mut app, "notices").last().unwrap(), "🔶 down");
+}
+
+#[test]
+fn esc_keeps_the_alert_of_a_world_without_the_focus() {
+    let mut app = laptop_with(sidebar_lines());
+    type_text(&mut app, "hi");
+    assert_ne!(press(&mut app, key(KeyCode::Enter)), [] as [Effect; 0]);
+    run_command(&mut app, "/focus beta/bryn");
+    on_reply(&mut app, refused("alpha/aria", "hi", "down"));
+    press(&mut app, key(KeyCode::Escape));
+    run_command(&mut app, "/focus alpha/aria");
+    assert_eq!(alert_row(&mut app), Some(support::warning("down")));
 }
 
 #[test]

@@ -105,6 +105,11 @@ A warning or an error SHALL show in the alert bar: one row over the top row of t
 - **WHEN** the user runs the command `/nosuch`
 - **THEN** the alert bar contains `unknown command` and not `main`
 
+#### Scenario: A bad layer at the start
+- **GIVEN** the first configuration of the server holds the notice `clients/devices/laptop.toml: echo is no string`
+- **WHEN** the client starts
+- **THEN** the alert bar of the first frame shows a warning that contains `clients/devices/laptop.toml`
+
 ### Requirement: The alert bar and the statusline notice belong to a world
 Each warning or error in the alert bar, and each info notice in the statusline, SHALL belong to the world that had the focus when the notice came, or to no world when none had the focus. It SHALL show only while its world has the focus. A notice of no world SHALL show with each focus. The line of the notice SHALL stay in the notices output of its own world.
 
@@ -148,8 +153,13 @@ A warning SHALL leave the alert bar 10 seconds after the client adds it, by the 
 - **WHEN** the user presses Esc
 - **THEN** the editor holds `hi`, and each pane shows the same rows as before
 
+#### Scenario: Esc keeps the alert bar of another world
+- **GIVEN** the server refused a line of `alpha/aria` with the reason `down` while `beta/bryn` has the focus
+- **WHEN** the user presses Esc, and then moves the focus to `alpha/aria`
+- **THEN** the alert bar shows the warning `down`
+
 ### Requirement: The alert bar and the statusline notice do not come back
-A Reset SHALL replay the kept notices into the outputs. Each SHALL keep its level, and SHALL take the leader and the style of the theme at the time of the Reset. A Reset SHALL NOT show a replayed notice in the alert bar or the statusline again. A new notice that the Reset makes SHALL show as any other notice.
+A Reset SHALL replay the kept notices into the outputs. Each SHALL keep its level, and SHALL take the leader and the style of the theme at the time of the Reset. A Reset SHALL NOT show a replayed notice in the alert bar or the statusline again. A new notice that the Reset makes SHALL show as any other notice. An error of a call to the server SHALL be kept.
 
 #### Scenario: A Reset after a dismiss
 - **GIVEN** the server refused a line of `alpha/aria` with the reason `down`, and the user dismissed the alert bar
@@ -161,3 +171,8 @@ A Reset SHALL replay the kept notices into the outputs. Each SHALL keep its leve
 - **GIVEN** the user pressed Alt+Enter on the lines `one`, `two` and `three`, and the server did not answer `one` yet
 - **WHEN** the server sends a Reset
 - **THEN** the alert bar shows an error that contains `2 lines that waited`
+
+#### Scenario: A failed connect after a Reset
+- **GIVEN** a connect of `alpha/aria` failed with the reason `boom`, and the user dismissed the alert bar
+- **WHEN** the server sends a Reset
+- **THEN** the pane of `main` shows the error line `alpha/aria: boom` one time

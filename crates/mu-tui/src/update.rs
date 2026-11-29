@@ -296,8 +296,7 @@ pub enum Reply {
     },
 }
 
-/// [`update`] at the time `now_ms` of the clock, in milliseconds. So a notice of `msg` takes
-/// the time of its own message.
+/// [`update`] at the clock time `now_ms`, in milliseconds. A notice of `msg` takes that time.
 pub fn update_at(model: &mut Model, now_ms: i64, msg: Msg) -> Vec<Effect> {
     model.now_ms = now_ms;
     update(model, msg)
@@ -429,14 +428,14 @@ fn step(model: &mut Model, msg: Msg) -> Vec<Effect> {
     }
 }
 
-/// The hint of a connect or a disconnect of `world` that did not happen: a warning for a
-/// refusal, an error for a failed call.
+/// The notice of a connect or a disconnect of `world` that did not happen: a warning for a
+/// refusal, and an error for a failed call. The error comes back after a Reset, as the other
+/// errors of a call to the server do.
 fn on_control_error(model: &mut Model, world: &str, error: ControlError) {
-    let (level, reason) = match error {
-        ControlError::Refused(reason) => (Level::Warning, reason),
-        ControlError::Failed(reason) => (Level::Error, reason),
-    };
-    model.hint(level, &format!("{world}: {reason}"));
+    match error {
+        ControlError::Refused(reason) => model.hint(Level::Warning, &format!("{world}: {reason}")),
+        ControlError::Failed(reason) => model.notice(Level::Error, &format!("{world}: {reason}")),
+    }
 }
 
 /// The notice when the probe gives no character widths.
@@ -1115,7 +1114,7 @@ fn control(model: &mut Model, world: Option<String>, connect: bool) -> Vec<Effec
     }
 }
 
-/// Adds one hint for each entry of the registry: its name, its argument and its description.
+/// Adds one reply for each entry of the registry: its name, its argument and its description.
 fn help(model: &mut Model) {
     for entry in crate::registry::ENTRIES {
         let arg = match entry.arg {

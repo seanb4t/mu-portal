@@ -8,7 +8,7 @@ use std::time::Duration;
 use mu_tui::probe::{Outcome, PENDING_MAX};
 use mu_tui::store::CAPACITY;
 use mu_tui::width::Profile;
-use mu_tui::{Effect, Model, Msg, Position, Timer, update, view};
+use mu_tui::{ControlError, Effect, Model, Msg, Position, Timer, start, update, view};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::CellDiffOption;
@@ -2324,4 +2324,54 @@ fn the_notice_comes_back_after_256_newer_pairs() {
     let after_256 = last(&mut model);
     assert!(after_255.contains("chan-254"), "{after_255}");
     assert!(after_256.contains("chan-public"), "{after_256}");
+}
+
+#[test]
+fn a_warning_of_the_first_configuration_shows() {
+    let now = 1_800_000_000_000;
+    let mut model = start(
+        "laptop",
+        reply(
+            "h1",
+            "r1",
+            &["clients/devices/laptop.toml: echo is no string"],
+        ),
+        now,
+    );
+    mu_tui::step(&mut model, &|| now + 1, Msg::Clock(now + 1));
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    terminal.draw(|frame| view(&mut model, frame)).unwrap();
+    let buffer = terminal.backend().buffer();
+    let alert = (0..24).find(|&y| {
+        buffer[(0, y)]
+            .modifier
+            .contains(ratatui::style::Modifier::REVERSED)
+    });
+    let row = alert.map(|y| support::row_of(buffer, y, 0..80));
+    assert!(
+        row.as_deref()
+            .is_some_and(|row| row.starts_with(support::WARNING)
+                && row.contains("clients/devices/laptop.toml")),
+        "{row:?}"
+    );
+}
+
+#[test]
+fn a_failed_control_comes_back_after_a_reset() {
+    let mut model = model();
+    update(
+        &mut model,
+        Msg::Control {
+            world: "alpha/aria".to_owned(),
+            result: Err(ControlError::Failed("boom".to_owned())),
+        },
+    );
+    press(&mut model, KeyCode::Escape, Modifiers::NONE);
+    update(&mut model, reset());
+    let rows = rows_of(&mut model, "main");
+    assert_eq!(
+        count(&rows, |row| row == support::error("alpha/aria: boom")),
+        1,
+        "{rows:?}"
+    );
 }

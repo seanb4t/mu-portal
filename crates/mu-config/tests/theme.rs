@@ -263,7 +263,7 @@ fn a_style() -> impl Strategy<Value = Style> {
         })
 }
 
-/// A leader of one to four graphemes, some of them wide or of more than one char.
+/// A leader of zero to four graphemes, some of them wide or of more than one char.
 fn a_leader() -> impl Strategy<Value = String> {
     proptest::collection::vec(
         prop_oneof![

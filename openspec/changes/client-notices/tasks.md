@@ -42,6 +42,9 @@ Each group lands its own tests and documentation before the next group starts.
 - [x] 5.8 Make sure that `the_notice_comes_back_after_256_newer_pairs` passes in `crates/mu-tui/tests/update.rs`: the client remembers at most `NO_OUTPUT_MAX` pairs of a stream and a world. Verify with `cargo nextest run -p mu-tui --test update --locked -E 'test(=the_notice_comes_back_after_256_newer_pairs)'`. Covers: A stream with no output gets one notice
 - [x] 5.9 Split a refused connect or disconnect from a failed one with `ControlError` in `crates/mu-tui/src/update.rs` and `crates/mu-tui/src/run.rs`: a refusal is a warning, and a failed call or no answer in time is an error. Make sure that `a_failed_control_is_an_error_and_a_refused_one_a_warning` in `crates/mu-tui/tests/app.rs`, and `a_control_with_no_answer_failed` and `the_code_of_a_control_error_names_a_refusal_or_a_failure` in `crates/mu-tui/tests/send.rs` pass. Verify with `cargo nextest run -p mu-tui --test app --test send --locked`. Covers: The level follows the cause
 - [x] 5.10 Read the clock for each message of the loop through `step` in `crates/mu-tui/src/run.rs`, and drive `a_notice_takes_the_time_of_its_message` through it. Make sure that `a_send_with_no_reply_is_a_warning` passes in `crates/mu-tui/tests/app.rs`. Verify with `cargo nextest run -p mu-tui --test send --test app --locked`. Covers: The level follows the cause
+- [x] 5.11 Set the clock before the first configuration with `start` in `crates/mu-tui/src/run.rs`. Make sure that `a_warning_of_the_first_configuration_shows` passes in `crates/mu-tui/tests/update.rs`. Verify with `cargo nextest run -p mu-tui --test update --locked -E 'test(=a_warning_of_the_first_configuration_shows)'`. Covers: A warning or an error shows in the alert bar
+- [x] 5.12 Make `alert-dismiss` remove only an alert bar that shows. Make sure that `esc_keeps_the_alert_of_a_world_without_the_focus` passes in `crates/mu-tui/tests/app.rs`. Verify with `cargo nextest run -p mu-tui --test app --locked -E 'test(=esc_keeps_the_alert_of_a_world_without_the_focus)'`. Covers: The alert bar goes after its time or a dismiss
+- [x] 5.13 Keep the error of a failed connect or disconnect for a Reset (design.md D2). Make sure that `a_failed_control_comes_back_after_a_reset` passes in `crates/mu-tui/tests/update.rs`. Verify with `cargo nextest run -p mu-tui --test update --locked -E 'test(=a_failed_control_comes_back_after_a_reset)'`. Covers: The alert bar and the statusline notice do not come back
 
 ## 6. The decision page
 
@@ -50,8 +53,8 @@ Each group lands its own tests and documentation before the next group starts.
 ## 7. Acceptance
 
 - [ ] 7.1 Run `/sb:openspec-review client-notices implementation`. Make sure that its verdict is not changes-requested. Verify with `rg -n '^verdict:' openspec/changes/client-notices/review.md`. Covers: none
-- [x] 7.2 Make the cell tests the proof of the look in `docs/src/content/docs/contributing/tui-style.md` and in the decision pages, with no screenshot (design.md D10). Verify with `mise run docs:check`. Covers: none
-- [ ] 7.3 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding. Make sure that every check passes. Verify with `mise run check`. Covers: none
+- [x] 7.2 Make the cell tests the proof of the look in `docs/src/content/docs/contributing/tui-style.md` and in the decision pages, with no screenshot (design.md D10 and D12). Make sure that the `insta` snapshot tests `the_look_of_a_warning_alert`, `the_look_of_an_error_alert`, `the_look_of_a_statusline_notice` and `the_look_of_a_system_line` pass in `crates/mu-tui/tests/app.rs`. Verify with `mise run docs:check && cargo nextest run -p mu-tui --test app --locked -E 'test(/^the_look_of_/)'`. Covers: none
+- [x] 7.3 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding. Make sure that every check passes. Verify with `mise run check`. Covers: none
 
 ## Workflow follow-up
 

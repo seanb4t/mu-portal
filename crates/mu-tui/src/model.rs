@@ -133,7 +133,7 @@ pub(crate) struct Shown {
 }
 
 impl Shown {
-    /// Whether the notice shows at the time `now` of the clock.
+    /// Whether the notice shows at the clock time `now`.
     pub(crate) fn shows_at(&self, now: i64) -> bool {
         self.lasts.is_none_or(|lasts| now - self.since < lasts)
     }
@@ -691,14 +691,17 @@ impl Model {
         self.alert().is_some()
     }
 
-    /// Removes the alert bar.
+    /// Removes the alert bar if it shows. An alert of a world without the focus stays until
+    /// that world has the focus again.
     pub(crate) fn dismiss_alert(&mut self) {
-        self.alert = None;
+        if self.alert().is_some() {
+            self.alert = None;
+        }
     }
 
     /// Shows the new notice `text` of `level` in its place: an info notice in the statusline,
     /// and a warning or an error in the alert bar. A newer notice of a place replaces the one that
-    /// shows there. A later change can choose another place here, such as a toast.
+    /// shows there.
     fn place_notice(&mut self, owner: &Owner, level: Level, text: &str) {
         let (place, lasts) = match level {
             Level::Info => (&mut self.status_notice, Some(STATUS_NOTICE_MS)),
@@ -1151,7 +1154,8 @@ impl Model {
     }
 
     /// Adds the notice `text` of `level` as a line of the stream `notices` of `owner`, and
-    /// gives the keys of the panes that took it.
+    /// gives the keys of the panes that took it. The notice also shows in the place of its
+    /// level: the statusline for info, and the alert bar for a warning or an error.
     pub(crate) fn show_notice(
         &mut self,
         owner: &Owner,
