@@ -3058,7 +3058,8 @@ async fn a_channel_with_no_output() {
     let config = ConfigDir::empty().file("global.toml", &chan_rule());
     let (_session, mut client) = attached_showing(&["alpha/aria"], &config).await;
     client.send(b"[Public] one\r[Public] two\r");
-    wait_notice(&client, &["chan-public", "alpha/aria"]).await;
+    // The tabs and the statusline also name alpha/aria, so the wait takes the text of the notice.
+    wait_notice(&client, &["layoutofalpha/ariashowsthestreamchan-public"]).await;
     // A third line comes after the two, so both of them arrived.
     say(&mut client, &["three"]).await;
     let rows = client.rows();
@@ -3360,10 +3361,17 @@ async fn a_game_line_keeps_its_colors() {
             .silent(),
     );
     let listening = game.listen().await.unwrap();
-    let config = ConfigDir::tcp_world(listening.addr().port(), "autoconnect = true\n").file(
-        "clients/global.toml",
-        "[theme.title]\nbg = \"blue\"\nitalic = true\n",
-    );
+    // The notices share the pane of main, so its title row holds `[main] notices`, and the
+    // style of the part title draws on `notices`, right above the lines.
+    let config = ConfigDir::tcp_world(listening.addr().port(), "autoconnect = true\n")
+        .file(
+            "clients/layouts/mine.toml",
+            &layout_file(&["output", "output as notices with main", "editor below main"]),
+        )
+        .file(
+            "clients/global.toml",
+            "layout = \"mine\"\n[theme.title]\nbg = \"blue\"\nitalic = true\n",
+        );
     let session = Session::start(ServerBuilder::new().arg("--config").arg(config.path())).await;
     let client = PtyClient::start_args(
         session.server.socket(),
@@ -3377,14 +3385,18 @@ async fn a_game_line_keeps_its_colors() {
             rows.iter().any(|row| row.trim_end() == "plain line")
         })
         .await;
+    let title = client.look_of("notices");
     let red = client.look_of("red line");
     let plain = client.look_of("plain line");
     assert!(
-        red.iter().all(|look| look.fg == vt100::Color::Idx(1))
+        title
+            .iter()
+            .all(|look| look.bg != vt100::Color::Default && look.italic)
+            && red.iter().all(|look| look.fg == vt100::Color::Idx(1))
             && plain.iter().all(|look| {
                 look.fg == vt100::Color::Default && look.bg == vt100::Color::Default && !look.italic
             }),
-        "{red:?}\n{plain:?}"
+        "{title:?}\n{red:?}\n{plain:?}"
     );
 }
 

@@ -162,6 +162,13 @@ fn short_terminal() {
     type_twelve(&mut app);
     let rows = screen(&mut app, 80, 10);
     assert_eq!(rows[4..8], [RULE, "10", "11", "12"]);
+    // The output pane takes rows 3 and 4, under the rule below the tabs.
+    assert_eq!(rows[1], RULE);
+    let main = mu_tui::solved(&app, 80, 10)
+        .pane_of(&support::block("main"))
+        .expect("a pane of main")
+        .area;
+    assert_eq!((main.y, main.height), (2, 2));
 }
 
 #[test]
