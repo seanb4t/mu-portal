@@ -1970,6 +1970,7 @@ dependencies = [
  "proptest",
  "serde",
  "toml",
+ "unicode-segmentation",
  "vte",
  "wildmatch",
  "winnow",

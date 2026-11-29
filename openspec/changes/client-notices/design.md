@@ -8,6 +8,8 @@ See proposal.md, Why. The state of the code now:
 - `text::line` in `crates/mu-tui/src/text.rs` gives a system or credential event the same mark.
 - The theme (`crates/mu-config/src/theme.rs`) has nine parts with one `Style` each. The client reads a style at draw time with `Model::part`. The reply of the server carries the theme as a map from `<part>.<field>` to TOML text. So a new field of a string needs no change to the protocol.
 - The clock: `Model::now_ms` moves with `Msg::Clock` and `Msg::Tick`. `update` asks for a tick each second while `Model::shows_a_time` is true.
+- Unicode 18.0.0 `emoji-data.txt` gives `Emoji_Presentation` to U+1F4AC, U+1F536, U+26D4 and U+1F50C, the four default leaders. So each shows as a wide emoji with no variation selector.
+- `unicode-segmentation` 1.13.3: `graphemes(true)` gives the extended grapheme clusters of UAX #29, so a pair of regional indicators, one flag, is one grapheme. ratatui 0.30.2: `Style::add_modifier(Modifier::REVERSED)` adds the attribute, and a patch of a style merges the modifiers.
 - The keymap (`crates/mu-tui/src/keymap.rs`) binds no key to Esc. Arrange mode takes Esc first, and the late answers of the probe take a plain Esc while they wait.
 
 ## Goals / Non-Goals

@@ -73,7 +73,15 @@ const ALLOWED_CRATES: &[(&str, &[&str])] = &[
     ),
     (
         "mu-config",
-        &["proptest", "serde", "toml", "vte", "wildmatch", "winnow"],
+        &[
+            "proptest",
+            "serde",
+            "toml",
+            "unicode-segmentation",
+            "vte",
+            "wildmatch",
+            "winnow",
+        ],
     ),
     ("mu-fake-server", &["futures", "tokio"]),
     (

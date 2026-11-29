@@ -33,3 +33,4 @@ Tests read the color and the attributes of each cell, but only a person can say 
 - A terminal that does not set `COLORTERM` to `truecolor` or `24bit` gets the closest color of the 256-color table for each 24-bit color.
 - The lines of a game keep their own colors. The theme styles only the chrome.
 - Named themes, theme files and a light variant of the built-in theme are not part of this decision.
+- The page [The style of the client](/contributing/tui-style/) holds the rules for the look of each new element of the chrome.

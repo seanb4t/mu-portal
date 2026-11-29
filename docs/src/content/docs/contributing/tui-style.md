@@ -1,0 +1,49 @@
+---
+title: The style of the client
+description: The rules for the look of the terminal client. They cover theme parts, leader glyphs, blink, and the proof that each change needs.
+sidebar:
+  order: 6
+---
+
+This page is the only place that states the rules for the look of the terminal client. The decision [The chrome of the client](/decisions/client-chrome/) gives the reason for the chrome. The guide [The client configuration](/guides/client/#the-theme) tells a player how to change the theme.
+
+The chrome is the part of the screen that is not text of a game. It holds the tabs, the rules between panes, the title rows, the statusline, the hints and the notices of the client.
+
+## Styles come from the theme
+
+Each element of the chrome has a part of the theme. A part is a named style in the table `[theme]` of the client layers. A draw function takes the style of its part from the theme. It sets no color and no attribute of its own.
+
+A new element of the chrome gets a new part and a built-in value for that part. The guide of the client configuration gets a line for the part.
+
+## A kind of line shows by its leader and its style
+
+The client adds lines of its own to the outputs: notices and system lines. A leader is the short text in front of such a line. The client shows the kind of a line by its leader and by the style of its part. The client never uses an ASCII mark, such as `-- ` or `>>`, to show a kind of line.
+
+## Only the cursor blinks
+
+By default, the cursor is the only thing on the screen that blinks. No other element blinks, flashes or moves on a timer. A notice shows steadily and goes away one time. A theme part has no blink attribute.
+
+## Glyphs
+
+A leader glyph is a Unicode character with a wide default presentation. Such a character shows in two columns without a variation selector. The startup probe measures how wide the terminal draws it, and the client cuts each row by that measure.
+
+A glyph never needs a Nerd Font, because a Nerd Font is not on every machine. The theme sets each glyph. An empty glyph is allowed, and the line then shows its text alone.
+
+## Background
+
+The built-in theme sets no background color on a pane. The client keeps the background of the terminal, so the built-in theme works on a dark terminal and on a light one. An element that must stand out, such as the strip of a warning, uses the attribute `reverse` and not a background color.
+
+## Overlays
+
+The client has no floating windows yet. Until it has them, an overlay is a row of the layout or a row that the client draws over a pane. The overlay does not move a pane or change its rows.
+
+## The proof of a change to the look
+
+Each change to the look needs two kinds of proof:
+
+- A test that reads the style of the cells of each new element. The tests of the built binary read the color and the attributes of each cell.
+- A screenshot of a run by hand on a real terminal, in the pull request.
+
+## The bar
+
+These programs set the bar for the look of the client: lazygit, Helix, Zellij and starship. The statusline of Claude Code is the bar for a statusline. A proposal for a new element names the program whose element it follows, and each place where it differs.
