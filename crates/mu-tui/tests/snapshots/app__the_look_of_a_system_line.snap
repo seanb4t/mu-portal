@@ -1,0 +1,16 @@
+---
+source: crates/mu-tui/tests/app.rs
+expression: look(&mut app)
+---
+ [alpha/aria] beta/bryn*
+ ────────────────────────────────────────────────────────────
+ Welcome, aria.
+ 🔌 connected
+ 
+ 
+ 
+ 
+ ────────────────────────────────────────────────────────────
+ 
+ ────────────────────────────────────────────────────────────
+ alpha/aria | connected

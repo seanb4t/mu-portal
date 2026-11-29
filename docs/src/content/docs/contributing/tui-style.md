@@ -41,6 +41,8 @@ The client has no floating windows yet. Until it has them, an overlay is a row o
 
 Each new element of the chrome has a test that reads the text, the color and the attributes of its cells. The tests of `mu-tui` read the cells that the client draws. The tests of the built binary read what the terminal gets, through a terminal emulator in the test.
 
+A snapshot test with `insta` keeps the screen of each new state as text, so the look shows in the diff of the pull request, and a change to it fails the test until a person accepts it with `cargo insta review`.
+
 A screenshot is not proof. It depends on the font, the theme, the size of the window and the terminal, and no check reads it. A picture in the documentation is allowed, but no review asks for one.
 
 ## The bar

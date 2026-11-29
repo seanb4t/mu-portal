@@ -1,0 +1,16 @@
+---
+source: crates/mu-tui/tests/app.rs
+expression: look(&mut app)
+---
+ 💬 no change of one line gives    │[alpha/aria]
+ this screen, so mu wrote the whole│
+ plan again                        │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+ ──────────────────────────────────┴─────────────────────────
+ 
+ ────────────────────────────────────────────────────────────
+ alpha/aria | 💬 no change of one line gives this screen, so

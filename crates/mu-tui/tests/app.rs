@@ -4017,3 +4017,59 @@ fn a_notice_of_no_world() {
         "{row}"
     );
 }
+
+/// The screen of `app` at 60 by 12, one row of text each. A row that starts in reverse, the
+/// alert bar, has `▐` in front, and each other row has a space.
+fn look(app: &mut Model) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(60, 12)).unwrap();
+    terminal.draw(|frame| view(app, frame)).unwrap();
+    let buffer = terminal.backend().buffer();
+    (0..12)
+        .map(|y| {
+            let mark = if buffer[(0, y)].modifier.contains(Modifier::REVERSED) {
+                '▐'
+            } else {
+                ' '
+            };
+            format!("{mark}{}", support::row_of(buffer, y, 0..60))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn the_look_of_a_warning_alert() {
+    let mut app = two_worlds();
+    run_command(&mut app, "/nosuch");
+    insta::assert_snapshot!(look(&mut app));
+}
+
+#[test]
+fn the_look_of_an_error_alert() {
+    let mut app = two_worlds();
+    an_error(&mut app);
+    insta::assert_snapshot!(look(&mut app));
+}
+
+#[test]
+fn the_look_of_a_statusline_notice() {
+    let mut app = rewrite_app(&["alpha/aria"], &["world", "notice"]);
+    run_command(&mut app, "/pane hide notices");
+    insta::assert_snapshot!(look(&mut app));
+}
+
+#[test]
+fn the_look_of_a_system_line() {
+    let mut app = two_worlds();
+    on_event(
+        &mut app,
+        ClientEvent::Event(Event {
+            world: "alpha/aria".to_owned(),
+            kind: EventKind::EVENT_KIND_CONNECTED.into(),
+            source: Source::SOURCE_SYSTEM.into(),
+            text: "connected".to_owned(),
+            ..Default::default()
+        }),
+    );
+    insta::assert_snapshot!(look(&mut app));
+}
