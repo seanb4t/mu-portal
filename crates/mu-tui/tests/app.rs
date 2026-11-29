@@ -1335,6 +1335,18 @@ fn another_key_cancels_the_second_quit() {
 }
 
 #[test]
+fn ctrl_c_with_a_text_that_waits_closes_the_modal() {
+    let mut app = three_lines_sent();
+    help_on(&mut app, 80, 24);
+    assert_eq!(press(&mut app, ctrl('c')), []);
+    let alert = alert_row(&mut app).unwrap_or_default();
+    assert!(
+        app.modal().is_none() && support::is_warning(&alert) && alert.contains("not sent yet"),
+        "{alert}"
+    );
+}
+
+#[test]
 fn quit_with_no_waiting_send_leaves_at_once() {
     let mut app = three_lines_sent();
     sent(&mut app, "alpha/aria", "one");

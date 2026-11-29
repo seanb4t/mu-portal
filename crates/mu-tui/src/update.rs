@@ -565,28 +565,28 @@ fn on_paste(model: &mut Model, text: &str) {
     }
 }
 
-/// A key goes to arrange mode first, then to the keymap of an open modal, then to the keymap of
-/// the panes, and last to the pose editor. A key that the modal context does not bind does
-/// nothing.
+/// Arrange mode takes a key first. Else the keymap of an open modal applies, or the keymap of the
+/// panes with no modal. A key that the keymap does not bind cancels a quit that waits for a second
+/// press. With no modal, the pose editor then takes that key, and with a modal it does nothing.
 fn on_input_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
     if model.arrange.is_some() {
         return model.arrange_key(key);
     }
-    if model.modal.is_some() {
-        return match model.modal_keymap.get(&key) {
-            Some(entry) => run_entry(model, entry, None),
-            None => Vec::new(),
-        };
-    }
-    if let Some(entry) = model.keymap.get(&key) {
-        run_entry(model, entry, None)
+    let entry = if model.modal.is_some() {
+        model.modal_keymap.get(&key)
     } else {
-        if model.quit_arm == Some(QuitArm::Key) {
-            model.quit_arm = None;
-        }
-        model.pose().textarea().input(input_key(key));
-        Vec::new()
+        model.keymap.get(&key)
+    };
+    if let Some(entry) = entry {
+        return run_entry(model, entry, None);
     }
+    if model.quit_arm == Some(QuitArm::Key) {
+        model.quit_arm = None;
+    }
+    if model.modal.is_none() {
+        model.pose().textarea().input(input_key(key));
+    }
+    Vec::new()
 }
 
 /// Each report records the cell of the mouse in `hover`. The wheel scrolls the pane in focus. A
@@ -1002,6 +1002,8 @@ fn act(model: &mut Model, action: &Action) -> Vec<Effect> {
                 return vec![Effect::Quit];
             }
             model.quit_arm = Some(QuitArm::Key);
+            // The warning shows in the alert bar, which a modal covers.
+            model.modal = None;
             let count = line_count(waiting);
             let text = format!("{count} not sent yet, quit again to leave and drop them");
             model.hint(Level::Warning, &text);

@@ -105,12 +105,19 @@ While a modal is open, each key SHALL go to the key context of the modal, and no
 - **THEN** after Esc `alpha/aria` still has the focus
 
 ### Requirement: The default keys of the modal context
-By default, the modal context SHALL bind Esc to `modal-close`, F1 to `help` and Ctrl+C to `quit`. It SHALL bind Up to `modal-up` and Down to `modal-down`. It SHALL bind PageUp to `modal-page-up` and PageDown to `modal-page-down`. It SHALL bind Home to `modal-top` and End to `modal-bottom`. A modal entry SHALL NOT run as a command.
+By default, the modal context SHALL bind Esc to `modal-close`, F1 to `help` and Ctrl+C to `quit`. A first `quit` that waits for a second press SHALL close the modal, so that its warning shows in the alert bar. It SHALL bind Up to `modal-up` and Down to `modal-down`. It SHALL bind PageUp to `modal-page-up` and PageDown to `modal-page-down`. It SHALL bind Home to `modal-top` and End to `modal-bottom`. A modal entry SHALL NOT run as a command.
 
 #### Scenario: Ctrl+C still quits
 - **GIVEN** no text waits for the server, and the help modal is open
 - **WHEN** the user presses Ctrl+C
 - **THEN** the client quits
+
+#### Scenario: Ctrl+C with a text that waits closes the modal
+- **GIVEN** a text waits for the server, and the help modal is open
+- **WHEN** the user presses Ctrl+C
+- **THEN** the modal closes
+- **AND** the alert bar shows the warning that the text is not sent yet
+- **AND** the client still runs
 
 #### Scenario: A modal entry is no command
 - **GIVEN** the client runs with the fake world `alpha/aria`, and no modal is open
