@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures::StreamExt as _;
-use mu_client::PortalClient;
+use mu_client::{ClientError, PortalClient};
 use termina::escape::osc::{Osc, Selection};
 use termina::{EventReader, EventStream};
 use tokio::sync::mpsc;
@@ -17,7 +17,7 @@ use crate::probe;
 use crate::screen::{self, Restore, Screen};
 use mu_config::Choice;
 
-use crate::update::{Effect, Msg, Reply, Timer, update_at};
+use crate::update::{ControlError, Effect, Msg, Reply, Timer, update_at};
 use crate::view::view;
 
 /// Runs the client with the client configuration `config` of `device` on the alternate screen
@@ -282,7 +282,7 @@ async fn control(client: PortalClient, world: String, connect: bool) -> Msg {
         } else {
             client.disconnect(&world).await
         };
-        result.map_err(|error| error.to_string())
+        result.map_err(|error| control_error(&error))
     };
     control_of(call, world.clone(), CALL_LIMIT).await
 }
@@ -372,13 +372,40 @@ pub async fn reply_of<T>(
     }
 }
 
+/// The codes of a call that the server refused for what the user asked. Each other code is a
+/// failed call.
+const REFUSALS: [&str; 5] = [
+    "not_found",
+    "failed_precondition",
+    "invalid_argument",
+    "out_of_range",
+    "already_exists",
+];
+
+/// The [`ControlError`] of a connect or a disconnect that gave `error`: a refusal for a code
+/// of [`REFUSALS`], else a failed call.
+#[must_use]
+pub fn control_error(error: &ClientError) -> ControlError {
+    let reason = error.to_string();
+    if REFUSALS.contains(&error.code) {
+        ControlError::Refused(reason)
+    } else {
+        ControlError::Failed(reason)
+    }
+}
+
 /// The [`Msg::Control`] of a connect or a disconnect of `world` that `call` makes. A call with
-/// no answer within `limit` gives that as its reason.
+/// no answer within `limit` failed, and gives that as its reason.
 pub async fn control_of(
-    call: impl Future<Output = Result<(), String>>,
+    call: impl Future<Output = Result<(), ControlError>>,
     world: String,
     limit: Duration,
 ) -> Msg {
-    let result = within(call, limit, "").await;
+    let result = tokio::time::timeout(limit, call).await.unwrap_or_else(|_| {
+        Err(ControlError::Failed(format!(
+            "the server gave no answer in {} s",
+            limit.as_secs()
+        )))
+    });
     Msg::Control { world, result }
 }

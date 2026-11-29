@@ -5,7 +5,7 @@ use mu_client::ClientEvent;
 use mu_proto::{Event, EventKind, Source, World};
 use mu_tui::convert::convert;
 use mu_tui::history::HISTORY_LIMIT;
-use mu_tui::{Effect, Level, Model, Msg, Reply, update, view};
+use mu_tui::{ControlError, Effect, Level, Model, Msg, Reply, update, view};
 use proptest::prelude::*;
 use ratatui::Terminal;
 use ratatui::backend::{Backend, TestBackend};
@@ -960,14 +960,16 @@ fn shows(app: &mut Model, text: &str) -> bool {
         .contains(text)
 }
 
-/// True if a row of the screen is a notice that holds `text`.
-/// Whether a row of the screen is a warning line that holds `text`.
+/// Whether a line of a pane is a warning line that holds `text`, after a dismiss of the alert
+/// bar.
 fn has_notice(app: &mut Model, text: &str) -> bool {
     has_line(app, support::WARNING, text)
 }
 
-/// Whether a row of the screen starts with `leader` and holds `text`.
+/// Whether a line of a pane starts with `leader` and holds `text`. The alert bar shows the
+/// same text over the top row of `main`, so this dismisses it first.
 fn has_line(app: &mut Model, leader: &str, text: &str) -> bool {
+    support::dismiss(app);
     screen(app)
         .iter()
         .any(|row| row.starts_with(leader) && row.contains(text))
@@ -1315,7 +1317,12 @@ fn a_refusal_after_the_stream_ended() {
 fn quit_with_waiting_sends_asks_again() {
     let mut app = three_lines_sent();
     assert_eq!(press(&mut app, ctrl('c')), []);
-    assert!(has_notice(&mut app, "3 lines not sent yet"));
+    // Esc would end the wait for the second Ctrl+C, so the check reads the alert bar.
+    let alert = alert_row(&mut app).unwrap_or_default();
+    assert!(
+        support::is_warning(&alert) && alert.contains("3 lines not sent yet"),
+        "{alert}"
+    );
     assert_eq!(press(&mut app, ctrl('c')), [Effect::Quit]);
 }
 
@@ -1426,7 +1433,12 @@ fn quit_with_only_the_line_with_the_server_asks_again() {
         [send("alpha/aria", "one")]
     );
     assert_eq!(press(&mut app, ctrl('c')), []);
-    assert!(has_notice(&mut app, "1 line not sent yet"));
+    // Esc would end the wait for the second Ctrl+C, so the check reads the alert bar.
+    let alert = alert_row(&mut app).unwrap_or_default();
+    assert!(
+        support::is_warning(&alert) && alert.contains("1 line not sent yet"),
+        "{alert}"
+    );
     assert_eq!(press(&mut app, ctrl('c')), [Effect::Quit]);
 }
 
@@ -2645,6 +2657,7 @@ fn an_output_that_comes_later_starts_with_new_lines() {
     press(&mut app, ctrl('u'));
     run_command(&mut app, "/place output as notices right of main");
     assert_eq!(block_rows(&mut app, "notices"), ["[notices]"]);
+    support::dismiss(&mut app);
     let main = block_rows(&mut app, "main");
     assert!(
         main.iter()
@@ -3067,6 +3080,13 @@ fn move_the_tabs() {
     let rows = screen(&mut app);
     // The tabs are on row 19, between the rules over and under them.
     assert!(rows[19].starts_with("[alpha/aria]"), "{rows:?}");
+    let rule = "─".repeat(80);
+    assert_eq!((&rows[18], &rows[20]), (&rule, &rule), "{rows:?}");
+    // The output ends on the row above the upper rule, and the editor starts on the row under
+    // the lower rule. The rows count from 1.
+    let (_, _, main_top, main_bottom) = support::rect_of(&app, "main");
+    let (_, _, editor_top, _) = support::rect_of(&app, "editor");
+    assert_eq!((main_top, main_bottom, editor_top), (1, 18, 22));
 }
 
 #[test]
@@ -4072,4 +4092,23 @@ fn the_look_of_a_system_line() {
         }),
     );
     insta::assert_snapshot!(look(&mut app));
+}
+
+#[test]
+fn a_failed_control_is_an_error_and_a_refused_one_a_warning() {
+    let mut app = two_worlds();
+    let control = |result| Msg::Control {
+        world: "alpha/aria".to_owned(),
+        result: Err(result),
+    };
+    assert_eq!(
+        update(&mut app, control(ControlError::Failed("boom".to_owned()))),
+        []
+    );
+    assert_eq!(
+        update(&mut app, control(ControlError::Refused("no".to_owned()))),
+        []
+    );
+    assert!(has_line(&mut app, support::ERROR, "alpha/aria: boom"));
+    assert!(has_line(&mut app, support::WARNING, "alpha/aria: no"));
 }

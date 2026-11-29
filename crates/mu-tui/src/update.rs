@@ -82,10 +82,19 @@ pub enum Msg {
     Control {
         /// The world of the call.
         world: String,
-        /// `Ok` if the server took the call, else the reason that it failed: a refusal, an error
-        /// of the connection, or no answer in time.
-        result: Result<(), String>,
+        /// `Ok` if the server took the call, else why it did not.
+        result: Result<(), ControlError>,
     },
+}
+
+/// Why a connect or a disconnect did not happen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ControlError {
+    /// The server refused the call, for example for a world that it does not know.
+    Refused(String),
+    /// The call failed: an error of the connection, an error of the server, or no answer in
+    /// time.
+    Failed(String),
 }
 
 /// What an entry of the registry does. [`Entry::build`](crate::registry::Entry::build) of each
@@ -412,12 +421,22 @@ fn step(model: &mut Model, msg: Msg) -> Vec<Effect> {
         }
         Msg::Reply(reply) => on_reply(model, reply),
         Msg::Control { world, result } => {
-            if let Err(reason) = result {
-                model.hint(Level::Warning, &format!("{world}: {reason}"));
+            if let Err(error) = result {
+                on_control_error(model, &world, error);
             }
             Vec::new()
         }
     }
+}
+
+/// The hint of a connect or a disconnect of `world` that did not happen: a warning for a
+/// refusal, an error for a failed call.
+fn on_control_error(model: &mut Model, world: &str, error: ControlError) {
+    let (level, reason) = match error {
+        ControlError::Refused(reason) => (Level::Warning, reason),
+        ControlError::Failed(reason) => (Level::Error, reason),
+    };
+    model.hint(level, &format!("{world}: {reason}"));
 }
 
 /// The notice when the probe gives no character widths.

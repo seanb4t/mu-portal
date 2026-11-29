@@ -36,7 +36,9 @@ pub use keymap::{Chord, Keymap, Wheel};
 pub use model::{FALLBACK_LAYOUT, Level, Model, NO_OUTPUT_MAX, Owner, PaneId, PaneKey};
 pub use pane::{Caps, OutputPane, PaneState, Position};
 pub use registry::{Arg, ArgKind, ENTRIES, Entry, EntryId, candidates};
-pub use run::{CALL_LIMIT, control_of, ended, reply_of, run, system_ms, timed, within};
+pub use run::{
+    CALL_LIMIT, control_error, control_of, ended, reply_of, run, system_ms, timed, within,
+};
 pub use text::echo_rows;
-pub use update::{Action, Effect, Msg, Reply, TICK, Timer, update, update_at};
+pub use update::{Action, ControlError, Effect, Msg, Reply, TICK, Timer, update, update_at};
 pub use view::{catalog_blocks, drawn_blocks, solved, solved_now, view};

@@ -113,7 +113,7 @@ The client SHALL check the lines of each layout that it gets with the same rules
 - **AND** the screen shows an error line that contains `layout`
 
 ### Requirement: A stream with no output gets one notice
-A line can have a stream that no output of the layout of its world shows. Then the client SHALL show one warning that names the stream and the world. It SHALL show no other such notice for that stream and world until the client starts again. The notice SHALL be a line of the stream `notices` for the world of the line. A Reset SHALL make the client forget each such stream and world, so the replay of the journal shows the notice again. The line SHALL stay in the journal.
+A line can have a stream that no output of the layout of its world shows. Then the client SHALL show one warning that names the stream and the world, as a line of the stream `notices` of the world of the line. It SHALL show no other such notice for that pair until the client starts again, or until 256 newer pairs got the notice. A Reset SHALL make the client forget each pair, so the replay of the journal shows the notice again. The line SHALL stay in the journal.
 
 #### Scenario: A channel with no output
 - **GIVEN** `global.toml` has the rule `chan` with `pattern = '^You say, "\[(\w+)\] '` and `stream = "chan-$1"`
@@ -132,6 +132,13 @@ A line can have a stream that no output of the layout of its world shows. Then t
 - **WHEN** a line of the stream `chan-public` of `alpha/aria` comes
 - **THEN** the pane of `main` of `beta/bob` shows no line that contains `chan-public`
 - **AND** after the command `/focus alpha/aria`, the pane of `main` shows one line that contains `chan-public`
+
+#### Scenario: The notice comes back after 256 newer pairs
+- **GIVEN** the client showed the notice of the stream `chan-public` of `alpha/aria`
+- **WHEN** lines of 256 other streams with no output come for `alpha/aria`
+- **AND** a line of `chan-public` comes for `alpha/aria` again
+- **THEN** the client shows the notice of `chan-public` a second time
+
 
 ### Requirement: A layout always keeps main and the notices
 A change can leave the layout with no `main`, or with no output that shows `notices`. Then the client SHALL refuse the change, also from a command, the mouse or arrange mode. The refusal SHALL change nothing, and SHALL show a notice with the reason.

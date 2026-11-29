@@ -2030,6 +2030,7 @@ fn the_hint_of_a_stream_with_no_output_goes_to_the_world_of_the_line() {
         row.contains("chan-public")
     });
     focus_next(&mut model);
+    support::dismiss(&mut model);
     let rows = rows_of(&mut model, "main");
     assert_eq!(
         (before, count(&rows, |row| row.contains("chan-public"))),
@@ -2295,4 +2296,30 @@ fn a_reset_shows_no_alert() {
     let before = model.shows_an_alert();
     update(&mut model, reset());
     assert_eq!((before, model.shows_an_alert()), (false, false));
+}
+
+#[test]
+fn the_notice_comes_back_after_256_newer_pairs() {
+    let mut model = model();
+    // The lines of the streams with no output do not show, so the end of main is the newest
+    // warning. A warning wraps, so the rows join first.
+    let last = |model: &mut Model| {
+        support::dismiss(model);
+        let text = rows_of(model, "main").join(" ");
+        text.rsplit(support::WARNING)
+            .next()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    send_line(&mut model, "alpha/aria", "[Public] one", &["chan-public"]);
+    for n in 0..mu_tui::NO_OUTPUT_MAX - 1 {
+        send_line(&mut model, "alpha/aria", "x", &[&format!("chan-{n}")]);
+    }
+    send_line(&mut model, "alpha/aria", "[Public] two", &["chan-public"]);
+    let after_255 = last(&mut model);
+    send_line(&mut model, "alpha/aria", "x", &["chan-last"]);
+    send_line(&mut model, "alpha/aria", "[Public] three", &["chan-public"]);
+    let after_256 = last(&mut model);
+    assert!(after_255.contains("chan-254"), "{after_255}");
+    assert!(after_256.contains("chan-public"), "{after_256}");
 }

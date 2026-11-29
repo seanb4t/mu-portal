@@ -2,7 +2,8 @@
 
 use std::time::Duration;
 
-use mu_tui::{CALL_LIMIT, Reply, reply_of, within};
+use mu_client::ClientError;
+use mu_tui::{CALL_LIMIT, ControlError, Msg, Reply, control_error, control_of, reply_of, within};
 
 const LIMIT: Duration = Duration::from_secs(3);
 
@@ -98,4 +99,42 @@ async fn a_notice_takes_the_time_of_its_message() {
     tokio::time::advance(Duration::from_millis(1)).await;
     mu_tui::update_at(&mut model, clock(), mu_tui::Msg::Tick(clock()));
     assert_eq!((before, model.shows_an_alert()), (true, false));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_control_with_no_answer_failed() {
+    let call = std::future::pending::<Result<(), ControlError>>();
+    let Msg::Control { result, .. } = control_of(call, "alpha/aria".to_owned(), CALL_LIMIT).await
+    else {
+        panic!("not a control");
+    };
+    assert_eq!(
+        result,
+        Err(ControlError::Failed(
+            "the server gave no answer in 30 s".to_owned()
+        ))
+    );
+}
+
+#[test]
+fn the_code_of_a_control_error_names_a_refusal_or_a_failure() {
+    let of = |code| {
+        control_error(&ClientError {
+            code,
+            message: "m".to_owned(),
+        })
+    };
+    let refusals = [
+        "not_found",
+        "failed_precondition",
+        "invalid_argument",
+        "out_of_range",
+        "already_exists",
+    ];
+    for code in refusals {
+        assert_eq!(of(code), ControlError::Refused(format!("{code}: m")));
+    }
+    for code in ["unavailable", "internal", "unknown", "deadline_exceeded"] {
+        assert_eq!(of(code), ControlError::Failed(format!("{code}: m")));
+    }
 }

@@ -307,11 +307,19 @@ async fn probe_adds_code_point_widths() {
 #[tokio::test]
 async fn probe_with_no_answer() {
     let game = family_game();
-    let (_session, client, _held) = on_game_with(&game, UTF8, Answers::None).await;
+    let (_session, mut client, _held) = on_game_with(&game, UTF8, Answers::None).await;
     client
         .wait_top("the world", |top| top.contains("alpha/aria"))
         .await;
     x_at(&client, 2).await;
+    client
+        .wait_rows("the alert bar of no widths", |rows| {
+            rows.iter()
+                .any(|row| row.contains("the terminal gave no character widths"))
+        })
+        .await;
+    // The alert bar shows the same text, so the check reads the line after a dismiss.
+    dismiss(&mut client).await;
     client
         .wait_rows("the notice of no widths", |rows| {
             rows.iter()
@@ -3720,6 +3728,13 @@ async fn a_leader_of_the_user() {
     let (_session, mut client, _config) =
         with_layer(&["alpha/aria"], "[theme.notice-warning]\nleader = \"!!\"\n").await;
     command(&mut client, "/nosuch");
+    client
+        .wait_rows("the alert bar", |rows| {
+            rows.iter().any(|row| row.contains("unknown command"))
+        })
+        .await;
+    // The alert bar shows the same leader and text, so the check reads the line after a dismiss.
+    dismiss(&mut client).await;
     client
         .wait_rows("the warning with the leader of the user", |rows| {
             rows.iter()
