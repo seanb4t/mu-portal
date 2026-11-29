@@ -98,7 +98,3 @@ The OpenTelemetry library can ignore the value of a variable at the start, for e
 The OpenTelemetry library reads the header variables itself, for example `OTEL_EXPORTER_OTLP_HEADERS`, and it sends the headers with each export. Over `http`, the headers travel in clear text. If a header holds a token, use an `https` endpoint. The server refuses a URL with a user or a password, so put a token in a header.
 
 The HTTP exporter uses the proxy variables `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY`. To send the export past the proxy, add the host of the collector to `NO_PROXY`. The gRPC exporter uses no proxy.
-
-## Before a downgrade
-
-An earlier `mu` does not know `server.toml`. It reads the file as a stray file, and `mu world` and `mu server` stop with an error. Before you install an earlier binary, remove or rename `server.toml`.

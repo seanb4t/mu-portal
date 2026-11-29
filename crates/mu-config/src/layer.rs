@@ -9,6 +9,7 @@ use crate::entries::EntryName;
 use crate::key::KeyName;
 use crate::label::{FieldError, LABEL_DEFAULT, Label, Segment};
 use crate::layout::DEFAULT_LAYOUT;
+use crate::theme::{Theme, ThemeTable};
 use crate::world_id::WorldKey;
 
 /// How the client shows the echo line of a send.
@@ -91,6 +92,9 @@ pub struct ClientLayer {
         skip_serializing_if = "Option::is_none"
     )]
     pub world_layouts: Option<BTreeMap<String, String>>,
+    /// The table `[theme]`: each part of the chrome and the fields of its style.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<ThemeTable>,
 }
 
 /// The table `[tabs]` of a client layer.
@@ -115,7 +119,8 @@ pub struct Statusline {
 }
 
 impl ClientLayer {
-    /// The built-in values: each field of [`FIELD_PATHS`] set, and no binding.
+    /// The built-in values: each field of [`FIELD_PATHS`] set, the built-in theme, and no
+    /// binding.
     #[must_use]
     pub fn defaults() -> Self {
         Self {
@@ -130,6 +135,7 @@ impl ClientLayer {
             }),
             keys: None,
             world_layouts: None,
+            theme: Some(Theme::builtin().to_table()),
         }
     }
 }
@@ -160,8 +166,8 @@ pub fn keyed_path(table: &str, key: &str) -> String {
     format!("{table}.{key}")
 }
 
-/// Checks the fields of a layer other than `[keys]`: the label, the two lists of segments, and
-/// each key of `[world-layouts]`.
+/// Checks the fields of a layer other than `[keys]`: the label, the two lists of segments, each
+/// key of `[world-layouts]`, and each part and field of `[theme]`.
 ///
 /// # Errors
 ///
@@ -189,6 +195,9 @@ pub fn check_fields(layer: &ClientLayer) -> Result<(), (String, FieldError)> {
                 },
             )
         })?;
+    }
+    if let Some(theme) = &layer.theme {
+        Theme::from_table(theme)?;
     }
     Ok(())
 }

@@ -2,10 +2,14 @@
 //! layout, and one function draws each kind of block.
 
 use mu_config::WorldId;
-use mu_config::layout::{Area, BLOCKS, Block, BlockId, BlockKind, Placed, Solved, solve};
+use mu_config::layout::{
+    Area, BLOCKS, Block, BlockId, BlockKind, Border, Dir, Placed, Solved, solve,
+};
+use mu_config::theme::Part;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use crate::editor::Editor;
@@ -40,6 +44,64 @@ const fn rect(area: Area) -> Rect {
     Rect::new(area.x, area.y, area.width, area.height)
 }
 
+/// Draws the rule cells of `solved`, each with its box character. The cells of the active
+/// border have the style `rule-active`, and each other cell has the style `rule`.
+fn draw_rules(model: &Model, solved: &Solved, frame: &mut Frame) {
+    let style = model.part(Part::Rule);
+    let accent = model.part(Part::RuleActive);
+    let active = active_line(model, solved);
+    let area = frame.area();
+    let buffer = frame.buffer_mut();
+    for cell in mu_config::layout::rule_cells(solved, Area::new(area.width, area.height)) {
+        let lit = active.is_some_and(|line| line.holds(cell.x, cell.y));
+        if let Some(each) = buffer.cell_mut((cell.x, cell.y)) {
+            each.set_char(cell.mark)
+                .set_style(if lit { accent } else { style });
+        }
+    }
+}
+
+/// The line of the active border of `solved`. During a drag, that is the border of the drag
+/// in this solve. Else it is the border under the mouse, if a drag can move it. In arrange mode,
+/// no border is active.
+fn active_line(model: &Model, solved: &Solved) -> Option<Area> {
+    if model.arrange.is_some() {
+        return None;
+    }
+    if let Some(drag) = &model.drag {
+        // The border of the drag keeps the line of the press, so its line in this solve is
+        // found by its direction, its owner and the side of its owner.
+        let dragged = drag.border.as_ref()?;
+        return solved
+            .borders
+            .iter()
+            .find(|border| {
+                border.dir == dragged.dir
+                    && border.owner == dragged.owner
+                    && border.owner_first == dragged.owner_first
+            })
+            .map(|border| border.line);
+    }
+    let (column, row) = model.hover?;
+    solved
+        .borders
+        .iter()
+        .find(|border| border.line.holds(column, row) && movable(model, border))
+        .map(|border| border.line)
+}
+
+/// True if a drag can move `border`: the layout takes a new size for its owner.
+fn movable(model: &Model, border: &Border) -> bool {
+    let at = match border.dir {
+        Dir::Columns => border.line.x,
+        Dir::Rows => border.line.y,
+    };
+    model
+        .layout()
+        .resize_border(&border.owner, border.cells_at(at), border.total)
+        .is_ok()
+}
+
 /// The rectangle of each pane of the layout on the screen, in an area of `width` columns and
 /// `height` rows.
 #[must_use]
@@ -58,10 +120,7 @@ pub fn view(model: &mut Model, frame: &mut Frame) {
     let area = frame.area();
     model.screen = (area.width, area.height);
     let solved = solved_now(model);
-    for divider in &solved.dividers {
-        let column = vec!["│"; usize::from(divider.height)].join("\n");
-        frame.render_widget(Paragraph::new(column), rect(*divider));
-    }
+    draw_rules(model, &solved, frame);
     for pane in &solved.panes {
         let Some(kind) = pane.blocks.first().map(|block| block.kind) else {
             continue;
@@ -151,13 +210,23 @@ pub(crate) fn title_cells<'a>(
         .collect()
 }
 
-/// The title row of `pane`: the id of each block, with the one that shows in square brackets.
-pub(crate) fn title_row(model: &Model, pane: &Placed) -> String {
-    title_cells(model, pane)
-        .into_iter()
-        .map(|(_, text, _)| text)
-        .collect::<Vec<_>>()
-        .join(TITLE_GAP)
+/// The title row of `pane`: the id of each block, with the one that shows in square brackets
+/// and in the style `title-front`, and each other id in the style `title`.
+pub(crate) fn title_row(model: &Model, pane: &Placed) -> Line<'static> {
+    let shown = front(model, pane).map(|block| &block.id);
+    let mut spans = Vec::new();
+    for (block, text, _) in title_cells(model, pane) {
+        if !spans.is_empty() {
+            spans.push(Span::raw(TITLE_GAP));
+        }
+        let part = if Some(&block.id) == shown {
+            Part::TitleFront
+        } else {
+            Part::Title
+        };
+        spans.push(Span::styled(text, model.part(part)));
+    }
+    Line::from(spans)
 }
 
 /// The area of the lines of `pane`, below its title row.
@@ -185,12 +254,62 @@ fn draw_output(model: &mut Model, pane: &Placed, frame: &mut Frame) {
     let Some(id) = front(model, pane).map(|block| block.id.clone()) else {
         return;
     };
+    let mut area = content(pane);
+    if id == BlockId::of(BlockKind::Output)
+        && model.worlds.is_empty()
+        && !model.first_list
+        && model.list_failure.is_none()
+    {
+        let rows = hint_rows(area.width);
+        let height = u16::try_from(rows.len())
+            .unwrap_or(u16::MAX)
+            .min(area.height);
+        let style = model.part(Part::Hint);
+        let lines: Vec<Line> = rows
+            .into_iter()
+            .map(|row| Line::from(Span::styled(row, style)))
+            .collect();
+        frame.render_widget(Paragraph::new(lines), rect(Area { height, ..area }));
+        area = Area {
+            y: area.y.saturating_add(height),
+            height: area.height - height,
+            ..area
+        };
+    }
     if let Some(state) = model
         .pane_of_block(&id)
         .and_then(|pane| model.panes.get_mut(pane))
     {
-        frame.render_stateful_widget(OutputPane, rect(content(pane)), state);
+        frame.render_stateful_widget(OutputPane, rect(area), state);
     }
+}
+
+/// The lines of the hint with no world.
+const HINT: [&str; 3] = [
+    "No worlds yet.",
+    "Add a world to the configuration directory of the server. The guide First run shows how.",
+    "Type /help for the commands and the keys.",
+];
+
+/// The rows of [`HINT`] in `width` columns: each line broken between words, and the last row of
+/// each line cut to `width`. The paragraph clips a longer word.
+fn hint_rows(width: u16) -> Vec<String> {
+    let width = usize::from(width.max(1));
+    let mut rows = Vec::new();
+    for line in HINT {
+        let mut row = String::new();
+        for word in line.split(' ') {
+            if !row.is_empty() && row.len() + 1 + word.len() > width {
+                rows.push(std::mem::take(&mut row));
+            }
+            if !row.is_empty() {
+                row.push(' ');
+            }
+            row.push_str(word);
+        }
+        rows.push(row.chars().take(width).collect());
+    }
+    rows
 }
 
 fn draw_editor(model: &mut Model, pane: &Placed, frame: &mut Frame) {
@@ -221,47 +340,65 @@ fn draw_statusline(model: &mut Model, pane: &Placed, frame: &mut Frame) {
         ..pane.area
     };
     let text = crate::statusline::row(model, row.width);
-    frame.render_widget(Paragraph::new(text), rect(row));
+    frame.render_widget(
+        Paragraph::new(text).style(model.part(Part::Statusline)),
+        rect(row),
+    );
 }
 
-fn top_row(model: &Model) -> String {
-    let mut row = if model.first_list {
-        "listing worlds".to_owned()
+/// The tab row: each tab in the style `tab`, the tab in focus in `tab-focus`, and the mark of
+/// unseen lines in `tab-unseen`.
+fn top_row(model: &Model) -> Line<'static> {
+    let tab = model.part(Part::Tab);
+    let mut spans = if model.first_list {
+        vec![Span::styled("listing worlds", tab)]
     } else if model.worlds.is_empty() {
-        "no worlds".to_owned()
+        vec![Span::styled("no worlds", tab)]
     } else {
-        model
-            .worlds
-            .iter()
-            .enumerate()
-            .map(|(index, world)| {
-                let mark = if world.unseen { "*" } else { "" };
-                // An id that is no world id has no game and no character, so it shows as it is.
-                let label = world.id.parse::<WorldId>().map_or_else(
-                    |_| clean(&world.id),
-                    |id| clean(&model.label.render(&id, index + 1)),
-                );
-                // The first send is with the server. The ones after it wait for its reply.
-                let waiting = model
-                    .sends
-                    .get(&world.id)
-                    .map_or(0, |queue| queue.len().saturating_sub(1));
-                let waiting = if waiting == 0 {
-                    String::new()
-                } else {
-                    format!(" ({waiting} waiting)")
-                };
-                if model.focus == Some(index) {
-                    format!("[{label}]{mark}{waiting}")
-                } else {
-                    format!("{label}{mark}{waiting}")
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(" ")
+        let mut spans = Vec::new();
+        for (index, world) in model.worlds.iter().enumerate() {
+            if index > 0 {
+                spans.push(Span::raw(" "));
+            }
+            spans.extend(tab_spans(model, index, world));
+        }
+        spans
     };
     if model.lost {
-        row.push_str("  disconnected");
+        spans.push(Span::styled("  disconnected", tab));
     }
-    row
+    Line::from(spans)
+}
+
+/// The spans of the tab of `world`, the world at `index`.
+fn tab_spans(model: &Model, index: usize, world: &crate::model::World) -> Vec<Span<'static>> {
+    let mark = if world.unseen { "*" } else { "" };
+    // An id that is no world id has no game and no character, so it shows as it is.
+    let label = world.id.parse::<WorldId>().map_or_else(
+        |_| clean(&world.id),
+        |id| clean(&model.label.render(&id, index + 1)),
+    );
+    // The first send is with the server. The ones after it wait for its reply.
+    let waiting = model
+        .sends
+        .get(&world.id)
+        .map_or(0, |queue| queue.len().saturating_sub(1));
+    let waiting = if waiting == 0 {
+        String::new()
+    } else {
+        format!(" ({waiting} waiting)")
+    };
+    let (text, part) = if model.focus == Some(index) {
+        (format!("[{label}]"), Part::TabFocus)
+    } else {
+        (label, Part::Tab)
+    };
+    let mut spans = vec![Span::styled(text, model.part(part))];
+    if !mark.is_empty() {
+        spans.push(Span::styled(mark, model.part(Part::TabUnseen)));
+    }
+    if !waiting.is_empty() {
+        spans.push(Span::styled(waiting, model.part(Part::Tab)));
+    }
+    spans
 }

@@ -78,10 +78,11 @@ A layer holds only these fields:
 | Field | Meaning |
 |---|---|
 | `echo` | `show`, `dim` or `hide`. The default is `dim` |
-| `layout` | The name of the layout of the screen. The default is `classic` |
+| `layout` | The name of the layout of the screen. The default is `default` |
 | `[tabs]` | The table of the tab label, with the field `label` |
 | `[statusline]` | The table of the statusline, with the lists `left` and `right` |
 | `[world-layouts]` | A table from a world id or a game name to the name of a layout |
+| `[theme]` | A table of the style of each part of the chrome |
 | `[keys]` | A table from a key name to the name of an entry, or to `none` |
 
 The guide [The layout of the client](/guides/layouts/) describes `layout` and `[world-layouts]`.
@@ -113,12 +114,10 @@ Write `{{` for the character `{`, and `}}` for the character `}`. The client kee
 
 ## The statusline
 
-The block `statusline` shows one row of segments about the world in focus. A layout must hold the block, as the built-in layout `status` does. The table `[statusline]` picks the segments of the left side and of the right side.
+The block `statusline` shows one row of segments about the world in focus. A layout must hold the block, as the built-in layout `default` does. The table `[statusline]` picks the segments of the left side and of the right side.
 
 ```toml
 # clients/global.toml
-layout = "status"
-
 [statusline]
 left = ["world", "state"]
 right = ["idle"]
@@ -135,6 +134,68 @@ right = ["idle"]
 The defaults are `left = ["world", "state"]` and `right = ["idle"]`. A segment with no value does not show. A time shows as `M:SS` under one hour, and as `H:MM:SS` from one hour. A layer that sets one list replaces the whole list of an earlier layer, and keeps the other list.
 
 If the two sides do not fit in the row, the right side shows in full and the left side is cut. With no world in focus, the row shows `no world`.
+
+## The theme
+
+The chrome is the part of the screen that is not text of a game. It holds the tabs, the rules between panes, the title rows, the statusline and the hint with no world. The table `[theme]` sets the style of each part of the chrome. The lines of a game keep their own colors.
+
+```toml
+# clients/global.toml
+[theme.tab-focus]
+fg = "green"
+underline = true
+```
+
+| Part | Where it shows |
+|---|---|
+| `tab` | A tab of a world |
+| `tab-focus` | The tab of the world in focus |
+| `tab-unseen` | The tab of a world with lines that you did not see |
+| `rule` | A rule between two panes |
+| `rule-active` | The rule under the mouse, and the rule that you drag |
+| `title` | A name in a title row |
+| `title-front` | The name of the block in front of a stack |
+| `statusline` | The statusline |
+| `hint` | The hint when the server has no world |
+
+The table of a part holds any of these fields:
+
+| Field | Value |
+|---|---|
+| `fg` | The color of the text |
+| `bg` | The color behind the text |
+| `bold`, `dim`, `italic`, `underline`, `reverse` | `true` or `false` |
+
+A color is one of these values:
+
+- `default`: the color of the terminal.
+- A name of the 16 colors: `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan` or `white`. Each of these names also takes the prefix `bright-`, such as `bright-cyan`.
+- An integer from 0 to 255: that color of the 256-color table.
+- `#` and six hexadecimal digits, in either case, such as `#61afef`: a 24-bit color.
+
+Each field merges apart, as each other field of a layer does. So a later layer changes only the fields that it names. An unknown part, an unknown field, a bad color and an attribute that is not `true` or `false` make the layer bad. The notice names the file and the path of the field, such as `theme.tab.blink`.
+
+The built-in theme sets no background color. Its values are:
+
+| Part | Values |
+|---|---|
+| `tab` | `fg = "#7f848e"` |
+| `tab-focus` | `fg = "#61afef"`, `bold = true` |
+| `tab-unseen` | `fg = "#e5c07b"`, `bold = true` |
+| `rule` | `fg = "#5c6370"` |
+| `rule-active` | `fg = "#61afef"`, `bold = true` |
+| `title` | `fg = "#7f848e"` |
+| `title-front` | `fg = "#61afef"`, `bold = true` |
+| `statusline` | `fg = "#9da5b4"` |
+| `hint` | `fg = "#7f848e"`, `italic = true` |
+
+`mu config show` prints each field of the theme with the layer that set it.
+
+The client draws a 24-bit color only if the environment variable `COLORTERM` is `truecolor` or `24bit`. Otherwise it draws the closest color of the 256-color table. A name, an index and `default` stay as they are. If your terminal shows 24-bit colors but does not set `COLORTERM`, set it before you start the client:
+
+```sh
+COLORTERM=truecolor mu client
+```
 
 ## The keys table
 
@@ -210,20 +271,3 @@ mu config reload
 The server does not apply a change to a world or to `server.toml`. For each such file that changed after the start of the server, the command prints one line on stdout: `<path>: the change applies at the restart of the server`. To apply such a change, stop the server and start it again.
 
 The command writes one line to stderr for each bad file. If a file is bad, the exit status is 1. Otherwise it is 0. The good layers apply in both cases.
-
-## Move from client.toml
-
-An earlier `mu client` read the file `client.toml` at the top of the configuration directory. The client no longer reads it. If `client.toml` is still there, `mu server` and `mu world` stop with an error that names the file and `clients/global.toml`. To move it:
-
-1. Move the content of `client.toml` to `clients/global.toml` in the configuration directory of the server.
-2. Remove the table `[server]` from `clients/global.toml`. A layer cannot hold it.
-3. If you set `connect_wait_seconds` in that table, use the option `connect_wait` of the server URL instead.
-4. If a script sets `MU_SOCKET` or `--socket` for the client, change it to `MU_SERVER=unix://<path>` or `--server unix://<path>`. `MU_SOCKET` and `--socket` still name the socket of `mu server`.
-
-`mu client` no longer takes `--config` or `--socket`. Each of them is a usage error with exit status 2.
-
-## Before a downgrade
-
-The guide [The layout of the client](/guides/layouts/#before-a-step-back-to-an-earlier-mu) gives the steps for a `mu` from before the layouts.
-
-An earlier `mu` does not know `clients/`. It reads each file in it as a stray file, and `mu world` and `mu server` stop with an error. Before you install an earlier binary, move `clients/` out of the configuration directory.

@@ -165,6 +165,7 @@ pub fn client_config(
         statusline_left: config.statusline_left,
         statusline_right: config.statusline_right,
         world_layouts: config.world_layouts.into_iter().map(named_layout).collect(),
+        theme: config.theme.into_iter().collect(),
         ..Default::default()
     })
 }

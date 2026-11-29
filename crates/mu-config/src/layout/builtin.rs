@@ -22,38 +22,18 @@ pub struct BuiltIn {
 }
 
 /// The name of the layout of a client whose configuration names none.
-pub const DEFAULT_LAYOUT: &str = "classic";
+pub const DEFAULT_LAYOUT: &str = "default";
 
 /// Every built-in layout, in the order of the names.
-pub const BUILT_IN: &[BuiltIn] = &[
-    BuiltIn {
-        name: "classic",
-        lines: &["output", "tabs above main", "editor below main"],
-    },
-    BuiltIn {
-        name: "focus",
-        lines: &["output", "editor below main"],
-    },
-    BuiltIn {
-        name: "sidebar",
-        lines: &[
-            "output as main showing main",
-            "tabs above main",
-            "editor below main",
-            "statusline below editor",
-            "output as notices right of main, 30%",
-        ],
-    },
-    BuiltIn {
-        name: "status",
-        lines: &[
-            "output",
-            "tabs above main",
-            "editor below main",
-            "statusline below editor",
-        ],
-    },
-];
+pub const BUILT_IN: &[BuiltIn] = &[BuiltIn {
+    name: "default",
+    lines: &[
+        "output",
+        "tabs above main",
+        "editor below main",
+        "statusline below editor",
+    ],
+}];
 
 impl BuiltIn {
     /// The built-in layout named `name`.

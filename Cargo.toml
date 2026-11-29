@@ -26,6 +26,9 @@ allow_attributes = "deny"
 allow_attributes_without_reason = "deny"
 
 [workspace.dependencies]
+anstyle = "1.0.14"
+anstyle-lossy = "1.1.5"
+anstyle-query = "1.1.5"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "http2", "tokio"] }
 axum-server = { version = "0.9.2", default-features = false, features = ["tls-rustls-no-provider"] }
 backon = "1.6.0"

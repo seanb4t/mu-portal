@@ -63,6 +63,8 @@ pub struct Caps {
     pub profile: Profile,
     /// True if the terminal draws kitty images.
     pub graphics: bool,
+    /// True if `COLORTERM` says that the terminal draws 24-bit colors.
+    pub truecolor: bool,
 }
 
 impl From<&Outcome> for Caps {
@@ -70,6 +72,7 @@ impl From<&Outcome> for Caps {
         Self {
             profile: outcome.profile.clone(),
             graphics: outcome.graphics,
+            truecolor: anstyle_query::truecolor(),
         }
     }
 }

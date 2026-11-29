@@ -20,8 +20,12 @@ const FAMILY: &str = "👨\u{200d}👩\u{200d}👧";
 /// A sample pose: 4096 bytes in 51 lines.
 const POSE: &str = include_str!("data/pose-4096.txt");
 
+/// A rule of rows across a screen of 80 columns.
+const RULE: &str =
+    "────────────────────────────────────────────────────────────────────────────────";
+
 fn app() -> Model {
-    Model::new(["alpha/aria".to_owned()])
+    support::clocked(Model::new(["alpha/aria".to_owned()]))
 }
 
 /// The rows of a screen of `width` by `height`, with no trailing spaces.
@@ -37,10 +41,15 @@ fn screen(app: &mut Model, width: u16, height: u16) -> Vec<String> {
         .collect()
 }
 
-/// The last `count` rows of a screen of `width` by `height`.
+/// In the layout `default`, the rule above the statusline and the statusline take the two
+/// bottom rows, and the editor ends on the row above them.
+const BELOW_THE_EDITOR: usize = 2;
+
+/// The last `count` rows of the editor on a screen of `width` by `height`.
 fn bottom(app: &mut Model, width: u16, height: u16, count: usize) -> Vec<String> {
     let rows = screen(app, width, height);
-    rows[rows.len() - count..].to_vec()
+    let end = rows.len() - BELOW_THE_EDITOR;
+    rows[end - count..end].to_vec()
 }
 
 fn key(app: &mut Model, code: KeyCode) {
@@ -135,7 +144,7 @@ fn three_lines() {
     let mut app = app();
     type_lines(&mut app, &["one", "two", "three"]);
     let rows = screen(&mut app, 80, 24);
-    assert_eq!(rows[20..], ["", "one", "two", "three"]);
+    assert_eq!(rows[17..22], ["", RULE, "one", "two", "three"]);
 }
 
 #[test]
@@ -143,7 +152,8 @@ fn more_rows_than_the_limit() {
     let mut app = app();
     type_twelve(&mut app);
     let rows = screen(&mut app, 80, 24);
-    assert_eq!(rows[15..], [&[String::new()][..], &twelve()[4..]].concat());
+    assert_eq!(rows[14..22], twelve()[4..]);
+    assert_eq!(rows[13], RULE);
 }
 
 #[test]
@@ -151,7 +161,14 @@ fn short_terminal() {
     let mut app = app();
     type_twelve(&mut app);
     let rows = screen(&mut app, 80, 10);
-    assert_eq!(rows[4..], [&[String::new()][..], &twelve()[7..]].concat());
+    assert_eq!(rows[4..8], [RULE, "10", "11", "12"]);
+    // The output pane takes rows 3 and 4, under the rule below the tabs.
+    assert_eq!(rows[1], RULE);
+    let main = mu_tui::solved(&app, 80, 10)
+        .pane_of(&support::block("main"))
+        .expect("a pane of main")
+        .area;
+    assert_eq!((main.y, main.height), (2, 2));
 }
 
 #[test]
@@ -159,7 +176,8 @@ fn terminal_of_17_rows() {
     let mut app = app();
     type_twelve(&mut app);
     let rows = screen(&mut app, 80, 17);
-    assert_eq!(rows[8..], [&[String::new()][..], &twelve()[4..]].concat());
+    assert_eq!(rows[7..15], twelve()[4..]);
+    assert_eq!(rows[6], RULE);
 }
 
 #[test]
@@ -167,7 +185,7 @@ fn terminal_of_3_rows() {
     let mut app = app();
     type_lines(&mut app, &["one", "two", "three"]);
     let rows = screen(&mut app, 80, 3);
-    assert_eq!(rows, ["[alpha/aria]", "", "three"]);
+    assert_eq!(rows, ["[alpha/aria]", RULE, "three"]);
 }
 
 #[test]
@@ -183,11 +201,11 @@ fn terminal_of_1_row() {
 fn back_to_one_row() {
     let mut app = app();
     type_lines(&mut app, &["one", "two", "three"]);
-    assert_eq!(screen(&mut app, 80, 24)[21..], ["one", "two", "three"]);
+    assert_eq!(screen(&mut app, 80, 24)[19..22], ["one", "two", "three"]);
     press(&mut app, KeyCode::Enter, Modifiers::NONE);
-    assert_eq!(screen(&mut app, 80, 24)[20..], ["", "", "", ""]);
+    assert_eq!(screen(&mut app, 80, 24)[19..22], ["", RULE, ""]);
     type_text(&mut app, "x");
-    assert_eq!(screen(&mut app, 80, 24)[20..], ["", "", "", "x"]);
+    assert_eq!(screen(&mut app, 80, 24)[19..22], ["", RULE, "x"]);
 }
 
 // The cursor moves by grapheme.
@@ -240,12 +258,12 @@ fn up_into_an_emoji_with_joiners() {
 
 // The editor uses the widths of the terminal.
 
-/// The index of the first cell of the last row that holds `symbol`.
+/// The index of the first cell of the editor row (row 22 of 24) that holds `symbol`.
 fn column_of(app: &mut Model, symbol: &str) -> Option<usize> {
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
     terminal.draw(|frame| view(app, frame)).unwrap();
     let buffer = terminal.backend().buffer();
-    (0..80).position(|x| buffer[(x, 23)].symbol() == symbol)
+    (0..80).position(|x| buffer[(x, 21)].symbol() == symbol)
 }
 
 #[test]
@@ -265,7 +283,7 @@ fn editor_uses_the_probed_widths() {
 
 #[test]
 fn world_editors_use_the_probed_widths() {
-    let mut app = Model::new([]);
+    let mut app = support::clocked(Model::new([]));
     let outcome = Outcome {
         profile: Profile::learn(&[(FAMILY, 8)]),
         complete: true,

@@ -19,7 +19,7 @@ pub use change::{
     Change, Changed, FILL, LineRef, PANE_COLUMNS_MIN, PANE_ROWS_MIN, RESIZE_STEP, REWRITTEN,
 };
 pub use parse::{LINE_MAX, LineError};
-pub use solve::{Area, Border, Placed, Solved, preview, solve};
+pub use solve::{Area, Border, Placed, RuleCell, Solved, preview, rule_cells, solve};
 pub use solve::{Described, describe};
 pub(crate) use step::is_id_byte;
 pub use step::{

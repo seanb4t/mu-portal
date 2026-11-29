@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mu_config::layout::{BUILT_IN, BuiltIn, Change, DEFAULT_LAYOUT, Layout, LayoutFile};
+use mu_config::theme::{THEME_TABLE, Theme};
 use mu_config::{
     Choice, ClientLayer, DeviceName, Echo, FIELD_PATHS, KEYS_TABLE, Kind, LABEL_DEFAULT,
     LayoutName, NameError, Os, STORE, SaveTarget, Segment, WORLD_LAYOUTS_TABLE, WorldId, WorldKey,
@@ -110,6 +111,8 @@ pub struct ClientConfig {
     pub statusline_left: Vec<String>,
     /// The names of the segments of the statusline to the right edge.
     pub statusline_right: Vec<String>,
+    /// The theme, as [`Theme::to_reply`] writes it.
+    pub theme: BTreeMap<String, String>,
     /// The path of each field, such as `echo` or `keys.alt+n`, and the layer that set it, or
     /// `default`.
     pub sources: BTreeMap<String, String>,
@@ -550,23 +553,7 @@ impl ClientPart {
         let defaults = ClientLayer::defaults();
         let mut layers = vec![&defaults];
         layers.extend(good.iter().map(|(_, layer)| *layer));
-        let mut paths: Vec<String> = FIELD_PATHS.iter().map(|path| (*path).to_owned()).collect();
-        let keys: BTreeSet<&String> = good
-            .iter()
-            .filter_map(|(_, layer)| layer.keys.as_ref())
-            .flat_map(BTreeMap::keys)
-            .collect();
-        paths.extend(keys.iter().map(|key| keyed_path(KEYS_TABLE, key)));
-        let world_keys: BTreeSet<&String> = good
-            .iter()
-            .filter_map(|(_, layer)| layer.world_layouts.as_ref())
-            .flat_map(BTreeMap::keys)
-            .collect();
-        paths.extend(
-            world_keys
-                .iter()
-                .map(|key| keyed_path(WORLD_LAYOUTS_TABLE, key)),
-        );
+        let paths = merge_paths(&layers);
         let (mut merged, places) = merge_layers(&layers, &paths).unwrap_or_else(|error| {
             notices.push(Notice::new(
                 CLIENTS_DIR,
@@ -599,6 +586,22 @@ impl ClientPart {
                 .into_iter()
                 .filter_map(|path| Some((path, Content::of(self.entries.get(path)?)))),
         ));
+        let theme = Theme::from_table(&merged.theme.take().unwrap_or_default()).unwrap_or_else(
+            |(path, error)| {
+                notices.push(Notice::new(
+                    CLIENTS_DIR,
+                    &format!("{path}: {error}, so the built-in theme applies"),
+                ));
+                let prefix = format!("{THEME_TABLE}.");
+                for (_, source) in sources
+                    .iter_mut()
+                    .filter(|(path, _)| path.starts_with(&prefix))
+                {
+                    "default".clone_into(source);
+                }
+                Theme::builtin()
+            },
+        );
         let tabs = merged.tabs.unwrap_or_default();
         let statusline = merged.statusline.unwrap_or_default();
         let segments = |list: Option<Vec<String>>, default: &[Segment]| {
@@ -615,10 +618,52 @@ impl ClientPart {
             tab_label: tabs.label.unwrap_or_else(|| LABEL_DEFAULT.to_owned()),
             statusline_left: segments(statusline.left, &Segment::LEFT_DEFAULT),
             statusline_right: segments(statusline.right, &Segment::RIGHT_DEFAULT),
+            theme: theme.to_reply(),
             sources,
             notices,
         }
     }
+}
+
+/// The path of each field that a merge of `layers` gives a source: the paths of
+/// [`FIELD_PATHS`], and each binding, entry of `[world-layouts]` and field of `[theme]` that a
+/// layer sets.
+fn merge_paths(layers: &[&ClientLayer]) -> Vec<String> {
+    let mut paths: Vec<String> = FIELD_PATHS.iter().map(|path| (*path).to_owned()).collect();
+    let keyed = |table: &str, keys: BTreeSet<&String>| {
+        keys.into_iter()
+            .map(|key| keyed_path(table, key))
+            .collect::<Vec<_>>()
+    };
+    paths.extend(keyed(
+        KEYS_TABLE,
+        layers
+            .iter()
+            .filter_map(|layer| layer.keys.as_ref())
+            .flat_map(BTreeMap::keys)
+            .collect(),
+    ));
+    paths.extend(keyed(
+        WORLD_LAYOUTS_TABLE,
+        layers
+            .iter()
+            .filter_map(|layer| layer.world_layouts.as_ref())
+            .flat_map(BTreeMap::keys)
+            .collect(),
+    ));
+    let theme: BTreeSet<String> = layers
+        .iter()
+        .filter_map(|layer| layer.theme.as_ref())
+        .flat_map(|theme| {
+            theme.iter().flat_map(|(part, fields)| {
+                fields
+                    .keys()
+                    .map(move |field| format!("{THEME_TABLE}.{part}.{field}"))
+            })
+        })
+        .collect();
+    paths.extend(theme);
+    paths
 }
 
 /// What [`Store::open`] gives.

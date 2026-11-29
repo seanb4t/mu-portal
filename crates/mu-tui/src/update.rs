@@ -537,11 +537,12 @@ fn on_input_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
     }
 }
 
-/// The wheel scrolls the pane in focus. A press of the left button on a divider or on a title
-/// row starts a drag of the border or a click on a name, and a press on an editor gives it the
+/// Each report records the cell of the mouse in `hover`. The wheel scrolls the pane in focus. A
+/// press of the left button on a rule or on a title row starts a drag of the border or a click on a name, and a press on an editor gives it the
 /// input focus. Any other drag of the left button selects in the pane of the press, and its
 /// release copies the selection. A press on no position clears the selection.
 fn on_mouse(model: &mut Model, mouse: MouseEvent) -> Vec<Effect> {
+    model.hover = Some((mouse.column, mouse.row));
     if model.arrange.is_some() {
         model.arrange_mouse(mouse);
         return Vec::new();
@@ -581,8 +582,8 @@ fn on_layouts(model: &mut Model, next: bool, names: Result<Vec<String>, String>)
     }
 }
 
-/// A press of the left button. On a divider or on the title row of a pane below another, it
-/// starts the drag of that border. On another title row, it starts a click. In an editor, it
+/// A press of the left button. On a rule that a border owns, or on the title row of a pane below
+/// another, it starts the drag of that border. On another title row, it starts a click. In an editor, it
 /// gives the input focus. In a pane of output, it starts a selection.
 fn press_left(model: &mut Model, column: u16, row: u16) {
     model.drag = None;
@@ -592,12 +593,16 @@ fn press_left(model: &mut Model, column: u16, row: u16) {
     let on_title = pane
         .as_ref()
         .is_some_and(|pane| pane.title && pane.area.y == row);
+    // A press on a rule moves it. A press on a title row moves the rule of rows above it.
     let border = solved
         .borders
         .iter()
         .find(|border| {
             border.line.holds(column, row)
-                && (border.dir == mu_config::layout::Dir::Columns || on_title)
+                || (border.dir == mu_config::layout::Dir::Rows
+                    && on_title
+                    && row > 0
+                    && border.line.holds(column, row - 1))
         })
         .cloned();
     if border.is_some() || on_title {
@@ -641,13 +646,16 @@ fn drag_left(model: &mut Model, column: u16, row: u16) {
         let Some(border) = &drag.border else {
             return;
         };
-        let (at, from) = match border.dir {
-            mu_config::layout::Dir::Columns => (column, drag.pressed.0),
-            mu_config::layout::Dir::Rows => (row, drag.pressed.1),
+        let (at, from, line) = match border.dir {
+            mu_config::layout::Dir::Columns => (column, drag.pressed.0, border.line.x),
+            mu_config::layout::Dir::Rows => (row, drag.pressed.1, border.line.y),
         };
         if at == from && !drag.moved {
             return;
         }
+        // The rule keeps its offset from the cell of the press.
+        let at = (i32::from(line) + i32::from(at) - i32::from(from)).max(0);
+        let at = u16::try_from(at).unwrap_or(u16::MAX);
         // Each report resizes the layout of the press, so the result does not drift.
         let resized = drag
             .from

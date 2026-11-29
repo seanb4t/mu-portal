@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use mu_client::{ClientError, PortalClient};
 pub use mu_config::Echo;
 use mu_config::layout::{DEFAULT_LAYOUT, Layout};
+use mu_config::theme::Theme;
 use mu_config::{Kind, Label, Os, Segment};
 use mu_proto::GetClientConfigResponse;
 
@@ -45,6 +46,8 @@ impl Model {
     ///   stays, and a notice names the bad binding.
     /// - The echo takes its echo if [`Echo::named`] knows the name. Else the echo stays, and a
     ///   notice names it.
+    /// - The theme takes its theme if [`Theme::from_reply`] reads it. Else the theme stays, and a
+    ///   notice names the bad field.
     /// - The layout, the label and the segments take their values if they pass the checks of
     ///   `mu-config`. Else the old value stays, and a notice names the field. The layouts of
     ///   the world entries replace the old ones, and a bad one gives a notice and no entry.
@@ -74,6 +77,19 @@ impl Model {
         match Echo::named(&reply.echo) {
             Some(echo) => self.echo = echo,
             None => self.notice(&format!("the server sent the bad echo {:?}", reply.echo)),
+        }
+        let theme: BTreeMap<String, String> = reply
+            .theme
+            .iter()
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect();
+        match Theme::from_reply(&theme) {
+            Ok(theme) => self.theme = theme,
+            Err((path, error)) => {
+                self.notice(&format!(
+                    "the server sent the bad theme field {path}: {error}"
+                ));
+            }
         }
         self.end_edits("the configuration changed", false);
         self.apply_layouts(&reply);

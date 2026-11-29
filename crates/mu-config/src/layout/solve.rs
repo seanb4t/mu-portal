@@ -86,8 +86,7 @@ pub struct Placed {
 pub struct Border {
     /// The direction of the split.
     pub dir: Dir,
-    /// The cells that a press hits: the divider of two columns, or the first row of the lower
-    /// part of two rows.
+    /// The cells of the divider between the two parts, which a press hits.
     pub line: Area,
     /// The block whose line carries the size of the part beside the border.
     pub owner: BlockId,
@@ -108,11 +107,8 @@ impl Border {
         if self.owner_first {
             at.saturating_sub(self.owner_start)
         } else {
-            match self.dir {
-                // The divider takes the cell `at`, and the part starts after it.
-                Dir::Columns => self.owner_end.saturating_sub(at.saturating_add(1)),
-                Dir::Rows => self.owner_end.saturating_sub(at),
-            }
+            // The divider takes the cell `at`, and the part starts after it.
+            self.owner_end.saturating_sub(at.saturating_add(1))
         }
     }
 }
@@ -122,8 +118,8 @@ impl Border {
 pub struct Solved {
     /// Each pane with room on the screen.
     pub panes: Vec<Placed>,
-    /// The cells between two parts: one column between two columns, and one row between two
-    /// rows if the caller asks for a gap between rows.
+    /// The cells between two parts that both have room: one column between two columns, and
+    /// one row between two rows.
     pub dividers: Vec<Area>,
     /// The borders that a drag can move.
     pub borders: Vec<Border>,
@@ -232,11 +228,32 @@ impl Solver<'_> {
     }
 
     /// The cells of each part of a split of `total` cells in `dir`. `cross` is the count of
-    /// the cells in the other direction.
+    /// the cells in the other direction. A part with no cells has no divider, so its gap goes
+    /// back to the other parts.
     fn sizes(&self, parts: &[Part], dir: Dir, total: u16, cross: u16) -> Vec<u16> {
-        let gaps = self
-            .gap(dir)
-            .saturating_mul(Self::count(parts).saturating_sub(1));
+        let all = Self::count(parts).saturating_sub(1);
+        let sizes = self.sizes_with(parts, dir, total, cross, all);
+        let shown = Self::count_shown(&sizes);
+        if self.gap(dir) == 0 || shown == 0 || shown.saturating_sub(1) == all {
+            return sizes;
+        }
+        self.sizes_with(parts, dir, total, cross, shown - 1)
+    }
+
+    fn count_shown(sizes: &[u16]) -> u16 {
+        u16::try_from(sizes.iter().filter(|size| **size > 0).count()).unwrap_or(u16::MAX)
+    }
+
+    /// The cells of each part, with `dividers` gaps between the parts.
+    fn sizes_with(
+        &self,
+        parts: &[Part],
+        dir: Dir,
+        total: u16,
+        cross: u16,
+        dividers: u16,
+    ) -> Vec<u16> {
+        let gaps = self.gap(dir).saturating_mul(dividers);
         let room = total.saturating_sub(gaps);
         // The size that each part asks for. A part with none shares the rest.
         let asked: Vec<Option<u16>> = parts
@@ -351,26 +368,37 @@ impl Solver<'_> {
         let end = area.start(dir).saturating_add(area.extent(dir));
         let mut at = area.start(dir);
         let mut areas = Vec::with_capacity(parts.len());
-        for (index, size) in sizes.iter().enumerate() {
-            // A terminal with too little room cuts the last parts.
-            let size = (*size).min(end - at);
+        // The divider before each part, if it has one.
+        let mut before: Vec<Option<Area>> = Vec::with_capacity(parts.len());
+        let mut placed = false;
+        for size in &sizes {
+            // A terminal with too little room cuts the last parts. A divider lies only between
+            // two parts with room, so no divider lies on the edge of the area. With no room
+            // for the divider, the part keeps its cells and has no divider.
+            let mut size = (*size).min(end - at);
+            let mut divider = None;
+            if size > 0 && placed && end - at > gap {
+                divider = Some(area.slice(dir, at, gap));
+                at += gap;
+                size = size.min(end - at);
+            }
+            placed |= size > 0;
+            before.push(divider);
             areas.push(area.slice(dir, at, size));
             at += size;
-            let gap = gap.min(end - at);
-            if index + 1 < parts.len() && gap > 0 {
-                self.solved.dividers.push(area.slice(dir, at, gap));
-                at += gap;
-            }
         }
+        self.solved.dividers.extend(before.iter().flatten());
         for index in 0..parts.len().saturating_sub(1) {
+            let Some(line) = before[index + 1] else {
+                continue;
+            };
+            if areas[index].extent(dir) == 0 {
+                continue;
+            }
             let Some((owner, owner_first)) = self.border_owner(parts, index) else {
                 continue;
             };
             let after = areas[index + 1];
-            let line = match dir {
-                Dir::Columns => area.slice(dir, after.x.saturating_sub(1), 1),
-                Dir::Rows => area.slice(dir, after.y, 1),
-            };
             let part_area = if owner_first { areas[index] } else { after };
             self.solved.borders.push(Border {
                 dir,
@@ -415,7 +443,7 @@ pub fn solve(layout: &Layout, area: Area, rows_of: &dyn Fn(&BlockId, u16) -> u16
         .iter()
         .filter(|step| step.kind == BlockKind::Output)
         .count();
-    solve_with(layout, area, rows_of, 0, outputs > 1)
+    solve_with(layout, area, rows_of, 1, outputs > 1)
 }
 
 /// The mark of a line of the picture, from the lines above it, below it, left of it and right of
@@ -436,6 +464,71 @@ fn mark(around: [bool; 4]) -> char {
     }
 }
 
+/// One cell of a rule, with the box character that its neighbor cells give.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RuleCell {
+    /// The column.
+    pub x: u16,
+    /// The row.
+    pub y: u16,
+    /// The box character.
+    pub mark: char,
+}
+
+/// The cells of `lines` inside `area`, each with its box character. A cell joins each neighbor
+/// cell that is also a cell of a line.
+fn joins(lines: &[Area], area: Area) -> Vec<RuleCell> {
+    let (columns, rows) = (usize::from(area.width), usize::from(area.height));
+    let mut grid = vec![vec![false; columns]; rows];
+    for line in lines {
+        for row in line.y..line.y.saturating_add(line.height) {
+            for column in line.x..line.x.saturating_add(line.width) {
+                let (Some(row), Some(column)) =
+                    (row.checked_sub(area.y), column.checked_sub(area.x))
+                else {
+                    continue;
+                };
+                if let Some(cell) = grid
+                    .get_mut(usize::from(row))
+                    .and_then(|cells| cells.get_mut(usize::from(column)))
+                {
+                    *cell = true;
+                }
+            }
+        }
+    }
+    let is_line = |row: Option<usize>, column: Option<usize>| {
+        row.zip(column)
+            .and_then(|(row, column)| grid.get(row)?.get(column).copied())
+            .unwrap_or(false)
+    };
+    let mut cells = Vec::new();
+    for (row, line) in grid.iter().enumerate() {
+        for (column, _) in line.iter().enumerate().filter(|(_, on)| **on) {
+            let mark = mark([
+                is_line(row.checked_sub(1), Some(column)),
+                is_line(Some(row + 1), Some(column)),
+                is_line(Some(row), column.checked_sub(1)),
+                is_line(Some(row), Some(column + 1)),
+            ]);
+            cells.push(RuleCell {
+                x: area.x + u16::try_from(column).unwrap_or(u16::MAX),
+                y: area.y + u16::try_from(row).unwrap_or(u16::MAX),
+                mark,
+            });
+        }
+    }
+    cells
+}
+
+/// The cells of the rules of `solved` in `area`, each with its box character. A rule of rows
+/// is `─` and a rule of columns is `│`, and where rules meet the cell has the joined box
+/// character, such as `┬` or `┼`.
+#[must_use]
+pub fn rule_cells(solved: &Solved, area: Area) -> Vec<RuleCell> {
+    joins(&solved.dividers, area)
+}
+
 /// A picture of `layout` with box characters, `width` columns and `height` rows. Each pane
 /// shows the ids of its blocks.
 #[must_use]
@@ -451,46 +544,35 @@ pub fn preview(layout: &Layout, width: u16, height: u16) -> Vec<String> {
         height: height - 2,
     };
     let solved = solve_with(layout, inner, &|_, _| 1, 1, false);
-    let mut lines = vec![vec![false; columns]; rows];
-    for (row, cells) in lines.iter_mut().enumerate() {
-        for (column, cell) in cells.iter_mut().enumerate() {
-            *cell = row == 0 || row == rows - 1 || column == 0 || column == columns - 1;
-        }
-    }
-    for divider in &solved.dividers {
-        for row in divider.y..divider.y.saturating_add(divider.height) {
-            for column in divider.x..divider.x.saturating_add(divider.width) {
-                if let Some(cell) = lines
-                    .get_mut(usize::from(row))
-                    .and_then(|cells| cells.get_mut(usize::from(column)))
-                {
-                    *cell = true;
-                }
-            }
-        }
-    }
-    let is_line = |row: Option<usize>, column: Option<usize>| {
-        row.zip(column)
-            .and_then(|(row, column)| lines.get(row)?.get(column).copied())
-            .unwrap_or(false)
+    let screen = Area {
+        x: 0,
+        y: 0,
+        width,
+        height,
     };
-    let mut picture: Vec<Vec<char>> = (0..rows)
-        .map(|row| {
-            (0..columns)
-                .map(|column| {
-                    if !lines[row][column] {
-                        return ' ';
-                    }
-                    mark([
-                        is_line(row.checked_sub(1), Some(column)),
-                        is_line(Some(row + 1), Some(column)),
-                        is_line(Some(row), column.checked_sub(1)),
-                        is_line(Some(row), Some(column + 1)),
-                    ])
-                })
-                .collect()
-        })
-        .collect();
+    // The frame of the picture, then the rules of the layout.
+    let mut lines = vec![
+        Area {
+            height: 1,
+            ..screen
+        },
+        Area {
+            y: height - 1,
+            height: 1,
+            ..screen
+        },
+        Area { width: 1, ..screen },
+        Area {
+            x: width - 1,
+            width: 1,
+            ..screen
+        },
+    ];
+    lines.extend(solved.dividers.iter().copied());
+    let mut picture = vec![vec![' '; columns]; rows];
+    for cell in joins(&lines, screen) {
+        picture[usize::from(cell.y)][usize::from(cell.x)] = cell.mark;
+    }
     for pane in &solved.panes {
         let names: Vec<&str> = pane.blocks.iter().map(|block| block.id.as_str()).collect();
         let text = names.join(" + ");

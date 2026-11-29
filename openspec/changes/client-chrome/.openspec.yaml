@@ -1,0 +1,6 @@
+schema: spec-driven-reviewed
+created: 2026-11-27
+goal: |
+  I'm a little cnfused, I thought we were doing a rather nice TUI, and there's no chrome here at all, no status, no .. nothing?
+  is still pretty barren. I have no idea who/what decided what 'classic' was. There should be just a default with reasonable setup ( tab bar, main window, editor, status line )
+  how in the heck were we supposed to move/drag the ui panes around without any lines to distiguish them, or colors?

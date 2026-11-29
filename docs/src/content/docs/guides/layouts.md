@@ -57,33 +57,12 @@ Only a placed block takes a size. The side of its anchor shares the rest. The fi
 
 A pane of `output` keeps at least 2 rows and 10 columns while the terminal has room.
 
-## The built-in layouts
+## The built-in layout
 
-mu ships four layouts. The command `mu layout show <name>` prints the numbered lines of a layout and a picture of it.
-
-```text
-$ mu layout show classic
-1. output
-2. tabs above main
-3. editor below main
-┌──────────────────────────────────────┐
-│ tabs                                 │
-├──────────────────────────────────────┤
-│ main                                 │
-│                                      │
-│                                      │
-│                                      │
-│                                      │
-│                                      │
-├──────────────────────────────────────┤
-│ editor                               │
-└──────────────────────────────────────┘
-```
-
-`classic` is the default. `status` adds the statusline:
+mu ships one layout, `default`. The command `mu layout show <name>` prints the numbered lines of a layout and a picture of it.
 
 ```text
-$ mu layout show status
+$ mu layout show default
 1. output
 2. tabs above main
 3. editor below main
@@ -102,48 +81,7 @@ $ mu layout show status
 └──────────────────────────────────────┘
 ```
 
-`sidebar` adds a pane for the notices of the client:
-
-```text
-$ mu layout show sidebar
-1. output as main showing main
-2. tabs above main
-3. editor below main
-4. statusline below editor
-5. output as notices right of main, 30%
-┌──────────────────────────────────────┐
-│ tabs                                 │
-├──────────────────────────┬───────────┤
-│ main                     │ notices   │
-│                          │           │
-│                          │           │
-│                          │           │
-├──────────────────────────┴───────────┤
-│ editor                               │
-├──────────────────────────────────────┤
-│ statusline                           │
-└──────────────────────────────────────┘
-```
-
-`focus` shows only the output and the editor:
-
-```text
-$ mu layout show focus
-1. output
-2. editor below main
-┌──────────────────────────────────────┐
-│ main                                 │
-│                                      │
-│                                      │
-│                                      │
-│                                      │
-│                                      │
-│                                      │
-│                                      │
-├──────────────────────────────────────┤
-│ editor                               │
-└──────────────────────────────────────┘
-```
+On the screen, a thin rule lies between each two panes, and the rules meet with joins such as `┬` and `┴`. No rule lies on the outer edge of the screen. In a terminal of 80 columns and 24 rows, `default` puts the tabs on row 1 and the output on rows 3 to 20. The editor is on row 22, and the statusline is on row 24. Rows 2, 21 and 23 are rules. In a terminal that is too short for each rule, a pane keeps its rows and the rule above it does not show.
 
 `mu layout list` prints every layout that the server has.
 
@@ -153,7 +91,7 @@ The field `layout` of a client layer names the layout. The guide [The client con
 
 ```toml
 # clients/global.toml
-layout = "status"
+layout = "evening"
 ```
 
 If you change the file while the server runs, run `mu config reload`. Each attached client then draws the new layout. The text in the editor and the scroll position of each pane stay.
@@ -198,7 +136,7 @@ $ mu layout show evening
 
 The name of the file follows the rule of a device name. A file cannot have the name of a built-in layout.
 
-If a layout file is bad, the server skips it and writes one notice. The notice names the file, the number of the line and the word. A layer that names that layout gets `classic`.
+If a layout file is bad, the server skips it and writes one notice. The notice names the file, the number of the line and the word. A layer that names that layout gets `default`.
 
 ## Several outputs
 
@@ -212,7 +150,18 @@ A stream is a named set of lines. The lines of a world are in the stream `main`,
 - A prompt of a world shows as the unfinished last line of each output of that world that shows its stream, which is `main`. An output of all worlds shows no prompt, because the worlds share it.
 - If no output of the layout of a world shows a stream of a line, the client shows one notice that names the stream and the world. The notice goes to the notices of that world. The client shows no other such notice for that stream and that world. It remembers at most 256 pairs of a stream and a world, and forgets the oldest pair past that limit. A forgotten pair gets the notice again. A Reset forgets every pair, so the replay of the journal shows the notice again. The line stays in the journal of the server.
 
-If a layout has its own output for `notices`, write `output as main showing main` as its first line. Without `showing`, the output `main` shows the notices too. `sidebar` writes `output as main showing main`, so its notices show only in the pane of `notices`.
+If a layout has its own output for `notices`, write `output as main showing main` as its first line. Without `showing`, the output `main` shows the notices too. For example, this layout file puts the notices beside the output, and its notices show only in the pane of `notices`:
+
+```toml
+# clients/layouts/sidebar.toml
+place = [
+  "output as main showing main",
+  "tabs above main",
+  "editor below main",
+  "statusline below editor",
+  "output as notices right of main, 30%",
+]
+```
 
 ### An output for each channel
 
@@ -295,11 +244,11 @@ The table `[world-layouts]` of a client layer gives a world or a game its own la
 
 ```toml
 # clients/global.toml
-layout = "classic"
+layout = "default"
 
 [world-layouts]
-"alpha/aria" = "status"
-alpha = "focus"
+"alpha/aria" = "sidebar"
+alpha = "evening"
 ```
 
 The client draws the layout of the world in focus. It takes the entry of the world id. With no such entry, it takes the entry of the game. With neither, it takes the field `layout`. So the screen can change when the focus changes.
@@ -328,7 +277,7 @@ Two entries have no command of two words. `pane-next` shows the next block of a 
 
 The mouse changes sizes:
 
-- Drag the divider between two panes left or right.
+- Drag a rule between two panes. A rule between two columns moves left or right, and a rule between two rows moves up or down. The rule under the mouse lights up if a drag can move it.
 - Drag the title row of a pane up or down, if the pane is below another pane.
 - Click a name in a title row to show that block of a stack.
 
@@ -393,22 +342,15 @@ You cannot change a built-in layout. A change of one saves a new layout with the
 
 A change keeps your other lines where it can. If no change of one line gives the screen, mu writes the whole plan again and says so. Each block keeps its id.
 
-`mu layout describe` tells a caller with no screen where each block is:
+`mu layout describe` tells a caller with no screen where each block is. With the layout file `sidebar` of the section [Several outputs](#several-outputs):
 
 ```text
 $ mu layout describe sidebar
-1. main (output): column 1, row 2, 55 by 21: the stream main of the world in focus
+1. main (output): column 1, row 3, 55 by 18: the stream main of the world in focus
 2. tabs (tabs): column 1, row 1, 80 by 1: one tab for each world of the server
-3. editor (editor): column 1, row 23, 80 by 1: the text that the player types for the world in focus
+3. editor (editor): column 1, row 22, 80 by 1: the text that the player types for the world in focus
 4. statusline (statusline): column 1, row 24, 80 by 1: the segments of the world in focus
-5. notices (output): column 57, row 2, 24 by 21: the stream notices of the world in focus
+5. notices (output): column 57, row 3, 24 by 18: the stream notices of the world in focus
 ```
 
 An agent cannot see the live screen of a client: the world in focus, the block in front of a stack, and the scroll position.
-
-## Before a step back to an earlier mu
-
-An earlier `mu` does not know the fields of this guide. It refuses a layer that holds one of them. Before you install an earlier binary:
-
-1. Remove `layout`, `[world-layouts]`, `[tabs]` and `[statusline]` from each file under `clients/`.
-2. Move the directory `clients/layouts/` out of the configuration directory.

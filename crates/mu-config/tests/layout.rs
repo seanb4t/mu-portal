@@ -259,11 +259,15 @@ fn ids(layout: &Layout) -> BTreeSet<String> {
         .collect()
 }
 
-/// The lines of the built-in layout `sidebar`.
+/// The lines of the layout file `sidebar` of the scenarios.
 fn sidebar_lines() -> &'static [&'static str] {
-    mu_config::layout::BuiltIn::named("sidebar")
-        .expect("mu ships the layout sidebar")
-        .lines
+    &[
+        "output as main showing main",
+        "tabs above main",
+        "editor below main",
+        "statusline below editor",
+        "output as notices right of main, 30%",
+    ]
 }
 
 // The catalog.
@@ -602,7 +606,7 @@ fn each_built_in_layout_is_valid() {
         assert!(each.layout().is_ok(), "{}", each.name);
     }
     let names: Vec<&str> = BUILT_IN.iter().map(|each| each.name).collect();
-    assert_eq!(names, ["classic", "focus", "sidebar", "status"]);
+    assert_eq!(names, ["default"]);
 }
 
 #[test]
@@ -1028,16 +1032,17 @@ fn rect(solved: &mu_config::layout::Solved, id: &str) -> (u16, u16, u16, u16) {
 #[test]
 fn the_sidebar_divider_is_in_column_56() {
     let solved = solved(sidebar_lines(), 80, 24);
-    assert_eq!(rect(&solved, "notices"), (57, 80, 2, 22));
-    assert_eq!(rect(&solved, "main"), (1, 55, 2, 22));
-    assert_eq!(
-        solved.dividers,
-        [Area {
+    assert_eq!(rect(&solved, "notices"), (57, 80, 3, 20));
+    assert_eq!(rect(&solved, "main"), (1, 55, 3, 20));
+    assert!(
+        solved.dividers.contains(&Area {
             x: 55,
-            y: 1,
+            y: 2,
             width: 1,
-            height: 21
-        }]
+            height: 18
+        }),
+        "{:?}",
+        solved.dividers
     );
     assert_eq!(rect(&solved, "tabs"), (1, 80, 1, 1));
     assert_eq!(rect(&solved, "statusline"), (1, 80, 24, 24));
@@ -1067,7 +1072,7 @@ fn two_percents_past_the_split() {
 #[test]
 fn a_count_past_the_screen() {
     let solved = solved(&["editor", "output above editor, 500"], 80, 24);
-    assert_eq!(rect(&solved, "main"), (1, 80, 1, 23));
+    assert_eq!(rect(&solved, "main"), (1, 80, 1, 22));
     assert_eq!(rect(&solved, "editor"), (1, 80, 24, 24));
 }
 
@@ -1119,6 +1124,134 @@ proptest! {
     }
 }
 
+/// Whether `divider` lies on the outer edge of a screen of `width` by `height`: a rule of
+/// rows on the first or the last row, or a rule of columns on the first or the last column.
+fn on_the_edge(divider: Area, width: u16, height: u16) -> bool {
+    let rows = divider.y == 0 || divider.y + divider.height >= height;
+    let columns = divider.x == 0 || divider.x + divider.width >= width;
+    if divider.height == 1 && divider.width == 1 {
+        rows && columns
+    } else if divider.height == 1 {
+        rows
+    } else {
+        columns
+    }
+}
+
+proptest! {
+    #[test]
+    fn no_rule_on_the_outer_edge_of_any_layout(
+        moves in prop::collection::vec(a_move(), 0..24),
+        width in 0_u16..=300,
+        height in 0_u16..=100,
+        rows in 0_u16..=u16::MAX,
+    ) {
+        let layout = grown(&moves);
+        let solved = solve(&layout, Area::new(width, height), &|_, _| rows);
+        for divider in &solved.dividers {
+            prop_assert!(
+                !on_the_edge(*divider, width, height),
+                "{:?} at {}x{}: {:?}", divider, width, height, layout.lines()
+            );
+        }
+    }
+
+    #[test]
+    fn no_rule_cell_in_a_pane(
+        moves in prop::collection::vec(a_move(), 0..24),
+        width in 0_u16..=300,
+        height in 0_u16..=100,
+    ) {
+        let layout = grown(&moves);
+        let solved = solve(&layout, Area::new(width, height), &|_, _| 1);
+        for divider in &solved.dividers {
+            for row in divider.y..divider.y + divider.height {
+                for column in divider.x..divider.x + divider.width {
+                    prop_assert!(
+                        solved.pane_at(column, row).is_none(),
+                        "{},{} of {:?}: {:?}", column, row, divider, layout.lines()
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The rows of the default layout at 80 columns that hold a rule of rows.
+fn rule_rows_of_default(height: u16) -> Vec<u16> {
+    let lines = BUILT_IN[0].lines;
+    solved(lines, 80, height)
+        .dividers
+        .iter()
+        .filter(|divider| divider.height == 1 && divider.width > 1)
+        .map(|divider| divider.y)
+        .collect()
+}
+
+/// The rows of the default layout at 80 columns that no pane and no divider covers.
+fn empty_rows_of_default(height: u16) -> Vec<u16> {
+    let solved = solved(BUILT_IN[0].lines, 80, height);
+    let areas: Vec<_> = solved
+        .panes
+        .iter()
+        .map(|pane| pane.area)
+        .chain(solved.dividers.iter().copied())
+        .collect();
+    (0..height)
+        .filter(|y| {
+            !areas
+                .iter()
+                .any(|area| area.y <= *y && *y < area.y + area.height)
+        })
+        .collect()
+}
+
+#[test]
+fn no_empty_row_in_a_short_terminal() {
+    for height in 1..=30 {
+        assert_eq!(
+            empty_rows_of_default(height),
+            [] as [u16; 0],
+            "height {height}"
+        );
+    }
+}
+
+#[test]
+fn the_editor_keeps_its_row_at_a_height_of_2() {
+    let solved = solved(BUILT_IN[0].lines, 80, 2);
+    let editor = solved
+        .pane_of(&BlockId::new("editor").unwrap())
+        .expect("a pane of the editor")
+        .area;
+    assert_eq!((editor.y, editor.height), (1, 1));
+}
+
+#[test]
+fn no_rule_on_the_last_row_at_a_height_of_2() {
+    assert!(
+        !rule_rows_of_default(2).contains(&1),
+        "{:?}",
+        rule_rows_of_default(2)
+    );
+}
+
+#[test]
+fn no_rule_on_the_last_row_at_a_height_of_5() {
+    assert!(
+        !rule_rows_of_default(5).contains(&4),
+        "{:?}",
+        rule_rows_of_default(5)
+    );
+}
+
+#[test]
+fn the_rules_of_the_default_layout() {
+    // From 0: row 0 is the tabs, row 1 a rule, rows 2 to 19 main, row 20 a rule, row 21 the
+    // editor, row 22 a rule and row 23 the statusline.
+    assert_eq!(rule_rows_of_default(24), [1, 20, 22]);
+}
+
 #[test]
 fn the_picture_of_the_sidebar() {
     let picture = preview(&layout(sidebar_lines()), 40, 12).join("\n");
@@ -1133,9 +1266,9 @@ fn the_picture_of_the_sidebar() {
 
 use mu_config::{Choice, DeviceName, LayoutName, SaveTarget, WorldKey};
 
-/// The name that a save of a change of the built-in layout `classic` writes.
+/// The name that a save of a change of the built-in layout `default` writes.
 fn save_target(choice: &Choice, device: &DeviceName) -> Result<LayoutName, mu_config::NameError> {
-    mu_config::save_target(choice, "classic", Some(device.as_str()))
+    mu_config::save_target(choice, "default", Some(device.as_str()))
         .map(|target| target.name().clone())
 }
 
@@ -1184,7 +1317,7 @@ fn a_saved_name_of_65_characters() {
 
 #[test]
 fn a_device_with_a_built_in_name() {
-    let error = save_target(&Choice::Default, &device("focus")).expect_err("built in");
+    let error = save_target(&Choice::Default, &device("default")).expect_err("built in");
     assert!(error.to_string().contains("built-in"), "{error}");
 }
 
@@ -1237,7 +1370,7 @@ fn a_save_to_a_layout_of_the_player_keeps_its_name() {
 
 #[test]
 fn a_save_from_a_built_in_layout_gives_a_new_layout() {
-    let target = mu_config::save_target(&Choice::Default, "classic", Some("laptop"));
+    let target = mu_config::save_target(&Choice::Default, "default", Some("laptop"));
     assert_eq!(
         target,
         Ok(SaveTarget::New(LayoutName::new("laptop").expect("a name")))
@@ -1450,7 +1583,7 @@ fn a_step_with_no_anchor_is_an_error() {
 
 #[test]
 fn a_save_from_a_built_in_layout_with_no_device_is_an_error() {
-    assert!(mu_config::save_target(&Choice::Default, "classic", None).is_err());
+    assert!(mu_config::save_target(&Choice::Default, "default", None).is_err());
 }
 
 /// A plan of `main`, the editor, six outputs with ids of 32 characters above the editor, and

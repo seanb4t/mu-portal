@@ -18,6 +18,8 @@ A layout is a plan: an ordered list of lines. Each line places one block.
 4. output as notices right of main, 30%
 ```
 
+The one built-in layout is `default`, with the lines `output`, `tabs above main`, `editor below main` and `statusline below editor`. The decision [The chrome of the client](/decisions/client-chrome/) gives the reason for one built-in layout and for the rules between panes.
+
 The first line is one block that takes the whole screen. Each later line places a new block next to an anchor, which is a block of an earlier line. The forms are `above`, `below`, `left of`, `right of`, `at` an edge of the screen, and `with` for a stack.
 
 mu builds a tree from the plan. The tree has two kinds of node:

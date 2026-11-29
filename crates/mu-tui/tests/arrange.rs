@@ -17,10 +17,13 @@ fn game(world: &str, text: &str) -> Msg {
     game_line(world, text, &[])
 }
 
-/// Two worlds on the device `laptop`, with the layout `classic`.
+/// Two worlds on the device `laptop`, with the built-in layout `default`.
 fn laptop() -> Model {
-    let mut app =
-        Model::new(["alpha/aria".to_owned(), "beta/bryn".to_owned()]).with_device("laptop");
+    let mut app = support::clocked(Model::new([
+        "alpha/aria".to_owned(),
+        "beta/bryn".to_owned(),
+    ]))
+    .with_device("laptop");
     update(&mut app, game("alpha/aria", "Welcome, aria."));
     draw(&mut app);
     app
@@ -106,7 +109,13 @@ fn area_of(app: &Model, id: &str) -> (u16, u16, u16, u16) {
     (area.x, area.y, area.width, area.height)
 }
 
-const CLASSIC: &[&str] = &["output", "tabs above main", "editor below main"];
+/// The lines of the built-in layout `default`.
+const DEFAULT: &[&str] = &[
+    "output",
+    "tabs above main",
+    "editor below main",
+    "statusline below editor",
+];
 const NOTICES_BELOW: &[&str] = &[
     "output",
     "editor below main",
@@ -118,9 +127,12 @@ fn the_letters() {
     let mut app = laptop();
     arrange(&mut app);
     let rows = rows(&mut app);
+    // The keys of the mode take row 23, so the statusline is on row 22, the editor on row 20,
+    // and a rule is on each row between two blocks.
     assert!(rows[0].starts_with('A'), "{rows:?}");
-    assert!(rows[1].starts_with('B'), "{rows:?}");
-    assert!(rows[22].starts_with('C'), "{rows:?}");
+    assert!(rows[2].starts_with('B'), "{rows:?}");
+    assert!(rows[20].starts_with('C'), "{rows:?}");
+    assert!(rows[22].starts_with('D'), "{rows:?}");
     assert!(
         rows[23].contains("Enter") && rows[23].contains("Esc"),
         "{rows:?}"
@@ -155,11 +167,17 @@ fn the_tabs_go_below_the_output() {
     key(&mut app, KeyCode::Down, Modifiers::NONE);
     assert_eq!(
         app.layout().lines(),
-        ["output", "editor below main", "tabs below main"]
+        [
+            "output",
+            "editor below main",
+            "statusline below editor",
+            "tabs below main"
+        ]
     );
     let rows = rows(&mut app);
-    // The row above the editor is the tabs, with the letter of the block on its first cell.
-    assert!(rows[21].contains("alpha/aria]"), "{rows:?}");
+    // The tabs are above the rule over the editor, with the letter of the block on their
+    // first cell.
+    assert!(rows[18].contains("alpha/aria]"), "{rows:?}");
 }
 
 #[test]
@@ -167,21 +185,21 @@ fn a_refused_stack() {
     let mut app = laptop();
     arrange(&mut app);
     keys(&mut app, "cb=");
-    assert_eq!(app.layout().lines(), CLASSIC);
+    assert_eq!(app.layout().lines(), DEFAULT);
     let rows = rows(&mut app);
     assert!(rows[23].contains("editor"), "{rows:?}");
 }
 
 #[test]
 fn add_the_statusline() {
-    let mut app = laptop();
+    let mut app = laptop_with(&["output", "editor below main"]);
     arrange(&mut app);
     keys(&mut app, "+");
     let listed = rows(&mut app)[23].clone();
     assert!(listed.contains("f statusline"), "{listed}");
-    keys(&mut app, "fc");
+    keys(&mut app, "fb");
     key(&mut app, KeyCode::Down, Modifiers::NONE);
-    assert_eq!(app.layout().lines()[3], "statusline below editor");
+    assert_eq!(app.layout().lines()[2], "statusline below editor");
     // The statusline is on the row above the keys of the mode.
     assert_eq!(area_of(&app, "statusline"), (0, 22, 80, 1));
 }
@@ -191,9 +209,9 @@ fn undo() {
     let mut app = laptop();
     arrange(&mut app);
     keys(&mut app, "a-");
-    assert_eq!(app.layout().lines().len(), 2);
+    assert_eq!(app.layout().lines().len(), 3);
     key(&mut app, KeyCode::Char('z'), Modifiers::CONTROL);
-    assert_eq!(app.layout().lines(), CLASSIC);
+    assert_eq!(app.layout().lines(), DEFAULT);
     assert!(app.arranges());
 }
 
@@ -277,9 +295,9 @@ fn a_letter_bound_to_undo_still_picks() {
     arrange(&mut app);
     keys(&mut app, "ab");
     key(&mut app, KeyCode::Down, Modifiers::NONE);
-    assert_eq!(app.layout().lines()[2], "tabs below main");
+    assert_eq!(app.layout().lines()[3], "tabs below main");
     let rows = rows(&mut app);
-    assert!(rows[21].contains("alpha/aria]"), "{rows:?}");
+    assert!(rows[18].contains("alpha/aria]"), "{rows:?}");
 }
 
 #[test]
@@ -291,7 +309,7 @@ fn esc_drops_the_pick() {
     assert!(app.arranges());
     // With no pick, `-` hides nothing.
     keys(&mut app, "-");
-    assert_eq!(app.layout().lines(), CLASSIC);
+    assert_eq!(app.layout().lines(), DEFAULT);
 }
 
 #[test]
@@ -299,11 +317,11 @@ fn esc_restores() {
     let mut app = laptop();
     arrange(&mut app);
     keys(&mut app, "a-");
-    assert_eq!(app.layout().lines().len(), 2);
+    assert_eq!(app.layout().lines().len(), 3);
     let effects = key(&mut app, KeyCode::Escape, Modifiers::NONE);
     assert_eq!(effects, []);
     assert!(!app.arranges());
-    assert_eq!(app.layout().lines(), CLASSIC);
+    assert_eq!(app.layout().lines(), DEFAULT);
 }
 
 #[test]
@@ -316,7 +334,11 @@ fn enter_saves() {
         effects,
         [Effect::SaveLayout {
             name: "laptop".to_owned(),
-            lines: vec!["output".to_owned(), "editor below main".to_owned()],
+            lines: vec![
+                "output".to_owned(),
+                "editor below main".to_owned(),
+                "statusline below editor".to_owned()
+            ],
             device: "laptop".to_owned(),
             then: Some(mu_config::Choice::Default),
         }]

@@ -2,6 +2,7 @@
 //! changes it for each message. [`view`](crate::view) records what each pane drew, and returns
 //! a scrolled pane to the bottom when the newest row shows.
 
+use mu_config::theme::{Part, Theme};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
@@ -253,6 +254,8 @@ pub struct Model {
     pub(crate) panes: Panes,
     /// What the terminal can draw, which every pane shares.
     pub(crate) caps: Arc<Caps>,
+    /// The style of each part of the chrome.
+    pub(crate) theme: Theme,
     /// The state of each editor, by its key. The owner `Client` holds the editors while no
     /// world has the focus.
     pub(crate) editors: HashMap<PaneKey, EditorState>,
@@ -314,6 +317,8 @@ pub struct Model {
     pub(crate) layout_names: Vec<String>,
     /// The drag of a border, from its press to its release.
     pub(crate) drag: Option<Drag>,
+    /// The cell of the last report of the mouse, as column and row.
+    pub(crate) hover: Option<(u16, u16)>,
     /// The pane that took the last press of the mouse, for its drag and its release.
     pub(crate) pressed_pane: Option<PaneId>,
     /// The state of arrange mode, while the mode is on.
@@ -408,6 +413,7 @@ impl Model {
             fronts: HashMap::new(),
             sends: HashMap::new(),
             caps,
+            theme: Theme::builtin(),
             lost: false,
             keymap: Keymap::default(),
             layout: default_layout(),
@@ -438,6 +444,7 @@ impl Model {
             device: String::new(),
             layout_names: BUILT_IN.iter().map(|each| each.name.to_owned()).collect(),
             drag: None,
+            hover: None,
             pressed_pane: None,
             arrange: None,
         };
@@ -915,6 +922,17 @@ impl Model {
                 index
             }
         }
+    }
+
+    /// The theme of the chrome.
+    #[must_use]
+    pub const fn theme(&self) -> &Theme {
+        &self.theme
+    }
+
+    /// The ratatui style of `part` of the chrome, for the colors of the terminal.
+    pub(crate) fn part(&self, part: Part) -> ratatui::style::Style {
+        crate::theme::style(self.theme.style(part), self.caps.truecolor)
     }
 
     /// Wraps and draws every pane for a terminal with `caps`.
