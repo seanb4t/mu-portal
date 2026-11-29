@@ -53,7 +53,7 @@ Each group lands its own tests and documentation before the next group starts.
 
 ## 7. Acceptance
 
-- [ ] 7.1 Run `/sb:openspec-review client-notices implementation`. Make sure that its verdict is not changes-requested. Verify with `rg -n '^verdict:' openspec/changes/client-notices/review.md`. Covers: none
+- [x] 7.1 Run `/sb:openspec-review client-notices implementation`. Make sure that its verdict is not changes-requested. Verify with `rg -n '^verdict:' openspec/changes/client-notices/review.md`. Covers: none
 - [x] 7.2 Make the cell tests the proof of the look in `docs/src/content/docs/contributing/tui-style.md` and in the decision pages, with no screenshot (design.md D10 and D12). Make sure that the `insta` snapshot tests `the_look_of_a_warning_alert`, `the_look_of_an_error_alert`, `the_look_of_a_statusline_notice` and `the_look_of_a_system_line` pass in `crates/mu-tui/tests/app.rs`. Verify with `mise run docs:check && cargo nextest run -p mu-tui --test app --locked -E 'test(/^the_look_of_/)'`. Covers: none
 - [x] 7.3 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding. Make sure that every check passes. Verify with `mise run check`. Covers: none
 
