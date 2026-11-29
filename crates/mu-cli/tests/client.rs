@@ -3770,7 +3770,7 @@ async fn the_leader_and_the_style_of_a_warning() {
 
 // The modal over the panes, on the built binary.
 
-/// The keys F1, F2 and Down, as the terminal sends them.
+// The keys F1, F2, Down and PageDown, as the terminal sends them.
 const F1: &[u8] = b"\x1bOP";
 const F2: &[u8] = b"\x1bOQ";
 const DOWN: &[u8] = b"\x1b[B";

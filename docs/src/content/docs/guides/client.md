@@ -179,7 +179,7 @@ Each step of the mouse wheel moves the help by one line. Every other key, a type
 
 ## The theme
 
-The chrome is the part of the screen that is not text of a game. It holds the tabs, the rules between panes, the title rows, the statusline, the hint with no world, the lines of the client and the modal. The table `[theme]` sets the style of each part of the chrome. The lines of a game keep their own colors. Only `modal-backdrop` adds to them.
+The chrome is the part of the screen that is not text of a game. It holds the tabs, the rules between panes, the title rows and the statusline. It also holds the hint with no world, the lines of the client and the modal. The table `[theme]` sets the style of each part of the chrome. The lines of a game keep their own colors. Only `modal-backdrop` adds to them.
 
 ```toml
 # clients/global.toml

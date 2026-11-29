@@ -238,9 +238,9 @@ impl Keymap {
 
 impl Default for Keymap {
     /// Ctrl+C quits, Ctrl+N and Ctrl+P move the focus, and Alt+1 to Alt+9 give it to the world
-    /// at that place. F1 opens the help. Alt+E gives the input focus to the next editor, and Alt+L starts arrange mode. Alt+Home and Alt+End scroll
-    /// the pane to its ends. The page keys scroll one
-    /// page, and each step of the mouse wheel scrolls three rows.
+    /// at that place. F1 opens the help. Alt+E gives the input focus to the next editor, and
+    /// Alt+L starts arrange mode. Alt+Home and Alt+End scroll the pane to its ends. The page keys
+    /// scroll one page, and each step of the mouse wheel scrolls three rows.
     ///
     /// Enter and Ctrl+M send the text of the pose editor as one command. Alt+Enter and
     /// Ctrl+Enter send each line as its own command. Shift+Enter and Ctrl+J insert a line

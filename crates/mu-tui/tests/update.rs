@@ -2578,6 +2578,8 @@ proptest! {
         // The history of sends was not walked: Up after the close gives the last send.
         press(&mut model, KeyCode::Escape, Modifiers::NONE);
         prop_assert_eq!(model.input(), "kept");
+        press(&mut model, KeyCode::Up, Modifiers::NONE);
+        prop_assert_eq!(model.input(), "draft");
     }
 }
 
