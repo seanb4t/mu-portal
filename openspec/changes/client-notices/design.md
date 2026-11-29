@@ -93,6 +93,21 @@ The scenarios of four specs change from `-- ` to "a warning line", "an info line
 
 As in the change `client-chrome`, a run of the client by hand on Rex and Ghostty on macOS is an acceptance step. Screenshots of a warning strip, an error strip, a statusline notice and a system line go in the pull request. A decision page, `docs/src/content/docs/decisions/client-notices.md`, records the levels, the places and the glyph leaders.
 
+### D12: A style guide holds the rules of the look
+
+A new Contributing page, `docs/src/content/docs/contributing/tui-style.md`, is the one place that states the rules of the look of the client. The decision pages give the reasons, as the page of diagrams does. The first version holds these rules:
+
+- Each element of the chrome has a part of the theme. No draw function sets a color or an attribute of its own.
+- A kind of line shows by a leader glyph and a style, never by an ASCII mark such as `-- `.
+- Only the cursor blinks by default. No other element blinks, flashes or moves by a timer. A notice shows steadily, and goes away once.
+- A glyph is Unicode with a wide default presentation, which the probe measures. No glyph needs a Nerd Font. The theme sets each glyph, and an empty glyph is allowed.
+- The built-in theme sets no background color on a pane.
+- Floating windows and toasts come after Phase 1. Until then, an overlay is a row of the layout or a row drawn over a pane, as the strip is.
+- Each new element of the chrome has a test of the style of its cells and a screenshot in its pull request.
+- The bar is set by lazygit, Helix, Zellij and starship, and by the statusline of Claude Code (#222).
+
+Enforced: review, and the tests that each rule names in its change. The page names no rule that no test or review checks.
+
 ### D11: The clock is injected, and tests use virtual time
 
 Today `crates/mu-tui/src/run.rs` reads `SystemTime` in `now_ms`, and the model sees the time only at `Msg::Clock` and `Msg::Tick`. So a notice after a quiet minute gets an old time, and a warning can leave the strip within one second. `run` takes a clock, as `run::ended` already does: a function that gives the milliseconds. The loop sets `Model::now_ms` from it before each `update`, so each notice takes the time of its own message. The program passes the system clock.
@@ -180,6 +195,7 @@ None.
 - The test helpers follow `crates/mu-cli/tests/support/mod.rs`.
 - The decision page follows `docs/src/content/docs/decisions/client-chrome.md`, and adds `docs/src/content/docs/decisions/client-notices.md` (new).
 - The guide text goes into `docs/src/content/docs/guides/client.md`.
+- The style guide follows `docs/src/content/docs/contributing/diagrams.md`, and adds `docs/src/content/docs/contributing/tui-style.md` (new).
 
 ## Invariants
 
