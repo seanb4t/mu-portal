@@ -113,7 +113,7 @@ The client SHALL check the lines of each layout that it gets with the same rules
 - **AND** the screen shows an error line that contains `layout`
 
 ### Requirement: A stream with no output gets one notice
-A line can have a stream that no output of the layout of its world shows. Then the client SHALL show one notice that names the stream and the world. It SHALL show no other such notice for that stream and world until the client starts again. The notice SHALL be a line of the stream `notices` for the world of the line. A Reset SHALL make the client forget each such stream and world, so the replay of the journal shows the notice again. The line SHALL stay in the journal.
+A line can have a stream that no output of the layout of its world shows. Then the client SHALL show one warning that names the stream and the world. It SHALL show no other such notice for that stream and world until the client starts again. The notice SHALL be a line of the stream `notices` for the world of the line. A Reset SHALL make the client forget each such stream and world, so the replay of the journal shows the notice again. The line SHALL stay in the journal.
 
 #### Scenario: A channel with no output
 - **GIVEN** `global.toml` has the rule `chan` with `pattern = '^You say, "\[(\w+)\] '` and `stream = "chan-$1"`
@@ -151,3 +151,52 @@ A change can leave the layout with no `main`, or with no output that shows `noti
 - **GIVEN** the layout in use holds the lines `output`, `editor below main` and `output as notices right of main`
 - **WHEN** the user runs the command `/pane hide notices`
 - **THEN** the screen shows no pane of `notices`
+
+### Requirement: An output can show the streams of all worlds
+The form `output as <id> of all worlds` SHALL place an output that shows its streams for every world. The words `of all worlds` SHALL come right after the id, and before `showing`. Such an output SHALL be one pane for all worlds. If the focus moves, it SHALL keep its lines. The output `main` SHALL NOT take this form. The words `all`, `worlds` and `showing` SHALL be words of the sentences.
+
+#### Scenario: A page from another world
+- **GIVEN** `global.toml` has the rule `chan` with `pattern = '^You say, "\['` and `stream = "chat"`
+- **AND** the layout in use holds the lines `output`, `editor below main` and `output as chat of all worlds right of main`, and the server has the fake worlds `alpha/aria` and `beta/bryn`
+- **WHEN** the user runs `/focus beta/bryn`, types `[Public] hi`, presses Enter, and runs `/focus alpha/aria`
+- **THEN** the pane of `chat` shows `beta/bryn: You say, "[Public] hi"`
+- **AND** the pane of `main` shows `Welcome, aria.`
+
+#### Scenario: Patterns of all worlds
+- **GIVEN** `clients/layouts/mine.toml` holds the lines `output`, `editor below main` and `output as comms of all worlds showing chan-*, pages right of main, 30%`
+- **WHEN** the user runs `mu layout show mine`
+- **THEN** stdout holds the line `output as comms of all worlds showing chan-*, pages right of main, 30%`
+
+#### Scenario: The main output of all worlds
+- **GIVEN** `clients/layouts/mine.toml` holds the lines `output as main of all worlds` and `editor below main`
+- **WHEN** the user runs `mu layout show mine`
+- **THEN** stderr holds one line that contains `line 1` and `main`
+
+#### Scenario: The id all
+- **GIVEN** `clients/layouts/mine.toml` holds the lines `output`, `editor below main` and `output as all right of main`
+- **WHEN** the user runs `mu layout show mine`
+- **THEN** stderr holds one line that contains `line 3` and `all`
+
+#### Scenario: The scope after the place
+- **GIVEN** `clients/layouts/mine.toml` holds the lines `output`, `editor below main` and `output as chat right of main of all worlds`
+- **WHEN** the user runs `mu layout show mine`
+- **THEN** stderr holds one line that contains `line 3`
+
+#### Scenario: A place command with the scope
+- **GIVEN** the layout `default` is in use, and the world in focus is the fake world `alpha/aria`
+- **WHEN** the user runs the command `/place output as notices of all worlds right of main` and then `/focus nowhere/nobody`
+- **THEN** the pane of `notices` shows a line that starts with `alpha/aria: 🔶 ` and contains `nowhere/nobody`
+
+### Requirement: A line in an output of all worlds names its owner
+In an output of all worlds, each line SHALL start with its owner and `: `. The owner of a line of a world SHALL be the id of the world. The owner of a notice of the client SHALL be the world that the notice belongs to. A notice that belongs to no world SHALL have the owner `client`. The prefix SHALL be dim.
+
+#### Scenario: Two worlds in one pane
+- **GIVEN** `global.toml` has the rule `chan` with `pattern = '^You say, "\['` and `stream = "chat"`
+- **AND** the layout in use holds the lines `output`, `editor below main` and `output as chat of all worlds right of main`, and the server has the fake worlds `alpha/aria` and `beta/bryn`
+- **WHEN** the user sends `[Public] one` to `alpha/aria`, runs `/focus beta/bryn`, and sends `[Public] two`
+- **THEN** the pane of `chat` shows `alpha/aria: You say, "[Public] one"` above `beta/bryn: You say, "[Public] two"`
+
+#### Scenario: A notice in an output of all worlds
+- **GIVEN** the layout in use holds the lines `output as main showing main`, `editor below main` and `output as notices of all worlds right of main`, and the server has no world
+- **WHEN** the user types `hi` and presses Enter
+- **THEN** the pane of `notices` shows a line that starts with `client: 🔶 `

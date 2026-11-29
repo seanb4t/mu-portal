@@ -80,6 +80,16 @@ A `leader` SHALL be a string of at most 4 graphemes with no control character. I
 - **WHEN** the user runs `mu config show --server unix://<dir>/s.sock --device laptop`
 - **THEN** stderr holds one line that contains `clients/global.toml` and `theme.system.leader`
 
+#### Scenario: Four flags
+- **GIVEN** `clients/global.toml` holds `[theme.system]` with `leader = "🇺🇸🇺🇸🇺🇸🇺🇸"`, eight chars and four graphemes
+- **WHEN** the user runs `mu config show --device laptop`
+- **THEN** stdout holds `theme.system.leader` with the source `clients/global.toml`
+
+#### Scenario: Five flags
+- **GIVEN** `clients/global.toml` holds `[theme.system]` with `leader = "🇺🇸🇺🇸🇺🇸🇺🇸🇺🇸"`, and a server serves that directory on `<dir>/s.sock`
+- **WHEN** the user runs `mu config show --server unix://<dir>/s.sock --device laptop`
+- **THEN** stderr holds one line that contains `clients/global.toml` and `theme.system.leader`
+
 #### Scenario: Four wide graphemes
 - **GIVEN** `clients/global.toml` holds `[theme.notice-info]` with `leader = "🔵🔵🔵🔵"`
 - **WHEN** the user runs `mu config show --device laptop`

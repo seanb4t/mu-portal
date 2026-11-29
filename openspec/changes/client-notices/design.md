@@ -22,23 +22,26 @@ Non-Goals: a style that follows a line after a theme change (see Not covered). A
 
 ### D1: The level is data, and the kept notice holds the level and the text
 
-A new `Level` (`Info`, `Warning`, `Error`) goes into `crates/mu-tui/src/model.rs`. `Model::notice(level, text)` and `Model::hint(level, text)` take it, and `Model::reply(text)` adds an info line that is a reply. `Kept` holds the level and the text, not the drawn line. A Reset draws each kept notice again with the theme of that time.
+A new `Level` (`Info`, `Warning`, `Error`) goes into `crates/mu-tui/src/model.rs`. `Model::notice(level, text)` and `Model::hint(level, text)` take it, and `Model::reply(text)` adds an info line that is a reply. `Model::show_notice` and `Model::keep_notice` take a level too, so the notice of a stream with no output and the notice of a refused line name one. `Kept` holds the level and the text, not the drawn line. A Reset draws each kept notice again with the theme of that time.
 
 Alternative: keep the drawn line in `Kept`, as now. Then a Reset replays the old leader, and the level is lost. Refused.
 
 ### D2: The rule of the level at each call site
 
-The requirement "A notice has a level" gives the rule. The task of D2 visits each call site and gives it a level:
+The requirement "The level follows the cause" gives the rule. The task of D2 visits each call site and gives it a level:
 
 | Call sites | Level |
 |---|---|
 | A bad command, a refused layout change, a refused send | warning |
 | The first Ctrl+C while lines wait, Alt+R with no line break | warning |
 | A layout that is not saved | warning |
+| A command whose result does not show, such as `/layout use` behind a world entry | warning |
+| A stream that no output shows | warning |
 | A notice of a bad layer from the server, the terminal with no character widths | warning |
 | A failed list of the worlds or of the layouts | error |
 | A bad field of the reply of the server, a failed fetch of the configuration | error |
 | The end of the event stream | error |
+| The return of the sends that wait, at the end of the stream or at a Reset | error |
 | `REWRITTEN`, the end of arrange mode by a change of the configuration | info |
 | The lines of `/help`, `/layout list` and `/layout plan` | info reply |
 
@@ -52,13 +55,13 @@ Alternative: a tag on each line of a pane, styled at draw time. It needs a chang
 
 ### D4: The theme gets four parts and the field `leader`
 
-`Part` in `crates/mu-config/src/theme.rs` gets `NoticeInfo`, `NoticeWarning`, `NoticeError` and `System`, and `Part::ALL` grows to 13. `Style` gets `leader: Option<String>`. `Style::set` takes the part, so it refuses `leader` on any other part. It refuses a leader that is not a string, and one with a control character. It refuses a leader of more than 4 graphemes, by `unicode-segmentation`, which enters `crates/mu-config/Cargo.toml` from `[workspace.dependencies]`. `values`, `to_table`, `to_reply` and `from_reply` carry `leader` as TOML text. The built-in values are those of the spec of `client-theme`.
+`Part` in `crates/mu-config/src/theme.rs` gets `NoticeInfo`, `NoticeWarning`, `NoticeError` and `System`, and `Part::ALL` grows to 13. `Style` gets `leader: Option<String>`. `Style::set` takes the part, so it refuses `leader` on any other part. It refuses a leader that is not a string, and one with a control character by `filter::STORE.keeps`, the check that the store already uses. It refuses a leader of more than 4 graphemes, by `unicode-segmentation`, which enters `crates/mu-config/Cargo.toml` from `[workspace.dependencies]`. `values`, `to_table`, `to_reply` and `from_reply` carry `leader` as TOML text. The built-in values are those of the spec of `client-theme`. `Style` stops deriving `Copy`, because of the `String`. A reply with a bad leader fails `Theme::from_reply`, so the client keeps its last theme, as for each bad field.
 
 The server checks the field through `mu-config`, as it checks the other fields. `mu config show` lists it with its source.
 
 ### D5: The strip and the statusline notice are state of the model
 
-The model gets `flash: Option<Shown>` for the statusline and `strip: Option<Shown>`. A `Shown` holds the level, the full text and the `now_ms` of its arrival. A new notice sets one of them: an info notice that is not a reply sets `flash`, and a warning or an error sets `strip`. A Reset replays `Kept` with no change to either (I4).
+The model gets `flash: Option<Shown>` for the statusline and `strip: Option<Shown>`. A `Shown` holds the level, the full text and the time of its arrival. That time is the `now_ms` that D11 sets for the message that made the notice. A new notice sets one of them: an info notice that is not a reply sets `flash`, and a warning or an error sets `strip`. A replay of `Kept` at a Reset changes neither (I4). A new notice that the Reset makes, such as the error of the sends that wait, sets the strip as any other notice.
 
 Room for a toast: a later change can show the notices in a floating toast or in a pane carved out of the upper right of the screen. So this change keeps three things apart:
 
@@ -68,7 +71,7 @@ Room for a toast: a later change can show the notices in a floating toast or in 
 
 The segment `notice` stays optional. When a toast comes, a configuration can leave it out of the statusline.
 
-The draw reads them with `now_ms`. `flash` shows while `now_ms - since < 5000`. A warning in `strip` shows while `now_ms - since < 10000`, and an error shows until a dismiss. `update` asks for a tick while one of them can still end, through a new `Model::needs_tick` in place of `shows_a_time`. Tests set the time with `Msg::Clock`, so no test waits.
+The draw reads them with `now_ms`. `flash` shows while `now_ms - since < 5000`. A warning in `strip` shows while `now_ms - since < 10000`, and an error shows until a dismiss. `update` asks for a tick while one of them can still end, through a new `Model::needs_tick` in place of `shows_a_time`. Tests set the time with `Msg::Clock` (D11), so no test waits.
 
 ### D6: The strip draws over the top row of main
 
@@ -76,7 +79,7 @@ The draw reads them with `now_ms`. `flash` shows while `now_ms - since < 5000`. 
 
 ### D7: The segment `notice`
 
-`Segment` in `crates/mu-config/src/label.rs` gets `Notice`, named `notice`, and `Segment::LEFT_DEFAULT` becomes `world`, `state`, `notice`. `crates/mu-tui/src/statusline.rs` gives it the leader and the text of `flash`. The segment holds no world, so `statusline::row` shows it after `no world` too. The segment is plain text in the style of the statusline, and the leader gives its kind. A span of the style of `notice-info` inside the statusline needs the row as spans. That is the task of D7.
+`Segment` in `crates/mu-config/src/label.rs` gets `Notice`, named `notice`, and `Segment::LEFT_DEFAULT` becomes `world`, `state`, `notice`. `crates/mu-tui/src/statusline.rs` gives it the leader and the text of `flash`. The segment holds no world, so `statusline::row` shows it after `no world` too. `statusline::row` gives the row as spans. The cells of the segment `notice` take the style of `notice-info`, and the other cells keep the style of the statusline.
 
 ### D8: The entry `notice-dismiss`
 
@@ -90,6 +93,14 @@ The scenarios of four specs change from `-- ` to "a warning line", "an info line
 
 As in the change `client-chrome`, a run of the client by hand on Rex and Ghostty on macOS is an acceptance step. Screenshots of a warning strip, an error strip, a statusline notice and a system line go in the pull request. A decision page, `docs/src/content/docs/decisions/client-notices.md`, records the levels, the places and the glyph leaders.
 
+### D11: The clock is injected, and tests use virtual time
+
+Today `crates/mu-tui/src/run.rs` reads `SystemTime` in `now_ms`, and the model sees the time only at `Msg::Clock` and `Msg::Tick`. So a notice after a quiet minute gets an old time, and a warning can leave the strip within one second. `run` takes a clock, as `run::ended` already does: a function that gives the milliseconds. The loop sets `Model::now_ms` from it before each `update`, so each notice takes the time of its own message. The program passes the system clock.
+
+Tests use virtual time and never the wall clock. A test of the model sets the time with `Msg::Clock`. A test of the loop passes a fake clock, and its tokio timers run under `#[tokio::test(start_paused = true)]` with `tokio::time::advance`. The `test-util` feature of tokio is already a dev dependency of `mu-tui`. No test sleeps. Enforced: the sleep check of `/sb:review-lint`, and the test `a_notice_takes_the_time_of_its_message` in `crates/mu-tui/tests/send.rs`.
+
+Alternative: a tick each second while a notice shows, to refresh the time. It still gives an old arrival time, and it wakes the client for nothing. Refused.
+
 ## Risks / Trade-offs
 
 - [A terminal draws an emoji in one column, or not at all] → The probe measures the width of the wide class. The width profile cuts the strip and the statusline by it. A user sets `leader` to an ASCII text or to `""`.
@@ -99,7 +110,7 @@ As in the change `client-chrome`, a run of the client by hand on Rex and Ghostty
 
 ## Migration Plan
 
-None. The rule a6n6mqwf1n holds: no release exists, so the change has no migration.
+None. No release exists yet, so the change has no migration and no fallback for older builds.
 
 ## Open Questions
 
@@ -110,14 +121,15 @@ None.
 | Requirement | Decision |
 |---|---|
 | A notice has a level | D1, D2 |
+| The level follows the cause | D2 |
 | Each kind of line has a leader and a style | D3, D4 |
 | An empty leader shows the text alone | D3 |
 | No line has the mark of a notice | D3, D9 |
 | A reply shows only in the notices output | D1, D5 |
-| An info notice shows in the statusline | D5, D7 |
+| An info notice shows in the statusline | D5, D7, D11 |
 | A warning or an error shows in the strip | D5, D6 |
-| The strip goes after its time or a dismiss | D5, D8 |
-| The strip and the statusline notice do not come back | D1, D5 |
+| The strip goes after its time or a dismiss | D5, D8, D11 |
+| The strip and the statusline notice do not come back | D1, D5, D11 |
 | Each part of the chrome has a style | D4 |
 | The built-in styles of the notice parts | D4 |
 | The theme table sets each field of a style | D4 |
@@ -137,11 +149,13 @@ None.
 | Alt+R joins the lines in place | D2, D9 |
 | The top row shows the first list | D2, D9 |
 | An output shows the lines of its id | D9 |
+| An output can show the streams of all worlds | D3, D9 |
+| A line in an output of all worlds names its owner | D3, D9 |
 | One output is the main output | D9 |
 | A line stays in the output where it arrived | D2, D9 |
 | The built-in layouts | D9 |
 | The client checks the layout that it gets | D2, D9 |
-| A stream with no output gets one notice | D9 |
+| A stream with no output gets one notice | D1, D2, D9 |
 | A layout always keeps main and the notices | D2, D9 |
 | The place command puts a block on the screen | D2, D9 |
 | The pane commands hide and resize a block | D2, D9 |
@@ -155,6 +169,8 @@ None.
 ## Reuse
 
 - The level and the kept notice follow `Kept` and `Owner` in `crates/mu-tui/src/model.rs`.
+- The check of a control character in a leader reuses `filter::STORE` in `crates/mu-config/src/filter.rs`.
+- The injected clock follows `run::ended` in `crates/mu-tui/src/run.rs`, and its test follows `crates/mu-tui/tests/send.rs`.
 - The line of a kind follows `text::clean_styled` in `crates/mu-tui/src/text.rs`, and replaces `text::marked` (removed in the same file).
 - The four parts and `leader` follow `Part` and `Style::set` in `crates/mu-config/src/theme.rs`. The grapheme count uses `unicode-segmentation`, as `crates/mu-tui/src/width.rs` does.
 - The display state and its time follow `TickWait` and `Model::shows_a_time` in `crates/mu-tui/src/model.rs`, and the tick of `update` in `crates/mu-tui/src/update.rs`.
@@ -167,10 +183,11 @@ None.
 
 ## Invariants
 
-- I1: No line that the client adds starts with `-- `. Enforced: `crates/mu-tui/src/text.rs`. Test: `no_line_has_the_mark` in `crates/mu-tui/tests/app.rs`.
-- I2: A leader with a control character never reaches the terminal. The server refuses it, and the client cleans the leader of a reply. Enforced: `crates/mu-config/src/theme.rs` and `crates/mu-tui/src/text.rs`. Test: `a_leader_with_a_control_character_is_bad` in `crates/mu-cli/tests/config_store.rs`, and `a_leader_of_a_reply_is_cleaned` in `crates/mu-tui/tests/update.rs`.
+- I1: No line that the client adds holds `-- ` in front of its text, also after an owner prefix. Enforced: `crates/mu-tui/src/text.rs`. Test: `no_line_has_the_mark` in `crates/mu-tui/tests/app.rs`, with an output of all worlds for the notices.
+- I2: A leader with a control character never reaches the terminal. The server refuses it, and the client refuses a reply that holds one and keeps its last theme. Enforced: `crates/mu-config/src/theme.rs`. Test: `a_leader_with_a_control_character` in `crates/mu-cli/tests/config_store.rs`, and `a_reply_leader_with_a_control_character` in `crates/mu-tui/tests/update.rs`.
 - I3: The strip changes the rows of no pane. Enforced: `crates/mu-tui/src/view.rs`. Test: `the_strip_moves_no_pane` in `crates/mu-tui/tests/app.rs`.
-- I4: A Reset shows no notice in the strip or the statusline. Enforced: `crates/mu-tui/src/model.rs`. Test: `a_reset_shows_no_strip` in `crates/mu-tui/tests/update.rs`.
+- I4: A Reset shows no replayed notice in the strip or the statusline. A new notice of the Reset shows as any other. Enforced: `crates/mu-tui/src/model.rs`. Test: `a_reset_shows_no_strip` and `a_reset_while_lines_wait` in `crates/mu-tui/tests/update.rs`.
+- I6: The time of a notice is the clock at its own message. Enforced: `crates/mu-tui/src/run.rs`. Test: `a_notice_takes_the_time_of_its_message` in `crates/mu-tui/tests/send.rs`.
 - I5: Each default leader is two columns by the width rules of the client. Enforced: `crates/mu-config/src/theme.rs`. Test: `each_default_leader_is_two_columns` in `crates/mu-tui/tests/width.rs`.
 
 ## Not covered
@@ -180,3 +197,6 @@ None.
 - With no pane of `main` on the screen, for example in a layout that the change refuses, the strip does not draw (D6).
 - The look of an emoji on a terminal that the probe did not measure. The by-hand step covers Rex and Ghostty on macOS only.
 - A user binding that takes Esc from `notice-dismiss` leaves an error in the strip until a binding of `notice-dismiss` runs.
+- A save of a layout with no answer shows as a warning, as a refusal does. The reply of the save does not tell a refusal from a failed call.
+- A wall clock that steps back keeps a warning in the strip until the clock passes its arrival time again. Esc still removes it.
+- The strip shows the newest warning or error of any world, over `main` of the world in focus. So a warning of a world without the focus can show there. Its line also stays in the notices output of its own world.
