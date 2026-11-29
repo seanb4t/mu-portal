@@ -211,7 +211,7 @@ A color is one of these values:
 - An integer from 0 to 255: that color of the 256-color table.
 - `#` and six hexadecimal digits, in either case, such as `#61afef`: a 24-bit color.
 
-Each field merges apart, as each other field of a layer does. So a later layer changes only the fields that it names. An unknown part, an unknown field, a bad color an attribute that is not `true` or `false`, and a bad leader make the layer bad. A leader is bad if it is not a string, if it holds more than 4 graphemes or a control character, or if its part takes no leader. The notice names the file and the path of the field, such as `theme.tab.blink`.
+Each field merges apart, as each other field of a layer does. So a later layer changes only the fields that it names. An unknown part, an unknown field, a bad color, an attribute that is not `true` or `false`, and a bad leader make the layer bad. A leader is bad if it is not a string, if it holds more than 4 graphemes or a control character, or if its part takes no leader. The notice names the file and the path of the field, such as `theme.tab.blink`.
 
 The built-in theme sets no background color. Its values are:
 
