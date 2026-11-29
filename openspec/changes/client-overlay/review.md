@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve
 phase: implementation
-reviewed_at: 2026-11-29T23:14:39+00:00
-head: fdf53437f4f6f4e6c067615ea5c082c90775a490
-round: 4
+reviewed_at: 2026-11-29T23:22:35+00:00
+head: b834c399473d57d3af70178188f5eca2ebe4a870
+round: 5
 next_id: 17
 lenses:
   spec-lint: not-applicable
@@ -19,8 +19,6 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-16 | verify | blocker | in-change | the requirement 'A modal scrolls its lines' is PARTIAL: Page down in the help holds and its test is strong. In Down moves one line, the only test opens no history walk, so its check that the history of sends is not walked cannot fail on Down (ver-1). | review > requirement — "A modal scrolls its lines" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
-| R-15 | verify | should-fix | in-change | down_moves_one_line now sends draft and types kept, but opens the modal with no history walk open. history-next with no walk returns None and leaves the editor as it is, so the check that the editor holds kept cannot fail if Down also reached history-next. The clause that the history of sends is not walked is still unproved for Down. | crates/mu-tui/tests/update.rs:2648 — "type_text(&mut model, "kept");" | Press Up before F1, so a walk is open and the editor shows draft. Then press Down in the modal, press Esc, and assert that the editor still holds draft. history-next would end the walk and put kept back. | regression |  | false-test |
 
 ## Repeats
 
@@ -38,10 +36,11 @@ None.
 | 2 | plan | check | 273e0e7dee34f00fd58878b439d47da2cd89d716 | f364297fecbb15828f454f278f1a66d6f4d28942e1f86859725e03bed21900b9 | eb882b3da4fe | approve | 0 | 0 | 0 | 0 |  |
 | 3 | implementation | pass | b2c3163682bd97173df1ae2ff46dc09eec067ce3 | a4a9a07df132b9df3ceb17ed5b98f2083578ba09593941d418a04aeb6298969b | eb882b3da4fe | approve-with-notes | 2 | 0 | 0 | 13 |  |
 | 4 | implementation | pass | fdf53437f4f6f4e6c067615ea5c082c90775a490 | 79d1059cf10dbc812c3c89a338312acf9275a82ed1e612a41ed0019f9f2b4271 | 4d7c6c8e1351 | changes-requested | 1 | 0 | 1 | 1 |  |
+| 5 | implementation | retry | b834c399473d57d3af70178188f5eca2ebe4a870 | 79d1059cf10dbc812c3c89a338312acf9275a82ed1e612a41ed0019f9f2b4271 | 4d7c6c8e1351 | approve | 0 | 0 | 0 | 2 |  |
 
 ## Judge
 
-judge: 2 questions, 0.000 USD
+judge: 0 questions, 0.000 USD
 
 ## Requirements
 
@@ -55,7 +54,7 @@ judge: 2 questions, 0.000 USD
 | A modal draws over the panes and moves none | MET | crates/mu-tui/src/view.rs:136 — "draw_modal(model, frame);"; crates/mu-tui/src/view.rs:188 — "frame.render_widget(Clear, area);"; crates/mu-tui/src/modal.rs:150 — "pub fn lay_backdrop(buffer: &mut Buffer, style: Style) {"; crates/mu-tui/tests/app.rs:4231 — "before_rects == after_rects && moved.is_empty() && !area.is_empty(),"; crates/mu-cli/tests/client.rs:3849 — "rows.iter().any(\|row\| row.contains("You say, \\"later\\""))" |  | 4 |
 | The content of a modal gives its size | MET | crates/mu-tui/src/modal.rs:97 — "let width = wanted_width.min(screen.width.saturating_sub(2 * MARGIN_X));"; crates/mu-tui/src/modal.rs:100 — "x: screen.x + (screen.width - width) / 2,"; crates/mu-tui/tests/app.rs:4255 — "(buffer[(2, 1)].symbol(), buffer[(37, 10)].symbol()),"; crates/mu-tui/tests/app.rs:4244 — "left.abs_diff(right) <= 1 && above.abs_diff(below) <= 1,"; crates/mu-tui/tests/app.rs:4271 — "corner.is_some_and(\|(x, y)\| x < 50 - 2 && y < 14 - 1)," |  | 4 |
 | A modal has a frame and a title | MET | crates/mu-tui/src/view.rs:166 — ".border_type(BorderType::Rounded)"; crates/mu-config/src/theme.rs:412 — "(Part::ModalTitle, style("#61afef", true, false)),"; crates/mu-tui/tests/app.rs:4310 — "buffer[(area.x, area.y)].symbol() == "╭""; crates/mu-tui/tests/app.rs:4314 — "&& backgrounds == 0," |  | 4 |
-| A modal scrolls its lines | PARTIAL | crates/mu-tui/src/modal.rs:140 — "ModalMove::Pages(count) => moved(self.offset, by(count, page_step(rows))),"; crates/mu-tui/src/view.rs:172 — "Line::styled(format!("{}-{last}/{count}", open.offset + 1), border).right_aligned(),"; crates/mu-tui/tests/update.rs:2632 — "offset(&model) == 19 && first == twentieth && bottom.contains("20-"),"; crates/mu-tui/tests/update.rs:2655 — "assert_eq!((moved, model.input().as_str()), (1, "kept"));" | Page down in the help holds and its test is strong. In Down moves one line, the only test opens no history walk, so its check that the history of sends is not walked cannot fail on Down (ver-1). | 4 |
+| A modal scrolls its lines | MET | crates/mu-tui/src/modal.rs:139 — "ModalMove::Lines(count) => moved(self.offset, by(count, 1)),"; crates/mu-tui/src/modal.rs:140 — "ModalMove::Pages(count) => moved(self.offset, by(count, page_step(rows))),"; crates/mu-tui/src/keymap.rs:190 — "(KeyCode::Down, "modal-down"),"; crates/mu-tui/src/update.rs:576 — "model.modal_keymap.get(&key)"; crates/mu-tui/tests/update.rs:2632 — "offset(&model) == 19 && first == twentieth && bottom.contains("20-"),"; crates/mu-tui/tests/update.rs:2649 — "press(&mut model, KeyCode::Up, Modifiers::NONE);"; crates/mu-tui/tests/update.rs:2659 — "("draft", 1, "draft")" |  | 5 |
 | A scroll stays inside the lines of a modal | MET | crates/mu-tui/src/modal.rs:120 — "self.offset = self.offset.min(self.last_offset(rows));"; crates/mu-tui/src/view.rs:160 — "open.clamp(rows);"; crates/mu-tui/tests/update.rs:2674 — "offset(&model) == count - rows"; crates/mu-tui/tests/update.rs:2699 — "assert!(offset(&model) == 0 && !bottom.contains('/'), "{bottom}");"; crates/mu-tui/tests/app.rs:4289 — "app.modal().unwrap().offset() == 0 && empty == 0 && first == line," |  | 4 |
 | A modal has its own key context | MET | crates/mu-tui/src/update.rs:576 — "model.modal_keymap.get(&key)"; crates/mu-tui/src/update.rs:563 — "if model.modal.is_none() {"; crates/mu-tui/tests/update.rs:2442 — "(true, vec![], "draft")"; crates/mu-cli/tests/client.rs:3871 — "assert_eq!(event.text, "draft");"; crates/mu-tui/tests/update.rs:2454 — "(true, Some("alpha/aria"))" |  | 4 |
 | The default keys of the modal context | MET | crates/mu-tui/src/keymap.rs:187 — "(KeyCode::Escape, "modal-close"),"; crates/mu-tui/src/update.rs:1006 — "model.modal = None;"; crates/mu-tui/src/update.rs:912 — "if !entry.runs_in(KeyContext::Panes) {"; crates/mu-cli/tests/client.rs:3880 — "assert!(status.success(), "{status:?}");"; crates/mu-tui/tests/app.rs:1344 — "app.modal().is_none() && support::is_warning(&alert) && alert.contains("not sent yet"),"; crates/mu-tui/tests/update.rs:2462 — "input == "/modal-close" && effects.is_empty() && notice.contains("/modal-close")," |  | 4 |
@@ -88,8 +87,8 @@ judge: 2 questions, 0.000 USD
 | A screen too small for the help | crates/mu-tui/tests/app.rs: a_screen_too_small_for_the_help | covered | pass | 4 |
 | The size follows a resize | crates/mu-tui/tests/app.rs: the_size_follows_a_resize | covered | pass | 4 |
 | The frame of the help | crates/mu-tui/tests/app.rs: the_frame_of_the_help | covered | pass | 4 |
-| Page down in the help | crates/mu-tui/tests/update.rs: page_down_in_the_help | covered | pass | 4 |
-| Down moves one line | crates/mu-tui/tests/update.rs: down_moves_one_line | partial | pass | 4 |
+| Page down in the help | crates/mu-tui/tests/update.rs: page_down_in_the_help | covered | pass | 5 |
+| Down moves one line | crates/mu-tui/tests/update.rs: down_moves_one_line | covered | pass | 5 |
 | The scroll stops at the end | crates/mu-tui/tests/update.rs: the_scroll_stops_at_the_end | covered | pass | 4 |
 | Up at the first line | crates/mu-tui/tests/update.rs: up_at_the_first_line | covered | pass | 4 |
 | A modal that fits does not scroll | crates/mu-tui/tests/update.rs: a_modal_that_fits_does_not_scroll | covered | pass | 4 |
@@ -191,21 +190,8 @@ None.
 
 ## Lens notes
 
-- verify: The contexts of the registry entries come from ENTRY_NAMES of mu-config through Entry::contexts, and the_entry_table_matches_the_registry in crates/mu-tui/tests/keymap.rs holds the two name lists equal, so the context table has one source.
-- verify: Help lists the entries checks the clause that the server records no player event at the model: run_command returns no effect, so no Send reaches the server. No test of the built binary sends /help.
-- verify: D3 names KeyValue an untagged enum. At head it is untagged for Serialize only, and Deserialize is a hand-written visitor that accepts a string or a map of strings. A comment at crates/mu-config/src/layer.rs:112 gives the reason (it keeps the error text). The behaviour matches D3, so I raised no decision-drift finding.
-- verify: The config_store tests of the bad-binding scenarios check only that stderr contains the substrings the scenario names. The mu-config unit tests in crates/mu-config/tests/keys.rs check the exact reason, so the specific check is covered there.
-- verify: All 20 tasks of apply.json are done. Verification runs: 16, 0 failed, including the runs of tasks 2.1, 2.2 and 7.1, which cover this batch.
-- verify: the_list_of_the_layouts drives Msg::Layouts rather than the typed command; layout_list_asks_the_server at crates/mu-tui/tests/update.rs:1362 covers the step from /layout list to Effect::ListLayouts, so the two tests together cover the WHEN.
-- verify: The help clause of the requirement (help adds no reply) is asserted by slash_help_opens_the_modal, which now compares every row of main before /help and after Esc. The defect of prior row R-14 is gone at head.
-- verify: Model::reply adds the line through add_line only and never calls place_notice, so a reply cannot reach the statusline.
-- verify: R-14 is gone: slash_help_opens_the_modal now compares every row of main after Esc with the rows before /help (crates/mu-tui/tests/update.rs:2716).
-- verify: I3 names crates/mu-tui/src/view.rs as its Enforced path, but the clamp to the margin is Modal::area in crates/mu-tui/src/modal.rs:97-98; view.rs only calls it at line 158. I4 has the same shape: Modal::clamp and Modal::scroll in modal.rs, called from update.rs:960 and view.rs:160. Both hold at head; the Enforced lines could name modal.rs.
-- verify: unlisted-edge: a key with modifiers that the modal context does not bind, such as Alt+Up or Ctrl+End, falls back to the entry of the plain key in Keymap::get (crates/mu-tui/src/keymap.rs:225), so it scrolls the modal. The spec says an unbound key does nothing; the fallback is the existing rule of every keymap, and no scenario covers it.
-- verify: Every verification run of the controller passed (0 failed), and all 20 tasks of apply.json are done.
-- verify: Batch 5 grades only the two client-theme requirements. Tasks 3.1 and 6.2, which cover them, are done in apply.json, and every verification run passed.
-- verify: D8 holds at head: Part has Modal, ModalFrame, ModalTitle and ModalBackdrop with the names of the spec, ALL has 17 parts, and the built-in theme sets no field on modal-backdrop.
-- verify: I5 holds: the_frame_of_the_help counts the cells of the box with a background other than Reset, and the_built_in_values compares each built-in style, with bg unset, to independent RGB literals.
+- verify: R-15 and R-16: down_moves_one_line now sends draft, types kept and presses Up, and asserts the walk gave draft before the help opens. history_next at update.rs:1127 would set the draft kept on Down, so the final check that the input is still draft can fail on a walk. The defect is gone.
+- verify: down_moves_one_line checks the offset of the modal, not the drawn first row. page_down_in_the_help asserts that the drawn first row is the line at the offset, so the mapping from offset to row is tested once.
 
 ## Ledger
 
@@ -225,8 +211,8 @@ None.
 | R-12 | 1 | 3 | suggestion | in-change |  | ["artifact",["design.md","Not covered"],"A screen narrower than 5 columns or lower than 3 rows. The margin leaves no room for a frame"] | resolved | resolved in round 3 from fixed 273e0e7dee34f00fd58878b439d47da2cd89d716 | 1 |  |  | Screens of 3 to 5 rows, and a scroll before the first frame (model.screen starts at (0, 0)), give 0 or 1 rows in view. The planned page step of rows less one is then 0 or underflows, while a pane keeps at least one row. The Not covered limit is also off by one: a frame needs a 2x2 box, so a 5-column or 3-row screen gives a box that is too small, and that size is not listed. |
 | R-13 | 1 | 3 | suggestion | in-change |  | ["artifact",["design.md","D3: Scroll entries act on the modal first"],"A page is the rows in view less one, the same as for a pane."] | resolved | resolved in round 3 from fixed 273e0e7dee34f00fd58878b439d47da2cd89d716 | 1 |  | severity? should-fix 0.84 | D3 repeats the page-step rule of PaneState::scroll_pages for the modal; two copies of one formula can drift. |
 | R-14 | 3 | 4 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/update.rs",2703] | resolved | resolved in round 4 from fixed a7ed590eee2a2f09408d6a018e7bc9eac82b0ab2 | 3 |  |  | slash_help_opens_the_modal checks that help adds no reply by looking for the connect line in the rows of main after Esc. connect is followed by 25 entries in ENTRIES, and main on the 80 by 24 screen of block_rows shows fewer than 22 rows. If help still wrote one reply per entry, the connect line would scroll out of view and the test would still pass. No other test checks the clause that help adds no reply. |
-| R-15 | 3 | 4 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/update.rs",2638] | fixed | 5103d6834f981f51e494c879a592721bf4efd12e | 4 |  |  | down_moves_one_line types an empty text and sends nothing first, so its check that the editor keeps its text cannot fail on a walk of the history: with no history and an empty editor, history-next leaves the input empty. The scenario names an editor that keeps its text and a history that is not walked. |
-| R-16 | 4 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A modal scrolls its lines"] | fixed | 5103d6834f981f51e494c879a592721bf4efd12e | 4 |  |  | the requirement 'A modal scrolls its lines' is PARTIAL: Page down in the help holds and its test is strong. In Down moves one line, the only test opens no history walk, so its check that the history of sends is not walked cannot fail on Down (ver-1). |
+| R-15 | 3 | 5 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/update.rs",2638] | resolved | resolved in round 5 from fixed 5103d6834f981f51e494c879a592721bf4efd12e | 4 |  |  | down_moves_one_line types an empty text and sends nothing first, so its check that the editor keeps its text cannot fail on a walk of the history: with no history and an empty editor, history-next leaves the input empty. The scenario names an editor that keeps its text and a history that is not walked. |
+| R-16 | 4 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A modal scrolls its lines"] | resolved | resolved in round 5 from fixed 5103d6834f981f51e494c879a592721bf4efd12e | 4 |  |  | the requirement 'A modal scrolls its lines' is PARTIAL: Page down in the help holds and its test is strong. In Down moves one line, the only test opens no history walk, so its check that the history of sends is not walked cannot fail on Down (ver-1). |
 
 ## Reviewed files
 
@@ -260,7 +246,7 @@ None.
 | crates/mu-tui/tests/pane.rs | 3a4ac19c71fac4afb1a9d56610dfe3665eda0375 |
 | crates/mu-tui/tests/snapshots/app__the_look_of_a_small_help_modal.snap | 341df249c4c67a187589c807ba838f6d9367933e |
 | crates/mu-tui/tests/snapshots/app__the_look_of_the_help_modal.snap | 43acede7f6cd460deb0a77830b028e134ecd5a6a |
-| crates/mu-tui/tests/update.rs | 761199f5b21b86872593386148e70b2de2d93edb |
+| crates/mu-tui/tests/update.rs | 9950e02b60538abed661d2d990e167cd1dd6f42e |
 | docs/src/content/docs/architecture/server-and-clients.mdx | e64947cf62b2b502eb5fddd5c0a1745e6bf41022 |
 | docs/src/content/docs/architecture/terminal-client.mdx | 77260f319fea8f0df95a704fec5daf9220805413 |
 | docs/src/content/docs/contributing/tui-style.md | fb2d6b5fa32700e7ca72c44c3e3bd3ba78fec8f2 |
