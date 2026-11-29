@@ -163,7 +163,7 @@ If the server starts again, the client puts each kept notice back in its block o
 
 ## The theme
 
-The chrome is the part of the screen that is not text of a game. It holds the tabs, the rules between panes, the title rows, the statusline, the hint with no world and the lines of the client. The table `[theme]` sets the style of each part of the chrome. The lines of a game keep their own colors.
+The chrome is the part of the screen that is not text of a game. It holds the tabs, the rules between panes, the title rows, the statusline, the hint with no world, the lines of the client and the modal. The table `[theme]` sets the style of each part of the chrome. The lines of a game keep their own colors. Only `modal-backdrop` adds to them.
 
 ```toml
 # clients/global.toml
@@ -187,6 +187,10 @@ underline = true
 | `notice-warning` | A notice of the level warning |
 | `notice-error` | A notice of the level error |
 | `system` | An event of the system, and a credential that you sent |
+| `modal` | A line of a modal, such as the help |
+| `modal-frame` | The frame of a modal |
+| `modal-title` | The title of a modal, on the top row of its frame |
+| `modal-backdrop` | Each cell outside an open modal. Its fields add to the style of the cell |
 
 The table of a part holds any of these fields:
 
@@ -231,6 +235,18 @@ The built-in theme sets no background color. Its values are:
 | `notice-warning` | `fg = "#e5c07b"`, `leader = "🔶"` |
 | `notice-error` | `fg = "#e06c75"`, `bold = true`, `leader = "⛔"` |
 | `system` | `fg = "#7f848e"`, `leader = "🔌"` |
+| `modal` | `fg = "#9da5b4"` |
+| `modal-frame` | `fg = "#61afef"` |
+| `modal-title` | `fg = "#61afef"`, `bold = true` |
+| `modal-backdrop` | No field, so the panes under a modal look as they do with no modal |
+
+To dim the panes under a modal, set `dim` on `modal-backdrop`:
+
+```toml
+# clients/global.toml
+[theme.modal-backdrop]
+dim = true
+```
 
 Each built-in leader is an emoji that the terminal draws in two columns. The client needs no special font for them.
 

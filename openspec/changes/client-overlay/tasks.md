@@ -18,8 +18,8 @@ Each group lands its own tests and documentation before the next group starts.
 
 ## 3. Theme parts
 
-- [ ] 3.1 Add four parts to `Part` in `crates/mu-config/src/theme.rs`: `Modal`, `ModalFrame`, `ModalTitle` and `ModalBackdrop` (design.md D8). Give them their names and the built-in values of the client-theme spec. Make sure that `the_built_in_values` in `crates/mu-config/tests/theme.rs` covers the four parts and passes. Verify with `cargo nextest run -p mu-config --test theme --locked`. Covers: Each part of the chrome has a style; The built-in styles of the modal parts
-- [ ] 3.2 Add the four parts to the part "The theme" of `docs/src/content/docs/guides/client.md`. Make sure that the docs build. Verify with `mise run docs:check`. Covers: none
+- [x] 3.1 Add four parts to `Part` in `crates/mu-config/src/theme.rs`: `Modal`, `ModalFrame`, `ModalTitle` and `ModalBackdrop` (design.md D8). Give them their names and the built-in values of the client-theme spec. Make sure that `the_built_in_values` in `crates/mu-config/tests/theme.rs` covers the four parts and passes. Verify with `cargo nextest run -p mu-config --test theme --locked`. Covers: Each part of the chrome has a style; The built-in styles of the modal parts
+- [x] 3.2 Add the four parts to the part "The theme" of `docs/src/content/docs/guides/client.md`. Make sure that the docs build. Verify with `mise run docs:check`. Covers: none
 
 ## 4. The modal, its key context and the input gate
 
