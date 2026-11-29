@@ -10,7 +10,7 @@ Each group lands its own tests and documentation before the next group starts.
 - [ ] 1.2 Read the file `emoji-data.txt` of the current Unicode version. Make sure that U+1F4AC, U+1F536, U+26D4 and U+1F50C each have `Emoji_Presentation`. Write the version that you read under Context in design.md. Verify with `rg -n 'emoji-data' openspec/changes/client-notices/design.md`. Covers: none
 - [ ] 1.3 Read the documentation of `unicode-segmentation` for `graphemes(true)`, and of ratatui for `Modifier::REVERSED`. Make sure that design.md D4 and D6 hold with the APIs that you read, and name the version of each crate under Context in design.md. Verify with `rg -n 'graphemes' openspec/changes/client-notices/design.md`. Covers: none
 - [ ] 1.4 Add `unicode-segmentation` to `crates/mu-config/Cargo.toml` from `[workspace.dependencies]`, and to the row of `mu-config` in `crates/mu-cli/tests/workspace_boundary.rs`. Make sure that the boundary test and the license check pass. Verify with `cargo nextest run -p mu-cli --test workspace_boundary --locked && mise run deny`. Covers: none
-- [ ] 1.5 Write `docs/src/content/docs/contributing/tui-style.md` with the rules of design.md D12, and link it from `docs/src/content/docs/decisions/client-chrome.md`. Make sure that the page follows the simple-english rules and that the docs build. Verify with `mise run docs:check`. Covers: none
+- [ ] 1.5 Write `docs/src/content/docs/contributing/tui-style.md` with the rules of design.md D12, with no link to an issue, and link it from `docs/src/content/docs/decisions/client-chrome.md`. Make sure that the page follows the simple-english rules and that the docs build. Verify with `mise run docs:check`. Covers: none
 
 ## 2. The theme parts and the leader
 

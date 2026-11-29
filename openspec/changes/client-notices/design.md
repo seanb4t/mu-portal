@@ -104,7 +104,9 @@ A new Contributing page, `docs/src/content/docs/contributing/tui-style.md`, is t
 - The built-in theme sets no background color on a pane.
 - Floating windows and toasts come after Phase 1. Until then, an overlay is a row of the layout or a row drawn over a pane, as the strip is.
 - Each new element of the chrome has a test of the style of its cells and a screenshot in its pull request.
-- The bar is set by lazygit, Helix, Zellij and starship, and by the statusline of Claude Code (#222).
+- The bar is set by lazygit, Helix, Zellij and starship, and by the statusline of Claude Code.
+
+The page stands on its own: it links no issue and no change. Work that the rules still need goes in the issue tracker.
 
 Enforced: review, and the tests that each rule names in its change. The page names no rule that no test or review checks.
 
@@ -217,4 +219,4 @@ None.
 - A save of a layout with no answer shows as a warning, as a refusal does. The reply of the save does not tell a refusal from a failed call.
 - A wall clock that steps back keeps a warning in the strip until the clock passes its arrival time again. Esc still removes it.
 - The strip shows the newest warning or error of any world, over `main` of the world in focus. So a warning of a world without the focus can show there. Its line also stays in the notices output of its own world.
-- A game line keeps its own SGR blink, as the client keeps each SGR style of a game today. This change makes no setting to drop it.
+- A game line keeps its own SGR blink, as the client keeps each SGR style of a game today. The rule of D12 says that only the cursor blinks by default, so a later change drops it (#223).
