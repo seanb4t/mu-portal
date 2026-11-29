@@ -2713,6 +2713,24 @@ fn command(client: &mut PtyClient, text: &str) {
     client.send(format!("{text}\r").as_bytes());
 }
 
+/// Presses Esc to remove the strip over the top row of `main`, and waits until the strip goes.
+/// The strip is the only row that the client draws in reverse.
+async fn dismiss(client: &mut PtyClient) {
+    client.send(b"\x1b");
+    client
+        .wait_screen("no strip", |screen| {
+            let (rows, cols) = screen.size();
+            !(0..rows.get()).any(|row| {
+                (0..cols.get()).any(|col| {
+                    screen
+                        .cell(row, col)
+                        .is_some_and(|cell| cell.inverse() && !cell.contents().trim().is_empty())
+                })
+            })
+        })
+        .await;
+}
+
 /// Runs `/focus nowhere/nobody`, waits for its notice, and clears the command that stays in
 /// the editor.
 async fn unknown_focus(client: &mut PtyClient) {
@@ -2724,6 +2742,7 @@ async fn unknown_focus(client: &mut PtyClient) {
             packed(rows).contains(notice) || packed(&sides(rows).1).contains(notice)
         })
         .await;
+    dismiss(client).await;
     client.send(&vec![0x7f; text.len()]);
     client
         .wait_rows("the empty editor", |rows| {
@@ -2851,6 +2870,7 @@ async fn a_refused_line_goes_to_the_notices() {
             packed(&sides(rows).1).contains(NOT_CONNECTED)
         })
         .await;
+    dismiss(&mut client).await;
     assert!(
         !packed(&sides(&client.rows()).0).contains(NOT_CONNECTED),
         "{}",
@@ -2897,6 +2917,7 @@ async fn a_line_with_no_world_goes_to_the_notices() {
     client
         .wait_rows("the notice", |rows| notice_rows(&sides(rows).1) > 0)
         .await;
+    dismiss(&mut client).await;
     assert_eq!(
         notice_rows(&sides(&client.rows()).0),
         0,
@@ -3068,6 +3089,7 @@ async fn a_channel_with_no_output() {
     client.send(b"[Public] one\r[Public] two\r");
     // The tabs and the statusline also name alpha/aria, so the wait takes the text of the notice.
     wait_notice(&client, &["layoutofalpha/ariashowsthestreamchan-public"]).await;
+    dismiss(&mut client).await;
     // A third line comes after the two, so both of them arrived.
     say(&mut client, &["three"]).await;
     let rows = client.rows();

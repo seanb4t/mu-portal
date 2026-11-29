@@ -2,11 +2,16 @@
 
 use mu_config::Segment;
 
+use std::ops::Range;
+
 use crate::model::Model;
-use crate::text::clean;
+use crate::text::{Kind, clean};
 
 /// The text between two segments of one side.
 const BETWEEN: &str = " | ";
+
+/// The row of the statusline with no world in focus, in front of the notice.
+const NO_WORLD: &str = "no world";
 
 /// A time of `ms` milliseconds as `M:SS`, or as `H:MM:SS` from one hour. A time before 0 is
 /// `0:00`.
@@ -21,8 +26,14 @@ pub fn time(ms: i64) -> String {
     }
 }
 
-/// The value of `segment` for the world in focus, or none for a segment with no value now.
+/// The value of `segment` for the world in focus, or none for a segment with no value now. The
+/// segment `notice` holds no world, so it has its value with no world in focus too.
 fn value(model: &Model, segment: Segment) -> Option<String> {
+    if segment == Segment::Notice {
+        return model
+            .status_notice()
+            .map(|shown| model.line_of(Kind::Info, &shown.text).0);
+    }
     let world = model.focused_world()?;
     match segment {
         Segment::World => Some(clean(&world.id)),
@@ -34,35 +45,80 @@ fn value(model: &Model, segment: Segment) -> Option<String> {
     }
 }
 
-fn side(model: &Model, segments: &[Segment]) -> String {
-    segments
+/// The text of one side, and the bytes of the segment `notice` in it.
+fn side(model: &Model, segments: &[Segment]) -> (String, Option<Range<usize>>) {
+    let mut text = String::new();
+    let mut notice = None;
+    for (segment, value) in segments
         .iter()
-        .filter_map(|segment| value(model, *segment))
-        .collect::<Vec<_>>()
-        .join(BETWEEN)
+        .filter_map(|segment| value(model, *segment).map(|value| (*segment, value)))
+    {
+        if !text.is_empty() {
+            text.push_str(BETWEEN);
+        }
+        if segment == Segment::Notice {
+            notice = Some(text.len()..text.len() + value.len());
+        }
+        text.push_str(&value);
+    }
+    (text, notice)
 }
 
 /// The row of the statusline in `width` columns: the left segments from the left edge, and the
 /// right segments to the right edge. If the two sides do not fit, the right side shows in
-/// full and the left side is cut at its end.
+/// full and the left side is cut at its end. With no world in focus, the row is `no world` and
+/// the segment `notice` of the left side.
 #[must_use]
 pub fn row(model: &Model, width: u16) -> String {
+    cells(model, width).0
+}
+
+/// The row of [`row`], and the bytes of the segment `notice` in it.
+pub(crate) fn cells(model: &Model, width: u16) -> (String, Option<Range<usize>>) {
     let width = usize::from(width);
-    if model.focused_world().is_none() {
-        return "no world".to_owned();
-    }
     let profile = &model.caps.profile;
-    let left = side(model, &model.segments.0);
-    let right = side(model, &model.segments.1);
+    if model.focused_world().is_none() {
+        let notice = model
+            .segments
+            .0
+            .contains(&Segment::Notice)
+            .then(|| value(model, Segment::Notice))
+            .flatten();
+        let mut text = NO_WORLD.to_owned();
+        let range = notice.map(|notice| {
+            text.push_str(BETWEEN);
+            let start = text.len();
+            text.push_str(&notice);
+            start..text.len()
+        });
+        let cut = profile.cut(&text, width, false).0.len();
+        text.truncate(cut);
+        return (text, within(range, 0, cut));
+    }
+    let (left, left_notice) = side(model, &model.segments.0);
+    let (right, right_notice) = side(model, &model.segments.1);
     // The right side shows in full as far as the row has room, from its end.
-    let (right, right_width) = profile.cut(&right, width, true);
-    if right.is_empty() {
-        return profile.cut(&left, width, false).0.to_owned();
+    let (right_cut, right_width) = profile.cut(&right, width, true);
+    let right_start = right.len() - right_cut.len();
+    if right_cut.is_empty() {
+        let left_cut = profile.cut(&left, width, false).0;
+        return (left_cut.to_owned(), within(left_notice, 0, left_cut.len()));
     }
     // One column stays free between the two sides.
-    let (left, left_width) = profile.cut(&left, (width - right_width).saturating_sub(1), false);
-    format!(
-        "{left}{}{right}",
-        " ".repeat(width - right_width - left_width)
-    )
+    let (left_cut, left_width) = profile.cut(&left, (width - right_width).saturating_sub(1), false);
+    let gap = " ".repeat(width - right_width - left_width);
+    let text = format!("{left_cut}{gap}{right_cut}");
+    let right_at = left_cut.len() + gap.len();
+    let notice = within(left_notice, 0, left_cut.len()).or_else(|| {
+        within(right_notice, right_start, right.len())
+            .map(|range| range.start - right_start + right_at..range.end - right_start + right_at)
+    });
+    (text, notice)
+}
+
+/// The part of `range` between the bytes `start` and `end`, if it is not empty.
+fn within(range: Option<Range<usize>>, start: usize, end: usize) -> Option<Range<usize>> {
+    range
+        .map(|range| range.start.max(start)..range.end.min(end))
+        .filter(|range| range.start < range.end)
 }

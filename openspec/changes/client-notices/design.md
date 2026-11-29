@@ -63,7 +63,7 @@ The server checks the field through `mu-config`, as it checks the other fields. 
 
 ### D5: The strip and the statusline notice are state of the model
 
-The model gets `status_notice: Option<Shown>` for the statusline and `strip: Option<Shown>`. A `Shown` holds the level, the full text and the time of its arrival. That time is the `now_ms` that D11 sets for the message that made the notice. A new notice sets one of them: an info notice that is not a reply sets `status_notice`, and a warning or an error sets `strip`. A replay of `Kept` at a Reset changes neither (I4). A new notice that the Reset makes, such as the error of the sends that wait, sets the strip as any other notice.
+The model gets `status_notice: Option<Shown>` for the statusline and `strip: Option<Shown>`. A `Shown` holds the level, the full text, the owner and the time of its arrival. It shows while its owner, a world, has the focus. A notice of no world shows with each focus. So a refused line of a world that lost the focus shows no strip over the `main` of the world in focus. That time is the `now_ms` that D11 sets for the message that made the notice. A new notice sets one of them: an info notice that is not a reply sets `status_notice`, and a warning or an error sets `strip`. A replay of `Kept` at a Reset changes neither (I4). A new notice that the Reset makes, such as the error of the sends that wait, sets the strip as any other notice.
 
 Room for a toast: a later change can show the notices in a floating toast or in a pane carved out of the upper right of the screen. So this change keeps three things apart:
 

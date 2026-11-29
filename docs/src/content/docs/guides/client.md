@@ -119,7 +119,7 @@ The block `statusline` shows one row of segments about the world in focus. A lay
 ```toml
 # clients/global.toml
 [statusline]
-left = ["world", "state"]
+left = ["world", "state", "notice"]
 right = ["idle"]
 ```
 
@@ -130,10 +130,35 @@ right = ["idle"]
 | `connected` | The time since the world connected, while it is connected |
 | `idle` | The time since the last send to the world from any client |
 | `typed` | The count of characters in the editor with the input focus |
+| `notice` | The newest info notice that is not a reply, for 5 seconds |
 
-The defaults are `left = ["world", "state"]` and `right = ["idle"]`. A segment with no value does not show. A time shows as `M:SS` under one hour, and as `H:MM:SS` from one hour. A layer that sets one list replaces the whole list of an earlier layer, and keeps the other list.
+The defaults are `left = ["world", "state", "notice"]` and `right = ["idle"]`. A segment with no value does not show. A time shows as `M:SS` under one hour, and as `H:MM:SS` from one hour. A layer that sets one list replaces the whole list of an earlier layer, and keeps the other list.
 
-If the two sides do not fit in the row, the right side shows in full and the left side is cut. With no world in focus, the row shows `no world`.
+If the two sides do not fit in the row, the right side shows in full and the left side is cut. With no world in focus, the row shows `no world`. If a side lists `notice`, the notice follows after ` | `, such as `no world | 💬 no change of one line gives this screen`.
+
+## Notices
+
+A notice is a line from the client about the client itself, such as a refused send or a bad command. Each notice has a level:
+
+| Level | Use | Leader |
+|---|---|---|
+| info | A fact, such as the list of the layouts | 💬 |
+| warning | A thing that did not happen, such as an unknown command | 🔶 |
+| error | A thing that failed and needs you, such as a failed list | ⛔ |
+
+A system line is a line about a world, such as a connect or a disconnect. It has the leader 🔌. The table `[theme]` sets the style and the leader of each level, and of the system line.
+
+Each notice goes to the block `notices` of its world. If the layout has no block `notices`, the notice goes to `main`. A notice also shows in one more place, by its level:
+
+- An info notice shows in the segment `notice` of the statusline for 5 seconds. A reply to a command, such as the text of `/help`, does not show there.
+- A warning shows in the strip for 10 seconds.
+- An error shows in the strip until you dismiss it.
+
+The strip is one row over the top row of the lines of `main`. It shows the leader and the text in reverse, cut to the width of the pane. It moves no pane. A newer warning or error replaces it. The strip and the statusline notice show only while their world has the focus. A notice of no world shows with each focus.
+
+Press Esc to dismiss the strip. The text stays in the block of the notices, and the editor keeps its text. With no strip, Esc does nothing. The entry is `notice-dismiss`, so a layer can bind it to another key. In arrange mode, Esc keeps its meaning of that mode.
+
+If the server starts again, the client puts each kept notice back in its block once. The strip and the statusline notice do not come back.
 
 ## The theme
 

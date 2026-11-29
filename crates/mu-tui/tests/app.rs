@@ -270,6 +270,7 @@ fn control_characters_are_replaced() {
         &mut app,
         refused("alpha/aria", "", "bad\u{1b}]0;title\u{7}"),
     );
+    support::dismiss(&mut app);
     assert_eq!(
         rows(&mut app),
         [
@@ -1164,6 +1165,7 @@ fn hint_does_not_come_back_after_a_reset() {
     press(&mut app, ctrl('n'));
     type_lines(&mut app, &["one", "two"]);
     press(&mut app, alt_r());
+    support::dismiss(&mut app);
     assert!(has_notice(&mut app, "sets no line break"));
     on_event(
         &mut app,
@@ -1440,6 +1442,7 @@ fn lines_of_two_worlds_wait() {
 fn notice_of_the_returned_lines_does_not_come_back_after_a_reset() {
     let mut app = three_lines_sent();
     on_event(&mut app, ClientEvent::Lost);
+    support::dismiss(&mut app);
     assert!(has_notice(&mut app, "lines that waited"));
     let reset = ClientEvent::Reset {
         instance_id: "i".to_owned(),
@@ -2570,6 +2573,7 @@ fn notice_lines(rows: &[String]) -> Vec<&String> {
 fn one_output_shows_the_notices_too() {
     let mut app = two_worlds();
     run_command(&mut app, "/focus nowhere/nobody");
+    support::dismiss(&mut app);
     let rows = block_rows(&mut app, "main");
     assert!(rows.contains(&"Welcome, aria.".to_owned()), "{rows:?}");
     assert_eq!(notice_lines(&rows).len(), 1, "{rows:?}");
@@ -2581,6 +2585,7 @@ fn an_output_for_the_notices() {
     with_layout(&mut app, SIDE_NOTICES);
     run_command(&mut app, "/focus nowhere/nobody");
     let side = block_rows(&mut app, "notices");
+    support::dismiss(&mut app);
     assert_eq!(notice_lines(&side).len(), 1, "{side:?}");
     let main = block_rows(&mut app, "main");
     assert!(main.contains(&"Welcome, aria.".to_owned()), "{main:?}");
@@ -2606,6 +2611,7 @@ fn the_first_output_merges_in_the_order_of_arrival() {
     let mut app = two_worlds();
     run_command(&mut app, "/focus nowhere/nobody");
     on_event(&mut app, game("alpha/aria", "A bell rings."));
+    support::dismiss(&mut app);
     let rows = block_rows(&mut app, "main");
     assert_eq!(rows.len(), 3, "{rows:?}");
     assert_eq!(rows[0], "Welcome, aria.");
@@ -2633,6 +2639,7 @@ fn an_output_that_comes_later_starts_with_new_lines() {
 fn a_notice_shows_under_the_world_in_focus_only() {
     let mut app = two_worlds();
     run_command(&mut app, "/focus nowhere/nobody");
+    support::dismiss(&mut app);
     assert_eq!(press(&mut app, ctrl('n')), []);
     let rows = block_rows(&mut app, "main");
     assert!(rows.contains(&"Welcome, bryn.".to_owned()), "{rows:?}");
@@ -3440,6 +3447,7 @@ fn a_refused_line_goes_to_the_notices_block() {
     type_text(&mut app, "hi");
     assert_ne!(press(&mut app, key(KeyCode::Enter)), [] as [Effect; 0]);
     on_reply(&mut app, refused("alpha/aria", "hi", "down"));
+    support::dismiss(&mut app);
     assert_eq!(block_rows(&mut app, "notices").last().unwrap(), "🔶 down");
     assert!(!has_a_notice_row(&mut app, "main"));
 }
@@ -3451,10 +3459,12 @@ fn a_refused_line_of_another_world_waits_in_its_notices() {
     assert_ne!(press(&mut app, key(KeyCode::Enter)), [] as [Effect; 0]);
     run_command(&mut app, "/focus beta/bryn");
     on_reply(&mut app, refused("alpha/aria", "hi", "down"));
+    support::dismiss(&mut app);
     // The world in focus shows nothing of it.
     assert!(!has_a_notice_row(&mut app, "notices"));
     assert!(!has_a_notice_row(&mut app, "main"));
     run_command(&mut app, "/focus alpha/aria");
+    support::dismiss(&mut app);
     assert_eq!(block_rows(&mut app, "notices").last().unwrap(), "🔶 down");
     assert!(!has_a_notice_row(&mut app, "main"));
 }
@@ -3472,6 +3482,7 @@ fn enter_with_no_world_goes_to_the_notices_block() {
     draw(&mut app);
     type_text(&mut app, "hi");
     assert_eq!(press(&mut app, key(KeyCode::Enter)), []);
+    support::dismiss(&mut app);
     assert!(has_a_notice_row(&mut app, "notices"));
     assert!(!has_a_notice_row(&mut app, "main"));
 }
@@ -3690,6 +3701,7 @@ fn no_line_has_the_mark() {
         &mut app,
         event("alpha/aria", Source::SOURCE_CREDENTIAL, "connect aria ****"),
     );
+    support::dismiss(&mut app);
     let rows = screen(&mut app);
     let holds = |text: &str| rows.iter().any(|row| row.contains(text));
     assert!(
@@ -3699,4 +3711,219 @@ fn no_line_has_the_mark() {
             && !holds("-- "),
         "{rows:#?}"
     );
+}
+
+// The statusline notice and the strip.
+
+/// The layout of the scenario "A rewritten plan".
+const REWRITE: &[&str] = &[
+    "output",
+    "output as notices right of main",
+    "tabs above notices",
+    "editor at bottom",
+    "statusline below editor",
+];
+
+/// Two worlds at the time 0 of the clock, with the layout [`REWRITE`] and the statusline
+/// `left`.
+fn rewrite_app(worlds: &[&str], left: &[&str]) -> Model {
+    let mut app = app(worlds);
+    app.apply_config(config_with(REWRITE, &[], "{world}", left, &[]));
+    update(&mut app, Msg::Clock(0));
+    app
+}
+
+/// Moves the clock of the client to `now_ms`.
+fn tick(app: &mut Model, now_ms: i64) {
+    update(app, Msg::Tick(now_ms));
+}
+
+#[test]
+fn a_rewritten_plan() {
+    let mut app = rewrite_app(&["alpha/aria"], &["notice"]);
+    run_command(&mut app, "/pane hide notices");
+    let buffer = draw(&mut app);
+    let rows = text_rows(&buffer);
+    let main_row = rows
+        .iter()
+        .position(|row| row.starts_with(support::INFO) && row.contains("plan"))
+        .and_then(|y| u16::try_from(y).ok())
+        .expect("an info line in main");
+    let status = &rows[23];
+    let notice_fg = buffer[(0, 23)].fg;
+    assert!(
+        status.starts_with(support::INFO)
+            && status.contains("plan")
+            && notice_fg != Color::Reset
+            && notice_fg == buffer[(0, main_row)].fg,
+        "{rows:#?}"
+    );
+}
+
+#[test]
+fn the_notice_goes_after_5_seconds() {
+    let mut app = rewrite_app(&["alpha/aria"], &["notice"]);
+    run_command(&mut app, "/pane hide notices");
+    tick(&mut app, 4999);
+    let before = bottom_row(&mut app);
+    tick(&mut app, 5000);
+    assert_eq!(
+        (before.contains("plan"), bottom_row(&mut app)),
+        (true, String::new())
+    );
+}
+
+#[test]
+fn a_notice_with_no_world() {
+    let mut app = rewrite_app(&[], &["world", "state", "notice"]);
+    run_command(&mut app, "/pane hide notices");
+    let row = bottom_row(&mut app);
+    assert!(
+        row.starts_with(&format!("no world | {}", support::INFO)),
+        "{row}"
+    );
+}
+
+/// The first row of the lines of the pane of `main` on an 80 by 24 screen, and whether its
+/// first and its last cell are reversed. The cell after a wide grapheme is hidden, and takes no
+/// style.
+fn top_of_main(app: &mut Model) -> (String, bool) {
+    let buffer = draw(app);
+    let (left, right, top, _) = support::rect_of(app, "main");
+    let reversed = [left - 1, right - 1]
+        .iter()
+        .all(|&x| buffer[(x, top - 1)].modifier.contains(Modifier::REVERSED));
+    (support::row_of(&buffer, top - 1, left - 1..right), reversed)
+}
+
+/// The place of each block of the default layout on an 80 by 24 screen.
+fn places(app: &Model) -> Vec<(u16, u16, u16, u16)> {
+    ["main", "tabs", "editor", "statusline"]
+        .map(|id| support::rect_of(app, id))
+        .to_vec()
+}
+
+#[test]
+fn a_refused_hide() {
+    let mut app = two_worlds();
+    let before = places(&app);
+    run_command(&mut app, "/pane hide main");
+    let (row, reversed) = top_of_main(&mut app);
+    assert!(
+        row.starts_with(support::WARNING) && row.contains("main") && reversed,
+        "{row}"
+    );
+    assert_eq!(places(&app), before);
+}
+
+/// Deletes each char of the editor.
+fn clear_input(app: &mut Model) {
+    for _ in 0..app.input().chars().count() {
+        press(app, key(KeyCode::Backspace));
+    }
+}
+
+#[test]
+fn a_newer_warning_replaces_the_strip() {
+    let mut app = two_worlds();
+    run_command(&mut app, "/pane hide main");
+    clear_input(&mut app);
+    run_command(&mut app, "/nosuch");
+    let (row, _) = top_of_main(&mut app);
+    assert!(
+        row.contains("unknown command") && !row.contains("main"),
+        "{row}"
+    );
+}
+
+#[test]
+fn a_warning_goes_after_10_seconds() {
+    let mut app = two_worlds();
+    update(&mut app, Msg::Clock(0));
+    run_command(&mut app, "/pane hide main");
+    tick(&mut app, 9999);
+    let before = app.shows_a_strip();
+    tick(&mut app, 10_000);
+    let (row, reversed) = top_of_main(&mut app);
+    assert_eq!(
+        (before, app.shows_a_strip(), reversed, row),
+        (true, false, false, "Welcome, aria.".to_owned())
+    );
+}
+
+/// An error at the time 0 of the clock: a failed list of the layouts.
+fn an_error(app: &mut Model) {
+    update(app, Msg::Clock(0));
+    update(
+        app,
+        Msg::Layouts {
+            next: false,
+            names: Err("boom".to_owned()),
+        },
+    );
+}
+
+#[test]
+fn an_error_stays() {
+    let mut app = two_worlds();
+    an_error(&mut app);
+    tick(&mut app, 60_000);
+    let (row, reversed) = top_of_main(&mut app);
+    assert!(
+        row.starts_with(support::ERROR) && row.contains("boom") && reversed,
+        "{row}"
+    );
+}
+
+#[test]
+fn the_strip_moves_no_pane() {
+    let mut app = laptop_with(sidebar_lines());
+    let ids = ["main", "notices", "editor"];
+    let before = ids.map(|id| support::rect_of(&app, id));
+    an_error(&mut app);
+    assert!(app.shows_a_strip());
+    assert_eq!(ids.map(|id| support::rect_of(&app, id)), before);
+}
+
+#[test]
+fn no_chrome_cell_blinks() {
+    let mut app = rewrite_app(&["alpha/aria", "beta/bryn"], &["world", "notice"]);
+    run_command(&mut app, "/pane hide notices");
+    clear_input(&mut app);
+    run_command(&mut app, "/nosuch");
+    assert!(app.shows_a_strip());
+    let buffer = draw(&mut app);
+    let blinking = buffer
+        .content
+        .iter()
+        .filter(|cell| {
+            cell.modifier
+                .intersects(Modifier::SLOW_BLINK | Modifier::RAPID_BLINK)
+        })
+        .count();
+    assert_eq!(blinking, 0);
+}
+
+#[test]
+fn esc_dismisses_the_strip() {
+    let mut app = two_worlds();
+    an_error(&mut app);
+    type_text(&mut app, "hi");
+    assert_eq!(press(&mut app, key(KeyCode::Escape)), []);
+    let (row, reversed) = top_of_main(&mut app);
+    assert_eq!(
+        (app.shows_a_strip(), reversed, app.input().as_str()),
+        (false, false, "hi")
+    );
+    assert!(row == "Welcome, aria.", "{row}");
+    assert!(app.notices().iter().any(|text| text.contains("boom")));
+}
+
+#[test]
+fn esc_with_no_strip() {
+    let mut app = two_worlds();
+    type_text(&mut app, "hi");
+    let before = screen(&mut app);
+    assert_eq!(press(&mut app, key(KeyCode::Escape)), []);
+    assert_eq!((screen(&mut app), app.input()), (before, "hi".to_owned()));
 }

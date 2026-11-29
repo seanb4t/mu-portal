@@ -244,6 +244,12 @@ pub static ENTRIES: &[Entry] = &[
     focus_place!(8),
     focus_place!(9),
     plain(
+        "notice-dismiss",
+        "remove the strip of a warning or an error",
+        false,
+        |_| Action::NoticeDismiss,
+    ),
+    plain(
         "focus-next",
         "give the focus to the next world",
         false,

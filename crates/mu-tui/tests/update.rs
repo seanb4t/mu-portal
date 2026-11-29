@@ -298,6 +298,7 @@ fn notice_with_no_world_shows_once_after_a_reset() {
     let mut model = support::clocked(Model::new([]));
     probe(&mut model, &Outcome::default());
     update(&mut model, reset());
+    support::dismiss(&mut model);
     assert_eq!(notice_rows(&mut model), 1);
 }
 
@@ -1641,6 +1642,7 @@ fn a_line_in_two_streams_gives_a_notice_for_the_stream_with_no_output() {
         "Bob pages: hi",
         &["pages", "main"],
     );
+    support::dismiss(&mut model);
     let rows = rows_of(&mut model, "main");
     assert_eq!(
         (
@@ -1715,6 +1717,7 @@ fn a_notice_of_no_world_has_the_owner_client() {
 fn a_kept_notice_keeps_its_owner() {
     let mut model = model();
     kept_notice(&mut model, "nowhere/nobody");
+    support::dismiss(&mut model);
     focus_next(&mut model);
     update(&mut model, reset());
     let of_beta = notices(&rows_of(&mut model, "main"));
@@ -1823,6 +1826,7 @@ fn a_notice_in_a_pane_of_all_worlds_has_its_world() {
 fn a_focus_change_replays_no_notice() {
     let mut model = model();
     kept_notice(&mut model, "down");
+    support::dismiss(&mut model);
     focus_next(&mut model);
     let of_beta = notices(&rows_of(&mut model, "main"));
     focus_next(&mut model);
@@ -1847,6 +1851,7 @@ fn list(model: &mut Model) {
 fn the_first_focus_carries_the_notices_of_no_world() {
     let mut model = starting_with_a_notice();
     list(&mut model);
+    support::dismiss(&mut model);
     focus_next(&mut model);
     let of_beta = notices(&rows_of(&mut model, "main"));
     focus_next(&mut model);
@@ -1927,6 +1932,7 @@ fn a_reset_shows_a_notice_of_no_world_once() {
     probe(&mut model, &incomplete());
     update(&mut model, reset());
     update(&mut model, reset());
+    support::dismiss(&mut model);
     let rows = rows_of(&mut model, "main");
     assert_eq!(count(&rows, |row| row == WIDTH_NOTICE), 1, "{rows:?}");
 }
@@ -1941,6 +1947,7 @@ fn a_reset_replays_a_notice_by_the_layout_of_its_owner() {
     );
     kept_notice(&mut model, "nowhere/nobody");
     update(&mut model, reset());
+    support::dismiss(&mut model);
     assert_eq!(
         (
             notices(&rows_of(&mut model, "notices")),
@@ -1957,6 +1964,7 @@ fn a_reset_puts_each_kept_notice_back_once() {
     kept_notice(&mut model, "nowhere/else");
     update(&mut model, reset());
     update(&mut model, reset());
+    support::dismiss(&mut model);
     let rows = rows_of(&mut model, "main");
     assert_eq!(
         (
@@ -2014,6 +2022,7 @@ fn the_hint_of_a_stream_with_no_output_comes_back_after_a_reset() {
 fn the_hint_of_a_stream_with_no_output_goes_to_the_world_of_the_line() {
     let mut model = model();
     send_line(&mut model, "beta/bryn", "[Public] one", &["chan-public"]);
+    support::dismiss(&mut model);
     let before = count(&rows_of(&mut model, "main"), |row| {
         row.contains("chan-public")
     });
@@ -2163,6 +2172,7 @@ fn no_mark() {
     let mut model = model();
     with_layouts(&mut model, NOTICES_OF_ALL, &[]);
     run_command(&mut model, "/nosuch");
+    support::dismiss(&mut model);
     clear_input(&mut model);
     run_command(&mut model, "/layout list");
     update(
@@ -2229,4 +2239,55 @@ fn the_list_of_the_layouts() {
         },
     );
     assert!(shows(&mut model, support::INFO, "layouts: default"));
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    terminal.draw(|frame| view(&mut model, frame)).unwrap();
+    let statusline = support::row_of(terminal.backend().buffer(), 23, 0..80);
+    assert!(
+        statusline.starts_with("alpha/aria") && !statusline.contains("layouts:"),
+        "{statusline}"
+    );
+}
+
+// A Reset and the places of the notices.
+
+#[test]
+fn a_reset_after_a_dismiss() {
+    let mut model = model();
+    update(&mut model, Msg::Reply(refused("alpha/aria", "hi", "down")));
+    press(&mut model, KeyCode::Escape, Modifiers::NONE);
+    update(&mut model, reset());
+    let rows = rows_of(&mut model, "main");
+    assert_eq!(
+        (
+            count(&rows, |row| row == support::warning("down")),
+            model.shows_a_strip()
+        ),
+        (1, false),
+        "{rows:?}"
+    );
+}
+
+#[test]
+fn a_reset_while_lines_wait() {
+    let mut model = model();
+    support::type_lines(&mut model, &["one", "two", "three"]);
+    press(&mut model, KeyCode::Enter, Modifiers::ALT);
+    update(&mut model, reset());
+    let top = block_rows(&mut model, "main").remove(0);
+    assert!(
+        model.shows_a_strip()
+            && top.starts_with(support::ERROR)
+            && top.contains("2 lines that waited"),
+        "{top}"
+    );
+}
+
+#[test]
+fn a_reset_shows_no_strip() {
+    let mut model = model();
+    update(&mut model, Msg::Reply(refused("alpha/aria", "hi", "down")));
+    update(&mut model, Msg::Tick(10_000));
+    let before = model.shows_a_strip();
+    update(&mut model, reset());
+    assert_eq!((before, model.shows_a_strip()), (false, false));
 }

@@ -98,6 +98,8 @@ pub enum Action {
     FocusNext,
     /// Give the focus to the previous world, before the first world the last.
     FocusPrev,
+    /// Remove the strip of a warning or an error.
+    NoticeDismiss,
     /// Give the input focus to the next editor of the plan, after the last one the first.
     EditorNext,
     /// Put the block of this sentence on the screen.
@@ -285,12 +287,19 @@ pub enum Reply {
     },
 }
 
+/// [`update`] at the time `now_ms` of the clock, in milliseconds. So a notice of `msg` takes
+/// the time of its own message.
+pub fn update_at(model: &mut Model, now_ms: i64, msg: Msg) -> Vec<Effect> {
+    model.now_ms = now_ms;
+    update(model, msg)
+}
+
 /// Changes `model` for `msg` and returns the effects for the loop to perform, in order. If
-/// the layout on the screen shows a time and no tick of the clock waits, the last effect is
-/// the wait of the next tick.
+/// the screen changes with the clock and no tick of the clock waits, the last effect is the
+/// wait of the next tick.
 pub fn update(model: &mut Model, msg: Msg) -> Vec<Effect> {
     let mut effects = step(model, msg);
-    if model.tick == TickWait::Idle && model.shows_a_time() {
+    if model.tick == TickWait::Idle && model.needs_tick() {
         model.tick = TickWait::Waiting;
         effects.push(Effect::Wait {
             after: TICK,
@@ -922,6 +931,7 @@ fn act(model: &mut Model, action: &Action) -> Vec<Effect> {
             model.hint(Level::Warning, &text);
             Vec::new()
         }
+        Action::NoticeDismiss => dismissed(model),
         Action::FocusNext => {
             move_focus(model, true);
             Vec::new()
@@ -1547,4 +1557,10 @@ fn input_key(key: KeyEvent) -> Input {
         alt: key.modifiers.contains(Modifiers::ALT),
         shift: key.modifiers.contains(Modifiers::SHIFT),
     }
+}
+
+/// Removes the strip. With no strip, nothing changes.
+fn dismissed(model: &mut Model) -> Vec<Effect> {
+    model.dismiss_notice();
+    Vec::new()
 }

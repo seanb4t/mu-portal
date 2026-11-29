@@ -10,7 +10,7 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
+use ratatui::widgets::{Clear, Paragraph};
 
 use crate::editor::Editor;
 use crate::model::Model;
@@ -129,9 +129,41 @@ pub fn view(model: &mut Model, frame: &mut Frame) {
             draw(model, pane, frame);
         }
     }
+    draw_strip(model, &solved, frame);
     if model.arrange.is_some() {
         draw_arrange(model, &solved, frame);
     }
+}
+
+/// The strip: the newest warning or error, over the top row of the lines of the pane of
+/// `main`, in the style of its level with `reverse` added. The strip moves no pane. With no
+/// pane of `main` on the screen, it does not draw.
+fn draw_strip(model: &Model, solved: &Solved, frame: &mut Frame) {
+    let Some(shown) = model.strip() else {
+        return;
+    };
+    let main = BlockId::of(BlockKind::Output);
+    let Some(pane) = solved
+        .panes
+        .iter()
+        .find(|pane| front(model, pane).is_some_and(|block| block.id == main))
+    else {
+        return;
+    };
+    let row = Area {
+        height: content(pane).height.min(1),
+        ..content(pane)
+    };
+    let kind = shown.level.kind();
+    let (text, _) = model.line_of(kind, &shown.text);
+    let text = model
+        .caps
+        .profile
+        .cut(&text, usize::from(row.width), false)
+        .0;
+    let style = model.part(kind.part()).add_modifier(Modifier::REVERSED);
+    frame.render_widget(Clear, rect(row));
+    frame.render_widget(Paragraph::new(text.to_owned()).style(style), rect(row));
 }
 
 /// The rectangle of each pane of the layout on the screen, in the area of the last frame. In
@@ -339,11 +371,17 @@ fn draw_statusline(model: &mut Model, pane: &Placed, frame: &mut Frame) {
         height: 1,
         ..pane.area
     };
-    let text = crate::statusline::row(model, row.width);
-    frame.render_widget(
-        Paragraph::new(text).style(model.part(Part::Statusline)),
-        rect(row),
-    );
+    let (text, notice) = crate::statusline::cells(model, row.width);
+    let style = model.part(Part::Statusline);
+    let line = match notice {
+        Some(range) => Line::from(vec![
+            Span::styled(text[..range.start].to_owned(), style),
+            Span::styled(text[range.clone()].to_owned(), model.part(Part::NoticeInfo)),
+            Span::styled(text[range.end..].to_owned(), style),
+        ]),
+        None => Line::from(Span::styled(text, style)),
+    };
+    frame.render_widget(Paragraph::new(line).style(style), rect(row));
 }
 
 /// The tab row: each tab in the style `tab`, the tab in focus in `tab-focus`, and the mark of

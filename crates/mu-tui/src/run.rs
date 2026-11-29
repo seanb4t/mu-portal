@@ -17,7 +17,7 @@ use crate::probe;
 use crate::screen::{self, Restore, Screen};
 use mu_config::Choice;
 
-use crate::update::{Effect, Msg, Reply, Timer, update};
+use crate::update::{Effect, Msg, Reply, Timer, update_at};
 use crate::view::view;
 
 /// Runs the client with the client configuration `config` of `device` on the alternate screen
@@ -26,6 +26,9 @@ use crate::view::view;
 /// `device` again. The terminal comes back on exit, and on a panic through the panic hook of
 /// Termina.
 ///
+/// Each message takes the time of `clock`, in milliseconds, before its update. The program
+/// passes [`system_ms`].
+///
 /// # Errors
 ///
 /// An I/O error of the terminal.
@@ -33,6 +36,7 @@ pub async fn run(
     client: PortalClient,
     device: String,
     config: mu_proto::GetClientConfigResponse,
+    clock: fn() -> i64,
 ) -> io::Result<()> {
     let mut model = Model::starting().with_device(&device);
     model.apply_config(config);
@@ -58,8 +62,16 @@ pub async fn run(
                 .chain(input.into_iter().map(Msg::Terminal))
                 .chain((!open.is_empty()).then_some(Msg::CutReply(open)))
                 .collect();
-            let result =
-                event_loop(&mut terminal, reader, early, &mut model, &client, &device).await;
+            let result = event_loop(
+                &mut terminal,
+                reader,
+                early,
+                &mut model,
+                &client,
+                &device,
+                clock,
+            )
+            .await;
             if model.keeps_grapheme_mode() {
                 restore.set_grapheme_mode(false);
             }
@@ -79,13 +91,14 @@ async fn event_loop(
     model: &mut Model,
     client: &PortalClient,
     device: &str,
+    clock: fn() -> i64,
 ) -> io::Result<()> {
     let mut terminal_events = EventStream::new(reader, |_| true);
     let mut events = Box::pin(client.events());
     let mut hashes = Box::pin(client.config_hashes());
     let (replies, mut reply) = mpsc::unbounded_channel();
     // The model takes the time of the clock before the first frame.
-    early.push_back(Msg::Clock(now_ms()));
+    early.push_back(Msg::Clock(clock()));
     // The first list of the worlds, which `Model::starting` marks as asked.
     spawn_reply(&replies, listed_of(client.clone()));
     loop {
@@ -105,7 +118,7 @@ async fn event_loop(
             Some(msg) = reply.recv() => msg,
             }
         };
-        for effect in update(model, msg) {
+        for effect in update_at(model, clock(), msg) {
             match effect {
                 Effect::Quit => return Ok(()),
                 Effect::TransmitImage { image, png } => {
@@ -147,7 +160,7 @@ async fn event_loop(
                 Effect::Wait { after, then } => {
                     spawn_reply(&replies, async move {
                         tokio::time::sleep(after).await;
-                        ended(then, now_ms)
+                        ended(then, clock)
                     });
                 }
             }
@@ -235,7 +248,8 @@ fn key_of(choice: &Choice) -> Option<&str> {
 }
 
 /// The time of the system clock, in milliseconds since the Unix epoch.
-fn now_ms() -> i64 {
+#[must_use]
+pub fn system_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()

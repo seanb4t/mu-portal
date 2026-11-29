@@ -75,3 +75,27 @@ async fn list_with_no_answer_fails() {
     let listed = within(call, CALL_LIMIT, "").await;
     assert_eq!(listed, Err("the server gave no answer in 30 s".to_owned()));
 }
+
+/// A notice takes the time of the clock at its own message, not the time of the last tick. The
+/// clock is the virtual time of tokio, so the test does not wait.
+#[tokio::test(start_paused = true)]
+async fn a_notice_takes_the_time_of_its_message() {
+    let start = tokio::time::Instant::now();
+    let clock = move || i64::try_from(start.elapsed().as_millis()).unwrap_or(i64::MAX);
+    let mut model = mu_tui::Model::new(["alpha/aria".to_owned()]);
+    mu_tui::update_at(&mut model, clock(), mu_tui::Msg::Clock(clock()));
+    // A quiet minute with no message.
+    tokio::time::advance(Duration::from_secs(60)).await;
+    let refused = Reply::Refused {
+        world: "alpha/aria".to_owned(),
+        text: "hi".to_owned(),
+        reason: "down".to_owned(),
+    };
+    mu_tui::update_at(&mut model, clock(), mu_tui::Msg::Reply(refused));
+    tokio::time::advance(Duration::from_millis(9_999)).await;
+    mu_tui::update_at(&mut model, clock(), mu_tui::Msg::Tick(clock()));
+    let before = model.shows_a_strip();
+    tokio::time::advance(Duration::from_millis(1)).await;
+    mu_tui::update_at(&mut model, clock(), mu_tui::Msg::Tick(clock()));
+    assert_eq!((before, model.shows_a_strip()), (true, false));
+}

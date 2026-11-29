@@ -166,7 +166,14 @@ pub fn run(args: &ClientArgs) -> ExitCode {
             Ok(config) => config,
             Err(error) => return fail(&error),
         };
-        match mu_tui::run(client, device.as_str().to_owned(), config).await {
+        match mu_tui::run(
+            client,
+            device.as_str().to_owned(),
+            config,
+            mu_tui::system_ms,
+        )
+        .await
+        {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => fail(&error),
         }

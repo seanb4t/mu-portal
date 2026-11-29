@@ -195,3 +195,11 @@ pub fn builtin_theme<M: FromIterator<(String, String)>>() -> M {
         .into_iter()
         .collect()
 }
+
+/// Presses Esc to remove the strip, so that the top row of `main` shows its line again. With no
+/// strip, nothing changes.
+pub fn dismiss(model: &mut Model) {
+    if model.shows_a_strip() {
+        assert_eq!(press(model, KeyCode::Escape, Modifiers::NONE), []);
+    }
+}

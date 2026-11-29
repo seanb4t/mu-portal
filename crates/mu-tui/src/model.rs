@@ -110,6 +110,40 @@ impl Level {
     }
 }
 
+/// How long an info notice shows in the statusline, in milliseconds.
+pub const STATUS_NOTICE_MS: i64 = 5_000;
+
+/// How long a warning shows in the strip, in milliseconds. An error shows until a dismiss.
+pub const STRIP_WARNING_MS: i64 = 10_000;
+
+/// A notice that shows in one place for a time. It knows nothing of the place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Shown {
+    /// The level of the notice.
+    pub(crate) level: Level,
+    /// The full text of the notice, with no leader. A draw function cuts it.
+    pub(crate) text: String,
+    /// The world of the notice, or `Client` for none. The notice shows while that world has
+    /// the focus. A notice of no world shows with each focus.
+    pub(crate) owner: Owner,
+    /// The time of the clock when the notice came, in milliseconds.
+    pub(crate) since: i64,
+    /// How long the notice shows, in milliseconds, or none to show until a dismiss.
+    pub(crate) lasts: Option<i64>,
+}
+
+impl Shown {
+    /// Whether the notice shows at the time `now` of the clock.
+    pub(crate) fn shows_at(&self, now: i64) -> bool {
+        self.lasts.is_none_or(|lasts| now - self.since < lasts)
+    }
+
+    /// Whether the notice shows at `now` and goes at a later time of the clock.
+    fn ends_after(&self, now: i64) -> bool {
+        self.lasts.is_some() && self.shows_at(now)
+    }
+}
+
 /// A notice of the client, which a reset of the panes keeps.
 #[derive(Clone, Debug)]
 pub(crate) struct Kept {
@@ -334,6 +368,10 @@ pub struct Model {
     /// The time of the last tick of the clock, in milliseconds since the Unix epoch.
     pub(crate) now_ms: i64,
     pub(crate) tick: TickWait,
+    /// The info notice of the segment `notice` of the statusline.
+    pub(crate) status_notice: Option<Shown>,
+    /// The warning or the error of the strip over the top row of `main`.
+    pub(crate) strip: Option<Shown>,
     /// The columns and the rows of the last frame.
     pub(crate) screen: (u16, u16),
     /// The name of this device, which a save of the layout needs.
@@ -465,6 +503,8 @@ impl Model {
             config_retry: ConfigRetry::Idle,
             now_ms: 0,
             tick: TickWait::Idle,
+            status_notice: None,
+            strip: None,
             screen: (0, 0),
             device: String::new(),
             layout_names: BUILT_IN.iter().map(|each| each.name.to_owned()).collect(),
@@ -606,9 +646,67 @@ impl Model {
         layout_for(world.as_ref(), &self.world_layouts)
     }
 
+    /// Whether the screen changes with the clock: the layout on the screen shows a time, or a
+    /// notice shows that goes at a later time.
+    pub(crate) fn needs_tick(&self) -> bool {
+        self.shows_a_time()
+            || [&self.status_notice, &self.strip]
+                .into_iter()
+                .flatten()
+                .any(|shown| shown.ends_after(self.now_ms))
+    }
+
+    /// The info notice that the segment `notice` shows now.
+    pub(crate) fn status_notice(&self) -> Option<&Shown> {
+        self.status_notice
+            .as_ref()
+            .filter(|shown| self.shows(shown))
+    }
+
+    /// The warning or the error that the strip shows now.
+    pub(crate) fn strip(&self) -> Option<&Shown> {
+        self.strip.as_ref().filter(|shown| self.shows(shown))
+    }
+
+    /// Whether `shown` shows now: its time did not end, and its owner is the world in focus or
+    /// no world.
+    fn shows(&self, shown: &Shown) -> bool {
+        shown.shows_at(self.now_ms)
+            && (shown.owner == Owner::Client || shown.owner == Owner::of(self.focused()))
+    }
+
+    /// Whether the strip shows now.
+    #[must_use]
+    pub fn shows_a_strip(&self) -> bool {
+        self.strip().is_some()
+    }
+
+    /// Removes the strip.
+    pub(crate) fn dismiss_notice(&mut self) {
+        self.strip = None;
+    }
+
+    /// Shows the new notice `text` of `level` in its place: an info notice in the statusline,
+    /// and a warning or an error in the strip. A newer notice of a place replaces the one that
+    /// shows there. A later change can choose another place here, such as a toast.
+    fn place_notice(&mut self, owner: &Owner, level: Level, text: &str) {
+        let (place, lasts) = match level {
+            Level::Info => (&mut self.status_notice, Some(STATUS_NOTICE_MS)),
+            Level::Warning => (&mut self.strip, Some(STRIP_WARNING_MS)),
+            Level::Error => (&mut self.strip, None),
+        };
+        *place = Some(Shown {
+            level,
+            text: text.to_owned(),
+            owner: owner.clone(),
+            since: self.now_ms,
+            lasts,
+        });
+    }
+
     /// Whether the layout on the screen shows a time, so that the screen changes with the
     /// clock.
-    pub(crate) fn shows_a_time(&self) -> bool {
+    fn shows_a_time(&self) -> bool {
         self.layout().ids_of(BlockKind::Statusline).next().is_some()
             && self
                 .segments
@@ -1050,6 +1148,7 @@ impl Model {
         level: Level,
         text: &str,
     ) -> HashSet<PaneKey> {
+        self.place_notice(owner, level, text);
         self.add_line(owner, level.kind(), text)
     }
 
