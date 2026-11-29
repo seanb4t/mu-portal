@@ -8,7 +8,7 @@ use mu_tui::history::HISTORY_LIMIT;
 use mu_tui::{Effect, Model, Msg, Reply, update, view};
 use proptest::prelude::*;
 use ratatui::Terminal;
-use ratatui::backend::TestBackend;
+use ratatui::backend::{Backend, TestBackend};
 use ratatui::buffer::{Buffer, Cell};
 use ratatui::style::{Color, Modifier, Style};
 use termina::Event as TermEvent;
@@ -2728,14 +2728,35 @@ fn one_text_for_each_world() {
     assert_eq!(text_of(&app, "beta/bryn", "scratch"), "");
 }
 
+/// The 0-based column and row of the terminal cursor after a draw of `app` on an 80 by 24 screen.
+fn cursor_of(app: &mut Model) -> (u16, u16) {
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    terminal.draw(|frame| view(app, frame)).unwrap();
+    let position = terminal.backend_mut().get_cursor_position().unwrap();
+    (position.x, position.y)
+}
+
+/// Whether the 0-based `column` and `row` are inside the pane of `id`.
+fn inside(app: &Model, id: &str, (column, row): (u16, u16)) -> bool {
+    let (left, right, top, bottom) = rect_of(app, id);
+    (left - 1..right).contains(&column) && (top - 1..bottom).contains(&row)
+}
+
 #[test]
 fn the_key_moves_the_input_focus() {
     let mut app = two_editors();
     assert_eq!(app.input_id(), block("editor"));
     press(&mut app, alt(KeyCode::Char('e')));
     assert_eq!(app.input_id(), block("scratch"));
+    type_text(&mut app, "x");
+    assert_eq!(text_of(&app, "alpha/aria", "scratch"), "x");
+    assert_eq!(text_of(&app, "alpha/aria", "editor"), "");
+    let cursor = cursor_of(&mut app);
+    assert!(inside(&app, "scratch", cursor), "{cursor:?}");
     press(&mut app, alt(KeyCode::Char('e')));
     assert_eq!(app.input_id(), block("editor"));
+    let cursor = cursor_of(&mut app);
+    assert!(inside(&app, "editor", cursor), "{cursor:?}");
 }
 
 #[test]
@@ -2751,6 +2772,9 @@ fn a_click_moves_the_input_focus() {
     };
     assert_eq!(update(&mut app, Msg::Terminal(TermEvent::Mouse(click))), []);
     assert_eq!(app.input_id(), block("scratch"));
+    type_text(&mut app, "x");
+    assert_eq!(text_of(&app, "alpha/aria", "scratch"), "x");
+    assert_eq!(text_of(&app, "alpha/aria", "editor"), "");
 }
 
 #[test]
@@ -2758,6 +2782,8 @@ fn one_editor() {
     let mut app = two_worlds();
     assert_eq!(press(&mut app, alt(KeyCode::Char('e'))), []);
     assert_eq!(app.input_id(), block("editor"));
+    type_text(&mut app, "x");
+    assert_eq!(app.input(), "x");
 }
 
 #[test]
@@ -3142,6 +3168,7 @@ fn list_the_plan() {
         "-- 1. output",
         "-- 2. tabs above main",
         "-- 3. editor below main",
+        "-- 4. statusline below editor",
     ] {
         assert!(rows.iter().any(|row| row == line), "{rows:?}");
     }

@@ -648,23 +648,46 @@ async fn attached_narrow() -> (Session, PtyClient) {
     (session, client)
 }
 
+/// Waits until the terminal cursor shows at the 0-based `row` and `col` on a screen whose rows
+/// pass `rows_check`, so that no frame drawn before the last key passes.
+async fn cursor_with_rows(
+    client: &PtyClient,
+    row: u16,
+    col: u16,
+    rows_check: impl Fn(&[String]) -> bool,
+) {
+    client
+        .wait_screen(
+            &format!("the cursor at row {row}, column {col}, with the rows of the editor"),
+            |screen| {
+                !screen.hide_cursor()
+                    && screen.cursor_position() == (row, col)
+                    && rows_check(&screen.rows(0, 80).collect::<Vec<_>>())
+            },
+        )
+        .await;
+}
+
 #[tokio::test]
 async fn cursor_on_a_wrapped_row_after_a_wide_grapheme() {
     let (_session, mut client) = attached_narrow().await;
     client.send(format!("{}漢字", "x".repeat(18)).as_bytes());
-    cursor_at(&client, 21, 2).await;
+    let first = format!("{}漢", "x".repeat(18));
+    cursor_with_rows(&client, 21, 2, |rows| {
+        editor_rows(rows, 2) == [first.as_str(), "字"]
+    })
+    .await;
 }
 
 #[tokio::test]
 async fn cursor_at_a_full_row() {
     let (_session, mut client) = attached_narrow().await;
     client.send("x".repeat(20).as_bytes());
-    cursor_at(&client, 21, 19).await;
-    client
-        .wait_rows("an editor of one row", |rows| {
-            rows[20].trim_end() != "x".repeat(20)
-        })
-        .await;
+    let full = "x".repeat(20);
+    cursor_with_rows(&client, 21, 19, |rows| {
+        editor_rows(rows, 1) == [full.as_str()] && !rows[20].contains('x')
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -2262,9 +2285,12 @@ async fn the_server_refuses() {
     client.send(b"/pane hide tabs\r");
     client
         .wait_rows("the notice of the refused save", |rows| {
-            // The notice names the bad layer, and the tabs are back on the screen.
+            // The bad layer gives its own notice at attach, so the wait names the refusal. The
+            // refusal names the bad layer, and the tabs are back on the screen.
+            let shown = joined(rows);
             rows.iter().any(|row| row.starts_with("-- "))
-                && joined(rows).contains("clients/devices/laptop.toml")
+                && shown.contains("the server did not take the change of the layout")
+                && shown.contains("clients/devices/laptop.toml")
                 && rows[0].starts_with("[alpha/aria]")
         })
         .await;
@@ -2493,12 +2519,13 @@ async fn remove_the_layout_of_this_world() {
 
 #[tokio::test]
 async fn no_world_in_focus_for_layout_here() {
-    let (_session, mut client, config) = with_layer(&[], "").await;
-    client.send(b"/layout here focus\r");
+    let config = ConfigDir::empty().file("clients/layouts/bare.toml", &layout_file(BARE));
+    let (_session, mut client) = attached_with(&[], &config, Answers::Default).await;
+    client.send(b"/layout here bare\r");
     client
         .wait_rows("the notice", |rows| {
             rows.iter()
-                .any(|row| row.starts_with("-- ") && row.contains("world"))
+                .any(|row| row.starts_with("-- ") && row.contains("no world has the focus"))
         })
         .await;
     assert!(!config.path().join("clients/devices/laptop.toml").exists());
