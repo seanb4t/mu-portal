@@ -154,6 +154,11 @@ impl Keymap {
             .chain(self.wheel.iter().map(|(_, entry)| *entry))
     }
 
+    /// Each chord and its entry, in the order of the binds.
+    pub fn chords(&self) -> impl Iterator<Item = (Chord, EntryId)> + '_ {
+        self.entries.iter().copied()
+    }
+
     /// Maps `chord` to `entry`, in place of an earlier entry of the same chord.
     pub fn bind(&mut self, chord: Chord, entry: EntryId) {
         match self.entries.iter_mut().find(|(each, _)| *each == chord) {
