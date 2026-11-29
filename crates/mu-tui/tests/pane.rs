@@ -429,6 +429,18 @@ fn image_placeholder_cells() {
 }
 
 #[test]
+fn a_backdrop_keeps_the_image_id() {
+    let mut pane = image_pane(true);
+    pane.push_image(MAP, Image::new(7, 4, 10).unwrap());
+    let mut buf = render(&mut pane, 40, 10);
+    mu_tui::modal::lay_backdrop(&mut buf, Style::default().fg(Color::Red));
+    assert_eq!(
+        (buf[(2, 1)].fg, buf[(20, 8)].fg),
+        (Color::Rgb(0, 0, 7), Color::Red)
+    );
+}
+
+#[test]
 fn image_rows_capped_at_297() {
     let sizes: Vec<(usize, usize)> = [(297, 10), (298, 10), (400, 10), (1, 298), (0, 0)]
         .into_iter()

@@ -1,10 +1,13 @@
 //! The modal: one box that the client draws over its panes. It is chrome, not a block of the
 //! layout, so no pane moves for it. While it is open, the keys go to its own key context.
 
+use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
+use ratatui::style::Style;
 use ratatui::text::Line;
 
 use crate::pane::page_step;
+use crate::text::PLACEHOLDER;
 
 /// The columns that a modal leaves free on the left and on the right of the screen.
 const MARGIN_X: u16 = 2;
@@ -139,5 +142,18 @@ impl Modal {
             ModalMove::Bottom => usize::MAX,
         };
         self.clamp(rows);
+    }
+}
+
+/// Adds `style`, the style of `modal-backdrop`, to each cell of `buffer`. A kitty image
+/// placeholder keeps its foreground color, because that color holds the id of its image.
+pub fn lay_backdrop(buffer: &mut Buffer, style: Style) {
+    let image = Style { fg: None, ..style };
+    for cell in &mut buffer.content {
+        if cell.symbol().starts_with(PLACEHOLDER) {
+            cell.set_style(image);
+        } else {
+            cell.set_style(style);
+        }
     }
 }

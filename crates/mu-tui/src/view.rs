@@ -154,7 +154,7 @@ fn draw_modal(model: &mut Model, frame: &mut Frame) {
     let Some(open) = model.modal.as_mut() else {
         return;
     };
-    frame.buffer_mut().set_style(screen, backdrop);
+    crate::modal::lay_backdrop(frame.buffer_mut(), backdrop);
     let area = open.area(screen);
     let rows = open.rows_in_view(screen);
     open.clamp(rows);
