@@ -2153,6 +2153,8 @@ fn an_empty_leader() {
         .insert("notice-warning.leader".to_owned(), "\"\"".to_owned());
     let mut model = configured(reply);
     run_command(&mut model, "/nosuch");
+    // The alert bar shows the same line, so the check reads the pane after a dismiss.
+    support::dismiss(&mut model);
     assert!(line_starting(&mut model, "unknown command").is_some());
 }
 

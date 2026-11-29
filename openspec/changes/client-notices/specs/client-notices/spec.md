@@ -15,7 +15,12 @@ Each notice of the client SHALL have one level: info, warning or error. A notice
 - **THEN** the screen shows a warning line that contains `clients/devices/laptop.toml`
 
 ### Requirement: The level follows the cause
-If the client or the server refuses what the user asked, the notice SHALL be a warning. If a command of the user runs but its result does not show, the notice SHALL be a warning. If a layer or the terminal is in a bad state, the notice SHALL be a warning. If a call to the server fails, the server sends bad data, or the event stream ends, the notice SHALL be an error. Each other notice SHALL be info.
+The notice SHALL be a warning if the client or the server refuses what the user asked, if a command of the user runs but its result does not show, or if a layer or the terminal is in a bad state. If a call to the server fails, the server sends bad data, or the event stream ends, the notice SHALL be an error. A send that does not reach the game counts as a refused text, so its notice SHALL be a warning. Each other notice SHALL be info.
+
+#### Scenario: A send with no reply is a warning
+- **GIVEN** the user sent `hi` to `alpha/aria`
+- **WHEN** the server gives no reply in 30 seconds
+- **THEN** the pane of `main` shows a warning line that contains `no answer`
 
 #### Scenario: A bad command is a warning
 - **GIVEN** the layout `default` is in use, and the world in focus is the fake world `alpha/aria`

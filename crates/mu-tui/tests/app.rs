@@ -4112,3 +4112,13 @@ fn a_failed_control_is_an_error_and_a_refused_one_a_warning() {
     assert!(has_line(&mut app, support::ERROR, "alpha/aria: boom"));
     assert!(has_line(&mut app, support::WARNING, "alpha/aria: no"));
 }
+
+#[test]
+fn a_send_with_no_reply_is_a_warning() {
+    let mut app = two_worlds();
+    type_text(&mut app, "hi");
+    assert_ne!(press(&mut app, key(KeyCode::Enter)), [] as [Effect; 0]);
+    let reason = "the server gave no answer in 30 s, so the game can have the line or not";
+    on_reply(&mut app, refused("alpha/aria", "hi", reason));
+    assert!(has_line(&mut app, support::WARNING, "no answer"));
+}

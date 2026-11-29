@@ -208,7 +208,7 @@ None.
 - I2: A leader with a control character never reaches the terminal. The server refuses it, and the client refuses a reply that holds one and keeps its last theme. Enforced: `crates/mu-config/src/theme.rs`. Test: `a_leader_with_a_control_character` in `crates/mu-cli/tests/config_store.rs`, and `a_reply_leader_with_a_control_character` in `crates/mu-tui/tests/update.rs`.
 - I3: The alert bar changes the rows of no pane. Enforced: `crates/mu-tui/src/view.rs`. Test: `the_alert_bar_moves_no_pane` in `crates/mu-tui/tests/app.rs`.
 - I4: A Reset shows no replayed notice in the alert bar or the statusline. A new notice of the Reset shows as any other. Enforced: `crates/mu-tui/src/model.rs`. Test: `a_reset_shows_no_alert` and `a_reset_while_lines_wait` in `crates/mu-tui/tests/update.rs`.
-- I6: The time of a notice is the clock at its own message. Enforced: `crates/mu-tui/src/run.rs`. Test: `a_notice_takes_the_time_of_its_message` in `crates/mu-tui/tests/send.rs`.
+- I6: The time of a notice is the clock at its own message. Enforced: `step` in `crates/mu-tui/src/run.rs`, which the loop calls for each message. Test: `a_notice_takes_the_time_of_its_message` in `crates/mu-tui/tests/send.rs`.
 - I7: No chrome blinks or flashes. The alert bar and the statusline notice show steadily, and go away once. No part of the theme takes `blink`, and the chrome uses no blink modifier. Enforced: `crates/mu-config/src/theme.rs` and `crates/mu-tui/src/view.rs`. Test: `no_chrome_cell_blinks` in `crates/mu-tui/tests/app.rs`.
 - I5: Each default leader is two columns by the width rules of the client. Enforced: `crates/mu-config/src/theme.rs`. Test: `each_default_leader_is_two_columns` in `crates/mu-tui/tests/width.rs`.
 

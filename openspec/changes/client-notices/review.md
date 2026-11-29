@@ -1,10 +1,10 @@
 ---
 verdict: changes-requested
 phase: implementation
-reviewed_at: 2026-11-29T13:25:36+00:00
-head: 5085bc281059ca683656e818552082421df4a65c
-round: 4
-next_id: 90
+reviewed_at: 2026-11-29T13:45:31+00:00
+head: 3a10a19ba6ce173972dc9c903b106324a588eebf
+round: 5
+next_id: 96
 lenses:
   spec-lint: not-applicable
   plan-approach: not-applicable
@@ -19,22 +19,17 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-63 | verify | blocker | in-change | the requirement 'A stream with no output gets one notice' is PARTIAL: The code gives each THEN, and A channel with no output and the Reset scenario have strong tests. The only test of The notice of a stream goes to the world of the line counts the rows of main with the alert bar of beta/bryn over them, so it passes if the line reaches no pane (ver-1). | review > requirement — "A stream with no output gets one notice" | change the code or the test so that the requirement is met, or change the delta spec | regression |  | unmet-requirement |
-| R-70 | verify | blocker | in-change | move_the_tabs asserts only that row 19 starts with [alpha/aria]. The scenario Move the tabs names a rule above and a rule below the tab row, between the output and the editor. With the rule above missing, the output would grow by one row and the tabs would still be on row 19, so the test passes. | crates/mu-tui/tests/app.rs:3069 — "assert!(rows[19].starts_with("[alpha/aria]"), "{rows:?}");" | In move_the_tabs, assert that rows[18] and rows[20] are rules, that the row above the upper rule is output, and that the editor row comes after the lower rule. | regression | severity? should-fix 0.64 | unmet-requirement |
-| R-80 | verify | blocker | in-change | the requirement 'The top row shows the first list' is PARTIAL: Seven scenarios hold in code and in tests that assert their THEN: has_notice now asks for the warning leader, and the first failed list asserts the error leader. The only test of A notice before the first list reads the screen, where the alert bar of the notice of no world shows the same text, so it cannot tell whether the line reached the pane of alpha/aria (ver-1). | review > requirement — "The top row shows the first list" | change the code or the test so that the requirement is met, or change the delta spec | regression |  | unmet-requirement |
-| R-81 | verify | blocker | in-change | The client remembers at most NO_OUTPUT_MAX (256) pairs of a stream and a world. After 256 newer pairs, the first pair gets its warning again before the client starts again, which the requirement forbids. The bound predates the change, but the delta restates the requirement, and Not covered of design.md does not list the edge. | specs/client-layout/spec.md > Requirement: A stream with no output gets one notice — "It SHALL show no other such notice for that stream and world until the client starts again." | State the bound in the requirement (the warning comes again after 256 newer pairs of a stream and a world), or list the edge under Not covered of design.md. |  | severity? should-fix 0.62 | unmet-requirement |
-| R-82 | verify | blocker | in-change | A connect or disconnect call that fails, such as one with no answer in 30 s (a reason the client writes itself), shows as a warning. The requirement says a failed call to the server is an error. Not covered lists only the save of a layout for this mix-up. | specs/client-notices/spec.md > Requirement: The level follows the cause — "If a call to the server fails, the server sends bad data, or the event stream ends, the notice SHALL be an error." | Have Msg::Control tell a refusal from a failed call (at least the timeout of control_of), and give the failed call Level::Error. Or, if the warning is what you want, list this case under Not covered of design.md next to the save. |  | severity? should-fix 0.79 | wrong-behaviour |
-| R-88 | verify | blocker | in-change | the requirement 'The leader of a part' is PARTIAL: The checks of the leader hold in code and in their tests: another part, too long, a control character, four and five flags, and four wide graphemes. The only test of the scenario A leader of the user matches the alert bar row, which shows the same leader and text over main, so it passes if the notice line in main lacks the user leader (ver-1). | review > requirement — "The leader of a part" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
-| R-89 | verify | blocker | in-change | the requirement 'The place command puts a block on the screen' is PARTIAL: Add the notices and A bad sentence hold, and their tests assert the THEN. The only test of Move the tabs asserts the row of the tabs, not the rule above and the rule below it that the scenario names (ver-1). | review > requirement — "The place command puts a block on the screen" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
-| R-83 | verify | should-fix | in-change | the_hint_of_a_stream_with_no_output_goes_to_the_world_of_the_line counts the rows of main after focus_next with no dismiss. The warning belongs to beta/bryn, so its alert bar draws over the top row of main of beta/bryn and holds chan-public. The count is 1 if the line reaches the notices of beta/bryn, and also 1 if it reaches no pane, so the test cannot fail for the routing that the scenario names. It is the only test of The notice of a stream goes to the world of the line. | crates/mu-tui/tests/update.rs:2032 — "focus_next(&mut model);" | Call support::dismiss(&mut model) after focus_next(&mut model) and before rows_of, so the count reads the line of the pane of beta/bryn and not the alert bar. |  |  | false-test |
-| R-84 | verify | should-fix | in-change | The mu-tui test an_output_that_comes_later_starts_with_new_lines reads main with no dismiss. The warning of /focus nowhere/nobody still shows in the alert bar over the top row of main, since /place of the built-in layout adds no newer warning, so the check of a warning row with nowhere/nobody passes from the alert bar alone, also if the line left main. The test in crates/mu-cli/tests/client.rs dismisses first and still proves the scenario. | crates/mu-tui/tests/app.rs:2646 — "run_command(&mut app, "/place output as notices right of main");" | Call support::dismiss(&mut app) before block_rows(&mut app, "main") in the mu-tui test. |  |  | false-test |
-| R-85 | verify | should-fix | in-change | a_leader_of_the_user accepts any row that starts with `!! ` and contains `unknown command`. The alert bar draws the same leader and text over the top row of main, which starts at column 0, so the wait matches the alert bar row at once. The test passes if the notice line in main lacks the user leader. The sibling test the_leader_and_the_style_of_a_warning dismisses the alert bar first for this reason, and this test does not. | crates/mu-cli/tests/client.rs:3726 — ".any(\|row\| row.starts_with("!! ") && row.contains("unknown command"))" | Call dismiss(&mut client).await after the notice shows, as the_leader_and_the_style_of_a_warning does, and then assert that a row starts with `!! ` and contains `unknown command`. |  |  | false-test |
-| R-86 | verify | should-fix | in-change | a_notice_before_the_first_list cannot fail if the kept notice of no world does not move into the pane of alpha/aria. The warning of the probe sets an alert of no world, which shows with each focus, and the alert bar draws its leader and text over the top row of main. So has_notice finds the alert bar row whether the line is in the pane or not. The scenario names the pane of alpha/aria. | crates/mu-tui/tests/app.rs:2313 — "has_notice(&mut app, "the terminal gave no character widths")," | Call support::dismiss(&mut app) before the check, and assert on support::block_rows(&mut app, "main") that a row is support::warning of the probe text, so the test reads the line in the pane of alpha/aria and not the alert bar. |  |  | false-test |
-| R-87 | verify | should-fix | in-change | covered row 'The list of the layouts' has no verification run | review > not-run — "The list of the layouts" | run the covering test and record it in verification-runs.txt |  |  | unmet-requirement |
+| R-90 | verify | blocker | in-change | A send call that fails, such as one with no answer in 30 s (a reason the client writes itself) or a transport error, becomes Reply::Refused, and on_reply makes every refusal a warning. The requirement makes a failed call to the server an error. Task 5.9 split refusal from failure for connect and disconnect only, and Not covered lists only the save of a layout for this mix-up. | crates/mu-tui/src/update.rs:1456 — "model.keep_notice(Owner::World(world), Level::Warning, &notice);" | Carry a refusal or a failure in Reply::Refused as ControlError does (control_error on the ClientError code, Failed for the timeout of within), give a failed send Level::Error in on_reply, and add a test of each; or list the send under Not covered. |  | severity? should-fix 0.70 | wrong-behaviour |
+| R-95 | verify | blocker | in-change | the requirement 'An empty leader shows the text alone' is PARTIAL: The code gives the text alone for an empty leader, but the only test of An empty leader matches the alert bar row with no dismiss, so it does not prove that the pane of main shows the line (ver-1). | review > requirement — "An empty leader shows the text alone" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
+| R-91 | verify | should-fix | in-change | hide_the_main_output waits for any warning row that contains main, with no dismiss. The alert bar draws the same leader and text over the top row of main, so the test passes if the warning line never reaches the pane of main. | crates/mu-cli/tests/client.rs:3134 — ".any(\|row\| support::is_warning(row.trim_start()) && row.contains("main"))" | Call dismiss after the wait, then assert that a row of main is a warning line that contains main, as one_output_shows_the_notices_too does. |  | scope? deviates-design 0.66 | false-test |
+| R-92 | verify | should-fix | in-change | an_empty_leader reads the first screen row that starts with `unknown command` with no dismiss. The warning of /nosuch shows in the alert bar, which draws the same line_of text over the top row of main from column 0, so the test passes from the alert bar alone, also if the notice line never reaches the pane of main that the scenario names. It is the only test of the scenario An empty leader; the sibling tests the_leader_and_the_style_of_a_warning and a_leader_of_the_user dismiss first for this reason. | crates/mu-tui/tests/update.rs:2156 — "assert!(line_starting(&mut model, "unknown command").is_some());" | Call support::dismiss(&mut model) before line_starting, or read rows_of(&mut model, "main") after the dismiss, as the_leader_and_the_style_of_a_warning does. |  |  | false-test |
+| R-93 | verify | should-fix | in-change | I6 names run.rs as its Enforced path and a_notice_takes_the_time_of_its_message as its Test, and D11 says a test of the loop passes a fake clock. The test calls update_at itself and never runs the loop, so it passes if event_loop called update with no clock read before each message. | crates/mu-tui/tests/send.rs:95 — "mu_tui::update_at(&mut model, clock(), mu_tui::Msg::Reply(refused));" | Move the read of the clock and the update of one message into a function that event_loop calls and the test drives with the fake clock, or name update.rs as the Enforced path of I6 and say that the loop is checked by review. |  |  | false-test |
 
 ## Repeats
 
-None.
+| id | lens | severity | claim | evidence |
+|---|---|---|---|---|
+| R-64 | verify | blocker | the requirement 'A layout always keeps main and the notices' is PARTIAL: Hide the only output of the notices and Hide a second output of the notices hold with strong tests. The only test of the warning line in Hide the main output matches the alert bar row over main, so it passes if the line never reaches the pane (ver-1). | review > requirement — "A layout always keeps main and the notices" |
 
 ## Accepted
 
@@ -51,236 +46,238 @@ None.
 | 2 | plan | check | f2d375548faaeb67b43d40cb750a505892a50d73 | 7a027a5b13e397267227df69c21555f54d2d7804c30cb832ef0e1ed019f112a9 | e0ed301c991e | approve | 0 | 0 | 0 | 0 |  |
 | 3 | implementation | pass | a48a4922a0f1abe119d2c656d2e1d424b33cdffc | be477e85542d747e8356817b679fa414030fbf4368e2825c091b8d77f1b6be4a | e0ed301c991e | changes-requested | 64 | 0 | 0 | 16 |  |
 | 4 | implementation | pass | 5085bc281059ca683656e818552082421df4a65c | 910d250f8467199e64a8ab1e4584ced4f0265f6a043520bb9dfea27849b43af3 | b597fbffc972 | changes-requested | 9 | 0 | 3 | 59 |  |
+| 5 | implementation | pass | 3a10a19ba6ce173972dc9c903b106324a588eebf | eed5e7314a21bdaac19cfc63171e06a35bd0e468091115ba5a8e006538a49223 | 54fe2b6fd4d4 | changes-requested | 5 | 1 | 0 | 0 |  |
 
 ## Judge
 
-judge: 14 questions, 0.001 USD
+judge: 8 questions, 0.000 USD
 
 ## Requirements
 
 | requirement | grade | evidence | reason | round |
 |---|---|---|---|---|
-| One registry names each entry | MET | crates/mu-tui/src/update.rs:1113 — "model.reply(&format!("{}{arg}: {}", entry.name, entry.description));"; crates/mu-tui/src/model.rs:1150 — "self.add_line(&owner, Kind::Info, text);"; crates/mu-tui/tests/app.rs:1676 — ".any(\|row\| support::is_info(row) && row.contains(name))"; crates/mu-tui/tests/update.rs:1216 — "mu_tui::candidates(&model, mu_tui::ArgKind::Block)," |  | 4 |
-| Each front end runs an entry the same way | MET | crates/mu-tui/src/update.rs:817 — "model.hint(Level::Warning, &reason);"; crates/mu-tui/tests/app.rs:966 — "has_line(app, support::WARNING, text)"; crates/mu-tui/tests/app.rs:1628 — "bad_command(&mut app, "/undo", "not a command"),"; crates/mu-cli/tests/client.rs:873 — ".wait_top("the focus on beta/bryn", \|top\| top.contains("[beta/bryn]"))" |  | 4 |
-| A bad command keeps its text | MET | crates/mu-tui/src/update.rs:816 — "Err(reason) => {"; crates/mu-tui/src/update.rs:817 — "model.hint(Level::Warning, &reason);"; crates/mu-tui/tests/app.rs:1585 — "(app.input(), has_notice(app, text))"; crates/mu-tui/tests/app.rs:1619 — "bad_command(&mut app, "/quit now", "takes no argument")," |  | 4 |
-| Connect and disconnect a world | MET | crates/mu-tui/src/update.rs:1093 — "model.hint(Level::Warning, &reason);"; crates/mu-tui/src/update.rs:799 — "Some(world) => Err(format!("no world is named {world}")),"; crates/mu-cli/tests/client.rs:861 — ".any(\|row\| support::is_warning(row) && row.contains("gamma/gil"))"; crates/mu-cli/tests/client.rs:1416 — ".any(\|row\| support::is_warning(row) && row.contains("no world"))"; crates/mu-tui/tests/app.rs:1637 — "bad_command(&mut app, "/connect", "no world")," |  | 4 |
-| Quit by command | MET | crates/mu-tui/src/update.rs:931 — "model.hint(Level::Warning, &text);"; crates/mu-tui/src/update.rs:812 — "if entry != Some(quit) {"; crates/mu-cli/tests/client.rs:909 — ".any(\|row\| support::is_warning(row) && row.contains("1 line not sent yet"))"; crates/mu-cli/tests/client.rs:921 — ".find(\|row\| support::is_warning(row))"; crates/mu-tui/tests/app.rs:1650 — ".any(\|row\| support::is_info(row) && row.contains("connect"))" |  | 4 |
-| An output shows the lines of its id | MET | crates/mu-tui/src/model.rs:1168 — "let (keys, _) = self.route(owner.world(), &notices_stream());"; crates/mu-tui/tests/app.rs:2597 — "assert_eq!(notice_lines(&rows).len(), 1, "{rows:?}");"; crates/mu-tui/tests/app.rs:2610 — "assert!(notice_lines(&main).is_empty(), "{main:?}");"; crates/mu-tui/tests/app.rs:2624 — "assert_eq!(block_rows(&mut app, "channels"), ["[channels]"]);" |  | 4 |
-| One output is the main output | MET | crates/mu-tui/src/model.rs:1168 — "let (keys, _) = self.route(owner.world(), &notices_stream());"; crates/mu-cli/tests/client.rs:2861 — "warning_rows(&notices)"; crates/mu-cli/tests/layout.rs:344 — "bad_layout(&["editor", "output as side above editor"], &[FILE, "main"]).await;" |  | 4 |
-| A line stays in the output where it arrived | MET | crates/mu-tui/src/update.rs:1437 — "model.keep_notice(Owner::World(world), Level::Warning, &notice);"; crates/mu-tui/tests/app.rs:3473 — "assert_eq!(block_rows(&mut app, "notices").last().unwrap(), "🔶 down");"; crates/mu-tui/tests/app.rs:3490 — "assert_eq!(block_rows(&mut app, "notices").last().unwrap(), "🔶 down");"; crates/mu-tui/tests/update.rs:1689 — "assert_eq!(count(&rows, \|row\| row == "🔶 down"), 1, "{rows:?}");"; crates/mu-cli/tests/client.rs:2930 — ".wait_rows("the notice", \|rows\| warning_rows(&sides(rows).1) > 0)"; crates/mu-cli/tests/client.rs:2977 — ".any(\|row\| support::is_warning(row.trim_start()) && row.contains("nowhere/nobody"))," |  | 4 |
-| The built-in layouts | MET | crates/mu-tui/src/update.rs:1121 — "model.hint(Level::Warning, &no_world("the line goes nowhere"));"; crates/mu-cli/tests/client.rs:2990 — "(0, 1),"; crates/mu-cli/tests/client.rs:1911 — "assert_eq!(rules, [1, 20, 22], "{}", client.contents());"; crates/mu-cli/tests/client.rs:1846 — "assert_eq!(column_of(&client, 3, "│"), Some(56));"; crates/mu-cli/tests/layout.rs:66 — "assert_eq!(names, ["default (built-in)"], "{text}");"; crates/mu-cli/tests/config_store.rs:1079 — "one_line_with(&output, &["clients/global.toml", "classic"]);"; crates/mu-cli/tests/config_store.rs:1119 — "has_line(&output, "layout = \\"default\\" # default")," |  | 4 |
-| The client checks the layout that it gets | MET | crates/mu-tui/src/config.rs:181 — "Err(error) => self.notice("; crates/mu-tui/src/config.rs:182 — "Level::Error,"; crates/mu-tui/tests/app.rs:2682 — ".any(\|row\| support::is_error(row) && row.contains("layout"))," |  | 4 |
-| A stream with no output gets one notice | PARTIAL | crates/mu-tui/src/update.rs:1403 — "Level::Warning,"; crates/mu-tui/tests/update.rs:1624 — "support::is_warning(row) && row.contains("chan-public") && row.contains("alpha/aria")"; crates/mu-tui/tests/update.rs:2015 — "support::dismiss(&mut model);"; crates/mu-tui/tests/update.rs:2035 — "(before, count(&rows, \|row\| row.contains("chan-public")))," | The code gives each THEN, and A channel with no output and the Reset scenario have strong tests. The only test of The notice of a stream goes to the world of the line counts the rows of main with the alert bar of beta/bryn over them, so it passes if the line reaches no pane (ver-1). | 4 |
-| A layout always keeps main and the notices | MET | crates/mu-tui/src/layouts.rs:100 — "self.notice(Level::Warning, &error.to_string());"; crates/mu-cli/tests/client.rs:3126 — ".any(\|row\| support::is_warning(row.trim_start()) && row.contains("main"))"; crates/mu-cli/tests/client.rs:3152 — ".rposition(\|row\| support::is_warning(row.trim_start()))"; crates/mu-cli/tests/client.rs:3179 — ".any(\|row\| row.contains("[notices]") \|\| row.contains('│'))" |  | 4 |
-| An output can show the streams of all worlds | MET | crates/mu-tui/src/model.rs:977 — "let (text, spans) = prefixed(owner.world().unwrap_or("client"), text, spans);"; crates/mu-cli/tests/client.rs:3196 — ".any(\|row\| row.trim() == "beta/bryn: You say, \\"[Public] hi\\"")"; crates/mu-cli/tests/client.rs:3220 — ".is_some_and(support::is_warning)"; crates/mu-cli/tests/layout.rs:451 — "&["line 1", "main"],"; crates/mu-cli/tests/layout.rs:460 — "&["line 3", "all"]," |  | 4 |
-| A line in an output of all worlds names its owner | MET | crates/mu-tui/src/model.rs:1196 — "let mut moved = vec![(0, Style::default().add_modifier(Modifier::DIM))];"; crates/mu-cli/tests/client.rs:3241 — ""alpha/aria: You say, \\"[Public] one\\"","; crates/mu-cli/tests/client.rs:3272 — ".strip_prefix("client: ")"; crates/mu-tui/tests/update.rs:1711 — ".is_some_and(support::is_warning))," |  | 4 |
-| A notice has a level | MET | crates/mu-tui/src/config.rs:105 — "self.notice(Level::Warning, &notice.text);"; crates/mu-tui/tests/update.rs:2223 — "fn a_bad_layer_is_a_warning() {" |  | 4 |
-| The level follows the cause | MET | crates/mu-tui/src/update.rs:386 — "&format!("could not list the worlds: {reason}"),"; crates/mu-tui/tests/update.rs:2121 — "assert!(shows(&mut model, support::WARNING, "unknown command"));"; crates/mu-tui/tests/update.rs:2219 — "assert!(shows(&mut model, support::ERROR, "boom"));" |  | 4 |
-| Each kind of line has a leader and a style | MET | crates/mu-tui/src/text.rs:128 — "Some(leader) => format!("{} {}", clean(leader), clean(text)),"; crates/mu-tui/src/update.rs:1371 — "vec![model.line_of(Kind::System, &event.text)]"; crates/mu-cli/tests/client.rs:3740 — "look.fg == rgb(229, 192, 123)"; crates/mu-tui/tests/update.rs:2137 — "assert!(line_starting(&mut model, &support::system("connect aria ****")).is_some());" |  | 4 |
-| An empty leader shows the text alone | MET | crates/mu-tui/src/text.rs:129 — "None => clean(text),"; crates/mu-tui/tests/update.rs:2155 — "assert!(line_starting(&mut model, "unknown command").is_some());" |  | 4 |
-| No line has the mark of a notice | MET | crates/mu-tui/src/text.rs:131 — "(text, vec![(0, style)])"; crates/mu-tui/tests/app.rs:3734 — "holds("alpha/aria: 🔶 unknown command")"; crates/mu-tui/tests/app.rs:3737 — "&& !holds("-- ")," |  | 4 |
-| A reply shows only in the notices output | MET | crates/mu-tui/src/update.rs:592 — "model.reply(&format!("layouts: {}", names.join(", ")));"; crates/mu-tui/src/model.rs:1150 — "self.add_line(&owner, Kind::Info, text);"; crates/mu-tui/tests/update.rs:2251 — "statusline.starts_with("alpha/aria") && !statusline.contains("layouts:")," |  | 4 |
-| An info notice shows in the statusline | MET | crates/mu-tui/src/statusline.rs:35 — ".map(\|shown\| model.line_of(Kind::Info, &shown.text).0);"; crates/mu-tui/src/view.rs:379 — "Span::styled(text[range.clone()].to_owned(), model.part(Part::NoticeInfo)),"; crates/mu-tui/src/model.rs:704 — "Level::Info => (&mut self.status_notice, Some(STATUS_NOTICE_MS)),"; crates/mu-tui/tests/app.rs:3787 — "&& notice_fg == INFO_FG"; crates/mu-tui/tests/app.rs:3801 — "(before.contains("plan"), bottom_row(&mut app))," |  | 4 |
-| A warning or an error shows in the alert bar | MET | crates/mu-tui/src/view.rs:164 — "let style = model.part(kind.part()).add_modifier(Modifier::REVERSED);"; crates/mu-tui/src/view.rs:154 — "height: content(pane).height.min(1),"; crates/mu-tui/tests/app.rs:3861 — "row.starts_with(support::WARNING) && row.contains("main") && reversed,"; crates/mu-tui/tests/app.rs:3864 — "assert_eq!(places(&app), before);" |  | 4 |
-| The alert bar and the statusline notice belong to a world | MET | crates/mu-tui/src/model.rs:685 — "&& (shown.owner == Owner::Client \|\| shown.owner == Owner::of(self.focused()))"; crates/mu-tui/src/update.rs:1437 — "model.keep_notice(Owner::World(world), Level::Warning, &notice);"; crates/mu-tui/tests/app.rs:4000 — "(None, Some(support::warning("down")))"; crates/mu-tui/tests/app.rs:4016 — "reversed && row.starts_with(support::WARNING) && row.contains("no world")," |  | 4 |
-| The alert bar goes after its time or a dismiss | MET | crates/mu-tui/src/model.rs:138 — "self.lasts.is_none_or(\|lasts\| now - self.since < lasts)"; crates/mu-tui/src/keymap.rs:218 — "keymap.bind(Chord::plain(KeyCode::Escape), EntryId::of("alert-dismiss"));"; crates/mu-tui/src/run.rs:121 — "for effect in update_at(model, clock(), msg) {"; crates/mu-tui/tests/app.rs:3898 — "(true, false, false, "Welcome, aria.".to_owned())"; crates/mu-tui/tests/app.rs:3967 — "assert!(has_line(&mut app, support::ERROR, "boom"));"; crates/mu-tui/tests/send.rs:100 — "assert_eq!((before, model.shows_an_alert()), (true, false));" |  | 4 |
-| The alert bar and the statusline notice do not come back | MET | crates/mu-tui/src/model.rs:893 — "let (line, spans) = self.line_of(notice.level.kind(), &notice.text);"; crates/mu-tui/src/update.rs:1510 — ""{why}, so {} that waited went back to the editor: {}{}","; crates/mu-tui/tests/update.rs:2267 — "count(&rows, \|row\| row == support::warning("down")),"; crates/mu-tui/tests/update.rs:2285 — "&& top.contains("2 lines that waited")," |  | 4 |
-| The segments of the statusline | MET | crates/mu-config/src/label.rs:182 — "pub const LEFT_DEFAULT: [Self; 3] = [Self::World, Self::State, Self::Notice];"; crates/mu-config/src/label.rs:184 — "pub const RIGHT_DEFAULT: [Self; 1] = [Self::Idle];"; crates/mu-tui/src/statusline.rs:41 — "Segment::Connected => world.connected_ms.map(\|since\| time(model.now_ms - since)),"; crates/mu-tui/src/statusline.rs:43 — "Segment::Typed => Some(model.input().chars().count().to_string()),"; crates/mu-tui/tests/app.rs:2907 — "assert_eq!(bottom_row(&mut app), "5");"; crates/mu-cli/tests/client.rs:2023 — "row.starts_with("alpha/aria \| disconnected")"; crates/mu-cli/tests/client.rs:2037 — "row.split_whitespace().last().is_some_and(is_a_young_time)"; crates/mu-cli/tests/client.rs:2050 — "is_a_young_time(row.trim())"; crates/mu-tui/tests/app.rs:2932 — "assert_eq!(bottom_row(&mut app), "alpha/aria");" |  | 4 |
-| No world in focus | MET | crates/mu-tui/src/statusline.rs:82 — "let notice = (left.contains(&Segment::Notice) \|\| right.contains(&Segment::Notice))"; crates/mu-tui/src/statusline.rs:85 — "let mut text = NO_WORLD.to_owned();"; crates/mu-tui/tests/app.rs:2939 — "assert_eq!(bottom_row(&mut app), "no world");"; crates/mu-cli/tests/client.rs:2127 — "row.trim() == "no world""; crates/mu-tui/tests/app.rs:3812 — "row.starts_with(&format!("no world \| {}", support::INFO)),"; crates/mu-tui/tests/app.rs:3830 — "row.starts_with(&format!("no world \| {}", support::INFO))," |  | 4 |
-| The segment notice | MET | crates/mu-tui/src/statusline.rs:32 — "if segment == Segment::Notice {"; crates/mu-tui/src/model.rs:704 — "Level::Info => (&mut self.status_notice, Some(STATUS_NOTICE_MS)),"; crates/mu-config/src/layer.rs:133 — "left: Some(names(&Segment::LEFT_DEFAULT)),"; crates/mu-cli/tests/config_store.rs:1209 — "let line = "statusline.left = [\\"world\\", \\"state\\", \\"notice\\"] # default";" |  | 4 |
-| Each part of the chrome has a style | MET | crates/mu-config/src/theme.rs:48 — "pub const ALL: [Self; 13] = ["; crates/mu-tui/src/model.rs:1073 — "pub(crate) fn line_of(&self, kind: Kind, text: &str) -> (String, Vec<(usize, Style)>) {"; crates/mu-cli/tests/client.rs:3356 — ".all(\|look\| look.fg == rgb(127, 132, 142) && !look.bold),"; crates/mu-cli/tests/client.rs:3371 — "rule.iter().all(\|(_, look)\| look.fg == rgb(92, 99, 112))"; crates/mu-cli/tests/client.rs:3439 — "&& red.iter().all(\|look\| look.fg == vt100::Color::Idx(1))" |  | 4 |
-| The theme table sets each field of a style | MET | crates/mu-config/src/theme.rs:313 — ""leader" => self.leader = Some(leader(part, value)?),"; crates/mu-config/src/theme.rs:347 — "let leader = self"; crates/mu-cli/tests/config_store.rs:1382 — ""theme.tab-focus.bold = false # clients/devices/laptop.toml","; crates/mu-cli/tests/client.rs:3475 — "look.fg == vt100::Color::Idx(2) && look.bold && look.underline" |  | 4 |
-| The built-in styles of the notice parts | MET | crates/mu-config/src/theme.rs:392 — "(Part::NoticeError, led("#e06c75", true, "⛔")),"; crates/mu-config/src/theme.rs:393 — "(Part::System, led("#7f848e", false, "🔌")),"; crates/mu-cli/tests/config_store.rs:1424 — ""theme.notice-error.leader = \\"⛔\\" # default","; crates/mu-config/tests/theme.rs:118 — "(Part::NoticeError, led(rgb(0xe0, 0x6c, 0x75), true, "⛔"))," |  | 4 |
-| The leader of a part | PARTIAL | crates/mu-config/src/theme.rs:537 — "if !crate::filter::STORE.keeps(text) {"; crates/mu-config/src/theme.rs:540 — "if text.graphemes(true).count() > LEADER_GRAPHEMES {"; crates/mu-cli/tests/config_store.rs:1463 — "let line = "theme.system.leader = \\"🇺🇸🇺🇸🇺🇸🇺🇸\\" # clients/global.toml";"; crates/mu-cli/tests/client.rs:3726 — ".any(\|row\| row.starts_with("!! ") && row.contains("unknown command"))" | The checks of the leader hold in code and in their tests: another part, too long, a control character, four and five flags, and four wide graphemes. The only test of the scenario A leader of the user matches the alert bar row, which shows the same leader and text over main, so it passes if the notice line in main lacks the user leader (ver-1). | 4 |
-| The place command puts a block on the screen | PARTIAL | crates/mu-tui/src/layouts.rs:111 — "self.notice(Level::Warning, &format!("{sentence}: {error}"));"; crates/mu-tui/tests/app.rs:3077 — "assert!(notice_with(&mut app, &["spawns"]));"; crates/mu-tui/tests/app.rs:3069 — "assert!(rows[19].starts_with("[alpha/aria]"), "{rows:?}");" | Add the notices and A bad sentence hold, and their tests assert the THEN. The only test of Move the tabs asserts the row of the tabs, not the rule above and the rule below it that the scenario names (ver-1). | 4 |
-| The pane commands hide and resize a block | MET | crates/mu-tui/src/layouts.rs:100 — "self.notice(Level::Warning, &error.to_string());"; crates/mu-tui/tests/app.rs:3092 — "assert!(notice_with(&mut app, &["editor"]));"; crates/mu-tui/tests/app.rs:3127 — "assert!(notice_with(&mut app, &["notices"]));"; crates/mu-tui/tests/app.rs:3112 — "assert_eq!(divider_column(&mut app), Some(40));" |  | 4 |
-| The plan commands list and edit the lines | MET | crates/mu-tui/src/layouts.rs:170 — "self.reply(&line);"; crates/mu-tui/tests/app.rs:3192 — ""💬 1. output","; crates/mu-tui/tests/app.rs:3230 — "assert!(notice_with(&mut app, &["line 2", "main"]));"; crates/mu-tui/tests/app.rs:3221 — "assert_eq!(lines[..4], sidebar_lines()[..4]);" |  | 4 |
-| A change keeps the other lines of the plan | MET | crates/mu-tui/src/layouts.rs:95 — "self.notice(Level::Info, REWRITTEN);"; crates/mu-tui/tests/app.rs:3157 — "app.notices_of(Level::Info)"; crates/mu-tui/tests/app.rs:3135 — "assert_eq!(lines[4], "output as notices right of main, 40%");"; crates/mu-tui/tests/arrange.rs:448 — "app.notices().iter().any(\|line\| line.contains("plan"))," |  | 4 |
-| A failed save puts the layout of the server back | MET | crates/mu-tui/src/update.rs:325 — "let text = format!("the server did not take the change of the layout: {reason}");"; crates/mu-cli/tests/client.rs:2304 — "support::is_warning(row.trim_start())"; crates/mu-tui/tests/update.rs:1317 — "assert_eq!(notices_of(&model, "clients/devices/laptop.toml"), 1);"; crates/mu-tui/tests/update.rs:1472 — "assert_eq!(notices_of(&model, "the bad layout"), 1);" |  | 4 |
-| The layout commands choose and name a layout | MET | crates/mu-tui/src/layouts.rs:274 — "self.notice(Level::Warning, &error.to_string());"; crates/mu-cli/tests/client.rs:2478 — ".any(\|row\| support::is_warning(row) && row.contains("default"))"; crates/mu-cli/tests/client.rs:2440 — "has_config_line(&shown, "layout = \\"default\\" # clients/devices/laptop.toml")," |  | 4 |
-| The name of a layout saved from a built-in layout | MET | crates/mu-tui/src/layouts.rs:78 — "&format!("the layout is not saved: {error}. Use /layout save <name>"),"; crates/mu-cli/tests/client.rs:2403 — ".any(\|row\| row.starts_with("🔶 the layout is not saved"))"; crates/mu-cli/tests/client.rs:2342 — "place_of(config.path(), "laptop.alpha.aria")," |  | 4 |
-| The layout here command sets the layout of one world | MET | crates/mu-tui/src/layouts.rs:247 — ""no world has the focus, so /layout here sets no layout","; crates/mu-tui/src/layouts.rs:232 — ""this world has a layout of its own, so the screen does not change. Use /layout here <name>","; crates/mu-cli/tests/client.rs:2542 — ".any(\|row\| support::is_warning(row) && row.contains("no world has the focus"))"; crates/mu-cli/tests/client.rs:2580 — "support::is_warning(row.trim_start())"; crates/mu-cli/tests/client.rs:2555 — ".any(\|row\| row.starts_with("🔶 the server did not take the change"))" |  | 4 |
-| Lines show their source | MET | crates/mu-tui/src/update.rs:1371 — "vec![model.line_of(Kind::System, &event.text)]"; crates/mu-tui/src/text.rs:128 — "Some(leader) => format!("{} {}", clean(leader), clean(text)),"; crates/mu-tui/tests/app.rs:258 — "["🔌 connect aria ****", "> hello", "You say, \\"hello\\""]"; crates/mu-tui/tests/app.rs:296 — "["> hi\\u{fffd}", "🔌 up\\u{fffd}", "🔌 pw\\u{fffd}"]" |  | 4 |
-| Enter sends the input to the world in focus | MET | crates/mu-tui/src/update.rs:1121 — "model.hint(Level::Warning, &no_world("the line goes nowhere"));"; crates/mu-tui/src/update.rs:1437 — "model.keep_notice(Owner::World(world), Level::Warning, &notice);"; crates/mu-tui/tests/app.rs:337 — ".any(\|row\| support::is_warning(row) && row.contains("no world")),"; crates/mu-tui/tests/app.rs:351 — ""🔶 alpha/aria is not connected""; crates/mu-cli/tests/client.rs:588 — ".any(\|row\| support::is_warning(row) && row.contains("line break"))" |  | 4 |
-| Ctrl+C quits the client only | MET | crates/mu-tui/src/update.rs:931 — "model.hint(Level::Warning, &text);"; crates/mu-tui/tests/app.rs:1318 — "assert!(has_notice(&mut app, "3 lines not sent yet"));"; crates/mu-tui/tests/app.rs:966 — "has_line(app, support::WARNING, text)"; crates/mu-cli/tests/client.rs:243 — ".all(\|world\| world.state == WorldState::WORLD_STATE_CONNECTED)" |  | 4 |
-| A refused text stops the sends after it | MET | crates/mu-tui/src/update.rs:1437 — "model.keep_notice(Owner::World(world), Level::Warning, &notice);"; crates/mu-tui/src/update.rs:1508 — "Level::Error,"; crates/mu-tui/tests/app.rs:1020 — "assert!(has_notice(&mut app, "not connected (1 in history)"));"; crates/mu-tui/tests/app.rs:1271 — "support::ERROR,"; crates/mu-tui/tests/app.rs:1893 — "assert!(has_notice(&mut app, "(1 in history)"));" |  | 4 |
-| Alt+R joins the lines in place | MET | crates/mu-tui/src/update.rs:1174 — "model.hint(Level::Warning, &no_world("no line break joins the lines"));"; crates/mu-tui/src/update.rs:1187 — "model.hint(Level::Warning, &hint);"; crates/mu-tui/tests/app.rs:1236 — ".any(\|row\| support::is_warning(row) && row.contains("line break")),"; crates/mu-tui/tests/app.rs:1376 — "assert!(has_notice(&mut app, "does not know the line break"));"; crates/mu-tui/tests/app.rs:1416 — "assert!(has_notice(&mut app, "line break"));" |  | 4 |
-| The top row shows the first list | PARTIAL | crates/mu-tui/src/model.rs:845 — "if self.first_list {"; crates/mu-tui/src/update.rs:1121 — "model.hint(Level::Warning, &no_world("the line goes nowhere"));"; crates/mu-tui/src/update.rs:384 — "model.notice("; crates/mu-tui/src/update.rs:433 — "model.notice(Level::Warning, WIDTH_NOTICE);"; crates/mu-tui/tests/app.rs:2247 — "assert!(has_notice(&mut app, "no world"), "{:?}", rows(&mut app));"; crates/mu-tui/tests/app.rs:2326 — "has_line(&mut app, support::ERROR, "boom")," | Seven scenarios hold in code and in tests that assert their THEN: has_notice now asks for the warning leader, and the first failed list asserts the error leader. The only test of A notice before the first list reads the screen, where the alert bar of the notice of no world shows the same text, so it cannot tell whether the line reached the pane of alpha/aria (ver-1). | 4 |
+| One registry names each entry | MET | crates/mu-tui/src/update.rs:1132 — "model.reply(&format!("{}{arg}: {}", entry.name, entry.description));"; crates/mu-tui/src/model.rs:1150 — "self.add_line(&owner, Kind::Info, text);"; crates/mu-tui/tests/app.rs:1688 — ".any(\|row\| support::is_info(row) && row.contains(name))"; crates/mu-tui/tests/update.rs:1217 — "["main", "editor", "scratch"]" |  | 5 |
+| Each front end runs an entry the same way | MET | crates/mu-tui/src/update.rs:871 — "if entry.edits {"; crates/mu-tui/src/update.rs:836 — "model.hint(Level::Warning, &reason);"; crates/mu-tui/tests/app.rs:966 — "has_line(app, support::WARNING, text)"; crates/mu-tui/tests/app.rs:1640 — "bad_command(&mut app, "/undo", "not a command"),"; crates/mu-cli/tests/client.rs:881 — ".wait_top("the focus on beta/bryn", \|top\| top.contains("[beta/bryn]"))" |  | 5 |
+| A bad command keeps its text | MET | crates/mu-tui/src/update.rs:867 — "(None, None) => return Err(format!("unknown command /{}", parse.name)),"; crates/mu-tui/src/update.rs:894 — "(None, Some(_)) => Err(format!("{shown} takes no argument")),"; crates/mu-tui/src/update.rs:818 — "Some(world) => Err(format!("no world is named {world}")),"; crates/mu-tui/tests/app.rs:1596 — "assert_eq!(effects, []);"; crates/mu-tui/tests/app.rs:975 — ".any(\|row\| row.starts_with(leader) && row.contains(text))" |  | 5 |
+| Connect and disconnect a world | MET | crates/mu-tui/src/update.rs:1108 — "match world_arg(model, world, name) {"; crates/mu-tui/src/update.rs:436 — "ControlError::Refused(reason) => (Level::Warning, reason),"; crates/mu-cli/tests/client.rs:869 — ".any(\|row\| support::is_warning(row) && row.contains("gamma/gil"))"; crates/mu-cli/tests/client.rs:1424 — ".any(\|row\| support::is_warning(row) && row.contains("no world"))"; crates/mu-tui/tests/app.rs:4113 — "assert!(has_line(&mut app, support::WARNING, "alpha/aria: no"));" |  | 5 |
+| Quit by command | MET | crates/mu-tui/src/update.rs:950 — "model.hint(Level::Warning, &text);"; crates/mu-tui/src/update.rs:844 — "model.quit_arm = Some(QuitArm::Command);"; crates/mu-cli/tests/client.rs:917 — ".any(\|row\| support::is_warning(row) && row.contains("1 line not sent yet"))"; crates/mu-cli/tests/client.rs:929 — ".find(\|row\| support::is_warning(row))"; crates/mu-tui/tests/app.rs:1662 — ".any(\|row\| support::is_info(row) && row.contains("connect"))" |  | 5 |
+| An output shows the lines of its id | MET | crates/mu-tui/src/model.rs:1168 — "let (keys, _) = self.route(owner.world(), &notices_stream());"; crates/mu-tui/tests/app.rs:2619 — "assert_eq!(notice_lines(&side).len(), 1, "{side:?}");"; crates/mu-tui/tests/app.rs:2636 — "assert_eq!(block_rows(&mut app, "channels"), ["[channels]"]);" |  | 5 |
+| One output is the main output | MET | crates/mu-config/src/layout/mod.rs:253 — ""a layout holds an `output` with the id `main`","; crates/mu-cli/tests/client.rs:2869 — "warning_rows(&notices)"; crates/mu-cli/tests/layout.rs:344 — "bad_layout(&["editor", "output as side above editor"], &[FILE, "main"]).await;" |  | 5 |
+| A line stays in the output where it arrived | MET | crates/mu-tui/src/update.rs:1456 — "model.keep_notice(Owner::World(world), Level::Warning, &notice);"; crates/mu-tui/tests/app.rs:3493 — "assert_eq!(block_rows(&mut app, "notices").last().unwrap(), "🔶 down");"; crates/mu-tui/tests/update.rs:1689 — "assert_eq!(count(&rows, \|row\| row == "🔶 down"), 1, "{rows:?}");"; crates/mu-tui/tests/app.rs:4022 — "assert_eq!(block_rows(&mut app, "notices").last().unwrap(), "🔶 down");" |  | 5 |
+| The built-in layouts | MET | crates/mu-config/src/layout/builtin.rs:32 — ""tabs above main","; crates/mu-cli/tests/client.rs:2998 — "(0, 1),"; crates/mu-cli/tests/client.rs:1919 — "assert_eq!(rules, [1, 20, 22], "{}", client.contents());" |  | 5 |
+| The client checks the layout that it gets | MET | crates/mu-tui/src/config.rs:182 — "Level::Error,"; crates/mu-tui/tests/app.rs:2695 — ".any(\|row\| support::is_error(row) && row.contains("layout"))," |  | 5 |
+| A stream with no output gets one notice | MET | crates/mu-tui/src/model.rs:1111 — "if self.no_output.len() == NO_OUTPUT_MAX {"; crates/mu-tui/src/update.rs:1305 — "model.no_output.clear();"; crates/mu-tui/tests/update.rs:1624 — "support::is_warning(row) && row.contains("chan-public") && row.contains("alpha/aria")"; crates/mu-tui/tests/update.rs:2324 — "assert!(after_256.contains("chan-public"), "{after_256}");"; crates/mu-tui/tests/update.rs:2037 — "(0, 1)," |  | 5 |
+| A layout always keeps main and the notices | PARTIAL | crates/mu-tui/src/layouts.rs:100 — "self.notice(Level::Warning, &error.to_string());"; crates/mu-cli/tests/client.rs:3134 — ".any(\|row\| support::is_warning(row.trim_start()) && row.contains("main"))"; crates/mu-cli/tests/client.rs:3160 — ".rposition(\|row\| support::is_warning(row.trim_start()))" | Hide the only output of the notices and Hide a second output of the notices hold with strong tests. The only test of the warning line in Hide the main output matches the alert bar row over main, so it passes if the line never reaches the pane (ver-1). | 5 |
+| An output can show the streams of all worlds | MET | crates/mu-config/src/layout/mod.rs:264 — ""the output `main` shows the world in focus, so it takes no `of all worlds`","; crates/mu-cli/tests/client.rs:3228 — ".is_some_and(support::is_warning)"; crates/mu-cli/tests/client.rs:3204 — ".any(\|row\| row.trim() == "beta/bryn: You say, \\"[Public] hi\\"")" |  | 5 |
+| A line in an output of all worlds names its owner | MET | crates/mu-tui/src/model.rs:977 — "let (text, spans) = prefixed(owner.world().unwrap_or("client"), text, spans);"; crates/mu-tui/tests/update.rs:1710 — ".strip_prefix("client: ")"; crates/mu-cli/tests/client.rs:3249 — ""alpha/aria: You say, \\"[Public] one\\""," |  | 5 |
+| A notice has a level | MET | crates/mu-tui/src/config.rs:105 — "self.notice(Level::Warning, &notice.text);"; crates/mu-tui/tests/update.rs:2230 — "assert!(shows(" |  | 5 |
+| The level follows the cause | MET | crates/mu-tui/src/update.rs:394 — "Level::Error,"; crates/mu-tui/src/update.rs:437 — "ControlError::Failed(reason) => (Level::Error, reason),"; crates/mu-tui/tests/update.rs:2122 — "assert!(shows(&mut model, support::WARNING, "unknown command"));"; crates/mu-tui/tests/update.rs:2220 — "assert!(shows(&mut model, support::ERROR, "boom"));" |  | 5 |
+| Each kind of line has a leader and a style | MET | crates/mu-tui/src/text.rs:128 — "Some(leader) => format!("{} {}", clean(leader), clean(text)),"; crates/mu-tui/src/update.rs:1390 — "vec![model.line_of(Kind::System, &event.text)]"; crates/mu-cli/tests/client.rs:3755 — "look.fg == rgb(229, 192, 123)"; crates/mu-tui/tests/update.rs:2138 — "assert!(line_starting(&mut model, &support::system("connect aria ****")).is_some());" |  | 5 |
+| An empty leader shows the text alone | PARTIAL | crates/mu-tui/src/text.rs:129 — "None => clean(text),"; crates/mu-tui/tests/update.rs:2156 — "assert!(line_starting(&mut model, "unknown command").is_some());" | The code gives the text alone for an empty leader, but the only test of An empty leader matches the alert bar row with no dismiss, so it does not prove that the pane of main shows the line (ver-1). | 5 |
+| No line has the mark of a notice | MET | crates/mu-tui/src/text.rs:127 — "let text = match leader.filter(\|leader\| !leader.is_empty()) {"; crates/mu-tui/tests/app.rs:3754 — "holds("alpha/aria: 🔶 unknown command")"; crates/mu-tui/tests/app.rs:3757 — "&& !holds("-- ")," |  | 5 |
+| A reply shows only in the notices output | MET | crates/mu-tui/src/model.rs:1150 — "self.add_line(&owner, Kind::Info, text);"; crates/mu-tui/src/update.rs:611 — "model.reply(&format!("layouts: {}", names.join(", ")));"; crates/mu-tui/tests/update.rs:2252 — "statusline.starts_with("alpha/aria") && !statusline.contains("layouts:")," |  | 5 |
+| An info notice shows in the statusline | MET | crates/mu-tui/src/model.rs:704 — "Level::Info => (&mut self.status_notice, Some(STATUS_NOTICE_MS)),"; crates/mu-tui/src/view.rs:379 — "Span::styled(text[range.clone()].to_owned(), model.part(Part::NoticeInfo)),"; crates/mu-tui/tests/app.rs:3807 — "&& notice_fg == INFO_FG"; crates/mu-tui/tests/app.rs:3821 — "(before.contains("plan"), bottom_row(&mut app))," |  | 5 |
+| A warning or an error shows in the alert bar | MET | crates/mu-tui/src/view.rs:164 — "let style = model.part(kind.part()).add_modifier(Modifier::REVERSED);"; crates/mu-tui/tests/app.rs:3881 — "row.starts_with(support::WARNING) && row.contains("main") && reversed,"; crates/mu-tui/tests/app.rs:3902 — "row.contains("unknown command") && !row.contains("main")," |  | 5 |
+| The alert bar and the statusline notice belong to a world | MET | crates/mu-tui/src/model.rs:685 — "&& (shown.owner == Owner::Client \|\| shown.owner == Owner::of(self.focused()))"; crates/mu-tui/tests/app.rs:4020 — "(None, Some(support::warning("down")))"; crates/mu-tui/tests/app.rs:4036 — "reversed && row.starts_with(support::WARNING) && row.contains("no world")," |  | 5 |
+| The alert bar goes after its time or a dismiss | MET | crates/mu-tui/src/model.rs:138 — "self.lasts.is_none_or(\|lasts\| now - self.since < lasts)"; crates/mu-tui/src/model.rs:706 — "Level::Error => (&mut self.alert, None),"; crates/mu-tui/tests/app.rs:3918 — "(true, false, false, "Welcome, aria.".to_owned())"; crates/mu-tui/tests/app.rs:3987 — "assert!(has_line(&mut app, support::ERROR, "boom"));"; crates/mu-tui/tests/app.rs:3996 — "assert_eq!((screen(&mut app), app.input()), (before, "hi".to_owned()));" |  | 5 |
+| The alert bar and the statusline notice do not come back | MET | crates/mu-tui/src/model.rs:893 — "let (line, spans) = self.line_of(notice.level.kind(), &notice.text);"; crates/mu-tui/src/update.rs:1527 — "Level::Error,"; crates/mu-tui/tests/update.rs:2268 — "count(&rows, \|row\| row == support::warning("down")),"; crates/mu-tui/tests/update.rs:2286 — "&& top.contains("2 lines that waited")," |  | 5 |
+| The segments of the statusline | MET | crates/mu-config/src/label.rs:182 — "pub const LEFT_DEFAULT: [Self; 3] = [Self::World, Self::State, Self::Notice];"; crates/mu-tui/src/statusline.rs:43 — "Segment::Typed => Some(model.input().chars().count().to_string()),"; crates/mu-tui/src/statusline.rs:41 — "Segment::Connected => world.connected_ms.map(\|since\| time(model.now_ms - since)),"; crates/mu-tui/tests/app.rs:2920 — "assert_eq!(bottom_row(&mut app), "5");"; crates/mu-cli/tests/client.rs:2031 — "row.starts_with("alpha/aria \| disconnected")"; crates/mu-cli/tests/client.rs:2045 — "row.split_whitespace().last().is_some_and(is_a_young_time)"; crates/mu-cli/tests/client.rs:2058 — "is_a_young_time(row.trim())"; crates/mu-tui/tests/app.rs:2945 — "assert_eq!(bottom_row(&mut app), "alpha/aria");" |  | 5 |
+| No world in focus | MET | crates/mu-tui/src/statusline.rs:82 — "let notice = (left.contains(&Segment::Notice) \|\| right.contains(&Segment::Notice))"; crates/mu-tui/src/statusline.rs:85 — "let mut text = NO_WORLD.to_owned();"; crates/mu-cli/tests/client.rs:2135 — "row.trim() == "no world""; crates/mu-tui/tests/app.rs:2952 — "assert_eq!(bottom_row(&mut app), "no world");"; crates/mu-tui/tests/app.rs:3832 — "row.starts_with(&format!("no world \| {}", support::INFO)),"; crates/mu-tui/tests/app.rs:3850 — "row.starts_with(&format!("no world \| {}", support::INFO))," |  | 5 |
+| The segment notice | MET | crates/mu-tui/src/statusline.rs:32 — "if segment == Segment::Notice {"; crates/mu-tui/src/model.rs:704 — "Level::Info => (&mut self.status_notice, Some(STATUS_NOTICE_MS)),"; crates/mu-tui/src/model.rs:1150 — "self.add_line(&owner, Kind::Info, text);"; crates/mu-cli/tests/config_store.rs:1209 — "let line = "statusline.left = [\\"world\\", \\"state\\", \\"notice\\"] # default";" |  | 5 |
+| Each part of the chrome has a style | MET | crates/mu-config/src/theme.rs:48 — "pub const ALL: [Self; 13] = ["; crates/mu-config/src/theme.rs:390 — "(Part::NoticeInfo, led("#61afef", false, "💬")),"; crates/mu-tui/src/text.rs:110 — "pub(crate) const fn part(self) -> Part {"; crates/mu-cli/tests/client.rs:3356 — "wait_cells(&client, "[alpha/aria]", \|look\| {"; crates/mu-cli/tests/client.rs:3379 — "rule.iter().all(\|(_, look)\| look.fg == rgb(92, 99, 112))"; crates/mu-cli/tests/client.rs:3400 — "wait_cells(&client, "[main]", \|look\| look.fg == ACCENT && look.bold).await;"; crates/mu-cli/tests/client.rs:3447 — "&& red.iter().all(\|look\| look.fg == vt100::Color::Idx(1))" |  | 5 |
+| The theme table sets each field of a style | MET | crates/mu-config/src/theme.rs:313 — ""leader" => self.leader = Some(leader(part, value)?),"; crates/mu-config/src/theme.rs:105 — "pub const FIELDS: [&str; 8] = ["; crates/mu-server/src/store.rs:661 — ".map(move \|field\| format!("{THEME_TABLE}.{part}.{field}"))"; crates/mu-cli/tests/config_store.rs:1381 — ""theme.tab-focus.fg = \\"green\\" # clients/global.toml","; crates/mu-cli/tests/client.rs:3483 — "look.fg == vt100::Color::Idx(2) && look.bold && look.underline"; crates/mu-config/tests/theme.rs:310 — "prop_assert_eq!(Theme::from_reply(&theme.to_reply()), Ok(theme));" |  | 5 |
+| The built-in styles of the notice parts | MET | crates/mu-config/src/theme.rs:392 — "(Part::NoticeError, led("#e06c75", true, "⛔")),"; crates/mu-config/src/theme.rs:393 — "(Part::System, led("#7f848e", false, "🔌")),"; crates/mu-config/tests/theme.rs:118 — "(Part::NoticeError, led(rgb(0xe0, 0x6c, 0x75), true, "⛔")),"; crates/mu-cli/tests/config_store.rs:1424 — ""theme.notice-error.leader = \\"⛔\\" # default","; crates/mu-cli/tests/config_store.rs:1426 — ""theme.system.fg = \\"#7f848e\\" # default"," |  | 5 |
+| The leader of a part | MET | crates/mu-config/src/theme.rs:521 — "if !part.has_leader() {"; crates/mu-config/src/theme.rs:537 — "if !crate::filter::STORE.keeps(text) {"; crates/mu-config/src/theme.rs:540 — "if text.graphemes(true).count() > LEADER_GRAPHEMES {"; crates/mu-tui/src/text.rs:128 — "Some(leader) => format!("{} {}", clean(leader), clean(text)),"; crates/mu-cli/tests/config_store.rs:1392 — "one_line_with(&output, &["clients/global.toml", path]);"; crates/mu-cli/tests/config_store.rs:1463 — "let line = "theme.system.leader = \\"🇺🇸🇺🇸🇺🇸🇺🇸\\" # clients/global.toml";"; crates/mu-cli/tests/client.rs:3737 — "dismiss(&mut client).await;"; crates/mu-cli/tests/client.rs:3741 — ".any(\|row\| row.starts_with("!! ") && row.contains("unknown command"))" |  | 5 |
+| The place command puts a block on the screen | MET | crates/mu-tui/src/layouts.rs:111 — "self.notice(Level::Warning, &format!("{sentence}: {error}"));"; crates/mu-tui/tests/app.rs:3097 — "assert!(notice_with(&mut app, &["spawns"]));"; crates/mu-tui/tests/app.rs:3084 — "assert_eq!((&rows[18], &rows[20]), (&rule, &rule), "{rows:?}");"; crates/mu-tui/tests/app.rs:3062 — "app.notices_of(Level::Warning)" |  | 5 |
+| The pane commands hide and resize a block | MET | crates/mu-tui/src/layouts.rs:100 — "self.notice(Level::Warning, &error.to_string());"; crates/mu-tui/tests/app.rs:3112 — "assert!(notice_with(&mut app, &["editor"]));"; crates/mu-tui/tests/app.rs:3147 — "assert!(notice_with(&mut app, &["notices"]));"; crates/mu-tui/tests/app.rs:3132 — "assert_eq!(divider_column(&mut app), Some(40));" |  | 5 |
+| The plan commands list and edit the lines | MET | crates/mu-tui/src/layouts.rs:170 — "self.reply(&line);"; crates/mu-tui/tests/app.rs:3212 — ""💬 1. output","; crates/mu-tui/tests/app.rs:3250 — "assert!(notice_with(&mut app, &["line 2", "main"]));"; crates/mu-tui/tests/app.rs:3229 — "assert_eq!(rect_of(&app, "notices"), (42, 80, 1, 20));" |  | 5 |
+| A change keeps the other lines of the plan | MET | crates/mu-tui/src/layouts.rs:95 — "self.notice(Level::Info, REWRITTEN);"; crates/mu-tui/src/arrange.rs:336 — "self.notice(Level::Info, REWRITTEN);"; crates/mu-tui/tests/app.rs:3177 — "app.notices_of(Level::Info)"; crates/mu-tui/tests/app.rs:3155 — "assert_eq!(lines[4], "output as notices right of main, 40%");"; crates/mu-tui/tests/arrange.rs:448 — "app.notices().iter().any(\|line\| line.contains("plan"))," |  | 5 |
+| A failed save puts the layout of the server back | MET | crates/mu-tui/src/update.rs:335 — "model.notice(Level::Warning, &text);"; crates/mu-cli/tests/client.rs:2312 — "support::is_warning(row.trim_start())"; crates/mu-tui/tests/update.rs:1317 — "assert_eq!(notices_of(&model, "clients/devices/laptop.toml"), 1);"; crates/mu-tui/tests/update.rs:1472 — "assert_eq!(notices_of(&model, "the bad layout"), 1);" |  | 5 |
+| The layout commands choose and name a layout | MET | crates/mu-tui/src/layouts.rs:274 — "self.notice(Level::Warning, &error.to_string());"; crates/mu-cli/tests/client.rs:2486 — ".any(\|row\| support::is_warning(row) && row.contains("default"))"; crates/mu-cli/tests/client.rs:2489 — "assert!(!config.path().join("clients/layouts/default.toml").exists());" |  | 5 |
+| The name of a layout saved from a built-in layout | MET | crates/mu-tui/src/layouts.rs:78 — "&format!("the layout is not saved: {error}. Use /layout save <name>"),"; crates/mu-cli/tests/client.rs:2411 — ".any(\|row\| row.starts_with("🔶 the layout is not saved"))"; crates/mu-cli/tests/client.rs:2416 — "assert!(!config.path().join("clients/layouts").exists());" |  | 5 |
+| The layout here command sets the layout of one world | MET | crates/mu-tui/src/layouts.rs:247 — ""no world has the focus, so /layout here sets no layout","; crates/mu-tui/src/layouts.rs:231 — "self.notice(Level::Warning,"; crates/mu-cli/tests/client.rs:2550 — ".any(\|row\| support::is_warning(row) && row.contains("no world has the focus"))"; crates/mu-cli/tests/client.rs:2563 — ".any(\|row\| row.starts_with("🔶 the server did not take the change"))"; crates/mu-cli/tests/client.rs:2588 — "support::is_warning(row.trim_start())" |  | 5 |
+| Lines show their source | MET | crates/mu-tui/src/update.rs:1390 — "vec![model.line_of(Kind::System, &event.text)]"; crates/mu-tui/src/text.rs:128 — "Some(leader) => format!("{} {}", clean(leader), clean(text)),"; crates/mu-tui/tests/app.rs:258 — "["🔌 connect aria ****", "> hello", "You say, \\"hello\\""]"; crates/mu-tui/tests/app.rs:568 — "assert_eq!(rows(&mut app), ["before", "abc"]);" |  | 5 |
+| Enter sends the input to the world in focus | MET | crates/mu-tui/src/update.rs:1140 — "model.hint(Level::Warning, &no_world("the line goes nowhere"));"; crates/mu-tui/src/update.rs:1456 — "model.keep_notice(Owner::World(world), Level::Warning, &notice);"; crates/mu-tui/tests/app.rs:337 — ".any(\|row\| support::is_warning(row) && row.contains("no world")),"; crates/mu-tui/tests/app.rs:351 — ""🔶 alpha/aria is not connected""; crates/mu-cli/tests/client.rs:596 — ".any(\|row\| support::is_warning(row) && row.contains("line break"))" |  | 5 |
+| Ctrl+C quits the client only | MET | crates/mu-tui/src/update.rs:950 — "model.hint(Level::Warning, &text);"; crates/mu-tui/tests/app.rs:1323 — "support::is_warning(&alert) && alert.contains("3 lines not sent yet"),"; crates/mu-tui/tests/app.rs:1334 — "assert_eq!(press(&mut app, ctrl('c')), []);"; crates/mu-cli/tests/client.rs:243 — ".all(\|world\| world.state == WorldState::WORLD_STATE_CONNECTED)" |  | 5 |
+| A refused text stops the sends after it | MET | crates/mu-tui/src/update.rs:1456 — "model.keep_notice(Owner::World(world), Level::Warning, &notice);"; crates/mu-tui/src/update.rs:1527 — "Level::Error,"; crates/mu-tui/tests/app.rs:1022 — "assert!(has_notice(&mut app, "not connected (1 in history)"));"; crates/mu-tui/tests/app.rs:1273 — "support::ERROR,"; crates/mu-tui/tests/app.rs:1905 — "assert!(has_notice(&mut app, "(1 in history)"));" |  | 5 |
+| Alt+R joins the lines in place | MET | crates/mu-tui/src/update.rs:1193 — "model.hint(Level::Warning, &no_world("no line break joins the lines"));"; crates/mu-tui/src/update.rs:1206 — "model.hint(Level::Warning, &hint);"; crates/mu-tui/tests/app.rs:1238 — ".any(\|row\| support::is_warning(row) && row.contains("line break")),"; crates/mu-tui/tests/app.rs:1383 — "assert!(has_notice(&mut app, "does not know the line break"));"; crates/mu-tui/tests/app.rs:1423 — "assert!(has_notice(&mut app, "line break"));" |  | 5 |
+| The top row shows the first list | MET | crates/mu-tui/src/view.rs:391 — "let mut spans = if model.first_list {"; crates/mu-tui/src/model.rs:845 — "if self.first_list {"; crates/mu-tui/src/model.rs:539 — "pub(crate) fn end_first_list(&mut self) {"; crates/mu-tui/src/update.rs:1140 — "model.hint(Level::Warning, &no_world("the line goes nowhere"));"; crates/mu-tui/src/update.rs:393 — "model.notice("; crates/mu-tui/src/update.rs:452 — "model.notice(Level::Warning, WIDTH_NOTICE);"; crates/mu-tui/tests/app.rs:966 — "has_line(app, support::WARNING, text)"; crates/mu-tui/tests/app.rs:972 — "support::dismiss(app);"; crates/mu-tui/tests/app.rs:2259 — "assert!(has_notice(&mut app, "no world"), "{:?}", rows(&mut app));"; crates/mu-tui/tests/app.rs:2338 — "has_line(&mut app, support::ERROR, "boom"),"; crates/mu-tui/tests/app.rs:2324 — "assert_eq!(top(&mut app), "[alpha/aria]");" |  | 5 |
 
 ## Coverage matrix
 
 | scenario | covered by | status | verified | added |
 |---|---|---|---|---|
-| Help lists the entries | crates/mu-tui/tests/app.rs: help_lists_the_entries | covered | pass | 4 |
-| An entry takes the id of a block | crates/mu-tui/tests/update.rs: a_block_argument_lists_the_ids_of_the_plan | covered | pass | 4 |
-| A key and a command give the same focus | crates/mu-cli/tests/client.rs: a_key_and_a_command_give_the_same_focus | covered | pass | 4 |
-| An editing entry is not a command | crates/mu-tui/tests/app.rs: an_editing_entry_is_not_a_command | covered | pass | 4 |
-| An unknown command | crates/mu-tui/tests/app.rs: an_unknown_command | covered | pass | 4 |
-| A missing world | crates/mu-tui/tests/app.rs: a_missing_world | covered | pass | 4 |
-| An argument to an entry that takes none | crates/mu-tui/tests/app.rs: an_argument_to_an_entry_that_takes_none | covered | pass | 4 |
-| An unknown world | crates/mu-tui/tests/app.rs: an_unknown_world | covered | pass | 4 |
-| Connect the world in focus | crates/mu-cli/tests/client.rs: connect_the_world_in_focus | covered | pass | 4 |
-| Disconnect a named world | crates/mu-cli/tests/client.rs: disconnect_a_named_world | covered | pass | 4 |
-| A key bound to connect with no world in focus | crates/mu-cli/tests/client.rs: a_key_bound_to_connect_with_no_world_in_focus | covered | pass | 4 |
-| Connect with no world in focus | crates/mu-tui/tests/app.rs: connect_with_no_world_in_focus | covered | pass | 4 |
-| A trailing space is no argument | crates/mu-cli/tests/client.rs: a_trailing_space_is_no_argument | covered | pass | 4 |
-| Disconnect an unknown world | crates/mu-cli/tests/client.rs: disconnect_an_unknown_world | covered | pass | 4 |
-| Quit | crates/mu-cli/tests/client.rs: quit_by_command | covered | pass | 4 |
-| Quit twice while a text waits | crates/mu-cli/tests/client.rs: quit_twice_while_a_text_waits | covered | pass | 4 |
-| Another command cancels the quit | crates/mu-cli/tests/client.rs: another_command_cancels_the_quit | covered | pass | 4 |
-| A command with no world in focus | crates/mu-tui/tests/app.rs: a_command_with_no_world_in_focus | covered | pass | 4 |
-| One output shows the notices too | crates/mu-tui/tests/app.rs: one_output_shows_the_notices_too | covered | pass | 4 |
-| An output for the notices | crates/mu-tui/tests/app.rs: an_output_for_the_notices | covered | pass | 4 |
-| An output with no stream yet | crates/mu-tui/tests/app.rs: an_output_with_no_stream_yet | covered | pass | 4 |
-| The main output is not the first output line | crates/mu-cli/tests/client.rs: the_main_output_is_not_the_first_output_line | covered | pass | 4 |
-| No main output | crates/mu-cli/tests/layout.rs: no_main_output | covered | pass | 4 |
-| A refused line goes to the notices | crates/mu-tui/tests/app.rs: a_refused_line_goes_to_the_notices_block | covered | pass | 4 |
-| A refused line of a world that lost the focus | crates/mu-tui/tests/app.rs: a_refused_line_of_another_world_waits_in_its_notices | covered | pass | 4 |
-| A refused line after a Reset | crates/mu-tui/tests/update.rs: a_refused_line_notice_comes_back_after_a_reset | covered | pass | 4 |
-| A line with no world goes to the notices | crates/mu-cli/tests/client.rs: a_line_with_no_world_goes_to_the_notices | covered | pass | 4 |
-| A notice shows under the world in focus only | crates/mu-tui/tests/app.rs: a_notice_shows_under_the_world_in_focus_only | covered | pass | 4 |
-| An output that comes later starts with new lines | crates/mu-cli/tests/client.rs: an_output_that_comes_later_starts_with_new_lines | covered | pass | 4 |
-| The default layout | crates/mu-cli/tests/config_store.rs: the_default_layout | covered | pass | 4 |
-| The default screen | crates/mu-cli/tests/client.rs: the_default_screen | covered | pass | 4 |
-| The sidebar layout | crates/mu-cli/tests/client.rs: the_sidebar_layout | covered | pass | 4 |
-| The sidebar keeps notices out of main | crates/mu-cli/tests/client.rs: the_sidebar_keeps_notices_out_of_main | covered | pass | 4 |
-| One built-in layout | crates/mu-cli/tests/layout.rs: one_built_in_layout | covered | pass | 4 |
-| An old built-in name | crates/mu-cli/tests/config_store.rs: an_old_built_in_name | covered | pass | 4 |
-| A layout with no editor from the server | crates/mu-tui/tests/app.rs: a_layout_with_no_editor_from_the_server | covered | pass | 4 |
-| A channel with no output | crates/mu-tui/tests/update.rs: a_stream_with_no_output_gives_one_notice | covered | pass | 4 |
-| The notice of a stream comes back after a Reset | crates/mu-tui/tests/update.rs: the_hint_of_a_stream_with_no_output_comes_back_after_a_reset | covered | pass | 4 |
-| The notice of a stream goes to the world of the line | crates/mu-tui/tests/update.rs: the_hint_of_a_stream_with_no_output_goes_to_the_world_of_the_line | partial | pass | 4 |
-| Hide the main output | crates/mu-cli/tests/client.rs: hide_the_main_output | covered | pass | 4 |
-| Hide the only output of the notices | crates/mu-cli/tests/client.rs: hide_the_only_output_of_the_notices | covered | pass | 4 |
-| Hide a second output of the notices | crates/mu-cli/tests/client.rs: hide_a_second_output_of_the_notices | covered | pass | 4 |
-| A page from another world | crates/mu-cli/tests/client.rs: a_page_from_another_world | covered | pass | 4 |
-| Patterns of all worlds | crates/mu-cli/tests/layout.rs: patterns_of_all_worlds | covered | pass | 4 |
-| The main output of all worlds | crates/mu-cli/tests/layout.rs: the_main_output_of_all_worlds | covered | pass | 4 |
-| The id all | crates/mu-cli/tests/layout.rs: the_id_all | covered | pass | 4 |
-| The scope after the place | crates/mu-cli/tests/layout.rs: the_scope_after_the_place | covered | pass | 4 |
-| A place command with the scope | crates/mu-cli/tests/client.rs: a_place_command_with_the_scope | covered | pass | 4 |
-| Two worlds in one pane | crates/mu-cli/tests/client.rs: two_worlds_in_one_pane | covered | pass | 4 |
-| A notice in an output of all worlds | crates/mu-cli/tests/client.rs: a_notice_in_an_output_of_all_worlds | covered | pass | 4 |
-| A bad layer is a warning | crates/mu-tui/tests/update.rs: a_bad_layer_is_a_warning | covered | pass | 4 |
-| A bad command is a warning | crates/mu-tui/tests/update.rs: a_bad_command_is_a_warning | covered | pass | 4 |
-| A failed list is an error | crates/mu-tui/tests/update.rs: a_failed_list_is_an_error | covered | pass | 4 |
-| The leader and the style of a warning | crates/mu-cli/tests/client.rs: the_leader_and_the_style_of_a_warning | covered | pass | 4 |
-| A system line | crates/mu-tui/tests/update.rs: a_system_line | covered | pass | 4 |
-| An empty leader | crates/mu-tui/tests/update.rs: an_empty_leader | covered | pass | 4 |
-| No mark | crates/mu-tui/tests/app.rs: no_line_has_the_mark | covered | pass | 4 |
-| The list of the layouts | crates/mu-tui/tests/update.rs: the_list_of_the_layouts | covered | not-run | 4 |
-| A rewritten plan | crates/mu-tui/tests/app.rs: a_rewritten_plan | covered | pass | 4 |
-| The notice goes after 5 seconds | crates/mu-tui/tests/app.rs: the_notice_goes_after_5_seconds | covered | pass | 4 |
-| A refused hide | crates/mu-tui/tests/app.rs: a_refused_hide | covered | pass | 4 |
-| A newer warning replaces the alert bar | crates/mu-tui/tests/app.rs: a_newer_warning_replaces_the_alert | covered | pass | 4 |
-| A refused line of a world that lost the focus | crates/mu-tui/tests/app.rs: a_refused_line_of_a_world_that_lost_the_focus | covered | pass | 4 |
-| A notice of no world | crates/mu-tui/tests/app.rs: a_notice_of_no_world | covered | pass | 4 |
-| A warning goes after 10 seconds | crates/mu-tui/tests/app.rs: a_warning_goes_after_10_seconds | covered | pass | 4 |
-| An error stays | crates/mu-tui/tests/app.rs: an_error_stays | covered | pass | 4 |
-| Esc dismisses the alert bar | crates/mu-tui/tests/app.rs: esc_dismisses_the_alert | covered | pass | 4 |
-| Esc with no alert bar | crates/mu-tui/tests/app.rs: esc_with_no_alert | covered | pass | 4 |
-| A Reset after a dismiss | crates/mu-tui/tests/update.rs: a_reset_after_a_dismiss | covered | pass | 4 |
-| A Reset while lines wait | crates/mu-tui/tests/update.rs: a_reset_while_lines_wait | covered | pass | 4 |
-| The typed count | crates/mu-tui/tests/app.rs: the_typed_count | covered | pass | 4 |
-| The state after a disconnect | crates/mu-cli/tests/client.rs: the_state_after_a_disconnect | covered | pass | 4 |
-| The idle time after a send | crates/mu-cli/tests/client.rs: the_idle_time_after_a_send | covered | pass | 4 |
-| The connected time | crates/mu-cli/tests/client.rs: the_connected_time | covered | pass | 4 |
-| No connected time while disconnected | crates/mu-tui/tests/app.rs: no_connected_time_while_disconnected | covered | pass | 4 |
-| No worlds | crates/mu-tui/tests/app.rs: no_world_in_the_statusline; crates/mu-cli/tests/client.rs: no_world_in_focus_takes_the_default_layout | covered | pass | 4 |
-| A notice with no world | crates/mu-tui/tests/app.rs: a_notice_with_no_world; crates/mu-tui/tests/app.rs: a_notice_on_the_right_with_no_world | covered | pass | 4 |
-| The default left side holds the notice | crates/mu-cli/tests/config_store.rs: the_default_left_side_holds_the_notice | covered | pass | 4 |
-| The tab in focus | crates/mu-cli/tests/client.rs: the_tab_in_focus | covered | pass | 4 |
-| The rules and the statusline | crates/mu-cli/tests/client.rs: the_rules_and_the_statusline | covered | pass | 4 |
-| A title row | crates/mu-cli/tests/client.rs: a_title_row | covered | pass | 4 |
-| A game line keeps its colors | crates/mu-cli/tests/client.rs: a_game_line_keeps_its_colors | covered | pass | 4 |
-| A device changes one field | crates/mu-cli/tests/config_store.rs: a_device_changes_one_field | covered | pass | 4 |
-| The client draws the merged style | crates/mu-cli/tests/client.rs: the_client_draws_the_merged_style | covered | pass | 4 |
-| The leader defaults with their source | crates/mu-cli/tests/config_store.rs: the_leader_defaults_with_their_source | covered | pass | 4 |
-| A leader of the user | crates/mu-cli/tests/client.rs: a_leader_of_the_user | partial | pass | 4 |
-| A leader on another part | crates/mu-cli/tests/config_store.rs: a_leader_on_another_part | covered | pass | 4 |
-| A leader that is too long | crates/mu-cli/tests/config_store.rs: a_leader_that_is_too_long | covered | pass | 4 |
-| A leader with a control character | crates/mu-cli/tests/config_store.rs: a_leader_with_a_control_character | covered | pass | 4 |
-| Four flags | crates/mu-cli/tests/config_store.rs: four_flags | covered | pass | 4 |
-| Five flags | crates/mu-cli/tests/config_store.rs: five_flags | covered | pass | 4 |
-| Four wide graphemes | crates/mu-cli/tests/config_store.rs: four_wide_graphemes | covered | pass | 4 |
-| Add the notices | crates/mu-tui/tests/app.rs: add_the_notices | covered | pass | 4 |
-| Move the tabs | crates/mu-tui/tests/app.rs: move_the_tabs | partial | pass | 4 |
-| A bad sentence | crates/mu-tui/tests/app.rs: a_bad_sentence | covered | pass | 4 |
-| Hide the tabs | crates/mu-tui/tests/app.rs: hide_the_tabs | covered | pass | 4 |
-| The editor stays | crates/mu-tui/tests/app.rs: the_editor_stays | covered | pass | 4 |
-| Hide a second editor | crates/mu-tui/tests/app.rs: hide_a_second_editor | covered | pass | 4 |
-| Resize the notices | crates/mu-tui/tests/app.rs: resize_the_notices | covered | pass | 4 |
-| A size of the first block | crates/mu-tui/tests/app.rs: a_size_of_the_first_block | covered | pass | 4 |
-| List the plan | crates/mu-tui/tests/app.rs: list_the_plan | covered | pass | 4 |
-| Insert in the middle | crates/mu-tui/tests/app.rs: insert_in_the_middle | covered | pass | 4 |
-| Edit a line by its id | crates/mu-tui/tests/app.rs: edit_a_line_by_its_id | covered | pass | 4 |
-| Delete a line that others need | crates/mu-tui/tests/app.rs: delete_a_line_that_others_need | covered | pass | 4 |
-| Arrange mode writes the plan again | crates/mu-tui/tests/arrange.rs: a_change_that_writes_the_plan_again_gives_a_notice_at_the_save | covered | pass | 4 |
-| A resize changes one line | crates/mu-tui/tests/app.rs: a_resize_changes_one_line | covered | pass | 4 |
-| A hide of an anchor writes the plan again | crates/mu-tui/tests/app.rs: a_hide_of_an_anchor_shows_a_notice | covered | pass | 4 |
-| The server refuses | crates/mu-cli/tests/client.rs: the_server_refuses; crates/mu-tui/tests/update.rs: a_failed_save_puts_the_layout_back | covered | pass | 4 |
-| The last good layout comes back | crates/mu-tui/tests/update.rs: the_last_good_layout_comes_back | covered | pass | 4 |
-| A change after a failed save | crates/mu-tui/tests/update.rs: a_change_after_a_failed_save_sets_the_choice_again | covered | pass | 4 |
-| Use a built-in layout | crates/mu-cli/tests/client.rs: use_a_built_in_layout | covered | pass | 4 |
-| Save under a name | crates/mu-cli/tests/client.rs: save_under_a_name | covered | pass | 4 |
-| A save over a built-in name | crates/mu-cli/tests/client.rs: a_save_over_a_built_in_name | covered | pass | 4 |
-| A save from the built-in layout of one world | crates/mu-cli/tests/client.rs: a_save_from_the_built_in_layout_of_one_world | covered | pass | 4 |
-| The other world keeps its layout | crates/mu-cli/tests/client.rs: the_other_world_keeps_its_layout | covered | pass | 4 |
-| A name that is too long | crates/mu-cli/tests/client.rs: a_name_that_is_too_long | covered | pass | 4 |
-| A device with a built-in name | crates/mu-cli/tests/client.rs: a_device_with_a_built_in_name | covered | pass | 4 |
-| A layout for this world | crates/mu-cli/tests/client.rs: a_layout_for_this_world | covered | pass | 4 |
-| Remove the layout of this world | crates/mu-cli/tests/client.rs: remove_the_layout_of_this_world | covered | pass | 4 |
-| No world in focus | crates/mu-cli/tests/client.rs: no_world_in_focus_for_layout_here | covered | pass | 4 |
-| An unknown layout for this world | crates/mu-cli/tests/client.rs: an_unknown_layout_for_this_world | covered | pass | 4 |
-| A use behind an entry | crates/mu-cli/tests/client.rs: a_use_behind_an_entry | covered | pass | 4 |
-| The next layout of a world entry | crates/mu-cli/tests/client.rs: the_next_layout_of_a_world_entry | covered | pass | 4 |
-| Prefixes | crates/mu-tui/tests/app.rs: line_prefixes | covered | pass | 4 |
-| Control characters | crates/mu-tui/tests/app.rs: control_characters_are_replaced | covered | pass | 4 |
-| Colors | crates/mu-tui/tests/app.rs: colors | covered | pass | 4 |
-| Other escape sequences | crates/mu-tui/tests/app.rs: other_escape_sequences | covered | pass | 4 |
-| A line goes to the world in focus | crates/mu-tui/tests/app.rs: a_line_goes_to_the_world_in_focus | covered | pass | 4 |
-| An empty line | crates/mu-tui/tests/app.rs: an_empty_line | covered | pass | 4 |
-| Enter with no world | crates/mu-tui/tests/app.rs: enter_with_no_world | covered | pass | 4 |
-| A refused line | crates/mu-tui/tests/app.rs: a_refused_line | covered | pass | 4 |
-| A refused line after more text | crates/mu-tui/tests/app.rs: a_refused_line_after_more_text | covered | pass | 4 |
-| Ctrl+M sends | crates/mu-tui/tests/app.rs: ctrl_m_sends | covered | pass | 4 |
-| A pose of two lines | crates/mu-cli/tests/client.rs: a_pose_of_two_lines | covered | pass | 4 |
-| A line break that the world refuses | crates/mu-cli/tests/client.rs: a_line_break_that_the_world_refuses | covered | pass | 4 |
-| Quit | crates/mu-cli/tests/client.rs: ctrl_c_quits_client_only | covered | pass | 4 |
-| Quit while lines wait | crates/mu-tui/tests/app.rs: quit_with_waiting_sends_asks_again | covered | pass | 4 |
-| Quit while only the line with the server waits | crates/mu-tui/tests/app.rs: quit_with_only_the_line_with_the_server_asks_again | covered | pass | 4 |
-| Another key between the two | crates/mu-tui/tests/app.rs: another_key_cancels_the_second_quit | covered | pass | 4 |
-| A line that the server refuses | crates/mu-tui/tests/app.rs: a_line_that_the_server_refuses | covered | pass | 4 |
-| The last line is refused | crates/mu-tui/tests/app.rs: the_last_line_is_refused | covered | pass | 4 |
-| A refused send of Enter with a send after it | crates/mu-tui/tests/app.rs: a_refused_send_of_enter_with_a_send_after_it | covered | pass | 4 |
-| The sends stay apart | crates/mu-tui/tests/app.rs: the_sends_stay_apart | covered | pass | 4 |
-| The stream ends while lines wait | crates/mu-tui/tests/app.rs: the_stream_ends_while_lines_wait | covered | pass | 4 |
-| Lines of two worlds wait | crates/mu-tui/tests/app.rs: lines_of_two_worlds_wait | covered | pass | 4 |
-| A refusal out of focus | crates/mu-tui/tests/app.rs: a_refusal_out_of_focus | covered | pass | 4 |
-| The server resets while lines wait | crates/mu-tui/tests/app.rs: the_server_resets_while_lines_wait | covered | pass | 4 |
-| A refusal during a walk of the history | crates/mu-tui/tests/app.rs: a_refusal_during_a_walk_of_the_history | covered | pass | 4 |
-| A refusal after the stream ended | crates/mu-tui/tests/app.rs: a_refusal_after_the_stream_ended | covered | pass | 4 |
-| The lines become one line | crates/mu-tui/tests/app.rs: lines_become_one_line | covered | pass | 4 |
-| A world with no line break | crates/mu-tui/tests/app.rs: join_with_no_line_break | covered | pass | 4 |
-| A line break that the editor cannot hold | crates/mu-tui/tests/app.rs: line_break_that_the_editor_cannot_hold_is_no_line_break | covered | pass | 4 |
-| A world that the first list did not hold | crates/mu-tui/tests/app.rs: list_takes_the_line_break_of_a_new_world | covered | pass | 4 |
-| The server resets while a list is with it | crates/mu-tui/tests/app.rs: reset_during_a_list_asks_again_after_its_reply | covered | pass | 4 |
-| A list that failed | crates/mu-tui/tests/app.rs: failed_list_names_its_reason_at_alt_r | covered | pass | 4 |
-| A list with a new world | crates/mu-tui/tests/app.rs: list_adds_a_world_that_the_client_did_not_hold | covered | pass | 4 |
-| No world in focus | crates/mu-tui/tests/app.rs: alt_r_with_no_world_names_the_line_break | covered | pass | 4 |
-| A line break that the client does not know | crates/mu-tui/tests/app.rs: unknown_line_break_asks_the_server | covered | pass | 4 |
-| Before the first list | crates/mu-tui/tests/app.rs: before_the_first_list | covered | pass | 4 |
-| A send before the first list | crates/mu-tui/tests/app.rs: a_send_before_the_first_list | covered | pass | 4 |
-| Text typed before the first list | crates/mu-tui/tests/app.rs: text_typed_before_the_first_list | covered | pass | 4 |
-| An event before the first list | crates/mu-tui/tests/app.rs: an_event_before_the_first_list | covered | pass | 4 |
-| A focus key before the first list | crates/mu-tui/tests/app.rs: a_focus_key_before_the_first_list | covered | pass | 4 |
-| A failed first list after an event | crates/mu-tui/tests/app.rs: a_failed_first_list_after_an_event | covered | pass | 4 |
-| A notice before the first list | crates/mu-tui/tests/app.rs: a_notice_before_the_first_list | partial | pass | 4 |
-| The first list fails | crates/mu-tui/tests/app.rs: the_first_list_fails | covered | pass | 4 |
+| Help lists the entries | crates/mu-tui/tests/app.rs: help_lists_the_entries | covered | pass | 5 |
+| An entry takes the id of a block | crates/mu-tui/tests/update.rs: a_block_argument_lists_the_ids_of_the_plan | covered | pass | 5 |
+| A key and a command give the same focus | crates/mu-cli/tests/client.rs: a_key_and_a_command_give_the_same_focus | covered | pass | 5 |
+| An editing entry is not a command | crates/mu-tui/tests/app.rs: an_editing_entry_is_not_a_command | covered | pass | 5 |
+| An unknown command | crates/mu-tui/tests/app.rs: an_unknown_command | covered | pass | 5 |
+| A missing world | crates/mu-tui/tests/app.rs: a_missing_world | covered | pass | 5 |
+| An argument to an entry that takes none | crates/mu-tui/tests/app.rs: an_argument_to_an_entry_that_takes_none | covered | pass | 5 |
+| An unknown world | crates/mu-tui/tests/app.rs: an_unknown_world | covered | pass | 5 |
+| Connect the world in focus | crates/mu-cli/tests/client.rs: connect_the_world_in_focus | covered | pass | 5 |
+| Disconnect a named world | crates/mu-cli/tests/client.rs: disconnect_a_named_world | covered | pass | 5 |
+| A key bound to connect with no world in focus | crates/mu-cli/tests/client.rs: a_key_bound_to_connect_with_no_world_in_focus | covered | pass | 5 |
+| Connect with no world in focus | crates/mu-tui/tests/app.rs: connect_with_no_world_in_focus | covered | pass | 5 |
+| A trailing space is no argument | crates/mu-cli/tests/client.rs: a_trailing_space_is_no_argument | covered | pass | 5 |
+| Disconnect an unknown world | crates/mu-cli/tests/client.rs: disconnect_an_unknown_world | covered | pass | 5 |
+| Quit | crates/mu-cli/tests/client.rs: quit_by_command | covered | pass | 5 |
+| Quit twice while a text waits | crates/mu-cli/tests/client.rs: quit_twice_while_a_text_waits | covered | pass | 5 |
+| Another command cancels the quit | crates/mu-cli/tests/client.rs: another_command_cancels_the_quit | covered | pass | 5 |
+| A command with no world in focus | crates/mu-tui/tests/app.rs: a_command_with_no_world_in_focus | covered | pass | 5 |
+| One output shows the notices too | crates/mu-tui/tests/app.rs: one_output_shows_the_notices_too | covered | pass | 5 |
+| An output for the notices | crates/mu-tui/tests/app.rs: an_output_for_the_notices | covered | pass | 5 |
+| An output with no stream yet | crates/mu-tui/tests/app.rs: an_output_with_no_stream_yet | covered | pass | 5 |
+| The main output is not the first output line | crates/mu-cli/tests/client.rs: the_main_output_is_not_the_first_output_line | covered | pass | 5 |
+| No main output | crates/mu-cli/tests/layout.rs: no_main_output | covered | pass | 5 |
+| A refused line goes to the notices | crates/mu-tui/tests/app.rs: a_refused_line_goes_to_the_notices_block | covered | pass | 5 |
+| A refused line of a world that lost the focus | crates/mu-cli/tests/client.rs: a_refused_line_of_a_world_that_lost_the_focus; crates/mu-tui/tests/app.rs: a_refused_line_of_a_world_that_lost_the_focus | covered | pass | 5 |
+| A refused line after a Reset | crates/mu-tui/tests/update.rs: a_refused_line_notice_comes_back_after_a_reset | covered | pass | 5 |
+| A line with no world goes to the notices | crates/mu-cli/tests/client.rs: a_line_with_no_world_goes_to_the_notices | covered | pass | 5 |
+| A notice shows under the world in focus only | crates/mu-tui/tests/app.rs: a_notice_shows_under_the_world_in_focus_only | covered | pass | 5 |
+| An output that comes later starts with new lines | crates/mu-tui/tests/app.rs: an_output_that_comes_later_starts_with_new_lines | covered | pass | 5 |
+| The default layout | crates/mu-cli/tests/config_store.rs: the_default_layout | covered | pass | 5 |
+| The default screen | crates/mu-cli/tests/client.rs: the_default_screen | covered | pass | 5 |
+| The sidebar layout | crates/mu-cli/tests/client.rs: the_sidebar_layout | covered | pass | 5 |
+| The sidebar keeps notices out of main | crates/mu-cli/tests/client.rs: the_sidebar_keeps_notices_out_of_main | covered | pass | 5 |
+| One built-in layout | crates/mu-cli/tests/layout.rs: one_built_in_layout | covered | pass | 5 |
+| An old built-in name | crates/mu-cli/tests/config_store.rs: an_old_built_in_name | covered | pass | 5 |
+| A layout with no editor from the server | crates/mu-tui/tests/app.rs: a_layout_with_no_editor_from_the_server | covered | pass | 5 |
+| A channel with no output | crates/mu-tui/tests/update.rs: a_stream_with_no_output_gives_one_notice | covered | pass | 5 |
+| The notice of a stream comes back after a Reset | crates/mu-tui/tests/update.rs: the_hint_of_a_stream_with_no_output_comes_back_after_a_reset | covered | pass | 5 |
+| The notice of a stream goes to the world of the line | crates/mu-tui/tests/update.rs: the_hint_of_a_stream_with_no_output_goes_to_the_world_of_the_line | covered | pass | 5 |
+| The notice comes back after 256 newer pairs | crates/mu-tui/tests/update.rs: the_notice_comes_back_after_256_newer_pairs | covered | pass | 5 |
+| Hide the main output | crates/mu-cli/tests/client.rs: hide_the_main_output | partial | pass | 5 |
+| Hide the only output of the notices | crates/mu-cli/tests/client.rs: hide_the_only_output_of_the_notices | covered | pass | 5 |
+| Hide a second output of the notices | crates/mu-cli/tests/client.rs: hide_a_second_output_of_the_notices | covered | pass | 5 |
+| A page from another world | crates/mu-cli/tests/client.rs: a_page_from_another_world | covered | pass | 5 |
+| Patterns of all worlds | crates/mu-cli/tests/layout.rs: patterns_of_all_worlds | covered | pass | 5 |
+| The main output of all worlds | crates/mu-cli/tests/layout.rs: the_main_output_of_all_worlds | covered | pass | 5 |
+| The id all | crates/mu-cli/tests/layout.rs: the_id_all | covered | pass | 5 |
+| The scope after the place | crates/mu-cli/tests/layout.rs: the_scope_after_the_place | covered | pass | 5 |
+| A place command with the scope | crates/mu-cli/tests/client.rs: a_place_command_with_the_scope | covered | pass | 5 |
+| Two worlds in one pane | crates/mu-cli/tests/client.rs: two_worlds_in_one_pane | covered | pass | 5 |
+| A notice in an output of all worlds | crates/mu-cli/tests/client.rs: a_notice_in_an_output_of_all_worlds; crates/mu-tui/tests/update.rs: a_notice_of_no_world_has_the_owner_client | covered | pass | 5 |
+| A bad layer is a warning | crates/mu-tui/tests/update.rs: a_bad_layer_is_a_warning | covered | pass | 5 |
+| A bad command is a warning | crates/mu-tui/tests/update.rs: a_bad_command_is_a_warning | covered | pass | 5 |
+| A failed list is an error | crates/mu-tui/tests/update.rs: a_failed_list_is_an_error | covered | pass | 5 |
+| The leader and the style of a warning | crates/mu-cli/tests/client.rs: the_leader_and_the_style_of_a_warning | covered | pass | 5 |
+| A system line | crates/mu-tui/tests/update.rs: a_system_line; crates/mu-tui/tests/app.rs: line_prefixes | covered | pass | 5 |
+| An empty leader | crates/mu-tui/tests/update.rs: an_empty_leader | partial | pass | 5 |
+| No mark | crates/mu-tui/tests/app.rs: no_line_has_the_mark; crates/mu-tui/tests/update.rs: no_mark | covered | pass | 5 |
+| The list of the layouts | crates/mu-tui/tests/update.rs: the_list_of_the_layouts | covered | pass | 5 |
+| A rewritten plan | crates/mu-tui/tests/app.rs: a_rewritten_plan | covered | pass | 5 |
+| The notice goes after 5 seconds | crates/mu-tui/tests/app.rs: the_notice_goes_after_5_seconds | covered | pass | 5 |
+| A refused hide | crates/mu-tui/tests/app.rs: a_refused_hide | covered | pass | 5 |
+| A newer warning replaces the alert bar | crates/mu-tui/tests/app.rs: a_newer_warning_replaces_the_alert | covered | pass | 5 |
+| A refused line of a world that lost the focus | crates/mu-tui/tests/app.rs: a_refused_line_of_a_world_that_lost_the_focus | covered | pass | 5 |
+| A notice of no world | crates/mu-tui/tests/app.rs: a_notice_of_no_world | covered | pass | 5 |
+| A warning goes after 10 seconds | crates/mu-tui/tests/app.rs: a_warning_goes_after_10_seconds | covered | pass | 5 |
+| An error stays | crates/mu-tui/tests/app.rs: an_error_stays | covered | pass | 5 |
+| Esc dismisses the alert bar | crates/mu-tui/tests/app.rs: esc_dismisses_the_alert | covered | pass | 5 |
+| Esc with no alert bar | crates/mu-tui/tests/app.rs: esc_with_no_alert | covered | pass | 5 |
+| A Reset after a dismiss | crates/mu-tui/tests/update.rs: a_reset_after_a_dismiss | covered | pass | 5 |
+| A Reset while lines wait | crates/mu-tui/tests/update.rs: a_reset_while_lines_wait | covered | pass | 5 |
+| The typed count | crates/mu-tui/tests/app.rs: the_typed_count | covered | pass | 5 |
+| The state after a disconnect | crates/mu-cli/tests/client.rs: the_state_after_a_disconnect | covered | pass | 5 |
+| The idle time after a send | crates/mu-cli/tests/client.rs: the_idle_time_after_a_send | covered | pass | 5 |
+| The connected time | crates/mu-cli/tests/client.rs: the_connected_time | covered | pass | 5 |
+| No connected time while disconnected | crates/mu-tui/tests/app.rs: no_connected_time_while_disconnected | covered | pass | 5 |
+| No worlds | crates/mu-cli/tests/client.rs: no_world_in_focus_takes_the_default_layout; crates/mu-tui/tests/app.rs: no_world_in_the_statusline | covered | pass | 5 |
+| A notice with no world | crates/mu-tui/tests/app.rs: a_notice_with_no_world; a_notice_on_the_right_with_no_world | covered | pass | 5 |
+| The default left side holds the notice | crates/mu-cli/tests/config_store.rs: the_default_left_side_holds_the_notice | covered | pass | 5 |
+| The tab in focus | crates/mu-cli/tests/client.rs: the_tab_in_focus | covered | pass | 5 |
+| The rules and the statusline | crates/mu-cli/tests/client.rs: the_rules_and_the_statusline | covered | pass | 5 |
+| A title row | crates/mu-cli/tests/client.rs: a_title_row | covered | pass | 5 |
+| A game line keeps its colors | crates/mu-cli/tests/client.rs: a_game_line_keeps_its_colors | covered | pass | 5 |
+| A device changes one field | crates/mu-cli/tests/config_store.rs: a_device_changes_one_field | covered | pass | 5 |
+| The client draws the merged style | crates/mu-cli/tests/client.rs: the_client_draws_the_merged_style | covered | pass | 5 |
+| The leader defaults with their source | crates/mu-cli/tests/config_store.rs: the_leader_defaults_with_their_source | covered | pass | 5 |
+| A leader of the user | crates/mu-cli/tests/client.rs: a_leader_of_the_user | covered | pass | 5 |
+| A leader on another part | crates/mu-cli/tests/config_store.rs: a_leader_on_another_part | covered | pass | 5 |
+| A leader that is too long | crates/mu-cli/tests/config_store.rs: a_leader_that_is_too_long | covered | pass | 5 |
+| A leader with a control character | crates/mu-cli/tests/config_store.rs: a_leader_with_a_control_character | covered | pass | 5 |
+| Four flags | crates/mu-cli/tests/config_store.rs: four_flags | covered | pass | 5 |
+| Five flags | crates/mu-cli/tests/config_store.rs: five_flags | covered | pass | 5 |
+| Four wide graphemes | crates/mu-cli/tests/config_store.rs: four_wide_graphemes | covered | pass | 5 |
+| Add the notices | crates/mu-tui/tests/app.rs: add_the_notices | covered | pass | 5 |
+| Move the tabs | crates/mu-tui/tests/app.rs: move_the_tabs | covered | pass | 5 |
+| A bad sentence | crates/mu-tui/tests/app.rs: a_bad_sentence | covered | pass | 5 |
+| Hide the tabs | crates/mu-tui/tests/app.rs: hide_the_tabs | covered | pass | 5 |
+| The editor stays | crates/mu-tui/tests/app.rs: the_editor_stays | covered | pass | 5 |
+| Hide a second editor | crates/mu-tui/tests/app.rs: hide_a_second_editor | covered | pass | 5 |
+| Resize the notices | crates/mu-tui/tests/app.rs: resize_the_notices | covered | pass | 5 |
+| A size of the first block | crates/mu-tui/tests/app.rs: a_size_of_the_first_block | covered | pass | 5 |
+| List the plan | crates/mu-tui/tests/app.rs: list_the_plan | covered | pass | 5 |
+| Insert in the middle | crates/mu-tui/tests/app.rs: insert_in_the_middle | covered | pass | 5 |
+| Edit a line by its id | crates/mu-tui/tests/app.rs: edit_a_line_by_its_id | covered | pass | 5 |
+| Delete a line that others need | crates/mu-tui/tests/app.rs: delete_a_line_that_others_need | covered | pass | 5 |
+| Arrange mode writes the plan again | crates/mu-tui/tests/arrange.rs: a_change_that_writes_the_plan_again_gives_a_notice_at_the_save | covered | pass | 5 |
+| A resize changes one line | crates/mu-tui/tests/app.rs: a_resize_changes_one_line | covered | pass | 5 |
+| A hide of an anchor writes the plan again | crates/mu-tui/tests/app.rs: a_hide_of_an_anchor_shows_a_notice | covered | pass | 5 |
+| The server refuses | crates/mu-cli/tests/client.rs: the_server_refuses | covered | pass | 5 |
+| The last good layout comes back | crates/mu-tui/tests/update.rs: the_last_good_layout_comes_back | covered | pass | 5 |
+| A change after a failed save | crates/mu-tui/tests/update.rs: a_change_after_a_failed_save_sets_the_choice_again | covered | pass | 5 |
+| Use a built-in layout | crates/mu-cli/tests/client.rs: use_a_built_in_layout | covered | pass | 5 |
+| Save under a name | crates/mu-cli/tests/client.rs: save_under_a_name | covered | pass | 5 |
+| A save over a built-in name | crates/mu-cli/tests/client.rs: a_save_over_a_built_in_name | covered | pass | 5 |
+| A save from the built-in layout of one world | crates/mu-cli/tests/client.rs: a_save_from_the_built_in_layout_of_one_world | covered | pass | 5 |
+| The other world keeps its layout | crates/mu-cli/tests/client.rs: the_other_world_keeps_its_layout | covered | pass | 5 |
+| A name that is too long | crates/mu-cli/tests/client.rs: a_name_that_is_too_long | covered | pass | 5 |
+| A device with a built-in name | crates/mu-cli/tests/client.rs: a_device_with_a_built_in_name | covered | pass | 5 |
+| A layout for this world | crates/mu-cli/tests/client.rs: a_layout_for_this_world | covered | pass | 5 |
+| Remove the layout of this world | crates/mu-cli/tests/client.rs: remove_the_layout_of_this_world | covered | pass | 5 |
+| No world in focus | crates/mu-cli/tests/client.rs: no_world_in_focus_for_layout_here | covered | pass | 5 |
+| An unknown layout for this world | crates/mu-cli/tests/client.rs: an_unknown_layout_for_this_world | covered | pass | 5 |
+| A use behind an entry | crates/mu-cli/tests/client.rs: a_use_behind_an_entry | covered | pass | 5 |
+| The next layout of a world entry | crates/mu-cli/tests/client.rs: the_next_layout_of_a_world_entry | covered | pass | 5 |
+| Prefixes | crates/mu-tui/tests/app.rs: line_prefixes | covered | pass | 5 |
+| Control characters | crates/mu-tui/tests/app.rs: control_characters_are_replaced | covered | pass | 5 |
+| Colors | crates/mu-tui/tests/app.rs: colors | covered | pass | 5 |
+| Other escape sequences | crates/mu-tui/tests/app.rs: other_escape_sequences | covered | pass | 5 |
+| A line goes to the world in focus | crates/mu-tui/tests/app.rs: a_line_goes_to_the_world_in_focus | covered | pass | 5 |
+| An empty line | crates/mu-tui/tests/app.rs: an_empty_line | covered | pass | 5 |
+| Enter with no world | crates/mu-tui/tests/app.rs: enter_with_no_world | covered | pass | 5 |
+| A refused line | crates/mu-tui/tests/app.rs: a_refused_line | covered | pass | 5 |
+| A refused line after more text | crates/mu-tui/tests/app.rs: a_refused_line_after_more_text | covered | pass | 5 |
+| Ctrl+M sends | crates/mu-tui/tests/app.rs: ctrl_m_sends | covered | pass | 5 |
+| A pose of two lines | crates/mu-cli/tests/client.rs: a_pose_of_two_lines | covered | pass | 5 |
+| A line break that the world refuses | crates/mu-cli/tests/client.rs: a_line_break_that_the_world_refuses | covered | pass | 5 |
+| Quit | crates/mu-cli/tests/client.rs: ctrl_c_quits_client_only | covered | pass | 5 |
+| Quit while lines wait | crates/mu-tui/tests/app.rs: quit_with_waiting_sends_asks_again | covered | pass | 5 |
+| Quit while only the line with the server waits | crates/mu-tui/tests/app.rs: quit_with_only_the_line_with_the_server_asks_again | covered | pass | 5 |
+| Another key between the two | crates/mu-tui/tests/app.rs: another_key_cancels_the_second_quit | covered | pass | 5 |
+| A line that the server refuses | crates/mu-tui/tests/app.rs: a_line_that_the_server_refuses | covered | pass | 5 |
+| The last line is refused | crates/mu-tui/tests/app.rs: the_last_line_is_refused | covered | pass | 5 |
+| A refused send of Enter with a send after it | crates/mu-tui/tests/app.rs: a_refused_send_of_enter_with_a_send_after_it | covered | pass | 5 |
+| The sends stay apart | crates/mu-tui/tests/app.rs: the_sends_stay_apart | covered | pass | 5 |
+| The stream ends while lines wait | crates/mu-tui/tests/app.rs: the_stream_ends_while_lines_wait | covered | pass | 5 |
+| Lines of two worlds wait | crates/mu-tui/tests/app.rs: lines_of_two_worlds_wait | covered | pass | 5 |
+| A refusal out of focus | crates/mu-tui/tests/app.rs: a_refusal_out_of_focus | covered | pass | 5 |
+| The server resets while lines wait | crates/mu-tui/tests/app.rs: the_server_resets_while_lines_wait | covered | pass | 5 |
+| A refusal during a walk of the history | crates/mu-tui/tests/app.rs: a_refusal_during_a_walk_of_the_history | covered | pass | 5 |
+| A refusal after the stream ended | crates/mu-tui/tests/app.rs: a_refusal_after_the_stream_ended | covered | pass | 5 |
+| The lines become one line | crates/mu-tui/tests/app.rs: lines_become_one_line | covered | pass | 5 |
+| A world with no line break | crates/mu-tui/tests/app.rs: join_with_no_line_break | covered | pass | 5 |
+| A line break that the editor cannot hold | crates/mu-tui/tests/app.rs: line_break_that_the_editor_cannot_hold_is_no_line_break | covered | pass | 5 |
+| A world that the first list did not hold | crates/mu-tui/tests/app.rs: list_takes_the_line_break_of_a_new_world | covered | pass | 5 |
+| The server resets while a list is with it | crates/mu-tui/tests/app.rs: reset_during_a_list_asks_again_after_its_reply | covered | pass | 5 |
+| A list that failed | crates/mu-tui/tests/app.rs: failed_list_names_its_reason_at_alt_r | covered | pass | 5 |
+| A list with a new world | crates/mu-tui/tests/app.rs: list_adds_a_world_that_the_client_did_not_hold | covered | pass | 5 |
+| No world in focus | crates/mu-tui/tests/app.rs: alt_r_with_no_world_names_the_line_break | covered | pass | 5 |
+| A line break that the client does not know | crates/mu-tui/tests/app.rs: unknown_line_break_asks_the_server | covered | pass | 5 |
+| Before the first list | crates/mu-tui/tests/app.rs: before_the_first_list | covered | pass | 5 |
+| A send before the first list | crates/mu-tui/tests/app.rs: a_send_before_the_first_list | covered | pass | 5 |
+| Text typed before the first list | crates/mu-tui/tests/app.rs: text_typed_before_the_first_list | covered | pass | 5 |
+| An event before the first list | crates/mu-tui/tests/app.rs: an_event_before_the_first_list | covered | pass | 5 |
+| A focus key before the first list | crates/mu-tui/tests/app.rs: a_focus_key_before_the_first_list | covered | pass | 5 |
+| A failed first list after an event | crates/mu-tui/tests/app.rs: a_failed_first_list_after_an_event | covered | pass | 5 |
+| A notice before the first list | crates/mu-tui/tests/app.rs: a_notice_before_the_first_list | covered | pass | 5 |
+| The first list fails | crates/mu-tui/tests/app.rs: the_first_list_fails | covered | pass | 5 |
 
 ### Not run
 
-- The list of the layouts: no verification run names this row
+None.
 
 ## Verification runs
 
@@ -291,9 +288,11 @@ judge: 14 questions, 0.001 USD
 - exit 0: `cargo nextest run -p mu-tui --locked`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked && cargo nextest run -p mu-cli --test client --locked`
+- exit 0: `cargo nextest run -p mu-tui --test app --test send --locked`
 - exit 0: `cargo nextest run -p mu-tui --test app --test update --locked && cargo nextest run -p mu-cli --test client --locked`
 - exit 0: `cargo nextest run -p mu-tui --test send --locked`
 - exit 0: `cargo nextest run -p mu-tui --test update --locked`
+- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=the_notice_comes_back_after_256_newer_pairs)'`
 - exit 0: `cargo nextest run -p mu-tui --test update --locked && cargo nextest run -p mu-cli --test client --locked -E 'test(=a_leader_of_the_user)'`
 - exit 0: `cargo nextest run -p mu-tui --test width --test app --locked`
 - exit 0: `cargo nextest run -p mu-tui -p mu-cli --locked`
@@ -314,12 +313,12 @@ judge: 14 questions, 0.001 USD
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=a_page_from_another_world)'`
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=a_place_command_with_the_scope)'`
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=a_pose_of_two_lines)'`
+- exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=a_refused_line_of_a_world_that_lost_the_focus)'`
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=a_save_from_the_built_in_layout_of_one_world)'`
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=a_save_over_a_built_in_name)'`
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=a_title_row)'`
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=a_trailing_space_is_no_argument)'`
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=a_use_behind_an_entry)'`
-- exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=an_output_that_comes_later_starts_with_new_lines)'`
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=an_unknown_layout_for_this_world)'`
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=another_command_cancels_the_quit)'`
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=connect_the_world_in_focus)'`
@@ -330,6 +329,7 @@ judge: 14 questions, 0.001 USD
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=hide_the_main_output)'`
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=hide_the_only_output_of_the_notices)'`
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=no_world_in_focus_for_layout_here)'`
+- exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=no_world_in_focus_takes_the_default_layout)'`
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=quit_by_command)'`
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=quit_twice_while_a_text_waits)'`
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=remove_the_layout_of_this_world)'`
@@ -343,6 +343,7 @@ judge: 14 questions, 0.001 USD
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=the_next_layout_of_a_world_entry)'`
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=the_other_world_keeps_its_layout)'`
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=the_rules_and_the_statusline)'`
+- exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=the_server_refuses)'`
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=the_sidebar_keeps_notices_out_of_main)'`
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=the_sidebar_layout)'`
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=the_state_after_a_disconnect)'`
@@ -379,6 +380,7 @@ judge: 14 questions, 0.001 USD
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=a_notice_before_the_first_list)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=a_notice_of_no_world)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=a_notice_shows_under_the_world_in_focus_only)'`
+- exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=a_notice_with_no_world)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=a_refusal_after_the_stream_ended)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=a_refusal_during_a_walk_of_the_history)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=a_refusal_out_of_focus)'`
@@ -387,7 +389,6 @@ judge: 14 questions, 0.001 USD
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=a_refused_line_after_more_text)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=a_refused_line_goes_to_the_notices_block)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=a_refused_line_of_a_world_that_lost_the_focus)'`
-- exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=a_refused_line_of_another_world_waits_in_its_notices)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=a_refused_send_of_enter_with_a_send_after_it)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=a_resize_changes_one_line)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=a_rewritten_plan)'`
@@ -402,6 +403,7 @@ judge: 14 questions, 0.001 USD
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=an_error_stays)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=an_event_before_the_first_list)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=an_output_for_the_notices)'`
+- exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=an_output_that_comes_later_starts_with_new_lines)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=an_output_with_no_stream_yet)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=an_unknown_command)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=an_unknown_world)'`
@@ -432,6 +434,7 @@ judge: 14 questions, 0.001 USD
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=move_the_tabs)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=no_connected_time_while_disconnected)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=no_line_has_the_mark)'`
+- exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=no_world_in_the_statusline)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=one_output_shows_the_notices_too)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=other_escape_sequences)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=quit_with_only_the_line_with_the_server_asks_again)'`
@@ -454,21 +457,19 @@ judge: 14 questions, 0.001 USD
 - exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=a_block_argument_lists_the_ids_of_the_plan)'`
 - exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=a_change_after_a_failed_save_sets_the_choice_again)'`
 - exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=a_failed_list_is_an_error)'`
+- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=a_notice_of_no_world_has_the_owner_client)'`
 - exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=a_refused_line_notice_comes_back_after_a_reset)'`
 - exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=a_reset_after_a_dismiss)'`
 - exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=a_reset_while_lines_wait)'`
 - exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=a_stream_with_no_output_gives_one_notice)'`
 - exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=a_system_line)'`
 - exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=an_empty_leader)'`
+- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=no_mark)'`
 - exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=the_hint_of_a_stream_with_no_output_comes_back_after_a_reset)'`
 - exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=the_hint_of_a_stream_with_no_output_goes_to_the_world_of_the_line)'`
 - exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=the_last_good_layout_comes_back)'`
-- exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=the_server_refuses)'`
-- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=a_failed_save_puts_the_layout_back)'`
-- exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=a_notice_with_no_world)'`
+- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=the_list_of_the_layouts)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=a_notice_on_the_right_with_no_world)'`
-- exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=no_world_in_the_statusline)'`
-- exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=no_world_in_focus_takes_the_default_layout)'`
 
 ## Dropped
 
@@ -476,32 +477,35 @@ None.
 
 ## Lens notes
 
-- verify: Prior rows R-22 to R-28 and R-56 to R-60 are gone at head: has_notice, last_hint_holds and the row checks of the mu-cli tests now take only the warning leader, and help_lists_the_entries and a_command_with_no_world_in_focus take only the info leader.
-- verify: Task 7.1 is this review and stays open while it runs. Task 7.3 is open, but its rows R-18 and R-21 are accepted, and this batch has no new evidence on it.
-- verify: crates/mu-tui/tests/app.rs line 963 keeps the old doc line of has_notice (a notice of any level) above the new one (a warning line). The code checks the warning leader, so the stale line asks only for a cleanup.
-- verify: unlisted-edge: more than NO_OUTPUT_MAX (256) newer pairs of a stream and a world make the warning of a stream with no output come again before a restart; raised as ver-3 because the requirement gives a wrong result on it.
-- verify: Task 7.1 is this review and stays open while it runs. Task 7.3 is open, but its rows R-18 and R-21 are accepted, and no new evidence exists, so this batch raises no open-task finding.
-- verify: The fixed rows R-29 to R-35 and R-61 to R-66 hold at head: each named test now checks the warning or error leader, and the Reset test of a stream with no output dismisses after the second line.
-- verify: In crates/mu-cli/tests/client.rs, a_refused_line_goes_to_the_notices and a_refused_line_of_a_world_that_lost_the_focus check the text of the refusal but not the warning leader or the last line; the mu-tui tests of these scenarios assert both, so the grades rest on those.
-- verify: D2 holds for the call sites of this batch: a stream with no output and a refused send are warnings, a bad layout from the server is an error, and a refused layout change is a warning.
-- verify: Task 7.1 is this review. Task 7.3 is still open, and its rows R-18 and R-21 are accepted, so this batch raises no open-task finding.
-- verify: an_empty_leader, a_bad_command_is_a_warning, a_failed_list_is_an_error and a_bad_layer_is_a_warning can match the alert bar row before the line in the pane. Both draw through Model::line_of with the same level, so the leader and the level are still asserted.
-- verify: unlisted-edge: a connect or disconnect call with no answer, or with a transport failure, shows a warning where the rule of the level gives an error (ver-1). A send with no answer stays a warning by design, because the main terminal-client spec counts it as refused.
-- verify: Invariants I1, I3, I4, I6 and I7 each have the enforcing code at the path they name, and a test that exists and passed (verification runs 6, 9 and 10).
-- verify: Task 5.2 names no_worlds for the scenario No worlds, but both tests of that name (crates/mu-tui/tests/app.rs:200 and crates/mu-cli/tests/client.rs:3571) check the top row and the hint, not the statusline. The statusline THEN is asserted by no_world_in_the_statusline and no_world_in_focus_takes_the_default_layout, so the scenario is covered; the task text names the wrong test.
-- verify: a_notice_with_no_world uses the layout REWRITE and right = [], where the scenario names the layout default and the default segments. With no world in focus the right list adds only notice and the layout does not change the row of the statusline, so the THEN is still asserted.
-- verify: R-19 is gone at head: statusline::cells looks for notice in both lists with no world in focus, and a_notice_on_the_right_with_no_world asserts the row with right = ["notice"].
-- verify: Task 7.3 is still open in apply.json. Its prior rows R-18 and R-21 are accepted, and this batch has no new evidence, so it raises no finding. Task 7.1 is this review.
-- verify: Tasks 7.1 and 7.3 are open in apply.json. 7.1 is this review. 7.3 is prior row R-18 and R-21, which are accepted, and this batch has no new evidence on it, so no open-task finding is raised here.
-- verify: unlisted-edge: a leader that holds a bidi or format character such as U+202E passes filter::STORE.keeps, which refuses only chars of char::is_control (Cc). No scenario and no line of Not covered names it. The requirement says no control character, and U+202E is not of the Unicode category Cc, so no scenario gives a wrong result.
-- verify: The matrix has 14 rows: 4, 2, 1 and 7 scenarios for the four requirements of the batch.
-- verify: The helper notice_with of crates/mu-tui/tests/app.rs reads the kept notices of Level::Warning, not the screen rows. It is accepted as proof of a warning line, because keep_notice draws each kept notice through show_notice with the kind of its own level.
-- verify: A grep over the change root by mistake printed lines of review.md. The grades of this envelope rest on the code and tests read at head alone.
-- verify: crates/mu-tui/tests/app.rs lines 963-964 hold two doc comments on has_notice: the old one (a notice of any level) and the new one (a warning line). The function checks support::WARNING, so the first comment is stale, and the name has_notice no longer says that it matches only a warning line.
-- verify: has_notice and has_line read every row of the screen, so the alert bar row can satisfy them. The alert bar takes the leader of the level of its notice, so a wrong level still fails the check; a_refused_line reads the line in the pane of main itself.
-- verify: The open task 7.3 (suite review) is the closed row R-18 and R-21 with the disposition accepted, and task 7.1 is this review, so this batch raises no open-task finding.
-- verify: Task 7.1 is this review and stays open while it runs. Task 7.3 is open, but its rows R-18 and R-21 are accepted, and no new evidence raises them.
-- verify: probe_with_no_answer in crates/mu-cli/tests/client.rs line 318 has the same shape as ver-1: the alert bar row of the notice of no world starts with the warning leader too. It belongs to a requirement of another batch.
+- verify: Task 7.3 (suite review and mise run check) is still open in apply.json. Its rows R-18 and R-21 are accepted, so this batch does not raise it again. Task 7.1 is this review.
+- verify: The PTY tests in crates/mu-cli/tests/client.rs for this batch do not dismiss the alert bar, so the alert bar row can meet their check. Each scenario of the batch says 'the screen shows a warning line', and the alert bar row is the leader of notice-warning, one space and the text, so the check still holds for the THEN. The mu-tui tests dismiss first and read a pane line.
+- verify: All verification runs passed, among them cargo nextest run -p mu-tui -p mu-cli --locked, which runs every cited test.
+- verify: Task 7.3 (apply.json task 27) is still open. Its rows R-18 and R-21 are accepted, so this batch raises no open-task finding for it without new evidence. Task 7.1 is this review.
+- verify: The doc comment of notice_rows in crates/mu-cli/tests/client.rs (lines 2702 to 2704) now sits above warning_rows, so warning_rows has two doc sentences and notice_rows has none.
+- verify: a_layout_with_no_editor_from_the_server reads the whole screen, where the error alert bar also shows the error. Its scenario says the screen shows an error line, so the alert bar meets it, and the row is graded covered.
+- verify: The mu-cli test a_refused_line_goes_to_the_notices does not assert the warning leader or that the line is the last one. The mu-tui test a_refused_line_goes_to_the_notices_block asserts both, so the scenario is covered.
+- verify: Task 7.1 is this review and stays open while it runs. Task 7.3 is open; its rows R-18 and R-21 are accepted, and this batch has no new evidence, so it raises no open-task finding.
+- verify: R-82 (a failed connect or disconnect showed as a warning) is gone: on_control_error gives Level::Error for ControlError::Failed, and control_of makes a call with no answer Failed. ver-2 is the same fault on the send path, a new place.
+- verify: a_rewritten_plan checks the 256-color index 75 of the notice-info color, since the test model has no COLORTERM; the RGB values of the scenario are not asserted in a truecolor run.
+- verify: a_bad_layer_is_a_warning configures a reply with the layer notice instead of starting mu client --device laptop; the warning level of that notice is set at crates/mu-tui/src/config.rs line 105.
+- verify: unlisted-edge: a configuration that lists notice on both sides passes Segment::check, which checks each list alone; with a world in focus the notice then shows twice, and only the left copy takes the style of notice-info (crates/mu-tui/src/statusline.rs cells). No scenario or requirement of this batch names a result for it, so it is no blocker.
+- verify: Task 7.3 is open in apply.json. Its rows R-18 and R-21 of prior.json are accepted, and this batch has no new evidence, so it raises no open-task finding. Task 7.1 is this review and stays open while it runs.
+- verify: The mu-tui tests of the statusline use the layout STATUS (output, tabs, editor, statusline) as a stand-in for default; the mu-cli tests run the built-in default layout.
+- verify: unlisted-edge: the leader check uses filter::STORE.keeps, which refuses only chars with char::is_control (category Cc). A leader with a format character such as U+202E or U+200B passes. The spec says no control character and does not say whether a format character counts, so no scenario gives a wrong result on it.
+- verify: The scenario The client draws the merged style names mu client --device laptop; the test starts the client with the default device. The layer is clients/global.toml, which applies to each device, so the THEN does not depend on the device name.
+- verify: R-85 and R-88 (a_leader_of_the_user matched the alert bar row) are gone at head: the test now calls dismiss, which waits until no inverse cell with text shows, before it looks for the row that starts with the user leader.
+- verify: R-70 and R-89 (fixed): a_bad_sentence now reads the kept notices of Level::Warning, and move_the_tabs asserts the rule on rows 18 and 20 and the rects of main and the editor. Neither defect remains, so no finding raises them again.
+- verify: the_server_refuses ties the warning leader to the row of the refusal, but its check for clients/devices/laptop.toml reads all rows, and the bad-layer warning shown at attach also holds that path. The unit test a_failed_save_puts_the_layout_back asserts that the refusal notice holds the reason, so the requirement still holds.
+- verify: The scenarios of this batch that say the screen shows a warning line are met by the alert bar row too. The spec of client-notices accepts this wording: the alert bar shows a warning line.
+- verify: Task 7.3 is still open. Its rows R-18 and R-21 are accepted, and this batch has no new evidence, so no open-task finding is raised again. Task 7.1 is this review.
+- verify: line_prefixes gives the model the player event of `hello` in place of typing it and pressing Enter. The echo comes from that event, so the THEN holds, and copy_by_drag in crates/mu-cli/tests/client.rs types `hello` on the built binary.
+- verify: enter_with_no_world, join_with_no_line_break and a_line_break_that_the_world_refuses read the screen with no dismiss, so the alert bar row can meet the check. Each of their scenarios names the screen, not a pane, and the alert bar draws the same leader and text, so the check still fits the THEN.
+- verify: quit_with_waiting_sends_asks_again and quit_with_only_the_line_with_the_server_asks_again read the alert bar, because Esc would cancel the second Ctrl+C, as the requirement says of any other key.
+- verify: Tasks 7.1 and 7.3 are open. 7.1 is this review. 7.3 is the suite review after it, which prior rows R-18 and R-21 hold as accepted; another batch or the merge handles open tasks, so this batch raises no open-task finding.
+- verify: R-80 is gone at head: has_notice now calls has_line with support::WARNING after support::dismiss, so the three send tests assert the warning leader in a pane and not in the alert bar.
+- verify: R-86 is gone at head: has_line dismisses the alert bar of no world before it reads the screen, so a_notice_before_the_first_list finds the warning only in the pane of alpha/aria after the focus moves.
+- verify: Task 7.1 is the review itself and stays open while it runs. Task 7.3 is still open, but its rows R-18 and R-21 are accepted and closed, and this batch has no new evidence for it, so it gets no finding here.
+- verify: The scenarios that say the server records no player event are checked in the model tests by an empty list of effects from Enter: no Effect::Send leaves the model.
 
 ## Ledger
 
@@ -569,14 +573,14 @@ None.
 | R-60 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"Quit by command"] | resolved | resolved in round 4 from fixed fd3b4ec01efe457c748c1c6c3023dd497886780f | 3 |  |  | the requirement 'Quit by command' is PARTIAL: Quit is covered. Quit twice while a text waits and Another command cancels the quit accept a notice of any level where they name a warning line, and A command with no world in focus accepts any level where it names an info line (ver-6, ver-7, ver-3). |
 | R-61 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A line stays in the output where it arrived"] | resolved | resolved in round 4 from fixed fd3b4ec01efe457c748c1c6c3023dd497886780f | 3 |  |  | the requirement 'A line stays in the output where it arrived' is PARTIAL: The code gives each scenario its THEN, but the only tests of A line with no world goes to the notices accept a notice of any level, not the warning line that the scenario names (ver-6). |
 | R-62 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The client checks the layout that it gets"] | resolved | resolved in round 4 from fixed fd3b4ec01efe457c748c1c6c3023dd497886780f | 3 |  |  | the requirement 'The client checks the layout that it gets' is PARTIAL: The code keeps the layout and adds an error notice, but the only test accepts a notice of any level where the scenario asks for an error line (ver-5). |
-| R-63 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A stream with no output gets one notice"] | fixed | 4442d79a74f2923cd6b113fa7aca7300e27e04c8 | 4 |  |  | the requirement 'A stream with no output gets one notice' is PARTIAL: The Reset test passes with no notice after the Reset, because the strip from before it still holds chan-public (ver-3), and the tests of A channel with no output do not assert the warning level (ver-4). |
-| R-64 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A layout always keeps main and the notices"] | resolved | resolved in round 4 from fixed fd3b4ec01efe457c748c1c6c3023dd497886780f | 3 |  |  | the requirement 'A layout always keeps main and the notices' is PARTIAL: Hide the main output and Hide a second output of the notices hold with strong tests, but the only test of Hide the only output of the notices accepts a notice of any level (ver-7). |
+| R-63 | 3 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A stream with no output gets one notice"] | fixed | 4442d79a74f2923cd6b113fa7aca7300e27e04c8 | 4 |  |  | the requirement 'A stream with no output gets one notice' is PARTIAL: The Reset test passes with no notice after the Reset, because the strip from before it still holds chan-public (ver-3), and the tests of A channel with no output do not assert the warning level (ver-4). |
+| R-64 | 3 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A layout always keeps main and the notices"] | resolved | resolved in round 4 from fixed fd3b4ec01efe457c748c1c6c3023dd497886780f | 3 |  |  | the requirement 'A layout always keeps main and the notices' is PARTIAL: Hide the main output and Hide a second output of the notices hold with strong tests, but the only test of Hide the only output of the notices accepts a notice of any level (ver-7). |
 | R-65 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"An output can show the streams of all worlds"] | resolved | resolved in round 4 from fixed fd3b4ec01efe457c748c1c6c3023dd497886780f | 3 |  |  | the requirement 'An output can show the streams of all worlds' is PARTIAL: The layout checks and the page from another world hold, but the only test of A place command with the scope accepts any notice leader after the owner, where the scenario names the warning leader (ver-8). |
 | R-66 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A line in an output of all worlds names its owner"] | resolved | resolved in round 4 from fixed fd3b4ec01efe457c748c1c6c3023dd497886780f | 3 |  |  | the requirement 'A line in an output of all worlds names its owner' is PARTIAL: Two worlds in one pane holds, but the tests of A notice in an output of all worlds accept any notice leader after client:, where the scenario names the warning leader (ver-9). |
 | R-67 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"Each kind of line has a leader and a style"] | resolved | resolved in round 4 from fixed fd3b4ec01efe457c748c1c6c3023dd497886780f | 3 |  |  | the requirement 'Each kind of line has a leader and a style' is PARTIAL: The code gives each line its leader and one span of the part style, and the system line test holds. The only tests of the warning style read the strip row, which draws with its own style, so the style of the warning line itself is not asserted (ver-2). |
 | R-68 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"An info notice shows in the statusline"] | resolved | resolved in round 4 from fixed fd3b4ec01efe457c748c1c6c3023dd497886780f | 3 |  |  | the requirement 'An info notice shows in the statusline' is PARTIAL: The code shows the notice with its leader in the style of notice-info for 5 seconds, and the 4999/5000 test holds. The scenario A rewritten plan names the colour 97/175/239 and an info line in main; its test asserts neither firmly (ver-1). |
 | R-69 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The strip goes after its time or a dismiss"] | resolved | resolved in round 4 from fixed fd3b4ec01efe457c748c1c6c3023dd497886780f | 3 |  |  | the requirement 'The strip goes after its time or a dismiss' is PARTIAL: The times, the error that stays, Esc and Esc with no strip hold in code and tests. The scenario Esc dismisses the strip names the error line in the outputs, and its test reads the kept texts instead (ver-3). |
-| R-70 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The place command puts a block on the screen"] | fixed | 4442d79a74f2923cd6b113fa7aca7300e27e04c8 | 4 |  | severity? should-fix 0.64 | the requirement 'The place command puts a block on the screen' is PARTIAL: The only test of A bad sentence does not assert a warning line on the screen (ver-1). Move the tabs does not assert the rules around the tabs. |
+| R-70 | 3 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The place command puts a block on the screen"] | fixed | 4442d79a74f2923cd6b113fa7aca7300e27e04c8 | 4 |  | severity? should-fix 0.64 | the requirement 'The place command puts a block on the screen' is PARTIAL: The only test of A bad sentence does not assert a warning line on the screen (ver-1). Move the tabs does not assert the rules around the tabs. |
 | R-71 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The pane commands hide and resize a block"] | resolved | resolved in round 4 from fixed fd3b4ec01efe457c748c1c6c3023dd497886780f | 3 |  |  | the requirement 'The pane commands hide and resize a block' is PARTIAL: The tests of The editor stays and A size of the first block do not assert the warning level (ver-1). |
 | R-72 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The plan commands list and edit the lines"] | resolved | resolved in round 4 from fixed fd3b4ec01efe457c748c1c6c3023dd497886780f | 3 |  |  | the requirement 'The plan commands list and edit the lines' is PARTIAL: The test of Delete a line that others need does not assert the warning level (ver-1). |
 | R-73 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A failed save puts the layout of the server back"] | resolved | resolved in round 4 from fixed fd3b4ec01efe457c748c1c6c3023dd497886780f | 3 |  |  | the requirement 'A failed save puts the layout of the server back' is PARTIAL: The test of The server refuses never asserts that the refusal is a warning line; the bad-layer warning at attach meets its is_notice check (ver-2). |
@@ -586,16 +590,21 @@ None.
 | R-77 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"Ctrl+C quits the client only"] | resolved | resolved in round 4 from fixed fd3b4ec01efe457c748c1c6c3023dd497886780f | 3 |  |  | the requirement 'Ctrl+C quits the client only' is PARTIAL: The only test of Quit while lines wait checks has_notice, which takes any level where the scenario names a warning line (ver-3). The other three scenarios hold and are tested. |
 | R-78 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A refused text stops the sends after it"] | resolved | resolved in round 4 from fixed fd3b4ec01efe457c748c1c6c3023dd497886780f | 3 |  |  | the requirement 'A refused text stops the sends after it' is PARTIAL: The code gives the levels the scenarios name, but the only tests of A line that the server refuses, The stream ends while lines wait and A refusal during a walk of the history accept any notice leader (ver-4, ver-5, ver-6). |
 | R-79 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"Alt+R joins the lines in place"] | resolved | resolved in round 4 from fixed fd3b4ec01efe457c748c1c6c3023dd497886780f | 3 |  |  | the requirement 'Alt+R joins the lines in place' is PARTIAL: The code gives the warning level, but the only tests of A world with no line break, No world in focus and A line break that the client does not know accept any notice leader (ver-7, ver-8, ver-9). |
-| R-80 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The top row shows the first list"] | fixed | 4442d79a74f2923cd6b113fa7aca7300e27e04c8 | 4 |  |  | the requirement 'The top row shows the first list' is PARTIAL: The code gives each THEN. But the only tests of three scenarios (A send, An event, A focus key before the first list) accept a notice of any level, where each scenario asks for a warning line (ver-1, ver-2, ver-3). |
-| R-81 | 4 | 4 | blocker | in-change | unmet-requirement | ["artifact",["specs/client-layout/spec.md","Requirement: A stream with no output gets one notice"],"It SHALL show no other such notice for that stream and world until the client starts again."] | fixed | 4442d79a74f2923cd6b113fa7aca7300e27e04c8 | 4 |  | severity? should-fix 0.62 | The client remembers at most NO_OUTPUT_MAX (256) pairs of a stream and a world. After 256 newer pairs, the first pair gets its warning again before the client starts again, which the requirement forbids. The bound predates the change, but the delta restates the requirement, and Not covered of design.md does not list the edge. |
-| R-82 | 4 | 4 | blocker | in-change | wrong-behaviour | ["artifact",["specs/client-notices/spec.md","Requirement: The level follows the cause"],"If a call to the server fails, the server sends bad data, or the event stream ends, the notice SHALL be an error."] | fixed | 4442d79a74f2923cd6b113fa7aca7300e27e04c8 | 4 |  | severity? should-fix 0.79 | A connect or disconnect call that fails, such as one with no answer in 30 s (a reason the client writes itself), shows as a warning. The requirement says a failed call to the server is an error. Not covered lists only the save of a layout for this mix-up. |
-| R-83 | 4 | 4 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/update.rs",2032] | fixed | 4442d79a74f2923cd6b113fa7aca7300e27e04c8 | 4 |  |  | the_hint_of_a_stream_with_no_output_goes_to_the_world_of_the_line counts the rows of main after focus_next with no dismiss. The warning belongs to beta/bryn, so its alert bar draws over the top row of main of beta/bryn and holds chan-public. The count is 1 if the line reaches the notices of beta/bryn, and also 1 if it reaches no pane, so the test cannot fail for the routing that the scenario names. It is the only test of The notice of a stream goes to the world of the line. |
-| R-84 | 4 | 4 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/app.rs",2646] | fixed | 4442d79a74f2923cd6b113fa7aca7300e27e04c8 | 4 |  |  | The mu-tui test an_output_that_comes_later_starts_with_new_lines reads main with no dismiss. The warning of /focus nowhere/nobody still shows in the alert bar over the top row of main, since /place of the built-in layout adds no newer warning, so the check of a warning row with nowhere/nobody passes from the alert bar alone, also if the line left main. The test in crates/mu-cli/tests/client.rs dismisses first and still proves the scenario. |
-| R-85 | 4 | 4 | should-fix | in-change | false-test | ["path","crates/mu-cli/tests/client.rs",3726] | fixed | 4442d79a74f2923cd6b113fa7aca7300e27e04c8 | 4 |  |  | a_leader_of_the_user accepts any row that starts with `!! ` and contains `unknown command`. The alert bar draws the same leader and text over the top row of main, which starts at column 0, so the wait matches the alert bar row at once. The test passes if the notice line in main lacks the user leader. The sibling test the_leader_and_the_style_of_a_warning dismisses the alert bar first for this reason, and this test does not. |
-| R-86 | 4 | 4 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/app.rs",2313] | fixed | 4442d79a74f2923cd6b113fa7aca7300e27e04c8 | 4 |  |  | a_notice_before_the_first_list cannot fail if the kept notice of no world does not move into the pane of alpha/aria. The warning of the probe sets an alert of no world, which shows with each focus, and the alert bar draws its leader and text over the top row of main. So has_notice finds the alert bar row whether the line is in the pane or not. The scenario names the pane of alpha/aria. |
-| R-87 | 4 | 4 | should-fix | in-change | unmet-requirement | ["artifact",["review","not-run"],"The list of the layouts"] | fixed | 4442d79a74f2923cd6b113fa7aca7300e27e04c8 | 4 |  |  | covered row 'The list of the layouts' has no verification run |
-| R-88 | 4 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The leader of a part"] | fixed | 4442d79a74f2923cd6b113fa7aca7300e27e04c8 | 4 |  |  | the requirement 'The leader of a part' is PARTIAL: The checks of the leader hold in code and in their tests: another part, too long, a control character, four and five flags, and four wide graphemes. The only test of the scenario A leader of the user matches the alert bar row, which shows the same leader and text over main, so it passes if the notice line in main lacks the user leader (ver-1). |
-| R-89 | 4 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The place command puts a block on the screen"] | fixed | 4442d79a74f2923cd6b113fa7aca7300e27e04c8 | 4 |  |  | the requirement 'The place command puts a block on the screen' is PARTIAL: Add the notices and A bad sentence hold, and their tests assert the THEN. The only test of Move the tabs asserts the row of the tabs, not the rule above and the rule below it that the scenario names (ver-1). |
+| R-80 | 3 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The top row shows the first list"] | fixed | 4442d79a74f2923cd6b113fa7aca7300e27e04c8 | 4 |  |  | the requirement 'The top row shows the first list' is PARTIAL: The code gives each THEN. But the only tests of three scenarios (A send, An event, A focus key before the first list) accept a notice of any level, where each scenario asks for a warning line (ver-1, ver-2, ver-3). |
+| R-81 | 4 | 5 | blocker | in-change | unmet-requirement | ["artifact",["specs/client-layout/spec.md","Requirement: A stream with no output gets one notice"],"It SHALL show no other such notice for that stream and world until the client starts again."] | fixed | 4442d79a74f2923cd6b113fa7aca7300e27e04c8 | 4 |  | severity? should-fix 0.62 | The client remembers at most NO_OUTPUT_MAX (256) pairs of a stream and a world. After 256 newer pairs, the first pair gets its warning again before the client starts again, which the requirement forbids. The bound predates the change, but the delta restates the requirement, and Not covered of design.md does not list the edge. |
+| R-82 | 4 | 5 | blocker | in-change | wrong-behaviour | ["artifact",["specs/client-notices/spec.md","Requirement: The level follows the cause"],"If a call to the server fails, the server sends bad data, or the event stream ends, the notice SHALL be an error."] | fixed | 4442d79a74f2923cd6b113fa7aca7300e27e04c8 | 4 |  | severity? should-fix 0.79 | A connect or disconnect call that fails, such as one with no answer in 30 s (a reason the client writes itself), shows as a warning. The requirement says a failed call to the server is an error. Not covered lists only the save of a layout for this mix-up. |
+| R-83 | 4 | 5 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/update.rs",2032] | fixed | 4442d79a74f2923cd6b113fa7aca7300e27e04c8 | 4 |  |  | the_hint_of_a_stream_with_no_output_goes_to_the_world_of_the_line counts the rows of main after focus_next with no dismiss. The warning belongs to beta/bryn, so its alert bar draws over the top row of main of beta/bryn and holds chan-public. The count is 1 if the line reaches the notices of beta/bryn, and also 1 if it reaches no pane, so the test cannot fail for the routing that the scenario names. It is the only test of The notice of a stream goes to the world of the line. |
+| R-84 | 4 | 5 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/app.rs",2646] | fixed | 4442d79a74f2923cd6b113fa7aca7300e27e04c8 | 4 |  |  | The mu-tui test an_output_that_comes_later_starts_with_new_lines reads main with no dismiss. The warning of /focus nowhere/nobody still shows in the alert bar over the top row of main, since /place of the built-in layout adds no newer warning, so the check of a warning row with nowhere/nobody passes from the alert bar alone, also if the line left main. The test in crates/mu-cli/tests/client.rs dismisses first and still proves the scenario. |
+| R-85 | 4 | 5 | should-fix | in-change | false-test | ["path","crates/mu-cli/tests/client.rs",3726] | fixed | 4442d79a74f2923cd6b113fa7aca7300e27e04c8 | 4 |  |  | a_leader_of_the_user accepts any row that starts with `!! ` and contains `unknown command`. The alert bar draws the same leader and text over the top row of main, which starts at column 0, so the wait matches the alert bar row at once. The test passes if the notice line in main lacks the user leader. The sibling test the_leader_and_the_style_of_a_warning dismisses the alert bar first for this reason, and this test does not. |
+| R-86 | 4 | 5 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/app.rs",2313] | fixed | 4442d79a74f2923cd6b113fa7aca7300e27e04c8 | 4 |  |  | a_notice_before_the_first_list cannot fail if the kept notice of no world does not move into the pane of alpha/aria. The warning of the probe sets an alert of no world, which shows with each focus, and the alert bar draws its leader and text over the top row of main. So has_notice finds the alert bar row whether the line is in the pane or not. The scenario names the pane of alpha/aria. |
+| R-87 | 4 | 5 | should-fix | in-change | unmet-requirement | ["artifact",["review","not-run"],"The list of the layouts"] | fixed | 4442d79a74f2923cd6b113fa7aca7300e27e04c8 | 4 |  |  | covered row 'The list of the layouts' has no verification run |
+| R-88 | 4 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The leader of a part"] | fixed | 4442d79a74f2923cd6b113fa7aca7300e27e04c8 | 4 |  |  | the requirement 'The leader of a part' is PARTIAL: The checks of the leader hold in code and in their tests: another part, too long, a control character, four and five flags, and four wide graphemes. The only test of the scenario A leader of the user matches the alert bar row, which shows the same leader and text over main, so it passes if the notice line in main lacks the user leader (ver-1). |
+| R-89 | 4 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The place command puts a block on the screen"] | fixed | 4442d79a74f2923cd6b113fa7aca7300e27e04c8 | 4 |  |  | the requirement 'The place command puts a block on the screen' is PARTIAL: Add the notices and A bad sentence hold, and their tests assert the THEN. The only test of Move the tabs asserts the row of the tabs, not the rule above and the rule below it that the scenario names (ver-1). |
+| R-90 | 5 | 5 | blocker | in-change | wrong-behaviour | ["path","crates/mu-tui/src/update.rs",1456] |  |  |  |  | severity? should-fix 0.70 | A send call that fails, such as one with no answer in 30 s (a reason the client writes itself) or a transport error, becomes Reply::Refused, and on_reply makes every refusal a warning. The requirement makes a failed call to the server an error. Task 5.9 split refusal from failure for connect and disconnect only, and Not covered lists only the save of a layout for this mix-up. |
+| R-91 | 5 | 5 | should-fix | in-change | false-test | ["path","crates/mu-cli/tests/client.rs",3134] |  |  |  |  | scope? deviates-design 0.66 | hide_the_main_output waits for any warning row that contains main, with no dismiss. The alert bar draws the same leader and text over the top row of main, so the test passes if the warning line never reaches the pane of main. |
+| R-92 | 5 | 5 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/update.rs",2156] |  |  |  |  |  | an_empty_leader reads the first screen row that starts with `unknown command` with no dismiss. The warning of /nosuch shows in the alert bar, which draws the same line_of text over the top row of main from column 0, so the test passes from the alert bar alone, also if the notice line never reaches the pane of main that the scenario names. It is the only test of the scenario An empty leader; the sibling tests the_leader_and_the_style_of_a_warning and a_leader_of_the_user dismiss first for this reason. |
+| R-93 | 5 | 5 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/send.rs",95] |  |  |  |  |  | I6 names run.rs as its Enforced path and a_notice_takes_the_time_of_its_message as its Test, and D11 says a test of the loop passes a fake clock. The test calls update_at itself and never runs the loop, so it passes if event_loop called update with no clock read before each message. |
+| R-95 | 5 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"An empty leader shows the text alone"] |  |  |  |  |  | the requirement 'An empty leader shows the text alone' is PARTIAL: The code gives the text alone for an empty leader, but the only test of An empty leader matches the alert bar row with no dismiss, so it does not prove that the pane of main shows the line (ver-1). |
 
 ## Reviewed files
 
@@ -604,7 +613,7 @@ None.
 | Cargo.lock | 9c2b669d9628095ef0f89d677dec97eb866cae02 |
 | crates/mu-cli/Cargo.toml | 4f2ebf9e24be28c7cff9a7ba165c14275008b425 |
 | crates/mu-cli/src/client.rs | c0250cfad6d143f344b4fcf76bfcb768c1b38303 |
-| crates/mu-cli/tests/client.rs | 927045aca1feab96cf8e4144718c7f803ef95eec |
+| crates/mu-cli/tests/client.rs | 92e0a1373727f69600e389e782e043a2c2db8b69 |
 | crates/mu-cli/tests/config_store.rs | 0669488b2f72856ab668338c9b773c12c28a1c43 |
 | crates/mu-cli/tests/support/mod.rs | 24d9ccf3f1edf09a5221bdccc27e77b4fca01a70 |
 | crates/mu-cli/tests/workspace_boundary.rs | d00482ecb4529dbc9323615b2c44980ffae9fc99 |
@@ -618,23 +627,23 @@ None.
 | crates/mu-tui/src/config.rs | 717745209dc9bafad1b9d50e3f85df3108d44d4f |
 | crates/mu-tui/src/keymap.rs | 18a78631d1f25a93c5aa2b275ab65c2b6a610600 |
 | crates/mu-tui/src/layouts.rs | 62cbebb9709f73b9885f6d6f2769a2d7be0aa074 |
-| crates/mu-tui/src/lib.rs | e9eab96bf2b749c24151f2d1fb713d2eb96f08ce |
+| crates/mu-tui/src/lib.rs | b66f89b1587a47eff51369f6fe293ae86d6edf7c |
 | crates/mu-tui/src/model.rs | 30599fb47e9a2b0cb8ad9b1dd78eeb339188795c |
 | crates/mu-tui/src/registry.rs | 88656a3d40d41cfe9ab4cc80e076e31cd6ecd3ef |
-| crates/mu-tui/src/run.rs | 62fcc74574e10a760dec977e9788d92bf788c52e |
+| crates/mu-tui/src/run.rs | 8e15b5b2853ebd0334fee1d5a808a69f320f0062 |
 | crates/mu-tui/src/statusline.rs | 50750d9255339d354fe6984d0f7559b4f55991fb |
 | crates/mu-tui/src/text.rs | 055130e9ad1f9b2b84e83eb8ef3193aa2e89090a |
-| crates/mu-tui/src/update.rs | c97c9a372a1a0be5a9551c169af870a0418d6a2b |
+| crates/mu-tui/src/update.rs | f688bff3e3e55228ffc050ea71296d6414c1d020 |
 | crates/mu-tui/src/view.rs | bb9cbf953c272f31592a2941b34755ae42bd2b1d |
-| crates/mu-tui/tests/app.rs | 29f4c18f155a7a4b9caefc3a0d326b59b62cebba |
+| crates/mu-tui/tests/app.rs | d823692d9b198cf582808967cca93133f58b7eda |
 | crates/mu-tui/tests/arrange.rs | 74d4bd00a03e3574de32bdffa635a585e591476e |
-| crates/mu-tui/tests/send.rs | 626496f90dcfd3bd6e72b1f6d0ae3a6d4c9ff647 |
+| crates/mu-tui/tests/send.rs | 34967f1cd09896e21201b8c9840f71f90c6f4740 |
 | crates/mu-tui/tests/snapshots/app__the_look_of_a_statusline_notice.snap | 0c6634cf943c26ba6c7b19af1116cb25510a78cb |
 | crates/mu-tui/tests/snapshots/app__the_look_of_a_system_line.snap | f77cd9da8657918d95fc03381371286d0dd6f7af |
 | crates/mu-tui/tests/snapshots/app__the_look_of_a_warning_alert.snap | 4ba7b64cc06cd03aa7b9b2773fc30c55c703009b |
 | crates/mu-tui/tests/snapshots/app__the_look_of_an_error_alert.snap | 2b0a418a8ddf0a64adb419fe85c5c2b7096b57a9 |
 | crates/mu-tui/tests/support/mod.rs | 3db4f24a3bde9e337fcb6d378f07309cd02a08fc |
-| crates/mu-tui/tests/update.rs | cc22b80acae486c0e6f34eee35521002434eeae5 |
+| crates/mu-tui/tests/update.rs | cd8d27f402c0f2e2046525cae502215a5d3cca4a |
 | crates/mu-tui/tests/width.rs | e20cdef51d6e64d2db181c6fd3ac6f854831e94e |
 | docs/src/content/docs/contributing/tui-style.md | 43fc39f235ce3e7c9dad057ec808cccf064925ca |
 | docs/src/content/docs/decisions/client-chrome.md | 4572fe90592a5197e927fa37294077af3c80838d |
@@ -645,13 +654,13 @@ None.
 | openspec/changes/client-notices/design.md | a2a28a39d145e664e4ea4e329ef0588a89941e62 |
 | openspec/changes/client-notices/proposal.md | 77da3c4e7ae212fa6358b46828792634ca7b014c |
 | openspec/changes/client-notices/specs/client-commands/spec.md | 894d873148d81c6c8e0eaef87811f421525ecdef |
-| openspec/changes/client-notices/specs/client-layout/spec.md | 2c8e2410287c8a3b9f091987bf18b963f30cbe2a |
+| openspec/changes/client-notices/specs/client-layout/spec.md | 569a5954a9b4dbfc48162c9f6a31f8bcb4a552e9 |
 | openspec/changes/client-notices/specs/client-notices/spec.md | 6fad5a5ba936a704285180fad8e479cc20e389b8 |
 | openspec/changes/client-notices/specs/client-statusline/spec.md | abc589e52447d6fc25e899a75118ba7cc5c11bb1 |
 | openspec/changes/client-notices/specs/client-theme/spec.md | 21e380451d78309a9d735a6c19b5e521f25453a7 |
 | openspec/changes/client-notices/specs/layout-editing/spec.md | 70ebc2b96832f8c8cfb5aae4c24994b07a881282 |
 | openspec/changes/client-notices/specs/terminal-client/spec.md | d5b7905dfeb6407b476f3cd7b2f3759534522c23 |
-| openspec/changes/client-notices/tasks.md | sha256:16d530aa85e33090c9b5bf17905bee4eaf18f0110abe1427ef973b85422ec03d |
+| openspec/changes/client-notices/tasks.md | sha256:5d379ac89d88ddff766b53a43d2204c4398fcda8f527dbe7a85cce060efa530c |
 | openspec/review.json | absent |
 
 ## Plan review (2026-11-29)

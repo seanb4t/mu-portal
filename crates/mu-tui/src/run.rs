@@ -118,7 +118,7 @@ async fn event_loop(
             Some(msg) = reply.recv() => msg,
             }
         };
-        for effect in update_at(model, clock(), msg) {
+        for effect in step(model, &clock, msg) {
             match effect {
                 Effect::Quit => return Ok(()),
                 Effect::TransmitImage { image, png } => {
@@ -265,6 +265,12 @@ pub fn ended(timer: Timer, clock: impl Fn() -> i64) -> Msg {
         Timer::RetryConfig => Msg::RetryConfig,
         Timer::Tick => Msg::Tick(clock()),
     }
+}
+
+/// Updates `model` with `msg` at the time that `clock` gives now. The loop reads the clock
+/// for each message, so a notice takes the time of its own message.
+pub fn step(model: &mut Model, clock: &impl Fn() -> i64, msg: Msg) -> Vec<Effect> {
+    update_at(model, clock(), msg)
 }
 
 /// The longest time that the client waits for the reply of a send or a list of the worlds. A

@@ -2699,8 +2699,6 @@ fn packed(rows: &[String]) -> String {
     rows.concat().split_whitespace().collect()
 }
 
-/// The count of rows that start a notice of the client. The system lines of a connect and a
-/// disconnect have another leader, and do not count.
 /// The count of the rows of `rows` that are warning lines.
 fn warning_rows(rows: &[String]) -> usize {
     rows.iter()
@@ -2708,6 +2706,8 @@ fn warning_rows(rows: &[String]) -> usize {
         .count()
 }
 
+/// The count of rows that start a notice of the client. The system lines of a connect and a
+/// disconnect have another leader, and do not count.
 fn notice_rows(rows: &[String]) -> usize {
     rows.iter()
         .map(|row| row.trim_start())
@@ -3134,6 +3134,9 @@ async fn hide_the_main_output() {
                 .any(|row| support::is_warning(row.trim_start()) && row.contains("main"))
         })
         .await;
+    // The alert bar shows the same line, so the check reads the pane after a dismiss.
+    dismiss(&mut client).await;
+    assert_eq!(warning_rows(&client.rows()), 1, "{}", client.contents());
     assert!(
         client
             .rows()
