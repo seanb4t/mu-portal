@@ -190,6 +190,8 @@ message GetClientConfigResponse {
   // The style of each part of the chrome: the key `<part>.<field>`, such as `tab-focus.fg`, and
   // the TOML text of its value, such as `"#61afef"`, `244` or `true`.
   map<string, string> theme = 13;
+  // Each key of the modal context, by its canonical name, and the entry that it runs, or `none`.
+  repeated Binding modal_bindings = 14;
 }
 
 // One layout with its lines.

@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use clap::{Args, Subcommand};
 use mu_config::theme::{FIELDS, Part, THEME_TABLE};
 use mu_config::{
-    FIELD_PATHS, KEYS_TABLE, Kind, Os, REPORT, STORE, WORLD_LAYOUTS_TABLE, filter, keyed_path,
+    FIELD_PATHS, KeyContext, Kind, Os, REPORT, STORE, WORLD_LAYOUTS_TABLE, filter, keyed_path,
 };
 use mu_proto as proto;
 
@@ -173,17 +173,22 @@ pub fn render(reply: &proto::GetClientConfigResponse) -> String {
     for line in mu_config::layout::numbered(&reply.layout) {
         let _ = writeln!(text, "#   {line}");
     }
-    if !reply.bindings.is_empty() {
-        text.push_str("\n[keys]\n");
-    }
-    for binding in &reply.bindings {
-        let key = toml::Value::String(binding.key.clone());
-        let entry = toml::Value::String(binding.entry.clone());
-        let _ = writeln!(
-            text,
-            "{key} = {entry} # {}",
-            source(&keyed_path(KEYS_TABLE, &binding.key))
-        );
+    for (context, bindings) in [
+        (KeyContext::Panes, &reply.bindings),
+        (KeyContext::Modal, &reply.modal_bindings),
+    ] {
+        if !bindings.is_empty() {
+            let _ = writeln!(text, "\n[{}]", context.table());
+        }
+        for binding in bindings {
+            let key = toml::Value::String(binding.key.clone());
+            let entry = toml::Value::String(binding.entry.clone());
+            let _ = writeln!(
+                text,
+                "{key} = {entry} # {}",
+                source(&context.path(&binding.key))
+            );
+        }
     }
     filter(&text, &REPORT)
 }

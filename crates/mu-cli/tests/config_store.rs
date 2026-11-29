@@ -356,6 +356,60 @@ async fn keys_merge_key_by_key() {
 }
 
 #[tokio::test]
+async fn the_source_of_a_modal_key() {
+    let dir = ConfigDir::empty()
+        .file(
+            "clients/global.toml",
+            "[keys.modal]\n\"q\" = \"none\"\n\"f2\" = \"modal-close\"\n",
+        )
+        .file(
+            "clients/devices/laptop.toml",
+            "[keys.modal]\n\"q\" = \"modal-close\"\n",
+        );
+    let output = show_dir(&dir).await;
+    let text = stdout(&output);
+    let table = text.find("\n[keys.modal]\n").unwrap_or(usize::MAX);
+    let line = |line: &str| text.find(&format!("\n{line}\n")).filter(|at| *at > table);
+    assert!(
+        line("\"q\" = \"modal-close\" # clients/devices/laptop.toml").is_some()
+            && line("\"f2\" = \"modal-close\" # clients/global.toml").is_some()
+            && text.parse::<toml::Table>().is_ok()
+            && stderr(&output).is_empty(),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn an_entry_of_the_panes_in_the_modal_table() {
+    let dir = ConfigDir::empty().file(
+        "clients/global.toml",
+        "[keys.modal]\n\"ctrl+n\" = \"focus-next\"\n",
+    );
+    stderr_has(
+        &show_dir(&dir).await,
+        &["clients/global.toml", "ctrl+n", "focus-next"],
+    );
+}
+
+#[tokio::test]
+async fn a_modal_entry_in_the_keys_table() {
+    let dir = ConfigDir::empty().file(
+        "clients/global.toml",
+        "[keys]\n\"alt+x\" = \"modal-close\"\n",
+    );
+    stderr_has(
+        &show_dir(&dir).await,
+        &["clients/global.toml", "alt+x", "modal-close"],
+    );
+}
+
+#[tokio::test]
+async fn an_unknown_key_context() {
+    let dir = ConfigDir::empty().file("clients/global.toml", "[keys.arrange]\n\"q\" = \"quit\"\n");
+    stderr_has(&show_dir(&dir).await, &["clients/global.toml", "arrange"]);
+}
+
+#[tokio::test]
 async fn two_names_of_one_key_in_two_layers() {
     let dir = ConfigDir::empty()
         .file(

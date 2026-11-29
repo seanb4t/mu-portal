@@ -56,7 +56,7 @@ The client configuration is in the directory `clients/` in the configuration dir
 | `clients/os/<os>.toml` | Each client on one OS: `macos` or `linux` |
 | `clients/devices/<device>.toml` | Each client with that device name |
 
-The layers merge in this order, from first to last: the defaults, the global layer, the kind, the OS and the device. A field takes its value from the last layer that sets it. The table `[keys]` merges key by key. So a later layer replaces the binding of each key that it names, and keeps the other bindings.
+The layers merge in this order, from first to last: the defaults, the global layer, the kind, the OS and the device. A field takes its value from the last layer that sets it. The tables `[keys]` and `[keys.modal]` merge key by key. So a later layer replaces the binding of each key that it names, and keeps the other bindings.
 
 ```toml
 # clients/global.toml
@@ -84,6 +84,7 @@ A layer holds only these fields:
 | `[world-layouts]` | A table from a world id or a game name to the name of a layout |
 | `[theme]` | A table of the style of each part of the chrome |
 | `[keys]` | A table from a key name to the name of an entry, or to `none` |
+| `[keys.modal]` | The same kind of table, for the keys of a modal |
 
 The guide [The layout of the client](/guides/layouts/) describes `layout` and `[world-layouts]`.
 
@@ -247,6 +248,30 @@ Each line of `[keys]` binds one key to one entry. An entry is one thing that the
 
 An entry that needs a world, such as `focus`, cannot go on a key. Run it as a command instead, such as `/focus beta/bryn`.
 
+### The keys of a modal
+
+A modal is a box that the client draws over its panes, such as the help. While a modal is open, the keys of `[keys]` do not apply. The table `[keys.modal]` binds the keys of a modal instead. It uses the same key names and the value `none`, and it merges key by key, as `[keys]` does.
+
+```toml
+# clients/global.toml
+[keys.modal]
+"q" = "modal-close"
+"down" = "none"
+```
+
+`[keys.modal]` binds only these entries:
+
+| Entry | What it does |
+|---|---|
+| `modal-close` | Close the modal |
+| `modal-up`, `modal-down` | Move the modal by one line |
+| `modal-page-up`, `modal-page-down` | Move the modal by one page |
+| `modal-top`, `modal-bottom` | Move the modal to its first or its last line |
+| `help` | Open or close the help |
+| `quit` | Leave the client, as in `[keys]` |
+
+The modal entries do not run as commands, and `[keys]` cannot bind them. If a layer removes every key of `modal-close`, no key closes a modal.
+
 ### Key names
 
 A key name is zero or more modifiers, then one key, joined with `+`. The modifiers are `ctrl`, `alt`, `shift` and `super`. Their order does not matter. Each modifier can occur once.
@@ -287,7 +312,7 @@ These layers are bad:
 - A file that is not TOML. The notice names the file and the line.
 - An unknown field or table, such as `[server]`, or a value of the wrong type. The notice names the file and the field.
 - An `echo` value that is not `show`, `dim` or `hide`.
-- A layer with a bad binding. The notice names the file and the binding. These bindings are bad: a bad key name, an unknown entry, and an entry that needs a world. Two names of the same key in one layer are also bad, such as `ctrl+shift+z` and `shift+ctrl+z`.
+- A layer with a bad binding. The notice names the file and the binding. These bindings are bad: a bad key name, an unknown entry, and an entry that needs a world. A modal entry in `[keys]` is bad, and so is an entry other than a modal entry, `help` and `quit` in `[keys.modal]`. A table in `[keys]` other than `modal`, such as `[keys.arrange]`, is also bad. Two names of the same key in one layer are also bad, such as `ctrl+shift+z` and `shift+ctrl+z`.
 - A file under `clients/` that is not one of the layer files, such as `clients/extra.toml` or `clients/os/windows.toml`.
 
 ## See the configuration of a client

@@ -14,13 +14,13 @@ pub mod stream;
 pub mod theme;
 mod world_id;
 
-pub use entries::{ENTRY_NAMES, EntryName};
+pub use entries::{Contexts, ENTRY_NAMES, EntryName, KeyContext, MODAL_TABLE};
 pub use filter::{ControlMap, REPORT, STORE, filter};
 pub use key::{Key, KeyName, KeyNameError, Modifiers};
 pub use label::{FieldError, LABEL_DEFAULT, LABEL_MAX, Label, LabelField, Segment};
 pub use layer::{
-    Binding, ClientLayer, Echo, FIELD_PATHS, KEYS_TABLE, KeyError, NONE, Statusline, Tabs,
-    WORLD_LAYOUTS_TABLE, check_fields, check_keys, keyed_path,
+    Binding, ClientLayer, Echo, FIELD_PATHS, KEYS_TABLE, KeyError, KeyTables, KeyValue, NONE,
+    Statusline, Tabs, WORLD_LAYOUTS_TABLE, check_fields, check_keys, key_tables, keyed_path,
 };
 pub use names::{DEVICE_MAX, DeviceName, Kind, LayoutName, NameError, Os, listed};
 pub use world_id::{

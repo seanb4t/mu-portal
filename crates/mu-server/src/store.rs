@@ -10,9 +10,10 @@ use std::sync::Arc;
 use mu_config::layout::{BUILT_IN, BuiltIn, Change, DEFAULT_LAYOUT, Layout, LayoutFile};
 use mu_config::theme::{THEME_TABLE, Theme};
 use mu_config::{
-    Choice, ClientLayer, DeviceName, Echo, FIELD_PATHS, KEYS_TABLE, Kind, LABEL_DEFAULT,
-    LayoutName, NameError, Os, STORE, SaveTarget, Segment, WORLD_LAYOUTS_TABLE, WorldId, WorldKey,
-    check_fields, check_keys, filter, keyed_path, layout_for, save_target,
+    Choice, ClientLayer, DeviceName, Echo, FIELD_PATHS, KeyContext, KeyError, KeyTables, KeyValue,
+    Kind, LABEL_DEFAULT, LayoutName, NameError, Os, STORE, SaveTarget, Segment,
+    WORLD_LAYOUTS_TABLE, WorldId, WorldKey, check_fields, check_keys, filter, key_tables,
+    keyed_path, layout_for, save_target,
 };
 use mu_core::ResolvedWorld;
 use mu_core::rules::Rules;
@@ -98,6 +99,9 @@ pub struct ClientConfig {
     pub echo: Echo,
     /// Each key, by its canonical name, and the entry that it runs, or `none`.
     pub bindings: Vec<(String, String)>,
+    /// Each key of the modal context, by its canonical name, and the entry that it runs, or
+    /// `none`.
+    pub modal_bindings: Vec<(String, String)>,
     /// The name of the layout of the screen.
     pub layout_name: String,
     /// The lines of that layout.
@@ -344,29 +348,39 @@ fn state(path: &str, entry: &SnapEntry) -> State {
         Err(error) => return State::Bad(Notice::whole(path, &error.to_string())),
     };
     if let Some(keys) = &layer.keys {
-        match check_keys(keys) {
-            Ok(bindings) => {
-                layer.keys = Some(
-                    bindings
-                        .iter()
-                        .zip(keys.values())
-                        .map(|((name, _), value)| (name.to_string(), value.clone()))
-                        .collect(),
-                );
-            }
-            Err(error) => {
-                return bad(&format!(
-                    "{}: {}",
-                    keyed_path(KEYS_TABLE, &error.key),
-                    error.reason
-                ));
-            }
+        match canonical_keys(keys) {
+            Ok(keys) => layer.keys = Some(keys),
+            Err(reason) => return bad(&reason),
         }
     }
     if let Err((path, error)) = check_fields(&layer) {
         return bad(&format!("{path}: {error}"));
     }
     State::Good(layer)
+}
+
+/// The table `[keys]` of a layer with each key by its canonical name, or the text of the notice
+/// of its first bad binding.
+fn canonical_keys(keys: &BTreeMap<String, KeyValue>) -> Result<BTreeMap<String, KeyValue>, String> {
+    let named = |error: KeyError, context: KeyContext| {
+        format!("{}: {}", context.path(&error.key), error.reason)
+    };
+    let tables = key_tables(keys).map_err(|error| named(error, KeyContext::Panes))?;
+    let mut canonical = KeyTables::default();
+    for context in [KeyContext::Panes, KeyContext::Modal] {
+        let table = tables.of(context);
+        let bindings = check_keys(context, table).map_err(|error| named(error, context))?;
+        let names: BTreeMap<String, String> = bindings
+            .iter()
+            .zip(table.values())
+            .map(|((name, _), value)| (name.to_string(), value.clone()))
+            .collect();
+        match context {
+            KeyContext::Panes => canonical.panes = names,
+            KeyContext::Modal => canonical.modal = names,
+        }
+    }
+    Ok(canonical.to_keys())
 }
 
 impl ClientPart {
@@ -602,6 +616,8 @@ impl ClientPart {
                 Theme::builtin()
             },
         );
+        // Each good layer passed `key_tables`, so the merge of their `[keys]` passes it too.
+        let keys = key_tables(&merged.keys.take().unwrap_or_default()).unwrap_or_default();
         let tabs = merged.tabs.unwrap_or_default();
         let statusline = merged.statusline.unwrap_or_default();
         let segments = |list: Option<Vec<String>>, default: &[Segment]| {
@@ -611,7 +627,8 @@ impl ClientPart {
             store_hash: self.store_hash.clone(),
             revision,
             echo: merged.echo.unwrap_or_default(),
-            bindings: merged.keys.unwrap_or_default().into_iter().collect(),
+            bindings: keys.panes.into_iter().collect(),
+            modal_bindings: keys.modal.into_iter().collect(),
             layout_name: chosen.name,
             layout: chosen.lines,
             world_layouts: chosen.worlds,
@@ -635,14 +652,20 @@ fn merge_paths(layers: &[&ClientLayer]) -> Vec<String> {
             .map(|key| keyed_path(table, key))
             .collect::<Vec<_>>()
     };
-    paths.extend(keyed(
-        KEYS_TABLE,
-        layers
-            .iter()
-            .filter_map(|layer| layer.keys.as_ref())
-            .flat_map(BTreeMap::keys)
-            .collect(),
-    ));
+    let tables: Vec<KeyTables> = layers
+        .iter()
+        .filter_map(|layer| layer.keys.as_ref())
+        .filter_map(|keys| key_tables(keys).ok())
+        .collect();
+    for context in [KeyContext::Panes, KeyContext::Modal] {
+        paths.extend(keyed(
+            &context.table(),
+            tables
+                .iter()
+                .flat_map(|table| table.of(context).keys())
+                .collect(),
+        ));
+    }
     paths.extend(keyed(
         WORLD_LAYOUTS_TABLE,
         layers

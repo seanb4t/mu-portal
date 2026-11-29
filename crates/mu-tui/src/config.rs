@@ -67,7 +67,7 @@ impl Model {
             .iter()
             .map(|binding| (binding.key.clone(), binding.entry.clone()))
             .collect();
-        match mu_config::check_keys(&keys) {
+        match mu_config::check_keys(mu_config::KeyContext::Panes, &keys) {
             Ok(bindings) => self.keymap = Keymap::with_bindings(&bindings),
             Err(error) => self.notice(
                 Level::Error,
