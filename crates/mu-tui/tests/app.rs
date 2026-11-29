@@ -4406,3 +4406,20 @@ proptest! {
         prop_assert!(rows >= 1 && rows <= usize::from(height.max(1)));
     }
 }
+
+/// The rows of `app` with the help open on a screen of `width` by `height`.
+fn help_look(width: u16, height: u16) -> String {
+    let mut app = two_worlds();
+    let buffer = help_on(&mut app, width, height);
+    text_rows(&buffer).join("\n")
+}
+
+#[test]
+fn the_look_of_the_help_modal() {
+    insta::assert_snapshot!(help_look(80, 24));
+}
+
+#[test]
+fn the_look_of_a_small_help_modal() {
+    insta::assert_snapshot!(help_look(40, 12));
+}

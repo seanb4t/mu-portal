@@ -1,0 +1,28 @@
+---
+source: crates/mu-tui/tests/app.rs
+expression: "help_look(80, 24)"
+---
+[alpha/aria] beta/bryn*
+──╭Help──────────────────────────────────────────────────────────────────────╮──
+We│ send: send the text of the editor as one line                            │
+  │ send-lines: send each line of the editor as its own line                 │
+  │ newline: insert a line break                                             │
+  │ join-lines: join the lines with the line break of the world              │
+  │ delete-to-line-start: delete from the start of the line to the cursor    │
+  │ undo: undo the last edit                                                 │
+  │ redo: bring back the edit that undo removed                              │
+  │ ignore: do nothing                                                       │
+  │ history-prev: on the first line, put the previous entry of the history i │
+  │ history-next: on the last line, put the next entry of the history, or th │
+  │ scroll-page-up: scroll the pane back one page                            │
+  │ scroll-page-down: scroll the pane forward one page                       │
+  │ scroll-up: scroll the pane back three rows                               │
+  │ scroll-down: scroll the pane forward three rows                          │
+  │ scroll-top: scroll the pane to its oldest line                           │
+  │ scroll-bottom: return the pane to the bottom                             │
+  │ focus-1: give the focus to world 1 of the top row                        │
+  │ focus-2: give the focus to world 2 of the top row                        │
+──│ focus-3: give the focus to world 3 of the top row                        │──
+  │ focus-4: give the focus to world 4 of the top row                        │
+──╰───────────────────────────────────────────────────────────────────1-20/55╯──
+alpha/aria
