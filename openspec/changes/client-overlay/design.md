@@ -9,6 +9,7 @@ See proposal.md for the reason. The terminal client follows the Elm shape: one `
 - The keymap of `crates/mu-tui/src/keymap.rs` has one table. Up and Down run `history-prev` and `history-next`. `scroll-up` and `scroll-down` build `ScrollRows(-3)` and `ScrollRows(3)`, and only the wheel runs them by default.
 - The client gets its bindings from the server, in the field `bindings` of `GetClientConfigResponse` in `crates/mu-proto/proto/mu/v1/portal.proto`. The server checks each layer with `check_keys` of `crates/mu-config/src/layer.rs`, in `crates/mu-server/src/store.rs`, and merges `[keys]` key by key.
 - `help` in `crates/mu-tui/src/update.rs` writes one reply line for each entry of `ENTRIES` in `crates/mu-tui/src/registry.rs`.
+- The documentation read for this design is ratatui 0.30.2, the release of the pinned fork, and serde 1.0.229. In ratatui, `Block::bordered().border_type(BorderType::Rounded)` draws the corners `╭`, `╮`, `╰` and `╯`. `Block::title_bottom` puts a `Line` on the bottom border. `Clear` resets the cells of its area before a popup draws. `Buffer::set_style` sets a style on each cell of an area, and a cell adds the fields of that style to its own style. In serde, an untagged enum tries each variant in order, and `flatten` does not work with `deny_unknown_fields`.
 
 ## Goals / Non-Goals
 
@@ -46,7 +47,7 @@ Other choice: one keymap, with the history entries scrolling the modal while it 
 
 ### D3: The configuration of the modal context
 
-`[keys]` in `crates/mu-config/src/layer.rs` becomes a table of bindings plus one optional table, `modal`. `check_keys` takes the context of the table that it checks. In `[keys]`, an entry of the context modal is bad. In `[keys.modal]`, an entry of the context panes is bad. Any table in `[keys]` other than `modal` is a value of the wrong type, so the layer is bad, and the notice names the table.
+`[keys]` in `crates/mu-config/src/layer.rs` becomes a table of bindings plus one optional table, `modal`. Each value of `[keys]` is the untagged enum `KeyValue`: a binding, which is a string, or a table of bindings. So a check can name a table other than `modal`, such as `[keys.arrange]`. A field `modal` beside a flattened map of the bindings cannot do that, because the error of a table in the map names no key. `check_keys` takes the context of the table that it checks. In `[keys]`, an entry of the context modal is bad. In `[keys.modal]`, an entry of the context panes is bad. Any table in `[keys]` other than `modal` is a value of the wrong type, so the layer is bad, and the notice names the table.
 
 The server merges `[keys.modal]` key by key, in the same pass as `[keys]`, in `crates/mu-server/src/store.rs`. `GetClientConfigResponse` gets the field `modal_bindings`, with the type `Binding`, after the last field. The path of a modal key in `sources` is `keys.modal.<key>`, and `mu config show` prints it with its source. The project keeps no old field and no alias before its first release, so the field needs no fallback.
 

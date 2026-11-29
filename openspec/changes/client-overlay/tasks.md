@@ -6,9 +6,9 @@ Each group lands its own tests and documentation before the next group starts.
 
 ## 1. Facts to check first
 
-- [ ] 1.1 Set the Project status of #231 to In progress, and keep its milestone "Phase 1: Daily driver". Make sure that the output shows both. Verify with `gh issue view 231 --json milestone,projectItems`. Covers: none
-- [ ] 1.2 Read the current ratatui documentation with Context7. Read the parts on `Block` with `BorderType::Rounded`, a title on the bottom border, `Clear`, and a style patch on a buffer area. Make sure that design.md D6 names only calls that the documentation shows, and write the version that you read under Context in design.md. Verify with `rg -n 'ratatui' openspec/changes/client-overlay/design.md`. Covers: none
-- [ ] 1.3 Read the current serde and toml documentation with Context7 for a table that holds string values and one named subtable. Make sure that design.md D3 holds with what you read, and name the shape that you choose in D3. Verify with `rg -n 'keys.modal' openspec/changes/client-overlay/design.md`. Covers: none
+- [x] 1.1 Set the Project status of #231 to In progress, and keep its milestone "Phase 1: Daily driver". Make sure that the output shows both. Verify with `gh issue view 231 --json milestone,projectItems`. Covers: none
+- [x] 1.2 Read the current ratatui documentation with Context7. Read the parts on `Block` with `BorderType::Rounded`, a title on the bottom border, `Clear`, and a style patch on a buffer area. Make sure that design.md D6 names only calls that the documentation shows, and write the version that you read under Context in design.md. Verify with `rg -n 'ratatui' openspec/changes/client-overlay/design.md`. Covers: none
+- [x] 1.3 Read the current serde and toml documentation with Context7 for a table that holds string values and one named subtable. Make sure that design.md D3 holds with what you read, and name the shape that you choose in D3. Verify with `rg -n 'keys.modal' openspec/changes/client-overlay/design.md`. Covers: none
 
 ## 2. The configuration of the modal context
 
