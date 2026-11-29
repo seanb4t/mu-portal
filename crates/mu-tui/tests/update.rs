@@ -2634,10 +2634,23 @@ fn page_down_in_the_help() {
 
 #[test]
 fn down_moves_one_line() {
-    let mut model = help_at(80, 24);
-    type_text(&mut model, "");
+    let mut model = model();
+    type_text(&mut model, "draft");
+    update(
+        &mut model,
+        Msg::Run {
+            entry: mu_tui::EntryId::named("send").unwrap(),
+            arg: None,
+        },
+    );
+    type_text(&mut model, "kept");
+    draw_at(&mut model, 80, 24);
+    open_help(&mut model);
+    draw_at(&mut model, 80, 24);
     press(&mut model, KeyCode::Down, Modifiers::NONE);
-    assert_eq!((offset(&model), model.input().as_str()), (1, ""));
+    let moved = offset(&model);
+    press(&mut model, KeyCode::Escape, Modifiers::NONE);
+    assert_eq!((moved, model.input().as_str()), (1, "kept"));
 }
 
 #[test]
@@ -2687,6 +2700,7 @@ fn a_modal_that_fits_does_not_scroll() {
 #[test]
 fn slash_help_opens_the_modal() {
     let mut model = model();
+    let before = block_rows(&mut model, "main");
     run_command(&mut model, "/help");
     let help = model.modal().expect("the help modal");
     let has_connect = help
@@ -2697,10 +2711,7 @@ fn slash_help_opens_the_modal() {
     press(&mut model, KeyCode::Escape, Modifiers::NONE);
     let rows = block_rows(&mut model, "main");
     assert!(
-        title == "Help"
-            && has_connect
-            && model.input().is_empty()
-            && !rows.iter().any(|row| row.contains("connect [world]: ")),
+        title == "Help" && has_connect && model.input().is_empty() && rows == before,
         "{rows:?}"
     );
 }
