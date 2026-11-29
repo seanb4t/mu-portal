@@ -10,7 +10,7 @@ use mu_config::{Kind, Label, Os, Segment};
 use mu_proto::GetClientConfigResponse;
 
 use crate::keymap::Keymap;
-use crate::model::{Model, Served};
+use crate::model::{Level, Model, Served};
 
 /// The client configuration of the terminal client on this machine with the name `device`.
 ///
@@ -69,14 +69,17 @@ impl Model {
             .collect();
         match mu_config::check_keys(&keys) {
             Ok(bindings) => self.keymap = Keymap::with_bindings(&bindings),
-            Err(error) => self.notice(&format!(
-                "the server sent the bad binding {}: {error}",
-                error.key
-            )),
+            Err(error) => self.notice(
+                Level::Error,
+                &format!("the server sent the bad binding {}: {error}", error.key),
+            ),
         }
         match Echo::named(&reply.echo) {
             Some(echo) => self.echo = echo,
-            None => self.notice(&format!("the server sent the bad echo {:?}", reply.echo)),
+            None => self.notice(
+                Level::Error,
+                &format!("the server sent the bad echo {:?}", reply.echo),
+            ),
         }
         let theme: BTreeMap<String, String> = reply
             .theme
@@ -86,9 +89,10 @@ impl Model {
         match Theme::from_reply(&theme) {
             Ok(theme) => self.theme = theme,
             Err((path, error)) => {
-                self.notice(&format!(
-                    "the server sent the bad theme field {path}: {error}"
-                ));
+                self.notice(
+                    Level::Error,
+                    &format!("the server sent the bad theme field {path}: {error}"),
+                );
             }
         }
         self.end_edits("the configuration changed", false);
@@ -98,7 +102,7 @@ impl Model {
                 .as_ref()
                 .is_some_and(|last| last.notices.iter().any(|each| each.text == notice.text));
             if !shown {
-                self.notice(&notice.text);
+                self.notice(Level::Warning, &notice.text);
             }
         }
         self.config = Some(reply);
@@ -137,8 +141,14 @@ impl Model {
     /// Says that `why` ended the edit `ended`.
     pub(crate) fn say_ended(&mut self, why: &str, ended: Ended) {
         match ended {
-            Ended::Arrange => self.notice(&format!("{why}, so arrange mode ended with no save")),
-            Ended::Drag => self.hint(&format!("{why}, so the drag ended with no save")),
+            Ended::Arrange => self.notice(
+                Level::Info,
+                &format!("{why}, so arrange mode ended with no save"),
+            ),
+            Ended::Drag => self.hint(
+                Level::Info,
+                &format!("{why}, so the drag ended with no save"),
+            ),
             Ended::Nothing => {}
         }
     }
@@ -168,10 +178,13 @@ impl Model {
                     self.layout = layout;
                     self.layout_name.clone_from(&reply.layout_name);
                 }
-                Err(error) => self.notice(&format!(
-                    "the server sent the bad layout {}: {error}",
-                    reply.layout_name
-                )),
+                Err(error) => self.notice(
+                    Level::Error,
+                    &format!(
+                        "the server sent the bad layout {}: {error}",
+                        reply.layout_name
+                    ),
+                ),
             }
         }
         let mut worlds = BTreeMap::new();
@@ -180,10 +193,13 @@ impl Model {
                 Ok(layout) => {
                     worlds.insert(entry.key.clone(), (entry.name.clone(), layout));
                 }
-                Err(error) => self.notice(&format!(
-                    "the server sent the bad layout {} for {}: {error}",
-                    entry.name, entry.key
-                )),
+                Err(error) => self.notice(
+                    Level::Error,
+                    &format!(
+                        "the server sent the bad layout {} for {}: {error}",
+                        entry.name, entry.key
+                    ),
+                ),
             }
         }
         self.world_layouts = worlds;
@@ -195,7 +211,10 @@ impl Model {
         if !reply.tab_label.is_empty() {
             match Label::parse(&reply.tab_label) {
                 Ok(label) => self.label = label,
-                Err(error) => self.notice(&format!("the server sent the bad tab label: {error}")),
+                Err(error) => self.notice(
+                    Level::Error,
+                    &format!("the server sent the bad tab label: {error}"),
+                ),
             }
         }
         match (
@@ -204,7 +223,10 @@ impl Model {
         ) {
             (Ok(left), Ok(right)) => self.segments = (left, right),
             (Err(error), _) | (_, Err(error)) => {
-                self.notice(&format!("the server sent a bad statusline: {error}"));
+                self.notice(
+                    Level::Error,
+                    &format!("the server sent a bad statusline: {error}"),
+                );
             }
         }
     }

@@ -150,7 +150,7 @@ pub fn solved_now(model: &Model) -> Solved {
 /// The marks of arrange mode: the letter of each block on the first cells of its pane, the part
 /// where a dragged block lands, and the keys of the mode on the last row.
 fn draw_arrange(model: &Model, solved: &Solved, frame: &mut Frame) {
-    let marked = Style::default().add_modifier(Modifier::REVERSED);
+    let reversed = Style::default().add_modifier(Modifier::REVERSED);
     for pane in &solved.panes {
         let letters = crate::arrange::marks(model.layout(), pane);
         let row = Area {
@@ -161,14 +161,14 @@ fn draw_arrange(model: &Model, solved: &Solved, frame: &mut Frame) {
                 .min(u16::try_from(letters.len()).unwrap_or(u16::MAX)),
             ..pane.area
         };
-        frame.render_widget(Paragraph::new(letters).style(marked), rect(row));
+        frame.render_widget(Paragraph::new(letters).style(reversed), rect(row));
     }
     let drag = model.arrange.as_ref().and_then(|mode| mode.drag.as_ref());
     if let Some((from, column, row)) = drag
         && let Some((pane, drop)) = crate::arrange::drop_target(solved, from, *column, *row)
     {
         let part = rect(crate::arrange::drop_area(pane.area, drop));
-        frame.buffer_mut().set_style(part, marked);
+        frame.buffer_mut().set_style(part, reversed);
     }
     let (width, height) = model.screen;
     if height > 0 {

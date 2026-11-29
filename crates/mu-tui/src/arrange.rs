@@ -7,7 +7,7 @@ use mu_config::layout::{
 };
 use termina::event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind};
 
-use crate::model::Model;
+use crate::model::{Level, Model};
 use crate::registry::EntryId;
 use crate::update::Effect;
 
@@ -333,7 +333,7 @@ impl Model {
             return Vec::new();
         }
         if mode.rewritten {
-            self.notice(REWRITTEN);
+            self.notice(Level::Info, REWRITTEN);
         }
         self.save_shown()
     }

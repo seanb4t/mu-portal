@@ -17,6 +17,7 @@ use crate::editor::EditorState;
 use crate::history::History;
 use crate::keymap::Keymap;
 use crate::pane::{Caps, PaneState};
+use crate::text::Kind;
 
 /// The handle of an output pane. A [`PaneKey`] names the pane that it stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -87,11 +88,35 @@ impl PaneKey {
     }
 }
 
+/// The level of a notice of the client.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Level {
+    /// A fact that the user can read or skip.
+    Info,
+    /// The client or the server refused what the user asked, or a result does not show.
+    Warning,
+    /// A call to the server failed, the server sent bad data, or the event stream ended.
+    Error,
+}
+
+impl Level {
+    /// The kind of the line of a notice of the level.
+    pub(crate) const fn kind(self) -> Kind {
+        match self {
+            Self::Info => Kind::Info,
+            Self::Warning => Kind::Warning,
+            Self::Error => Kind::Error,
+        }
+    }
+}
+
 /// A notice of the client, which a reset of the panes keeps.
 #[derive(Clone, Debug)]
 pub(crate) struct Kept {
-    /// The line, with its `-- `.
-    pub(crate) line: String,
+    /// The level of the notice.
+    pub(crate) level: Level,
+    /// The text of the notice, with no leader. A replay draws it with the theme of that time.
+    pub(crate) text: String,
     /// The world that the notice belongs to, or `Client` for none.
     pub(crate) owner: Owner,
     /// The panes that hold the line.
@@ -484,10 +509,10 @@ impl Model {
         self.config.as_ref()
     }
 
-    /// The notice lines of the client, which a reset of the panes keeps.
+    /// The texts of the notices of the client, which a reset of the panes keeps.
     #[must_use]
     pub fn notices(&self) -> Vec<&str> {
-        self.notices.iter().map(|kept| kept.line.as_str()).collect()
+        self.notices.iter().map(|kept| kept.text.as_str()).collect()
     }
 
     /// The model with `device` as the name of this device.
@@ -757,9 +782,10 @@ impl Model {
         let mut kept = std::mem::take(&mut self.notices);
         for notice in &mut kept {
             let (keys, _) = self.route(notice.owner.world(), &notices_stream());
+            let (line, spans) = self.line_of(notice.level.kind(), &notice.text);
             for key in keys {
                 if notice.panes.insert(key.clone()) {
-                    self.push_to(&key, &notice.owner, &notice.line, &[]);
+                    self.push_to(&key, &notice.owner, &line, &spans);
                 }
             }
         }
@@ -935,6 +961,12 @@ impl Model {
         crate::theme::style(self.theme.style(part), self.caps.truecolor)
     }
 
+    /// The line of `text` of `kind`, with the leader and the style of its part.
+    pub(crate) fn line_of(&self, kind: Kind, text: &str) -> (String, Vec<(usize, Style)>) {
+        let leader = self.theme.style(kind.part()).leader.as_deref();
+        crate::text::of_kind(leader, self.part(kind.part()), text)
+    }
+
     /// Wraps and draws every pane for a terminal with `caps`.
     pub(crate) fn set_caps(&mut self, caps: Caps) {
         self.caps = Arc::new(caps);
@@ -975,35 +1007,59 @@ impl Model {
         true
     }
 
-    /// Adds the system line `-- <text>` of the world in focus, or of no world, as a line of the
-    /// stream `notices`. After a Reset clears the panes of the worlds, the line comes back in
-    /// each pane that shows it then.
-    pub(crate) fn notice(&mut self, text: &str) {
+    /// Adds the notice `text` of `level` of the world in focus, or of no world, as a line of
+    /// the stream `notices`. After a Reset clears the panes of the worlds, the line comes back
+    /// in each pane that shows it then.
+    pub(crate) fn notice(&mut self, level: Level, text: &str) {
         let owner = Owner::of(self.focused());
-        self.keep_notice(owner, crate::text::marked(text));
+        self.keep_notice(owner, level, text);
     }
 
-    /// Adds `line` as a line of the stream `notices` of `owner`. After a Reset clears the panes
-    /// of the worlds, the line comes back in each pane that shows it then.
-    pub(crate) fn keep_notice(&mut self, owner: Owner, line: String) {
-        let panes = self.show_notice(&owner, &line);
-        self.notices.push(Kept { line, owner, panes });
+    /// Adds the notice `text` of `level` as a line of the stream `notices` of `owner`. After a
+    /// Reset clears the panes of the worlds, the line comes back in each pane that shows it then.
+    pub(crate) fn keep_notice(&mut self, owner: Owner, level: Level, text: &str) {
+        let panes = self.show_notice(&owner, level, text);
+        self.notices.push(Kept {
+            level,
+            text: text.to_owned(),
+            owner,
+            panes,
+        });
     }
 
-    /// Adds the line `-- <text>` of the world in focus, or of no world, as a line of the
-    /// stream `notices`. Unlike [`Self::notice`], the line does not come back after a Reset,
-    /// because it is about one moment.
-    pub(crate) fn hint(&mut self, text: &str) {
+    /// Adds the notice `text` of `level` of the world in focus, or of no world, as a line of
+    /// the stream `notices`. Unlike [`Self::notice`], the line does not come back after a
+    /// Reset, because it is about one moment.
+    pub(crate) fn hint(&mut self, level: Level, text: &str) {
         let owner = Owner::of(self.focused());
-        self.show_notice(&owner, &crate::text::marked(text));
+        self.show_notice(&owner, level, text);
     }
 
-    /// Adds `line` as a line of the stream `notices` of `owner`, and gives the keys of the
-    /// panes that took it.
-    pub(crate) fn show_notice(&mut self, owner: &Owner, line: &str) -> HashSet<PaneKey> {
+    /// Adds the reply `text` to a command of the user, as an info line of the stream `notices`
+    /// of the world in focus. A reply shows only in the outputs of that stream.
+    pub(crate) fn reply(&mut self, text: &str) {
+        let owner = Owner::of(self.focused());
+        self.add_line(&owner, Kind::Info, text);
+    }
+
+    /// Adds the notice `text` of `level` as a line of the stream `notices` of `owner`, and
+    /// gives the keys of the panes that took it.
+    pub(crate) fn show_notice(
+        &mut self,
+        owner: &Owner,
+        level: Level,
+        text: &str,
+    ) -> HashSet<PaneKey> {
+        self.add_line(owner, level.kind(), text)
+    }
+
+    /// Adds the line `text` of `kind` to the stream `notices` of `owner`, and gives the keys of
+    /// the panes that took it.
+    fn add_line(&mut self, owner: &Owner, kind: Kind, text: &str) -> HashSet<PaneKey> {
         let (keys, _) = self.route(owner.world(), &notices_stream());
+        let (line, spans) = self.line_of(kind, text);
         for key in &keys {
-            self.push_to(key, owner, line, &[]);
+            self.push_to(key, owner, &line, &spans);
         }
         keys.into_iter().collect()
     }

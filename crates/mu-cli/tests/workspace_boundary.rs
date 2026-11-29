@@ -170,6 +170,7 @@ const ALLOWED_CRATES: &[(&str, &[&str])] = &[
             "tracing",
             "tracing-opentelemetry",
             "tracing-subscriber",
+            "unicode-width",
             "url",
             "vt100",
         ],

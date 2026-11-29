@@ -2,6 +2,8 @@
 
 use std::time::Duration;
 
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+
 use mu_client::PortalClient;
 use mu_proto::{EventKind, WorldState};
 
@@ -313,7 +315,7 @@ async fn probe_with_no_answer() {
     client
         .wait_rows("the notice of no widths", |rows| {
             rows.iter()
-                .any(|row| row.starts_with("-- the terminal gave no character widths"))
+                .any(|row| row.starts_with("🔶 the terminal gave no character widths"))
         })
         .await;
 }
@@ -583,7 +585,7 @@ async fn a_line_break_that_the_world_refuses() {
     client
         .wait_rows("the refusal, and the two lines in the editor", |rows| {
             rows.iter()
-                .any(|row| row.starts_with("-- ") && row.contains("line break"))
+                .any(|row| support::is_notice(row) && row.contains("line break"))
                 && editor_rows(rows, 2) == ["one", "two"]
         })
         .await;
@@ -856,7 +858,7 @@ async fn disconnect_an_unknown_world() {
     client
         .wait_rows("a hint that names the world", |rows| {
             rows.iter()
-                .any(|row| row.starts_with("-- ") && row.contains("gamma/gil"))
+                .any(|row| support::is_notice(row) && row.contains("gamma/gil"))
         })
         .await;
     assert!(connected(&session, "alpha/aria").await);
@@ -904,7 +906,7 @@ async fn quit_twice_while_a_text_waits() {
     client
         .wait_rows("the quit hint", |rows| {
             rows.iter()
-                .any(|row| row.starts_with("-- ") && row.contains("1 line not sent yet"))
+                .any(|row| support::is_notice(row) && row.contains("1 line not sent yet"))
         })
         .await;
     client.send(b"/quit\r");
@@ -916,7 +918,7 @@ async fn quit_twice_while_a_text_waits() {
 fn last_hint_holds(rows: &[String], text: &str) -> bool {
     rows.iter()
         .rev()
-        .find(|row| row.starts_with("-- "))
+        .find(|row| support::is_notice(row))
         .is_some_and(|row| row.contains(text))
 }
 
@@ -1411,7 +1413,7 @@ async fn a_key_bound_to_connect_with_no_world_in_focus() {
     client
         .wait_rows("the hint", |rows| {
             rows.iter()
-                .any(|row| row.starts_with("-- ") && row.contains("no world"))
+                .any(|row| support::is_notice(row) && row.contains("no world"))
         })
         .await;
     // The client still reads keys.
@@ -1554,7 +1556,7 @@ async fn a_clients_directory_that_turns_unlistable() {
     client
         .wait_rows("the notice", |rows| {
             rows.iter()
-                .any(|row| row.starts_with("-- ") && row.contains("clients"))
+                .any(|row| support::is_notice(row) && row.contains("clients"))
         })
         .await;
     std::fs::set_permissions(&clients, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -1633,7 +1635,7 @@ fn column_of(client: &PtyClient, number: usize, needle: &str) -> Option<usize> {
     let rows = client.rows();
     let row = rows.get(number - 1)?;
     let at = row.find(needle)?;
-    Some(row[..at].chars().count() + 1)
+    Some(UnicodeWidthStr::width(&row[..at]) + 1)
 }
 
 #[tokio::test]
@@ -1872,9 +1874,19 @@ fn is_rule(row: &str) -> bool {
     row.trim_end() == "─".repeat(80)
 }
 
-/// The character in `column`, from 1, of `row`.
+/// The character in `column`, from 1, of `row`. A wide character takes two columns.
 fn char_at(row: &str, column: usize) -> Option<char> {
-    row.chars().nth(column - 1)
+    cells(row).get(column - 1).copied()
+}
+
+/// The character of each column of `row`. The second column of a wide character holds NUL.
+fn cells(row: &str) -> Vec<char> {
+    row.chars()
+        .flat_map(|c| {
+            let wide = UnicodeWidthChar::width(c).unwrap_or(1) > 1;
+            std::iter::once(c).chain(wide.then_some('\0'))
+        })
+        .collect()
 }
 
 #[tokio::test]
@@ -1907,7 +1919,7 @@ async fn the_joins_of_a_rule() {
     })
     .await;
     let rows = client.rows();
-    let row_2: Vec<char> = rows[1].chars().collect();
+    let row_2 = cells(&rows[1]);
     assert!(
         row_2.len() == 80
             && row_2
@@ -2288,7 +2300,7 @@ async fn the_server_refuses() {
             // The bad layer gives its own notice at attach, so the wait names the refusal. The
             // refusal names the bad layer, and the tabs are back on the screen.
             let shown = joined(rows);
-            rows.iter().any(|row| row.starts_with("-- "))
+            rows.iter().any(|row| support::is_notice(row))
                 && shown.contains("the server did not take the change of the layout")
                 && shown.contains("clients/devices/laptop.toml")
                 && rows[0].starts_with("[alpha/aria]")
@@ -2386,7 +2398,7 @@ async fn not_saved(config: &ConfigDir, device: &str) {
     client
         .wait_rows("the notice of a layout that is not saved", |rows| {
             rows.iter()
-                .any(|row| row.starts_with("-- the layout is not saved"))
+                .any(|row| row.starts_with("🔶 the layout is not saved"))
                 && joined(rows).contains("/layout save")
                 && !rows[0].starts_with("[alpha/aria]")
         })
@@ -2461,7 +2473,7 @@ async fn a_save_over_a_built_in_name() {
     client
         .wait_rows("the notice of the refused name", |rows| {
             rows.iter()
-                .any(|row| row.starts_with("-- ") && row.contains("default"))
+                .any(|row| support::is_notice(row) && row.contains("default"))
         })
         .await;
     assert!(!config.path().join("clients/layouts/default.toml").exists());
@@ -2525,7 +2537,7 @@ async fn no_world_in_focus_for_layout_here() {
     client
         .wait_rows("the notice", |rows| {
             rows.iter()
-                .any(|row| row.starts_with("-- ") && row.contains("no world has the focus"))
+                .any(|row| support::is_notice(row) && row.contains("no world has the focus"))
         })
         .await;
     assert!(!config.path().join("clients/devices/laptop.toml").exists());
@@ -2538,7 +2550,7 @@ async fn an_unknown_layout_for_this_world() {
     client
         .wait_rows("the notice", |rows| {
             rows.iter()
-                .any(|row| row.starts_with("-- the server did not take the change"))
+                .any(|row| row.starts_with("🔶 the server did not take the change"))
                 && joined(rows).contains("gone")
         })
         .await;
@@ -2675,15 +2687,11 @@ fn packed(rows: &[String]) -> String {
 }
 
 /// The count of rows that start a notice of the client. The system lines of a connect and a
-/// disconnect start with `-- ` too, and do not count.
+/// disconnect have another leader, and do not count.
 fn notice_rows(rows: &[String]) -> usize {
     rows.iter()
         .map(|row| row.trim_start())
-        .filter(|row| {
-            row.starts_with("-- ")
-                && !row.starts_with("-- connect")
-                && !row.starts_with("-- disconnected")
-        })
+        .filter(|row| support::is_notice(row))
         .count()
 }
 
@@ -2710,7 +2718,7 @@ fn command(client: &mut PtyClient, text: &str) {
 async fn unknown_focus(client: &mut PtyClient) {
     let text = "/focus nowhere/nobody";
     command(client, text);
-    let notice = "--noworldisnamednowhere/nobody";
+    let notice = "🔶noworldisnamednowhere/nobody";
     client
         .wait_rows("the notice", |rows| {
             packed(rows).contains(notice) || packed(&sides(rows).1).contains(notice)
@@ -2933,7 +2941,7 @@ async fn an_output_that_comes_later_starts_with_new_lines() {
     assert_eq!(shown, ["[notices]"], "{}", client.contents());
     assert!(
         main.iter()
-            .any(|row| row.trim_start().starts_with("-- ") && row.contains("nowhere/nobody")),
+            .any(|row| support::is_notice(row.trim_start()) && row.contains("nowhere/nobody")),
         "{}",
         client.contents()
     );
@@ -3081,7 +3089,7 @@ async fn hide_the_main_output() {
     client
         .wait_rows("the refusal", |rows| {
             rows.iter()
-                .any(|row| row.trim_start().starts_with("-- ") && row.contains("main"))
+                .any(|row| support::is_notice(row.trim_start()) && row.contains("main"))
         })
         .await;
     assert!(
@@ -3107,7 +3115,7 @@ async fn hide_the_only_output_of_the_notices() {
                 .collect();
             notices
                 .iter()
-                .rposition(|row| row.trim_start().starts_with("-- "))
+                .rposition(|row| support::is_notice(row.trim_start()))
                 .is_some_and(|last| packed(&notices[last..]).contains("notices"))
         })
         .await;
@@ -3172,10 +3180,11 @@ async fn a_place_command_with_the_scope() {
     client
         .wait_rows("the notice of alpha/aria", |rows| {
             let notices = sides(rows).1;
-            notices
-                .iter()
-                .any(|row| row.trim_start().starts_with("alpha/aria: -- "))
-                && packed(&notices).contains("nowhere/nobody")
+            notices.iter().any(|row| {
+                row.trim_start()
+                    .strip_prefix("alpha/aria: ")
+                    .is_some_and(support::is_notice)
+            }) && packed(&notices).contains("nowhere/nobody")
         })
         .await;
 }
@@ -3224,10 +3233,11 @@ async fn a_notice_in_an_output_of_all_worlds() {
     client.send(b"hi\r");
     client
         .wait_rows("the notice of no world", |rows| {
-            sides(rows)
-                .1
-                .iter()
-                .any(|row| row.trim_start().starts_with("client: -- "))
+            sides(rows).1.iter().any(|row| {
+                row.trim_start()
+                    .strip_prefix("client: ")
+                    .is_some_and(support::is_notice)
+            })
         })
         .await;
 }
@@ -3667,4 +3677,37 @@ async fn the_rule_of_a_drag() {
         .await;
     let old = client.rows()[usize::from(rule)].clone();
     assert!(!old.contains('─'), "{}", client.contents());
+}
+
+// The leaders of the lines of the client.
+
+#[tokio::test]
+async fn a_leader_of_the_user() {
+    let (_session, mut client, _config) =
+        with_layer(&["alpha/aria"], "[theme.notice-warning]\nleader = \"!!\"\n").await;
+    command(&mut client, "/nosuch");
+    client
+        .wait_rows("the warning with the leader of the user", |rows| {
+            rows.iter()
+                .any(|row| row.starts_with("!! ") && row.contains("unknown command"))
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn the_leader_and_the_style_of_a_warning() {
+    let (_session, mut client, _config) = themed(&["alpha/aria"], None, TRUECOLOR).await;
+    command(&mut client, "/nosuch");
+    wait_cells(&client, "unknown command", |look| {
+        look.fg == rgb(229, 192, 123)
+    })
+    .await;
+    assert!(
+        client
+            .rows()
+            .iter()
+            .any(|row| row.starts_with(support::WARNING) && row.contains("unknown command")),
+        "{}",
+        client.contents()
+    );
 }

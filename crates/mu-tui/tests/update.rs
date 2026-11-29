@@ -258,19 +258,14 @@ fn escape_after_alt_underscore_keeps_the_next_key() {
 
 /// The notice that `Msg::Probe` adds when the outcome has no widths.
 const WIDTH_NOTICE: &str =
-    "-- the terminal gave no character widths, so wide characters can be out of line";
+    "🔶 the terminal gave no character widths, so wide characters can be out of line";
 
 /// The count of rows of `model` on an 80 by 4 screen that read the width notice.
 fn notice_rows(model: &mut Model) -> usize {
     let mut terminal = Terminal::new(TestBackend::new(80, 12)).unwrap();
     terminal.draw(|frame| view(model, frame)).unwrap();
     (0..12)
-        .filter(|&y| {
-            let row: String = (0..80)
-                .map(|x| terminal.backend().buffer()[(x, y)].symbol())
-                .collect();
-            row.trim_end() == WIDTH_NOTICE
-        })
+        .filter(|&y| support::row_of(terminal.backend().buffer(), y, 0..80) == WIDTH_NOTICE)
         .count()
 }
 
@@ -458,7 +453,7 @@ fn command(text: &str) -> (String, Vec<Effect>, String) {
     let notice = rows
         .iter()
         .rev()
-        .find(|row| row.starts_with("-- "))
+        .find(|row| support::is_notice(row))
         .map_or_else(String::new, |row| row.trim_end().to_owned());
     (model.input(), effects, notice)
 }
@@ -540,6 +535,7 @@ fn reply(hash: &str, revision: &str, notices: &[&str]) -> mu_proto::GetClientCon
     mu_proto::GetClientConfigResponse {
         store_hash: hash.to_owned(),
         revision: revision.to_owned(),
+        theme: support::builtin_theme(),
         echo: "dim".to_owned(),
         notices: notices
             .iter()
@@ -856,6 +852,7 @@ fn layout_config(
     GetClientConfigResponse {
         store_hash: "h".to_owned(),
         revision: format!("{lines:?}{worlds:?}{left:?}{right:?}"),
+        theme: support::builtin_theme(),
         echo: "dim".to_owned(),
         layout_name: "test".to_owned(),
         layout: texts(lines),
@@ -1524,7 +1521,7 @@ fn count(rows: &[String], check: impl Fn(&str) -> bool) -> usize {
 }
 
 fn notices(rows: &[String]) -> usize {
-    count(rows, |row| row.starts_with("-- "))
+    count(rows, support::is_notice)
 }
 
 fn focus_next(model: &mut Model) {
@@ -1622,7 +1619,7 @@ fn a_stream_with_no_output_gives_one_notice() {
     send_line(&mut model, "alpha/aria", "[Public] two", &["chan-public"]);
     let rows = rows_of(&mut model, "main");
     let named = count(&rows, |row| {
-        row.starts_with("-- ") && row.contains("chan-public") && row.contains("alpha/aria")
+        support::is_notice(row) && row.contains("chan-public") && row.contains("alpha/aria")
     });
     assert_eq!(
         (
@@ -1648,7 +1645,8 @@ fn a_line_in_two_streams_gives_a_notice_for_the_stream_with_no_output() {
     assert_eq!(
         (
             count(&rows, |row| row == "Bob pages: hi"),
-            count(&rows, |row| row.starts_with("-- ") && row.contains("pages"))
+            count(&rows, |row| support::is_notice(row)
+                && row.contains("pages"))
         ),
         (1, 1),
         "{rows:?}"
@@ -1673,7 +1671,7 @@ fn a_refused_line_notice_belongs_to_its_world() {
     let after = rows_of(&mut model, "notices");
     assert_eq!(
         (before, after.last().map(String::as_str)),
-        (0, Some("-- down")),
+        (0, Some("🔶 down")),
         "{after:?}"
     );
 }
@@ -1685,7 +1683,7 @@ fn a_refused_line_notice_comes_back_after_a_reset() {
     update(&mut model, Msg::Reply(refused("alpha/aria", "hi", "down")));
     update(&mut model, reset());
     let rows = rows_of(&mut model, "notices");
-    assert_eq!(count(&rows, |row| row == "-- down"), 1, "{rows:?}");
+    assert_eq!(count(&rows, |row| row == "🔶 down"), 1, "{rows:?}");
 }
 
 #[test]
@@ -1695,7 +1693,7 @@ fn a_kept_notice_of_all_worlds_comes_back_once_after_a_reset() {
     update(&mut model, Msg::Reply(refused("alpha/aria", "hi", "down")));
     update(&mut model, reset());
     let rows = rows_of(&mut model, "notices");
-    assert_eq!(count(&rows, |row| row.ends_with("-- down")), 1, "{rows:?}");
+    assert_eq!(count(&rows, |row| row.ends_with("🔶 down")), 1, "{rows:?}");
 }
 
 #[test]
@@ -1705,7 +1703,9 @@ fn a_notice_of_no_world_has_the_owner_client() {
     run_command(&mut model, "hi");
     let rows = rows_of(&mut model, "notices");
     assert_eq!(
-        count(&rows, |row| row.starts_with("client: -- ")),
+        count(&rows, |row| row
+            .strip_prefix("client: ")
+            .is_some_and(support::is_notice)),
         1,
         "{rows:?}"
     );
@@ -1811,7 +1811,9 @@ fn a_notice_in_a_pane_of_all_worlds_has_its_world() {
     run_command(&mut model, "/focus nowhere/nobody");
     let rows = rows_of(&mut model, "notices");
     assert_eq!(
-        count(&rows, |row| row.starts_with("alpha/aria: -- ")),
+        count(&rows, |row| row
+            .strip_prefix("alpha/aria: ")
+            .is_some_and(support::is_notice)),
         1,
         "{rows:?}"
     );
@@ -1864,7 +1866,7 @@ fn a_replay_skips_a_pane_that_holds_the_notice() {
     list(&mut model);
     let rows = rows_of(&mut model, "notices");
     assert_eq!(
-        count(&rows, |row| row.contains("-- the terminal gave no")),
+        count(&rows, |row| row.contains("🔶 the terminal gave no")),
         1,
         "{rows:?}"
     );
@@ -1884,8 +1886,10 @@ fn the_first_focus_fills_a_shared_pane_that_lacks_the_notice() {
     assert_eq!(
         (
             count(&rows, |row| row
-                .starts_with("alpha/aria: -- the terminal gave no")),
-            count(&rows, |row| row.contains(": -- "))
+                .starts_with("alpha/aria: 🔶 the terminal gave no")),
+            count(&rows, |row| row
+                .split_once(": ")
+                .is_some_and(|(_, rest)| support::is_notice(rest)))
         ),
         (1, 1),
         "{rows:?}"
@@ -2030,7 +2034,7 @@ fn packed_main(model: &mut Model) -> String {
 /// Whether the last hint in the pane of `main` names the stream `stream`.
 fn last_hint_names(model: &mut Model, stream: &str) -> bool {
     let packed = packed_main(model);
-    let start = packed.rfind("--nooutput").expect("a hint");
+    let start = packed.rfind("🔶nooutput").expect("a hint");
     packed[start..].contains(&format!("thestream{stream},"))
 }
 
@@ -2050,4 +2054,179 @@ fn the_oldest_stream_with_no_output_gives_its_hint_again() {
     let kept = last_hint_names(&mut model, "chan-256");
     send_line(&mut model, "alpha/aria", "a line", &["chan-0"]);
     assert_eq!((kept, last_hint_names(&mut model, "chan-0")), (true, true));
+}
+
+// The levels and the kinds of the lines of the client.
+
+/// The text and the style of each cell of the first row of the screen of `model` that starts
+/// with `start`. A wide grapheme counts as one cell.
+fn line_starting(model: &mut Model, start: &str) -> Option<(String, Vec<ratatui::style::Style>)> {
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    terminal.draw(|frame| view(model, frame)).unwrap();
+    let buffer = terminal.backend().buffer();
+    (0..24).find_map(|y| {
+        let row = support::row_of(buffer, y, 0..80);
+        row.starts_with(start).then(|| {
+            let mut styles = Vec::new();
+            let mut x = 0;
+            while x < 80 && styles.len() < row.chars().count() {
+                let cell = &buffer[(x, y)];
+                styles.push(cell.style());
+                x += u16::try_from(unicode_width::UnicodeWidthStr::width(cell.symbol()).max(1))
+                    .unwrap_or(1);
+            }
+            (row, styles)
+        })
+    })
+}
+
+/// Whether the screen of `model` shows a row that starts with `start` and holds `text`.
+fn shows(model: &mut Model, start: &str, text: &str) -> bool {
+    line_starting(model, start).is_some_and(|(row, _)| row.contains(text))
+}
+
+#[test]
+fn the_leader_and_the_style_of_a_warning() {
+    let mut model = model();
+    run_command(&mut model, "/nosuch");
+    let (row, styles) = line_starting(&mut model, support::WARNING).expect("a warning line");
+    assert!(
+        row.contains("unknown command")
+            && styles[0]
+                .fg
+                .is_some_and(|fg| fg != ratatui::style::Color::Reset)
+            && styles.iter().all(|style| style.fg == styles[0].fg),
+        "{row}: {styles:?}"
+    );
+}
+
+#[test]
+fn a_bad_command_is_a_warning() {
+    let mut model = model();
+    run_command(&mut model, "/nosuch");
+    assert!(shows(&mut model, support::WARNING, "unknown command"));
+}
+
+#[test]
+fn a_system_line() {
+    let mut model = model();
+    update(
+        &mut model,
+        Msg::Client(ClientEvent::Event(Event {
+            world: "alpha/aria".to_owned(),
+            kind: EventKind::EVENT_KIND_LOGIN.into(),
+            source: Source::SOURCE_CREDENTIAL.into(),
+            text: "connect aria ****".to_owned(),
+            ..Default::default()
+        })),
+    );
+    assert!(line_starting(&mut model, &support::system("connect aria ****")).is_some());
+}
+
+/// Deletes each char of the editor.
+fn clear_input(model: &mut Model) {
+    for _ in 0..model.input().chars().count() {
+        press(model, KeyCode::Backspace, Modifiers::NONE);
+    }
+}
+
+#[test]
+fn an_empty_leader() {
+    let mut reply = reply("h1", "r1", &[]);
+    reply
+        .theme
+        .insert("notice-warning.leader".to_owned(), "\"\"".to_owned());
+    let mut model = configured(reply);
+    run_command(&mut model, "/nosuch");
+    assert!(line_starting(&mut model, "unknown command").is_some());
+}
+
+#[test]
+fn a_reply_leader_with_a_control_character() {
+    let mut model = configured(reply("h1", "r1", &[]));
+    let good = model.theme().clone();
+    let mut bad = reply("h2", "r2", &[]);
+    bad.theme
+        .insert("notice-warning.leader".to_owned(), "\"\\u001b\"".to_owned());
+    new_config(&mut model, bad);
+    assert_eq!(
+        (
+            model.theme() == &good,
+            notices_of(&model, "theme.notice-warning.leader")
+        ),
+        (true, 1)
+    );
+}
+
+#[test]
+fn no_mark() {
+    let mut model = model();
+    with_layouts(&mut model, NOTICES_OF_ALL, &[]);
+    run_command(&mut model, "/nosuch");
+    clear_input(&mut model);
+    run_command(&mut model, "/layout list");
+    update(
+        &mut model,
+        Msg::Layouts {
+            next: false,
+            names: Ok(vec!["default".to_owned()]),
+        },
+    );
+    update(
+        &mut model,
+        Msg::Client(ClientEvent::Event(Event {
+            world: "alpha/aria".to_owned(),
+            kind: EventKind::EVENT_KIND_LOGIN.into(),
+            source: Source::SOURCE_CREDENTIAL.into(),
+            text: "connect aria ****".to_owned(),
+            ..Default::default()
+        })),
+    );
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    terminal.draw(|frame| view(&mut model, frame)).unwrap();
+    let rows: Vec<String> = (0..24)
+        .map(|y| support::row_of(terminal.backend().buffer(), y, 0..80))
+        .collect();
+    let holds = |text: &str| rows.iter().any(|row| row.contains(text));
+    assert!(
+        holds("unknown command")
+            && holds("layouts: default")
+            && holds("connect aria ****")
+            && !holds("-- "),
+        "{rows:#?}"
+    );
+}
+
+#[test]
+fn a_failed_list_is_an_error() {
+    let mut model = support::clocked(Model::starting());
+    update(&mut model, Msg::Listed(Err("boom".to_owned())));
+    assert!(shows(&mut model, support::ERROR, "boom"));
+}
+
+#[test]
+fn a_bad_layer_is_a_warning() {
+    let model = &mut configured(reply(
+        "h1",
+        "r1",
+        &["clients/devices/laptop.toml: echo is no string"],
+    ));
+    assert!(shows(
+        model,
+        support::WARNING,
+        "clients/devices/laptop.toml"
+    ));
+}
+
+#[test]
+fn the_list_of_the_layouts() {
+    let mut model = model();
+    update(
+        &mut model,
+        Msg::Layouts {
+            next: false,
+            names: Ok(vec!["default".to_owned()]),
+        },
+    );
+    assert!(shows(&mut model, support::INFO, "layouts: default"));
 }

@@ -1945,6 +1945,7 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
+ "unicode-width",
  "url",
  "vt100",
 ]

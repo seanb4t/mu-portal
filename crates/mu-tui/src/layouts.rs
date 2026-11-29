@@ -4,7 +4,7 @@
 use mu_config::layout::{Block, BlockId, Change, Layout, LineRef, REWRITTEN, Step};
 use mu_config::{Choice, LayoutName, SaveTarget, WorldKey, save_target};
 
-use crate::model::Model;
+use crate::model::{Level, Model};
 use crate::update::Effect;
 
 impl Model {
@@ -73,9 +73,10 @@ impl Model {
             }
             Ok(SaveTarget::New(target)) => self.save_as(&target, layout),
             Err(error) => {
-                self.notice(&format!(
-                    "the layout is not saved: {error}. Use /layout save <name>"
-                ));
+                self.notice(
+                    Level::Warning,
+                    &format!("the layout is not saved: {error}. Use /layout save <name>"),
+                );
                 Vec::new()
             }
         }
@@ -91,12 +92,12 @@ impl Model {
                 // The notice goes to an output of the new layout, so it shows after the change.
                 self.show_layout(changed.layout);
                 if changed.rewritten {
-                    self.notice(REWRITTEN);
+                    self.notice(Level::Info, REWRITTEN);
                 }
                 self.save_shown()
             }
             Err(error) => {
-                self.notice(&error.to_string());
+                self.notice(Level::Warning, &error.to_string());
                 Vec::new()
             }
         }
@@ -107,7 +108,7 @@ impl Model {
         match Change::place(sentence) {
             Ok(change) => self.change_layout(change),
             Err(error) => {
-                self.notice(&format!("{sentence}: {error}"));
+                self.notice(Level::Warning, &format!("{sentence}: {error}"));
                 Vec::new()
             }
         }
@@ -118,7 +119,7 @@ impl Model {
         match BlockId::new(id) {
             Ok(id) => self.change_layout(Change::Hide(id)),
             Err(reason) => {
-                self.notice(&format!("{id}: {reason}"));
+                self.notice(Level::Warning, &format!("{id}: {reason}"));
                 Vec::new()
             }
         }
@@ -127,7 +128,10 @@ impl Model {
     /// The change of `/pane size <id> <size>`. The size `fill` removes the size.
     pub(crate) fn pane_size(&mut self, text: &str) -> Vec<Effect> {
         let Some((id, size)) = text.split_once(' ') else {
-            self.notice("/pane size needs the id of a block and a size");
+            self.notice(
+                Level::Warning,
+                "/pane size needs the id of a block and a size",
+            );
             return Vec::new();
         };
         let change = BlockId::new(id)
@@ -136,7 +140,7 @@ impl Model {
         match change {
             Ok(change) => self.change_layout(change),
             Err(reason) => {
-                self.notice(&format!("{text}: {reason}"));
+                self.notice(Level::Warning, &format!("{text}: {reason}"));
                 Vec::new()
             }
         }
@@ -147,7 +151,7 @@ impl Model {
         let mut stacks: Vec<Vec<Block>> = Vec::new();
         collect_stacks(self.layout().tree(), &mut stacks);
         let Some(stack) = stacks.first() else {
-            self.hint("the layout has no stack");
+            self.hint(Level::Warning, "the layout has no stack");
             return;
         };
         let first = stack[0].id.clone();
@@ -163,7 +167,7 @@ impl Model {
     /// The hints of `/layout plan`: each line with its number.
     pub(crate) fn layout_plan(&mut self) {
         for line in self.layout().numbered() {
-            self.hint(&line);
+            self.reply(&line);
         }
     }
 
@@ -175,11 +179,14 @@ impl Model {
         match parsed {
             Some((number, Ok(step))) => self.change_layout(Change::Insert(number, step)),
             Some((_, Err(error))) => {
-                self.notice(&format!("{text}: {error}"));
+                self.notice(Level::Warning, &format!("{text}: {error}"));
                 Vec::new()
             }
             None => {
-                self.notice("/layout insert needs the number of the new line and a sentence");
+                self.notice(
+                    Level::Warning,
+                    "/layout insert needs the number of the new line and a sentence",
+                );
                 Vec::new()
             }
         }
@@ -190,7 +197,7 @@ impl Model {
         match LineRef::parse(line.trim()) {
             Ok(line) => self.change_layout(Change::Delete(line)),
             Err(reason) => {
-                self.notice(&format!("{line}: {reason}"));
+                self.notice(Level::Warning, &format!("{line}: {reason}"));
                 Vec::new()
             }
         }
@@ -199,7 +206,7 @@ impl Model {
     /// The change of `/layout edit <line> <sentence>`.
     pub(crate) fn layout_edit(&mut self, text: &str) -> Vec<Effect> {
         let Some((line, sentence)) = text.split_once(' ') else {
-            self.notice("/layout edit needs a line and a sentence");
+            self.notice(Level::Warning, "/layout edit needs a line and a sentence");
             return Vec::new();
         };
         let change = LineRef::parse(line)
@@ -212,7 +219,7 @@ impl Model {
         match change {
             Ok(change) => self.change_layout(change),
             Err(reason) => {
-                self.notice(&format!("{text}: {reason}"));
+                self.notice(Level::Warning, &format!("{text}: {reason}"));
                 Vec::new()
             }
         }
@@ -221,7 +228,7 @@ impl Model {
     /// The effect of `/layout use <name>`: the field `layout` of the device layer takes `name`.
     pub(crate) fn layout_use(&mut self, name: &str) -> Vec<Effect> {
         if self.choice() != Choice::Default {
-            self.notice(
+            self.notice(Level::Warning,
                 "this world has a layout of its own, so the screen does not change. Use /layout here <name>",
             );
         }
@@ -235,13 +242,17 @@ impl Model {
     /// The effect of `/layout here <name>`, or of `/layout here` with no name.
     pub(crate) fn layout_here(&mut self, name: Option<&str>) -> Vec<Effect> {
         let Some(world) = self.focused().map(str::to_owned) else {
-            self.notice("no world has the focus, so /layout here sets no layout");
+            self.notice(
+                Level::Warning,
+                "no world has the focus, so /layout here sets no layout",
+            );
             return Vec::new();
         };
         let Ok(key) = world.parse::<WorldKey>() else {
-            self.notice(&format!(
-                "{world} is no world id, so /layout here sets no layout"
-            ));
+            self.notice(
+                Level::Warning,
+                &format!("{world} is no world id, so /layout here sets no layout"),
+            );
             return Vec::new();
         };
         vec![Effect::UseLayout {
@@ -260,7 +271,7 @@ impl Model {
                 self.save_as(&name, layout)
             }
             Err(error) => {
-                self.notice(&error.to_string());
+                self.notice(Level::Warning, &error.to_string());
                 Vec::new()
             }
         }

@@ -89,3 +89,20 @@ fn width_with_no_rule_is_a_constant() {
     let profile = Profile::learn(&[("🇺🇸", 1)]);
     assert_eq!(profile.width("🇫🇷"), 1);
 }
+
+/// Each leader of the built-in theme is two columns by the width rules of the client, with no
+/// measure of the terminal.
+#[test]
+fn each_default_leader_is_two_columns() {
+    let profile = Profile::learn(&[]);
+    let theme = mu_config::theme::Theme::builtin();
+    let widths: Vec<(&str, usize)> = mu_config::theme::Part::ALL
+        .iter()
+        .filter_map(|part| theme.style(*part).leader.as_deref())
+        .map(|leader| (leader, profile.width_of(leader)))
+        .collect();
+    assert!(
+        widths.len() == 4 && widths.iter().all(|(_, width)| *width == 2),
+        "{widths:?}"
+    );
+}

@@ -56,12 +56,7 @@ fn draw_sized(app: &mut Model, height: u16) -> Buffer {
 /// The rows of `buffer`, with no trailing spaces.
 fn text_rows(buffer: &Buffer) -> Vec<String> {
     (0..buffer.area.height)
-        .map(|y| {
-            let row: String = (0..buffer.area.width)
-                .map(|x| buffer[(x, y)].symbol())
-                .collect();
-            row.trim_end().to_owned()
-        })
+        .map(|y| support::row_of(buffer, y, 0..buffer.area.width))
         .collect()
 }
 
@@ -213,7 +208,7 @@ fn listed_worlds_are_the_worlds() {
     assert_eq!(top(&mut app), "[alpha/aria] beta/bryn");
 }
 
-const LIST_FAILED: &str = "-- could not list the worlds: unavailable: no server";
+const LIST_FAILED: &str = "⛔ could not list the worlds: unavailable: no server";
 
 fn failed_listing() -> Model {
     after_list(Err("unavailable: no server".to_owned()))
@@ -260,7 +255,7 @@ fn line_prefixes() {
     on_event(&mut app, game("alpha/aria", "You say, \"hello\""));
     assert_eq!(
         rows(&mut app),
-        ["-- connect aria ****", "> hello", "You say, \"hello\""]
+        ["🔌 connect aria ****", "> hello", "You say, \"hello\""]
     );
 }
 
@@ -279,7 +274,7 @@ fn control_characters_are_replaced() {
         rows(&mut app),
         [
             "hi there\u{fffd}\u{fffd}\u{fffd}~\u{a0}.",
-            "-- bad\u{fffd}]0;title\u{fffd}"
+            "🔶 bad\u{fffd}]0;title\u{fffd}"
         ]
     );
 }
@@ -297,7 +292,7 @@ fn control_characters_are_replaced_in_every_part() {
     assert_eq!(top(&mut app), "[alpha/a\u{fffd}x]");
     assert_eq!(
         rows(&mut app),
-        ["> hi\u{fffd}", "-- up\u{fffd}", "-- pw\u{fffd}"]
+        ["> hi\u{fffd}", "🔌 up\u{fffd}", "🔌 pw\u{fffd}"]
     );
 }
 
@@ -338,7 +333,7 @@ fn enter_with_no_world() {
     let rows = rows(&mut app);
     assert!(
         rows.iter()
-            .any(|row| row.starts_with("-- ") && row.contains("no world")),
+            .any(|row| support::is_notice(row) && row.contains("no world")),
         "{rows:?}"
     );
     assert_eq!(app.input(), "hi");
@@ -352,7 +347,7 @@ fn a_refused_line() {
     on_reply(&mut app, not_connected("alpha/aria", "hi"));
     assert_eq!(
         rows(&mut app).last().unwrap(),
-        "-- alpha/aria is not connected"
+        "🔶 alpha/aria is not connected"
     );
     assert_eq!(app.input(), "hi");
     assert_eq!(screen(&mut app)[21], "hi");
@@ -506,7 +501,7 @@ proptest! {
         let world = format!("alpha/{character}");
         let mut app = app(&[&world]);
         on_event(&mut app, event(&world, source, &line));
-        let prefix = if source == Source::SOURCE_PLAYER { "> " } else { "-- " };
+        let prefix = if source == Source::SOURCE_PLAYER { "> " } else { support::SYSTEM };
         let want = format!("{prefix}{}", shown(&line));
         let drawn = rows(&mut app).first().cloned().unwrap_or_default();
         prop_assert_eq!(drawn, want.trim_end());
@@ -968,7 +963,7 @@ fn shows(app: &mut Model, text: &str) -> bool {
 fn has_notice(app: &mut Model, text: &str) -> bool {
     screen(app)
         .iter()
-        .any(|row| row.starts_with("-- ") && row.contains(text))
+        .any(|row| support::is_notice(row) && row.contains(text))
 }
 
 #[test]
@@ -1230,7 +1225,7 @@ fn join_with_no_line_break() {
     assert!(
         screen
             .iter()
-            .any(|row| row.starts_with("-- ") && row.contains("line break")),
+            .any(|row| support::is_notice(row) && row.contains("line break")),
         "{screen:?}"
     );
     assert_eq!(screen[20..22], ["one", "two"]);
@@ -1635,7 +1630,7 @@ fn a_command_with_no_world_in_focus() {
     assert!(
         text_rows(&draw_sized(&mut app, 80))
             .iter()
-            .any(|row| row.starts_with("-- ") && row.contains("connect"))
+            .any(|row| support::is_notice(row) && row.contains("connect"))
     );
 }
 
@@ -1661,7 +1656,7 @@ fn help_lists_the_entries() {
     let rows = text_rows(&draw_sized(&mut app, 80));
     let notice = |name: &str| {
         rows.iter()
-            .any(|row| row.starts_with("-- ") && row.contains(name))
+            .any(|row| support::is_notice(row) && row.contains(name))
     };
     assert_eq!((notice("connect"), notice("focus-next")), (true, true));
 }
@@ -2568,7 +2563,7 @@ fn the_editor_before_the_notices_gets_its_columns() {
 // The streams.
 
 fn notice_lines(rows: &[String]) -> Vec<&String> {
-    rows.iter().filter(|row| row.starts_with("-- ")).collect()
+    rows.iter().filter(|row| support::is_notice(row)).collect()
 }
 
 #[test]
@@ -2614,7 +2609,7 @@ fn the_first_output_merges_in_the_order_of_arrival() {
     let rows = block_rows(&mut app, "main");
     assert_eq!(rows.len(), 3, "{rows:?}");
     assert_eq!(rows[0], "Welcome, aria.");
-    assert!(rows[1].starts_with("-- "), "{rows:?}");
+    assert!(support::is_notice(&rows[1]), "{rows:?}");
     assert_eq!(rows[2], "A bell rings.");
 }
 
@@ -2629,7 +2624,7 @@ fn an_output_that_comes_later_starts_with_new_lines() {
     let main = block_rows(&mut app, "main");
     assert!(
         main.iter()
-            .any(|row| row.starts_with("-- ") && row.contains("nowhere/nobody")),
+            .any(|row| support::is_notice(row) && row.contains("nowhere/nobody")),
         "{main:?}"
     );
 }
@@ -2659,7 +2654,7 @@ fn a_layout_with_no_editor_from_the_server() {
     let rows = rows(&mut app);
     assert!(
         rows.iter()
-            .any(|row| row.starts_with("-- ") && row.contains("layout")),
+            .any(|row| support::is_notice(row) && row.contains("layout")),
         "{rows:?}"
     );
 }
@@ -3028,7 +3023,7 @@ fn drag_from_to(app: &mut Model, from: (u16, u16), to: (u16, u16)) -> Vec<Effect
 fn notice_with(app: &mut Model, texts: &[&str]) -> bool {
     app.notices()
         .iter()
-        .any(|line| line.starts_with("-- ") && texts.iter().all(|text| line.contains(text)))
+        .any(|line| texts.iter().all(|text| line.contains(text)))
 }
 
 #[test]
@@ -3165,10 +3160,10 @@ fn list_the_plan() {
     assert_eq!(run_command(&mut app, "/layout plan"), []);
     let rows = screen(&mut app);
     for line in [
-        "-- 1. output",
-        "-- 2. tabs above main",
-        "-- 3. editor below main",
-        "-- 4. statusline below editor",
+        "💬 1. output",
+        "💬 2. tabs above main",
+        "💬 3. editor below main",
+        "💬 4. statusline below editor",
     ] {
         assert!(rows.iter().any(|row| row == line), "{rows:?}");
     }
@@ -3434,7 +3429,9 @@ fn a_drag_does_not_drift() {
 
 /// Whether a row of the block `id` starts a notice.
 fn has_a_notice_row(app: &mut Model, id: &str) -> bool {
-    block_rows(app, id).iter().any(|row| row.starts_with("-- "))
+    block_rows(app, id)
+        .iter()
+        .any(|row| support::is_notice(row))
 }
 
 #[test]
@@ -3443,7 +3440,7 @@ fn a_refused_line_goes_to_the_notices_block() {
     type_text(&mut app, "hi");
     assert_ne!(press(&mut app, key(KeyCode::Enter)), [] as [Effect; 0]);
     on_reply(&mut app, refused("alpha/aria", "hi", "down"));
-    assert_eq!(block_rows(&mut app, "notices").last().unwrap(), "-- down");
+    assert_eq!(block_rows(&mut app, "notices").last().unwrap(), "🔶 down");
     assert!(!has_a_notice_row(&mut app, "main"));
 }
 
@@ -3458,7 +3455,7 @@ fn a_refused_line_of_another_world_waits_in_its_notices() {
     assert!(!has_a_notice_row(&mut app, "notices"));
     assert!(!has_a_notice_row(&mut app, "main"));
     run_command(&mut app, "/focus alpha/aria");
-    assert_eq!(block_rows(&mut app, "notices").last().unwrap(), "-- down");
+    assert_eq!(block_rows(&mut app, "notices").last().unwrap(), "🔶 down");
     assert!(!has_a_notice_row(&mut app, "main"));
 }
 
@@ -3659,4 +3656,47 @@ fn the_hint_goes() {
     let before = rows_with(&mut app, "No worlds yet");
     update(&mut app, Msg::Listed(Ok(vec![world_of("alpha/aria")])));
     assert_eq!((before, rows_with(&mut app, "No worlds yet")), (1, 0));
+}
+
+/// No line that the client adds holds the mark `-- `, also after the owner prefix of an output
+/// of all worlds.
+#[test]
+fn no_line_has_the_mark() {
+    let mut app = app(&["alpha/aria"]);
+    app.apply_config(config_with(
+        &[
+            "output as main showing main",
+            "editor below main",
+            "output as notices of all worlds right of main",
+        ],
+        &[],
+        "{world}",
+        &["world"],
+        &[],
+    ));
+    run_command(&mut app, "/nosuch");
+    for _ in 0..app.input().chars().count() {
+        press(&mut app, key(KeyCode::Backspace));
+    }
+    run_command(&mut app, "/layout list");
+    update(
+        &mut app,
+        Msg::Layouts {
+            next: false,
+            names: Ok(vec!["default".to_owned()]),
+        },
+    );
+    on_event(
+        &mut app,
+        event("alpha/aria", Source::SOURCE_CREDENTIAL, "connect aria ****"),
+    );
+    let rows = screen(&mut app);
+    let holds = |text: &str| rows.iter().any(|row| row.contains(text));
+    assert!(
+        holds("alpha/aria: 🔶 unknown command")
+            && holds("alpha/aria: 💬 layouts: default")
+            && holds("🔌 connect aria ****")
+            && !holds("-- "),
+        "{rows:#?}"
+    );
 }

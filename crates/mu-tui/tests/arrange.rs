@@ -38,6 +38,7 @@ fn laptop_with(lines: &[&str]) -> Model {
         layout_name: "mine".to_owned(),
         layout: lines.iter().map(ToString::to_string).collect(),
         tab_label: "{world}".to_owned(),
+        theme: support::builtin_theme(),
         statusline_left: vec!["world".to_owned()],
         ..Default::default()
     });
@@ -462,6 +463,7 @@ fn a_new_configuration_ends_arrange_mode() {
         layout_name: "other".to_owned(),
         layout: other.iter().map(ToString::to_string).collect(),
         tab_label: "{world}".to_owned(),
+        theme: support::builtin_theme(),
         ..Default::default()
     });
     assert!(!app.arranges());
@@ -527,6 +529,7 @@ fn mine_config(lines: &[&str]) -> GetClientConfigResponse {
         layout_name: "mine".to_owned(),
         layout: lines.iter().map(ToString::to_string).collect(),
         tab_label: "{world}".to_owned(),
+        theme: support::builtin_theme(),
         statusline_left: vec!["world".to_owned()],
         ..Default::default()
     }

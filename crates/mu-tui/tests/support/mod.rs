@@ -85,12 +85,22 @@ pub fn block_rows(app: &mut Model, id: &str) -> Vec<String> {
     let buffer = terminal.backend().buffer();
     let (left, right, top, bottom) = rect_of(app, id);
     (top - 1..bottom)
-        .map(|y| {
-            let row: String = (left - 1..right).map(|x| buffer[(x, y)].symbol()).collect();
-            row.trim_end().to_owned()
-        })
+        .map(|y| row_of(buffer, y, left - 1..right))
         .filter(|row| !row.is_empty())
         .collect()
+}
+
+/// The text of row `y` of `buffer` in the columns `columns`, with no trailing spaces. A wide
+/// grapheme hides the cells after it, as on a terminal.
+pub fn row_of(buffer: &ratatui::buffer::Buffer, y: u16, columns: std::ops::Range<u16>) -> String {
+    let mut row = String::new();
+    let mut x = columns.start;
+    while x < columns.end {
+        let symbol = buffer[(x, y)].symbol();
+        row.push_str(symbol);
+        x += u16::try_from(unicode_width::UnicodeWidthStr::width(symbol).max(1)).unwrap_or(1);
+    }
+    row.trim_end().to_owned()
 }
 
 /// Presses the key `code` with `modifiers`, and returns the effects.
@@ -139,4 +149,49 @@ pub fn type_lines(model: &mut Model, lines: &[&str]) {
         }
         type_text(model, line);
     }
+}
+
+/// The leader of an info line in the built-in theme, with the space after it.
+pub const INFO: &str = "💬 ";
+/// The leader of a warning line in the built-in theme, with the space after it.
+pub const WARNING: &str = "🔶 ";
+/// The leader of an error line in the built-in theme, with the space after it.
+pub const ERROR: &str = "⛔ ";
+/// The leader of a system line in the built-in theme, with the space after it.
+pub const SYSTEM: &str = "🔌 ";
+
+/// The info line `text` of the built-in theme.
+pub fn info(text: &str) -> String {
+    format!("{INFO}{text}")
+}
+
+/// The warning line `text` of the built-in theme.
+pub fn warning(text: &str) -> String {
+    format!("{WARNING}{text}")
+}
+
+/// The error line `text` of the built-in theme.
+pub fn error(text: &str) -> String {
+    format!("{ERROR}{text}")
+}
+
+/// The system line `text` of the built-in theme.
+pub fn system(text: &str) -> String {
+    format!("{SYSTEM}{text}")
+}
+
+/// Whether `row` starts with the leader of a notice line of the built-in theme.
+pub fn is_notice(row: &str) -> bool {
+    [INFO, WARNING, ERROR]
+        .iter()
+        .any(|leader| row.starts_with(leader))
+}
+
+/// The built-in theme as the reply of the server carries it. The server always sends the whole
+/// theme.
+pub fn builtin_theme<M: FromIterator<(String, String)>>() -> M {
+    mu_config::theme::Theme::builtin()
+        .to_reply()
+        .into_iter()
+        .collect()
 }
