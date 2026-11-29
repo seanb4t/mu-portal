@@ -2646,13 +2646,18 @@ fn down_moves_one_line() {
         },
     );
     type_text(&mut model, "kept");
+    press(&mut model, KeyCode::Up, Modifiers::NONE);
+    let walked = model.input().clone();
     draw_at(&mut model, 80, 24);
     open_help(&mut model);
     draw_at(&mut model, 80, 24);
     press(&mut model, KeyCode::Down, Modifiers::NONE);
     let moved = offset(&model);
     press(&mut model, KeyCode::Escape, Modifiers::NONE);
-    assert_eq!((moved, model.input().as_str()), (1, "kept"));
+    assert_eq!(
+        (walked.as_str(), moved, model.input().as_str()),
+        ("draft", 1, "draft")
+    );
 }
 
 #[test]
