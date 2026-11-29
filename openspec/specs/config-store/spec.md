@@ -383,9 +383,9 @@ A layout file SHALL be `clients/layouts/<name>.toml`, where the name follows the
 - **AND** the server serves
 
 #### Scenario: A file with a built-in name
-- **GIVEN** `<dir>/clients/layouts/classic.toml` holds `place` with the one line `editor`
+- **GIVEN** `<dir>/clients/layouts/default.toml` holds `place` with the one line `editor`
 - **WHEN** the user runs `mu server --config <dir> --socket <dir>/s.sock`
-- **THEN** stderr holds one line that contains `clients/layouts/classic.toml` and `built-in`
+- **THEN** stderr holds one line that contains `clients/layouts/default.toml` and `built-in`
 
 #### Scenario: An unknown field of a layout file
 - **GIVEN** `<dir>/clients/layouts/mine.toml` holds `place = ["editor"]` and `colour = "red"`
@@ -393,19 +393,19 @@ A layout file SHALL be `clients/layouts/<name>.toml`, where the name follows the
 - **THEN** stderr holds one line that contains `clients/layouts/mine.toml` and `colour`
 
 ### Requirement: The layout field names the layout in use
-The field `layout` of a client layer SHALL name a built-in layout or a layout file. It SHALL merge as any other field, and its default SHALL be `classic`. `GetClientConfig` SHALL return the name, the lines of that layout, and the source of the field. If the name is of no good layout, the reply SHALL hold `classic` and a notice that names the layer and the layout.
+The field `layout` of a client layer SHALL name a built-in layout or a layout file. It SHALL merge as any other field, and its default SHALL be `default`. `GetClientConfig` SHALL return the name, the lines of that layout, and the source of the field. If the name is of no good layout, the reply SHALL hold `default` and a notice that names the layer and the layout.
 
 #### Scenario: The device names another layout
-- **GIVEN** `clients/global.toml` holds `layout = "status"`, and `clients/devices/laptop.toml` holds `layout = "focus"`
+- **GIVEN** `clients/layouts/bare.toml` holds `place = ["output", "editor below main"]`, `clients/global.toml` holds `layout = "default"`, and `clients/devices/laptop.toml` holds `layout = "bare"`
 - **AND** a server serves that directory on `<dir>/s.sock`
 - **WHEN** the user runs `mu config show --server unix://<dir>/s.sock --device laptop`
-- **THEN** stdout holds `layout = "focus"` with the source `clients/devices/laptop.toml`
+- **THEN** stdout holds `layout = "bare"` with the source `clients/devices/laptop.toml`
 
 #### Scenario: A layout that does not exist
 - **GIVEN** `clients/global.toml` holds `layout = "gone"`, and a server serves that directory on `<dir>/s.sock`
 - **WHEN** the user runs `mu config show --server unix://<dir>/s.sock --device laptop`
 - **THEN** stderr holds one line that contains `clients/global.toml` and `gone`
-- **AND** stdout holds the lines of `classic`
+- **AND** stdout holds the lines of `default`
 
 #### Scenario: A change to a layout file changes the revision
 - **GIVEN** `clients/global.toml` holds `layout = "mine"`, and the user ran `mu config show --device laptop`
@@ -418,8 +418,8 @@ The call `ListLayouts` SHALL return each built-in layout and each good layout fi
 #### Scenario: The list with one player layout
 - **GIVEN** `clients/layouts/mine.toml` is a good layout file, and a server serves that directory
 - **WHEN** the user runs `mu layout list`
-- **THEN** stdout names `classic`, `focus`, `mine`, `sidebar` and `status` in that order
-- **AND** each built-in name has the mark `built-in`
+- **THEN** stdout names `default` and `mine` in that order
+- **AND** `default` has the mark `built-in`, and `mine` has none
 
 #### Scenario: The list with a bad layout file
 - **GIVEN** `clients/layouts/mine.toml` holds `place` with the one line `output`, and a server serves that directory
@@ -444,8 +444,8 @@ The call `SaveLayout` SHALL take a name, the lines of a layout, and an optional 
 
 #### Scenario: A save with a built-in name
 - **GIVEN** a server serves `<dir>`
-- **WHEN** a client calls `SaveLayout` with the name `classic` and the line `editor`
-- **THEN** the call fails, and its error contains `classic`
+- **WHEN** a client calls `SaveLayout` with the name `default` and the line `editor`
+- **THEN** the call fails, and its error contains `default`
 
 #### Scenario: A save with a bad name
 - **GIVEN** a server serves `<dir>`
@@ -483,13 +483,13 @@ The server SHALL make each check of a write call before its first write, so a re
 
 #### Scenario: A refused edit of a built-in layout writes no layout file
 - **GIVEN** `<dir>/clients/devices/laptop.toml` holds `echo = `, and a server serves `<dir>`
-- **WHEN** a client calls `EditLayout` on `classic` with the hide of `tabs` and the device `laptop`
+- **WHEN** a client calls `EditLayout` on `default` with the hide of `tabs` and the device `laptop`
 - **THEN** the call fails, and `<dir>/clients/layouts/laptop.toml` does not exist
 
 #### Scenario: A write to a linked device file
 - **GIVEN** `<dir>/clients/devices/laptop.toml` is a symbolic link to a file that holds `# shared` and `echo = "show"`
-- **WHEN** a client calls `UseLayout` with the device `laptop` and the layout `status`
-- **THEN** the path is still a symbolic link, and the linked file holds `# shared` and `layout = "status"`
+- **WHEN** a client calls `UseLayout` with the device `laptop` and the layout `default`
+- **THEN** the path is still a symbolic link, and the linked file holds `# shared` and `layout = "default"`
 
 #### Scenario: A link to a directory
 - **GIVEN** `<dir>/clients/layouts/mine.toml` is a symbolic link to a directory outside `<dir>`
@@ -514,7 +514,7 @@ The server SHALL make each check of a write call before its first write, so a re
 
 #### Scenario: A write keeps the permissions
 - **GIVEN** `<dir>/clients/devices/laptop.toml` has the mode 0640
-- **WHEN** a client calls `UseLayout` with the device `laptop` and the layout `status`
+- **WHEN** a client calls `UseLayout` with the device `laptop` and the layout `default`
 - **THEN** the file has the mode 0640
 
 #### Scenario: An error holds no line of the file
@@ -554,13 +554,13 @@ The call `UseLayout` SHALL take a device name and the name of a layout. `SaveLay
 
 #### Scenario: A device file with a comment
 - **GIVEN** `<dir>/clients/devices/laptop.toml` holds the comment `# my laptop` and `echo = "show"`, and a server serves `<dir>`
-- **WHEN** a client calls `UseLayout` with the device `laptop` and the layout `status`
-- **THEN** the file holds `# my laptop`, `echo = "show"` and `layout = "status"`
+- **WHEN** a client calls `UseLayout` with the device `laptop` and the layout `default`
+- **THEN** the file holds `# my laptop`, `echo = "show"` and `layout = "default"`
 
 #### Scenario: No device file
 - **GIVEN** a server serves `<dir>`, which holds no `clients` directory
-- **WHEN** the user runs `mu layout use focus --device laptop`
-- **THEN** `<dir>/clients/devices/laptop.toml` holds `layout = "focus"`
+- **WHEN** the user runs `mu layout use default --device laptop`
+- **THEN** `<dir>/clients/devices/laptop.toml` holds `layout = "default"`
 
 ### Requirement: UseLayout refuses what it cannot apply
 An unknown layout SHALL be an error that names it, and SHALL write nothing. So SHALL a bad device name, and a device file that is a bad layer.
@@ -573,7 +573,7 @@ An unknown layout SHALL be an error that names it, and SHALL write nothing. So S
 
 #### Scenario: A bad device layer
 - **GIVEN** `<dir>/clients/devices/laptop.toml` holds `echo = `, and a server serves `<dir>`
-- **WHEN** a client calls `UseLayout` with the device `laptop` and the layout `status`
+- **WHEN** a client calls `UseLayout` with the device `laptop` and the layout `default`
 - **THEN** the call fails, and its error contains `clients/devices/laptop.toml`
 - **AND** the file still holds `echo = `
 
@@ -581,18 +581,24 @@ An unknown layout SHALL be an error that names it, and SHALL write nothing. So S
 After a `SaveLayout` or a `UseLayout`, the watch of the configuration SHALL send a new hash, as after a reload. Each attached client whose layout changed SHALL draw the new layout.
 
 #### Scenario: A use from the command line
-- **GIVEN** `mu client --device laptop` shows the layout `classic`
-- **WHEN** the user runs `mu layout use status --device laptop` in another terminal
+- **GIVEN** `clients/layouts/bare.toml` holds `place = ["output", "editor below main"]`, and `mu client --device laptop` shows the layout `bare`
+- **WHEN** the user runs `mu layout use default --device laptop` in another terminal
 - **THEN** the bottom row of the client is the statusline
 
 ### Requirement: mu layout prints layouts
 `mu layout list` SHALL print each layout of `ListLayouts` with a picture of its panes, each pane with the name of its block. `mu layout show <name>` SHALL print the numbered lines of one layout and its picture. If the name is of a bad layout file, it SHALL write the notice of the file to stderr and exit with status 1.
 
 #### Scenario: The picture of classic
-- **GIVEN** a server serves `<dir>`
+- **GIVEN** `<dir>/clients/layouts/classic.toml` holds `place` with the lines `output`, `tabs above main` and `editor below main`, and a server serves `<dir>`
 - **WHEN** the user runs `mu layout show classic`
 - **THEN** stdout holds the three lines of `classic`
 - **AND** stdout holds a picture with the words `tabs`, `main` and `editor` from top to bottom
+
+#### Scenario: The picture of default
+- **GIVEN** a server serves `<dir>`
+- **WHEN** the user runs `mu layout show default`
+- **THEN** stdout holds the four lines of `default`
+- **AND** stdout holds a picture with the words `tabs`, `main`, `editor` and `statusline` from top to bottom
 
 ### Requirement: mu layout reaches only a private socket
 `mu layout use <name>` SHALL call `UseLayout` with the device name of the requirement "The device name". Each `mu layout` command SHALL follow the requirement "mu config reaches only a private socket". No `mu layout` command SHALL start a server.
@@ -635,8 +641,8 @@ For a built-in layout, `EditLayout` SHALL need the device name, and SHALL save u
 
 #### Scenario: An edit of a built-in layout
 - **GIVEN** a server serves `<dir>`, which holds no `clients` directory
-- **WHEN** the user runs `mu layout hide classic tabs --device laptop`
-- **THEN** `<dir>/clients/layouts/laptop.toml` holds the lines `output` and `editor below main`
+- **WHEN** the user runs `mu layout hide default tabs --device laptop`
+- **THEN** `<dir>/clients/layouts/laptop.toml` holds the lines `output`, `editor below main` and `statusline below editor`
 - **AND** `mu config show --device laptop` holds `layout = "laptop"`
 
 #### Scenario: A bad edit
@@ -649,8 +655,8 @@ For a built-in layout, `EditLayout` SHALL need the device name, and SHALL save u
 The call `DescribeLayout` SHALL take the name of a layout, a width and a height. It SHALL return one entry for each block of the layout: its id, its name, the number of its line, the rectangle that it takes on a screen of that size, whether it is in front of its stack, and a text that names its data source. `mu layout describe <name>` SHALL print the entries, and with `--json` it SHALL print them as one JSON document.
 
 #### Scenario: Describe gives each block
-- **GIVEN** a server serves `<dir>`
-- **WHEN** the user runs `mu layout describe sidebar --width 80 --height 24 --json`
+- **GIVEN** `clients/layouts/side.toml` holds `place` with the lines `output as main showing main`, `tabs above main`, `editor below main`, `statusline below editor` and `output as notices right of main, 30%`, and a server serves `<dir>`
+- **WHEN** the user runs `mu layout describe side --width 80 --height 24 --json`
 - **THEN** stdout is JSON with five entries, one for each of `tabs`, `output`, `notices`, `editor` and `statusline`
 - **AND** each entry has an id and a line number
 - **AND** the entry of `notices` has the width 24, and the entry of `tabs` has the width 80 and the height 1
@@ -664,22 +670,22 @@ The call `DescribeLayout` SHALL take the name of a layout, a width and a height.
 The table `[world-layouts]` of a client layer SHALL map a world id or the name of a game to the name of a layout. An entry SHALL replace the entry of an earlier layer with the same key, and the other entries SHALL stay. `GetClientConfig` SHALL return each entry with its key, the name and the lines of its layout, and its source. An entry for a world that the server does not have SHALL give no notice.
 
 #### Scenario: A device adds an entry
-- **GIVEN** `clients/global.toml` holds `[world-layouts]` with `alpha = "focus"`
-- **AND** `clients/devices/laptop.toml` holds `[world-layouts]` with `"alpha/aria" = "status"`
+- **GIVEN** `clients/layouts/bare.toml` holds `place = ["output", "editor below main"]`, `clients/global.toml` holds `[world-layouts]` with `alpha = "bare"`
+- **AND** `clients/devices/laptop.toml` holds `[world-layouts]` with `"alpha/aria" = "default"`
 - **AND** a server serves that directory on `<dir>/s.sock`
 - **WHEN** the user runs `mu config show --server unix://<dir>/s.sock --device laptop`
-- **THEN** stdout holds `world-layouts.alpha = "focus"` with the source `clients/global.toml`
-- **AND** stdout holds `world-layouts."alpha/aria" = "status"` with the source `clients/devices/laptop.toml`
+- **THEN** stdout holds `world-layouts.alpha = "bare"` with the source `clients/global.toml`
+- **AND** stdout holds `world-layouts."alpha/aria" = "default"` with the source `clients/devices/laptop.toml`
 
 #### Scenario: A device replaces an entry
-- **GIVEN** `clients/global.toml` holds `[world-layouts]` with `alpha = "focus"`, and `clients/devices/laptop.toml` holds `[world-layouts]` with `alpha = "status"`
+- **GIVEN** `clients/layouts/bare.toml` holds `place = ["output", "editor below main"]`, `clients/global.toml` holds `[world-layouts]` with `alpha = "bare"`, and `clients/devices/laptop.toml` holds `[world-layouts]` with `alpha = "default"`
 - **AND** a server serves that directory on `<dir>/s.sock`
 - **WHEN** the user runs `mu config show --server unix://<dir>/s.sock --device laptop`
-- **THEN** stdout holds `world-layouts.alpha = "status"` with the source `clients/devices/laptop.toml`
-- **AND** stdout does not hold `world-layouts.alpha = "focus"`
+- **THEN** stdout holds `world-layouts.alpha = "default"` with the source `clients/devices/laptop.toml`
+- **AND** stdout does not hold `world-layouts.alpha = "bare"`
 
 #### Scenario: An entry for a world that the server does not have
-- **GIVEN** `clients/global.toml` holds `[world-layouts]` with `"zeta/zed" = "focus"`, and a server with no world serves that directory on `<dir>/s.sock`
+- **GIVEN** `clients/layouts/bare.toml` holds `place = ["output", "editor below main"]`, `clients/global.toml` holds `[world-layouts]` with `"zeta/zed" = "bare"`, and a server with no world serves that directory on `<dir>/s.sock`
 - **WHEN** the user runs `mu config show --server unix://<dir>/s.sock --device laptop`
 - **THEN** stderr is empty
 
@@ -692,7 +698,7 @@ The table `[world-layouts]` of a client layer SHALL map a world id or the name o
 A key of `[world-layouts]` SHALL be a world id or the name of a game. Any other key SHALL make its layer bad, and the notice SHALL name the file and the key. An entry whose name is of no good layout SHALL NOT be in the reply of `GetClientConfig`. The reply SHALL hold a notice that names the layer, the key and the layout.
 
 #### Scenario: A key with two slashes
-- **GIVEN** `clients/global.toml` holds `[world-layouts]` with `"a/b/c" = "focus"`, and a server serves that directory on `<dir>/s.sock`
+- **GIVEN** `clients/layouts/bare.toml` holds `place = ["output", "editor below main"]`, `clients/global.toml` holds `[world-layouts]` with `"a/b/c" = "bare"`, and a server serves that directory on `<dir>/s.sock`
 - **WHEN** the user runs `mu config show --server unix://<dir>/s.sock --device laptop`
 - **THEN** stderr holds one line that contains `clients/global.toml` and `a/b/c`
 
@@ -706,20 +712,20 @@ A key of `[world-layouts]` SHALL be a world id or the name of a game. Any other 
 `UseLayout` SHALL also take a world id or the name of a game. The server SHALL then set that entry of `[world-layouts]` in the device file, and SHALL NOT change the field `layout`. With an empty layout name, it SHALL remove the entry. `mu layout use <name>` with `--world <world>` or `--game <game>` SHALL set the entry. `mu layout forget` with one of the two flags SHALL remove it. A bad key, and a removal of an entry that the device file does not hold, SHALL be an error, and SHALL write nothing.
 
 #### Scenario: A use for one world
-- **GIVEN** `<dir>/clients/devices/laptop.toml` holds the comment `# my laptop` and `layout = "status"`, and a server serves `<dir>`
-- **WHEN** the user runs `mu layout use focus --world alpha/aria --device laptop`
-- **THEN** the file holds `# my laptop`, `layout = "status"`, and `"alpha/aria" = "focus"` in the table `[world-layouts]`
+- **GIVEN** `clients/layouts/bare.toml` holds `place = ["output", "editor below main"]`, `<dir>/clients/devices/laptop.toml` holds the comment `# my laptop` and `layout = "default"`, and a server serves `<dir>`
+- **WHEN** the user runs `mu layout use bare --world alpha/aria --device laptop`
+- **THEN** the file holds `# my laptop`, `layout = "default"`, and `"alpha/aria" = "bare"` in the table `[world-layouts]`
 
 #### Scenario: A use for a game
-- **GIVEN** a server serves `<dir>`, which holds no `clients` directory
-- **WHEN** the user runs `mu layout use focus --game alpha --device laptop`
-- **THEN** `mu config show --device laptop` holds `world-layouts.alpha = "focus"` with the source `clients/devices/laptop.toml`
-- **AND** it holds `layout = "classic"` with the source `default`
+- **GIVEN** `<dir>/clients` holds only `layouts/bare.toml`, which holds `place = ["output", "editor below main"]`, and a server serves `<dir>`
+- **WHEN** the user runs `mu layout use bare --game alpha --device laptop`
+- **THEN** `mu config show --device laptop` holds `world-layouts.alpha = "bare"` with the source `clients/devices/laptop.toml`
+- **AND** it holds `layout = "default"` with the source `default`
 
 #### Scenario: Forget the layout of a world
-- **GIVEN** `<dir>/clients/devices/laptop.toml` holds `[world-layouts]` with `"alpha/aria" = "focus"` and `alpha = "status"`, and a server serves `<dir>`
+- **GIVEN** `clients/layouts/bare.toml` holds `place = ["output", "editor below main"]`, `<dir>/clients/devices/laptop.toml` holds `[world-layouts]` with `"alpha/aria" = "bare"` and `alpha = "default"`, and a server serves `<dir>`
 - **WHEN** the user runs `mu layout forget --world alpha/aria --device laptop`
-- **THEN** the file holds `alpha = "status"`, and does not hold `alpha/aria`
+- **THEN** the file holds `alpha = "default"`, and does not hold `alpha/aria`
 
 #### Scenario: Forget an entry that is not there
 - **GIVEN** a server serves `<dir>`, which holds no `clients` directory
@@ -733,7 +739,7 @@ A key of `[world-layouts]` SHALL be a world id or the name of a game. Any other 
 
 #### Scenario: A use with a bad world id
 - **GIVEN** a server serves `<dir>`
-- **WHEN** the user runs `mu layout use focus --world a/b/c --device laptop`
+- **WHEN** the user runs `mu layout use bare --world a/b/c --device laptop`
 - **THEN** the exit status is 1, and stderr contains `a/b/c`
 - **AND** no file `<dir>/clients/devices/laptop.toml` exists
 
@@ -741,7 +747,7 @@ A key of `[world-layouts]` SHALL be a world id or the name of a game. Any other 
 `EditLayout` SHALL also take a world id. For a built-in layout, the server SHALL then save by the rules of the client for the world in focus: the same name, and the same entry or field of the device file.
 
 #### Scenario: An edit of the built-in layout of one world
-- **GIVEN** `<dir>/clients/global.toml` holds `[world-layouts]` with `"alpha/aria" = "focus"`, and a server serves `<dir>`
-- **WHEN** the user runs `mu layout place focus "tabs at top" --device laptop --world alpha/aria`
-- **THEN** `<dir>/clients/layouts/laptop.alpha.aria.toml` holds three lines
-- **AND** `mu config show --device laptop` holds `world-layouts."alpha/aria" = "laptop.alpha.aria"` and `layout = "classic"`
+- **GIVEN** `<dir>/clients/global.toml` holds `[world-layouts]` with `"alpha/aria" = "default"`, and a server serves `<dir>`
+- **WHEN** the user runs `mu layout place default "tabs at top" --device laptop --world alpha/aria`
+- **THEN** `<dir>/clients/layouts/laptop.alpha.aria.toml` holds four lines
+- **AND** `mu config show --device laptop` holds `world-layouts."alpha/aria" = "laptop.alpha.aria"` and `layout = "default"`
