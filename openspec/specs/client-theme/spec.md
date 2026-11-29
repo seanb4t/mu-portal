@@ -7,7 +7,7 @@ Defines how the terminal client styles its chrome: the parts of the chrome and t
 ## Requirements
 
 ### Requirement: Each part of the chrome has a style
-The client SHALL draw each part of the chrome with the style of that part in the theme. The parts SHALL be `tab`, `tab-focus`, `tab-unseen`, `rule`, `rule-active`, `title`, `title-front`, `statusline` and `hint`. The style of a part SHALL apply to the cells of that part only. The lines of a game SHALL keep their own styles.
+The client SHALL draw each part of the chrome with the style of that part in the theme. The parts SHALL be `tab`, `tab-focus`, `tab-unseen`, `rule`, `rule-active`, `title`, `title-front`, `statusline`, `hint`, `notice-info`, `notice-warning`, `notice-error` and `system`. The style of a part SHALL apply to the cells of that part only. The lines of a game SHALL keep their own styles.
 
 #### Scenario: The tab in focus
 - **GIVEN** the configuration directory of the server holds no `clients` directory, `COLORTERM` is `truecolor`, and a server has the fake worlds `alpha/aria` and `beta/bryn`
@@ -58,7 +58,7 @@ The built-in theme SHALL set these values, and no part SHALL have a background c
 - **THEN** each cell of the screen that is not part of a game line has the default background color
 
 ### Requirement: The theme table sets each field of a style
-The table `[theme]` of a client layer SHALL hold one table for each part that it sets. The table of a part SHALL hold any of the fields `fg`, `bg`, `bold`, `dim`, `italic`, `underline` and `reverse`. Each field SHALL merge as any other field of a client layer, so a later layer SHALL change only the fields that it names.
+The table `[theme]` of a client layer SHALL hold one table for each part that it sets. The table of a part SHALL hold any of the fields `fg`, `bg`, `bold`, `dim`, `italic`, `underline` and `reverse`. The table of `notice-info`, `notice-warning`, `notice-error` or `system` SHALL also hold the field `leader`. Each field SHALL merge as any other field of a client layer, so a later layer SHALL change only the fields that it names.
 
 #### Scenario: A device changes one field
 - **GIVEN** `clients/global.toml` holds `[theme.tab-focus]` with `fg = "green"`, and `clients/devices/laptop.toml` holds `[theme.tab-focus]` with `bold = false`
@@ -147,3 +147,55 @@ WHEN an attached client gets a configuration with another theme, the client SHAL
 - **GIVEN** a client shows the fake world `alpha/aria` with the built-in theme
 - **WHEN** the user writes `[theme.tab-focus]` with `fg = "magenta"` to `clients/global.toml`, and runs `mu config reload`
 - **THEN** the cells of `[alpha/aria]` have the foreground color magenta
+
+### Requirement: The built-in styles of the notice parts
+The built-in theme SHALL also set these values, with no background color:
+
+- `notice-info`: `fg = "#61afef"`, `leader = "💬"`
+- `notice-warning`: `fg = "#e5c07b"`, `leader = "🔶"`
+- `notice-error`: `fg = "#e06c75"`, `bold = true`, `leader = "⛔"`
+- `system`: `fg = "#7f848e"`, `leader = "🔌"`
+
+#### Scenario: The leader defaults with their source
+- **GIVEN** the configuration directory of the server holds no `clients` directory
+- **WHEN** the user runs `mu config show --device laptop`
+- **THEN** stdout holds `theme.notice-error.leader = "⛔"` and `theme.notice-error.bold = true`, each with the source `default`
+- **AND** stdout holds `theme.system.fg = "#7f848e"` with the source `default`
+
+### Requirement: The leader of a part
+A `leader` SHALL be a string of at most 4 graphemes with no control character. It SHALL merge as any other field of a client layer. IF a layer sets `leader` on a part other than `notice-info`, `notice-warning`, `notice-error` and `system`, THEN the layer SHALL be bad. IF a leader is too long, holds a control character or is not a string, THEN the layer SHALL be bad. The notice SHALL name the file of the layer and the path of the field.
+
+#### Scenario: A leader of the user
+- **GIVEN** `clients/global.toml` holds `[theme.notice-warning]` with `leader = "!!"`, and the world in focus is the fake world `alpha/aria`
+- **WHEN** the user runs the command `/nosuch`
+- **THEN** the pane of `main` shows a line that starts with `!! ` and contains `unknown command`
+
+#### Scenario: A leader on another part
+- **GIVEN** `clients/global.toml` holds `[theme.tab]` with `leader = "x"`, and a server serves that directory on `<dir>/s.sock`
+- **WHEN** the user runs `mu config show --server unix://<dir>/s.sock --device laptop`
+- **THEN** stderr holds one line that contains `clients/global.toml` and `theme.tab.leader`
+
+#### Scenario: A leader that is too long
+- **GIVEN** `clients/global.toml` holds `[theme.system]` with `leader = "abcde"`, and a server serves that directory on `<dir>/s.sock`
+- **WHEN** the user runs `mu config show --server unix://<dir>/s.sock --device laptop`
+- **THEN** stderr holds one line that contains `clients/global.toml` and `theme.system.leader`
+
+#### Scenario: A leader with a control character
+- **GIVEN** `clients/global.toml` holds `[theme.system]` with `leader = "\u001b"`, and a server serves that directory on `<dir>/s.sock`
+- **WHEN** the user runs `mu config show --server unix://<dir>/s.sock --device laptop`
+- **THEN** stderr holds one line that contains `clients/global.toml` and `theme.system.leader`
+
+#### Scenario: Four flags
+- **GIVEN** `clients/global.toml` holds `[theme.system]` with `leader = "🇺🇸🇺🇸🇺🇸🇺🇸"`, eight chars and four graphemes
+- **WHEN** the user runs `mu config show --device laptop`
+- **THEN** stdout holds `theme.system.leader` with the source `clients/global.toml`
+
+#### Scenario: Five flags
+- **GIVEN** `clients/global.toml` holds `[theme.system]` with `leader = "🇺🇸🇺🇸🇺🇸🇺🇸🇺🇸"`, and a server serves that directory on `<dir>/s.sock`
+- **WHEN** the user runs `mu config show --server unix://<dir>/s.sock --device laptop`
+- **THEN** stderr holds one line that contains `clients/global.toml` and `theme.system.leader`
+
+#### Scenario: Four wide graphemes
+- **GIVEN** `clients/global.toml` holds `[theme.notice-info]` with `leader = "🔵🔵🔵🔵"`
+- **WHEN** the user runs `mu config show --device laptop`
+- **THEN** stdout holds `theme.notice-info.leader = "🔵🔵🔵🔵"` with the source `clients/global.toml`

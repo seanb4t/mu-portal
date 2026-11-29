@@ -20,7 +20,7 @@ The block `statusline` SHALL show one row. The segments of `left` SHALL start at
 - **THEN** the row of the statusline ends with `connected`
 
 ### Requirement: The segments of the statusline
-The table `[statusline]` SHALL hold `left` and `right`, two lists of segment names. Their defaults SHALL be `["world", "state"]` and `["idle"]`. Each segment SHALL be about the world in focus:
+`[statusline]` SHALL hold `left` and `right`, two lists of segments. Their defaults SHALL be `["world", "state", "notice"]` and `["idle"]`. These segments SHALL be about the world in focus:
 
 - `world`: the world id
 - `state`: `connecting`, `connected`, `disconnected` or `reconnecting`
@@ -54,12 +54,17 @@ The table `[statusline]` SHALL hold `left` and `right`, two lists of segment nam
 - **THEN** the row of the statusline holds `alpha/aria` and no `|`
 
 ### Requirement: No world in focus
-With no world in focus, the statusline SHALL show `no world` at the left edge and no other segment.
+With no world in focus, the statusline SHALL show `no world` at the left edge. If a side lists `notice`, the segment `notice` SHALL follow `no world` after ` | `. The statusline SHALL show no other segment.
 
 #### Scenario: No worlds
 - **GIVEN** the layout `default` is in use, and a server with no world
 - **WHEN** the user starts `mu client`
 - **THEN** the row of the statusline starts with `no world`
+
+#### Scenario: A notice with no world
+- **GIVEN** the layout `default` is in use, the default segments, and a server with no world
+- **WHEN** an info notice that is not a reply comes
+- **THEN** the row of the statusline starts with `no world | 💬 `
 
 ### Requirement: The format of a time
 A time SHALL show as `M:SS` under one hour and as `H:MM:SS` from one hour. A time before the clock of the client, from a clock that went back, SHALL show as `0:00`.
@@ -114,3 +119,11 @@ A layer that sets `left` or `right` SHALL replace the whole list of an earlier l
 - **WHEN** the user runs `mu config show --server unix://<dir>/s.sock --device laptop`
 - **THEN** stdout holds `left = ["idle"]` with the source `clients/devices/laptop.toml`
 - **AND** stdout holds `right = ["typed"]` with the source `clients/global.toml`
+
+### Requirement: The segment notice
+The segment `notice` SHALL show the newest info notice that is not a reply. It holds no world. The requirement "An info notice shows in the statusline" of `client-notices` gives its time and its style.
+
+#### Scenario: The default left side holds the notice
+- **GIVEN** the configuration directory of the server holds no `clients` directory
+- **WHEN** the user runs `mu config show --device laptop`
+- **THEN** stdout holds `statusline.left = ["world", "state", "notice"]` with the source `default`

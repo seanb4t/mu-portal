@@ -32,14 +32,14 @@ Each line of text SHALL have one or more streams. The client SHALL take the stre
 #### Scenario: One output shows the notices too
 - **GIVEN** the layout `default` is in use, and the world in focus is the fake world `alpha/aria`
 - **WHEN** the user runs the command `/focus nowhere/nobody`
-- **THEN** the pane of `main` shows `Welcome, aria.` and a line that starts with `-- `
+- **THEN** the pane of `main` shows `Welcome, aria.` and a warning line
 
 #### Scenario: An output for the notices
 - **GIVEN** the layout in use holds the lines `output as main showing main`, `editor below main` and `output as notices right of main`
 - **AND** the world in focus is the fake world `alpha/aria`
 - **WHEN** the user runs the command `/focus nowhere/nobody`
-- **THEN** the pane of `notices` shows a line that starts with `-- `
-- **AND** the pane of `main` shows `Welcome, aria.` and no line that starts with `-- `
+- **THEN** the pane of `notices` shows a warning line
+- **AND** the pane of `main` shows `Welcome, aria.` and no notice line
 
 #### Scenario: An output with no stream yet
 - **GIVEN** the layout in use holds the lines `output`, `editor below main` and `output as channels right of main`
@@ -52,7 +52,7 @@ Each layout SHALL hold exactly one `output` with the id `main`. A line `output` 
 #### Scenario: The main output is not the first output line
 - **GIVEN** a layout holds the lines `editor`, `output as notices above editor` and `output as main showing main left of notices`
 - **WHEN** a world sends the line `A line.`, and the user runs the command `/focus nowhere/nobody`
-- **THEN** the pane of `main` shows `A line.`, and the pane of `notices` shows a line that starts with `-- `
+- **THEN** the pane of `main` shows `A line.`, and the pane of `notices` shows a warning line
 
 #### Scenario: No main output
 - **GIVEN** `clients/layouts/mine.toml` holds the lines `editor` and `output as side above editor`
@@ -65,24 +65,24 @@ At the arrival of a line, the client SHALL put it into each `output` that shows 
 #### Scenario: A refused line goes to the notices
 - **GIVEN** the layout in use holds the lines `output as main showing main`, `tabs above main`, `editor below main`, `statusline below editor` and `output as notices right of main, 30%`, and `alpha/aria` has the focus
 - **WHEN** the user sends the line `hi`, and the server refuses it with the reason `down`
-- **THEN** the last line of the pane of `notices` is `-- down`
-- **AND** the pane of `main` shows no line that starts with `-- `
+- **THEN** the last line of the pane of `notices` is the warning line `down`
+- **AND** the pane of `main` shows no notice line
 
 #### Scenario: A refused line of a world that lost the focus
 - **GIVEN** the layout in use holds the lines `output as main showing main`, `tabs above main`, `editor below main`, `statusline below editor` and `output as notices right of main, 30%`, and `alpha/aria` has the focus
 - **WHEN** the user sends the line `hi`, runs the command `/focus beta/bryn`, and the server then refuses the line with the reason `down`
-- **THEN** no pane shows a line that starts with `-- `
-- **AND** after the command `/focus alpha/aria`, the last line of the pane of `notices` is `-- down`
+- **THEN** no pane shows a notice line
+- **AND** after the command `/focus alpha/aria`, the last line of the pane of `notices` is the warning line `down`
 
 #### Scenario: A refused line after a Reset
 - **GIVEN** the layout in use holds the lines `output as main showing main`, `tabs above main`, `editor below main`, `statusline below editor` and `output as notices right of main, 30%`, and `alpha/aria` has the focus
 - **WHEN** the server refuses a line of `alpha/aria` with the reason `down`, and then sends a Reset
-- **THEN** the pane of `notices` shows the line `-- down` one time
+- **THEN** the pane of `notices` shows the warning line `down` one time
 
 #### Scenario: A line with no world goes to the notices
 - **GIVEN** the layout in use holds the lines `output as main showing main`, `tabs above main`, `editor below main`, `statusline below editor` and `output as notices right of main, 30%`, and the server has no world
 - **WHEN** the user types `hi` and presses Enter
-- **THEN** the pane of `notices` shows a line that starts with `-- `, and the pane of `main` shows none
+- **THEN** the pane of `notices` shows a warning line, and the pane of `main` shows none
 
 #### Scenario: A notice shows under the world in focus only
 - **GIVEN** the layout `default` is in use, a server has the fake worlds `alpha/aria` and `beta/bryn`, and `alpha/aria` has the focus
@@ -93,7 +93,7 @@ At the arrival of a line, the client SHALL put it into each `output` that shows 
 - **GIVEN** the layout `default` is in use, the world in focus is the fake world `alpha/aria`, and the user ran the command `/focus nowhere/nobody`
 - **WHEN** the user runs the command `/place output as notices right of main`
 - **THEN** the pane of `notices` shows its title row and no other line
-- **AND** the pane of `main` shows a line that starts with `-- ` and contains `nowhere/nobody`
+- **AND** the pane of `main` shows a warning line that contains `nowhere/nobody`
 
 ### Requirement: A layout can hold several editors
 Each `editor` after the first SHALL set its own id with `as`. Each editor SHALL keep its own text for each world, and one more text while no world has the focus. A key that sends SHALL send the text of the editor with the input focus to the world in focus, and SHALL clear only that editor. The editors of a world SHALL share the input history of that world.
@@ -398,7 +398,7 @@ mu SHALL have one built-in layout, `default`, with the lines `output`, `tabs abo
 #### Scenario: The sidebar keeps notices out of main
 - **GIVEN** the layout of the scenario "The sidebar layout", and the world in focus is the fake world `alpha/aria`
 - **WHEN** the user runs the command `/focus nowhere/nobody`
-- **THEN** the pane of `notices` shows a line that starts with `-- `, and the pane of `main` shows none
+- **THEN** the pane of `notices` shows a warning line, and the pane of `main` shows none
 
 #### Scenario: One built-in layout
 - **GIVEN** the configuration directory of the server holds no `clients` directory, and a server serves it
@@ -447,7 +447,7 @@ The client SHALL check the lines of each layout that it gets with the same rules
 - **GIVEN** a client with the layout `default`
 - **WHEN** it gets a configuration whose layout holds the one line `output`
 - **THEN** the client keeps the layout `default`
-- **AND** the screen shows a line that starts with `-- ` and contains `layout`
+- **AND** the screen shows an error line that contains `layout`
 
 ### Requirement: The tab label
 The table `[tabs]` SHALL hold `label`, a template of 1 to 64 characters. Its default SHALL be `{world}`. The tab SHALL show the label in place of the world id. The marks of the focus, of unseen lines and of the sends that wait SHALL stay around it.
@@ -599,13 +599,13 @@ A line SHALL show in each output that shows one of its streams. One output SHALL
 - **THEN** the pane of `main` shows `You say, "page hi"` one time
 
 ### Requirement: A stream with no output gets one notice
-A line can have a stream that no output of the layout of its world shows. Then the client SHALL show one notice that names the stream and the world. It SHALL show no other such notice for that stream and world until the client starts again. The notice SHALL be a line of the stream `notices` for the world of the line. A Reset SHALL make the client forget each such stream and world, so the replay of the journal shows the notice again. The line SHALL stay in the journal.
+A line can have a stream that no output of the layout of its world shows. Then the client SHALL show one warning that names the stream and the world, as a line of the stream `notices` of the world of the line. It SHALL show no other such notice for that pair until the client starts again, or until 256 newer pairs got the notice. A Reset SHALL make the client forget each pair, so the replay of the journal shows the notice again. The line SHALL stay in the journal.
 
 #### Scenario: A channel with no output
 - **GIVEN** `global.toml` has the rule `chan` with `pattern = '^You say, "\[(\w+)\] '` and `stream = "chan-$1"`
 - **AND** the layout `default` is in use, and the world in focus is the fake world `alpha/aria`
 - **WHEN** the user sends `[Public] one` and `[Public] two`
-- **THEN** the pane of `main` shows one line that starts with `-- ` and contains `chan-public` and `alpha/aria`
+- **THEN** the pane of `main` shows one warning line that contains `chan-public` and `alpha/aria`
 - **AND** the pane of `main` shows neither `You say, "[Public] one"` nor `You say, "[Public] two"`
 
 #### Scenario: The notice of a stream comes back after a Reset
@@ -618,6 +618,12 @@ A line can have a stream that no output of the layout of its world shows. Then t
 - **WHEN** a line of the stream `chan-public` of `alpha/aria` comes
 - **THEN** the pane of `main` of `beta/bob` shows no line that contains `chan-public`
 - **AND** after the command `/focus alpha/aria`, the pane of `main` shows one line that contains `chan-public`
+
+#### Scenario: The notice comes back after 256 newer pairs
+- **GIVEN** the client showed the notice of the stream `chan-public` of `alpha/aria`
+- **WHEN** lines of 256 other streams with no output come for `alpha/aria`
+- **AND** a line of `chan-public` comes for `alpha/aria` again
+- **THEN** the client shows the notice of `chan-public` a second time
 
 ### Requirement: The client remembers a limited number of streams with no output
 The client SHALL remember at most 256 pairs of a stream and a world that got the notice of a stream with no output. If a new pair comes past that limit, the client SHALL forget the oldest pair. A forgotten pair SHALL get the notice again.
@@ -635,12 +641,12 @@ A change can leave the layout with no `main`, or with no output that shows `noti
 - **GIVEN** the layout `default` is in use
 - **WHEN** the user runs the command `/pane hide main`
 - **THEN** the pane of `main` still shows
-- **AND** the pane of `main` shows a line that starts with `-- ` and contains `main`
+- **AND** the pane of `main` shows a warning line that contains `main`
 
 #### Scenario: Hide the only output of the notices
 - **GIVEN** the layout in use holds the lines `output as main showing main`, `tabs above main`, `editor below main`, `statusline below editor` and `output as notices right of main, 30%`
 - **WHEN** the user runs the command `/pane hide notices`
-- **THEN** the pane of `notices` still shows, and its last line starts with `-- ` and contains `notices`
+- **THEN** the pane of `notices` still shows, and its last line is a warning line that contains `notices`
 
 #### Scenario: Hide a second output of the notices
 - **GIVEN** the layout in use holds the lines `output`, `editor below main` and `output as notices right of main`
@@ -680,7 +686,7 @@ The form `output as <id> of all worlds` SHALL place an output that shows its str
 #### Scenario: A place command with the scope
 - **GIVEN** the layout `default` is in use, and the world in focus is the fake world `alpha/aria`
 - **WHEN** the user runs the command `/place output as notices of all worlds right of main` and then `/focus nowhere/nobody`
-- **THEN** the pane of `notices` shows a line that starts with `alpha/aria: -- ` and contains `nowhere/nobody`
+- **THEN** the pane of `notices` shows a line that starts with `alpha/aria: 🔶 ` and contains `nowhere/nobody`
 
 ### Requirement: A prompt goes to the outputs that show its streams
 A prompt of a world SHALL be the unfinished line of each `output` of that world that shows one of its streams. An `output` of all worlds SHALL show no prompt, because its pane is shared.
@@ -720,7 +726,7 @@ In an output of all worlds, each line SHALL start with its owner and `: `. The o
 #### Scenario: A notice in an output of all worlds
 - **GIVEN** the layout in use holds the lines `output as main showing main`, `editor below main` and `output as notices of all worlds right of main`, and the server has no world
 - **WHEN** the user types `hi` and presses Enter
-- **THEN** the pane of `notices` shows a line that starts with `client: -- `
+- **THEN** the pane of `notices` shows a line that starts with `client: 🔶 `
 
 ### Requirement: A world sends a line by its own layout
 A line of a world SHALL go to the panes that the layout of that world names for its streams. A pane of all worlds SHALL show the lines of each world whose layout has an output of all worlds with that id. If the focus moves to a world whose layout has no such output, that pane SHALL NOT show.
