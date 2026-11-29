@@ -30,7 +30,7 @@ The blocks SHALL be `tabs`, `output`, `editor` and `statusline`. `tabs` shows th
 Each line of text SHALL have one or more streams. The client SHALL take the streams of a line of a world from its event. The notices of the client SHALL be in the stream `notices`. An `output` with no `showing` SHALL show the stream with the same name as its id. The output `main` with no `showing` SHALL show the streams `main` and `notices`.
 
 #### Scenario: One output shows the notices too
-- **GIVEN** the layout `classic` is in use, and the world in focus is the fake world `alpha/aria`
+- **GIVEN** the layout `default` is in use, and the world in focus is the fake world `alpha/aria`
 - **WHEN** the user runs the command `/focus nowhere/nobody`
 - **THEN** the pane of `main` shows `Welcome, aria.` and a line that starts with `-- `
 
@@ -85,12 +85,12 @@ At the arrival of a line, the client SHALL put it into each `output` that shows 
 - **THEN** the pane of `notices` shows a line that starts with `-- `, and the pane of `main` shows none
 
 #### Scenario: A notice shows under the world in focus only
-- **GIVEN** the layout `classic` is in use, a server has the fake worlds `alpha/aria` and `beta/bryn`, and `alpha/aria` has the focus
+- **GIVEN** the layout `default` is in use, a server has the fake worlds `alpha/aria` and `beta/bryn`, and `alpha/aria` has the focus
 - **WHEN** the user runs the command `/focus nowhere/nobody`, and then the entry `focus-next`
 - **THEN** the pane of `main` shows `Welcome, bryn.` and no line that contains `nowhere/nobody`
 
 #### Scenario: An output that comes later starts with new lines
-- **GIVEN** the layout `classic` is in use, the world in focus is the fake world `alpha/aria`, and the user ran the command `/focus nowhere/nobody`
+- **GIVEN** the layout `default` is in use, the world in focus is the fake world `alpha/aria`, and the user ran the command `/focus nowhere/nobody`
 - **WHEN** the user runs the command `/place output as notices right of main`
 - **THEN** the pane of `notices` shows its title row and no other line
 - **AND** the pane of `main` shows a line that starts with `-- ` and contains `nowhere/nobody`
@@ -141,7 +141,7 @@ Typed text and each entry that edits or sends SHALL go to the editor with the in
 - **THEN** the editor `scratch` holds `x`
 
 #### Scenario: One editor
-- **GIVEN** the layout `classic` is in use
+- **GIVEN** the layout `default` is in use
 - **WHEN** the user presses Alt+E and types `x`
 - **THEN** the editor holds `x`
 
@@ -158,7 +158,7 @@ A layout SHALL be a plan: a list of 1 to 32 lines in order. mu SHALL show each l
 - **GIVEN** the layout in use holds the lines `output`, `tabs below main` and `editor below tabs`
 - **AND** a server has the fake world `alpha/aria`
 - **WHEN** the user starts `mu client` in a terminal of 80 columns and 24 rows
-- **THEN** row 23 shows `[alpha/aria]`, and `Welcome, aria.` shows above it
+- **THEN** row 22 shows `[alpha/aria]`, and `Welcome, aria.` shows above it
 
 #### Scenario: A block beside another
 - **GIVEN** the layout in use holds the lines `output`, `tabs above main`, `editor below main` and `output as notices right of main`
@@ -169,8 +169,8 @@ A layout SHALL be a plan: a list of 1 to 32 lines in order. mu SHALL show each l
 
 #### Scenario: The numbers of the lines
 - **GIVEN** a server serves `<dir>`
-- **WHEN** the user runs `mu layout show classic`
-- **THEN** stdout holds `1. output`, `2. tabs above main` and `3. editor below main`
+- **WHEN** the user runs `mu layout show default`
+- **THEN** stdout holds `1. output`, `2. tabs above main`, `3. editor below main` and `4. statusline below editor`
 
 ### Requirement: A line and a key have a limit
 A line of a plan SHALL have at most 256 characters as mu writes it, and SHALL NOT name one anchor twice. Each part of a key of `[world-layouts]` SHALL have at most 64 characters, so a key has at most 129. A line or a key past a limit SHALL be an error that names the limit.
@@ -305,9 +305,9 @@ The block `editor` SHALL take one row for each wrapped row of its text. That cou
 - **THEN** the editor takes the bottom 3 rows
 
 #### Scenario: The default max
-- **GIVEN** the layout `classic` is in use, and the world in focus is the fake world `alpha/aria`
+- **GIVEN** the layout `default` is in use, and the world in focus is the fake world `alpha/aria`
 - **WHEN** the user types twelve lines with Ctrl+J between them, in a terminal of 80 columns and 24 rows
-- **THEN** the editor takes the bottom 8 rows
+- **THEN** the editor takes the 8 rows above the rule over the statusline
 
 ### Requirement: Editors side by side take the same rows
 A part of the screen that holds only editors side by side SHALL take the rows of its tallest editor. Each editor SHALL count its rows at its own width, and up to its own `max`.
@@ -377,38 +377,49 @@ When mu writes a plan again from a screen, the new plan SHALL give the same scre
 - **THEN** the second layout equals the first, and each block has the same id
 
 ### Requirement: The built-in layouts
-mu SHALL have these built-in layouts, and the default layout SHALL be `classic`:
-
-- `classic`: `output`, `tabs above main`, `editor below main`
-- `status`: the lines of `classic`, then `statusline below editor`
-- `sidebar`: `output as main showing main`, `tabs above main`, `editor below main`, `statusline below editor`, `output as notices right of main, 30%`
-- `focus`: `output`, `editor below main`
+mu SHALL have one built-in layout, `default`, with the lines `output`, `tabs above main`, `editor below main` and `statusline below editor`. It SHALL be the default layout.
 
 #### Scenario: The default layout
 - **GIVEN** the configuration directory of the server holds no `clients` directory
 - **WHEN** the user runs `mu config show --device laptop`
-- **THEN** stdout holds `layout = "classic"` with the source `default`
+- **THEN** stdout holds `layout = "default"` with the source `default`
+
+#### Scenario: The default screen
+- **GIVEN** the configuration directory of the server holds no `clients` directory, and a server has the fake world `alpha/aria`
+- **WHEN** the user starts `mu client` in a terminal of 80 columns and 24 rows
+- **THEN** row 1 shows `[alpha/aria]`, and rows 2, 21 and 23 are rules
+- **AND** row 22 is the editor, and row 24 is the statusline
 
 #### Scenario: The sidebar layout
-- **GIVEN** `clients/global.toml` holds `layout = "sidebar"`, and a server has the fake world `alpha/aria`
+- **GIVEN** `clients/layouts/sidebar.toml` holds `place` with the lines `output as main showing main`, `tabs above main`, `editor below main`, `statusline below editor` and `output as notices right of main, 30%`, `clients/global.toml` holds `layout = "sidebar"`, and a server has the fake world `alpha/aria`
 - **WHEN** the user starts `mu client` in a terminal of 80 columns and 24 rows
 - **THEN** row 1 shows `[alpha/aria]`, row 24 is the statusline, and a divider shows in column 56
 
 #### Scenario: The sidebar keeps notices out of main
-- **GIVEN** `clients/global.toml` holds `layout = "sidebar"`, and the world in focus is the fake world `alpha/aria`
+- **GIVEN** the layout of the scenario "The sidebar layout", and the world in focus is the fake world `alpha/aria`
 - **WHEN** the user runs the command `/focus nowhere/nobody`
 - **THEN** the pane of `notices` shows a line that starts with `-- `, and the pane of `main` shows none
 
+#### Scenario: One built-in layout
+- **GIVEN** the configuration directory of the server holds no `clients` directory, and a server serves it
+- **WHEN** the user runs `mu layout list`
+- **THEN** stdout names `default` and no other layout
+
+#### Scenario: An old built-in name
+- **GIVEN** `clients/global.toml` holds `layout = "classic"`, and a server serves that directory on `<dir>/s.sock`
+- **WHEN** the user runs `mu config show --server unix://<dir>/s.sock --device laptop`
+- **THEN** stdout holds the lines of `default`, and stderr holds one line that contains `clients/global.toml` and `classic`
+
 ### Requirement: The client draws dividers and title rows
-Between two panes side by side, the client SHALL draw a divider of one column. A pane of `output` SHALL show a title row in two cases: its pane is a stack, or the layout holds more than one `output`. The title row SHALL show the id of each block of the pane. The title row SHALL be the first row of the pane.
+Between two panes, the client SHALL draw a rule. A pane of `output` SHALL show a title row in two cases: its pane is a stack, or the layout holds more than one `output`. The title row SHALL show the id of each block of the pane. The title row SHALL be the first row of the pane.
 
 #### Scenario: Two text panes
-- **GIVEN** the layout `sidebar` is in use
+- **GIVEN** the layout in use holds the lines `output as main showing main`, `tabs above main`, `editor below main`, `statusline below editor` and `output as notices right of main, 30%`
 - **WHEN** the client draws the screen
 - **THEN** the first row of the left pane shows `[main]`, and the first row of the right pane shows `[notices]`
 
 #### Scenario: One text pane has no title row
-- **GIVEN** the layout `classic` is in use, and a server has the fake world `alpha/aria`
+- **GIVEN** the layout `default` is in use, and a server has the fake world `alpha/aria`
 - **WHEN** the client draws the screen
 - **THEN** no row shows `[main]`
 
@@ -424,18 +435,18 @@ A pane of `output` SHALL keep at least 2 rows and 10 columns while the terminal 
 When an attached client gets a configuration with another layout, it SHALL draw the new layout at the next draw. The scroll position of each pane and the text of each editor SHALL stay.
 
 #### Scenario: A reload changes the layout
-- **GIVEN** a client shows the fake world `alpha/aria` with the layout `classic`, and the user typed `draft`
-- **WHEN** the user writes `layout = "status"` to `clients/global.toml`, and runs `mu config reload`
-- **THEN** the bottom row is the statusline
+- **GIVEN** a client shows the fake world `alpha/aria` with the layout `default`, `clients/layouts/bare.toml` holds `place = ["output", "editor below main"]`, and the user typed `draft`
+- **WHEN** the user writes `layout = "bare"` to `clients/global.toml`, and runs `mu config reload`
+- **THEN** the bottom row is the editor
 - **AND** the editor holds `draft`
 
 ### Requirement: The client checks the layout that it gets
 The client SHALL check the lines of each layout that it gets with the same rules as the server. If the check fails, the client SHALL keep its layout and show a notice that names `layout`.
 
 #### Scenario: A layout with no editor from the server
-- **GIVEN** a client with the layout `classic`
+- **GIVEN** a client with the layout `default`
 - **WHEN** it gets a configuration whose layout holds the one line `output`
-- **THEN** the client keeps the layout `classic`
+- **THEN** the client keeps the layout `default`
 - **AND** the screen shows a line that starts with `-- ` and contains `layout`
 
 ### Requirement: The tab label
@@ -495,34 +506,34 @@ The layer SHALL be bad, and its notice SHALL name the file and `tabs.label`, in 
 The client SHALL draw the layout of the world in focus. That SHALL be the layout of the `[world-layouts]` entry of its world id. With no such entry, it SHALL be the layout of the entry of its game. With neither, and with no world in focus, it SHALL be the layout of the field `layout`. The entry or the field that gives the layout on the screen is the choice in use.
 
 #### Scenario: A world with its own layout
-- **GIVEN** `clients/global.toml` holds `[world-layouts]` with `"alpha/aria" = "status"`, and a server has the fake worlds `alpha/aria` and `beta/bryn`
+- **GIVEN** `clients/global.toml` holds `[world-layouts]` with `"alpha/aria" = "bare"`, `clients/layouts/bare.toml` holds `place = ["output", "editor below main"]`, and a server has the fake worlds `alpha/aria` and `beta/bryn`
 - **WHEN** the user starts `mu client` in a terminal of 80 columns and 24 rows
-- **THEN** the tab of `alpha/aria` has the focus, and row 24 is the statusline
+- **THEN** row 1 is not the tab row, and row 24 is the editor
 
 #### Scenario: The focus moves to a world with no entry
 - **GIVEN** the client of the scenario "A world with its own layout"
 - **WHEN** the user runs the entry `focus-next`
-- **THEN** the tab of `beta/bryn` has the focus, and row 24 is the editor
+- **THEN** the tab of `beta/bryn` has the focus, and row 24 is the statusline
 
 #### Scenario: A layout for a game
-- **GIVEN** `clients/global.toml` holds `[world-layouts]` with `alpha = "focus"`, and a server has the fake worlds `alpha/aria` and `beta/bryn`
+- **GIVEN** `clients/global.toml` holds `[world-layouts]` with `alpha = "bare"`, `clients/layouts/bare.toml` holds `place = ["output", "editor below main"]`, and a server has the fake worlds `alpha/aria` and `beta/bryn`
 - **WHEN** the user starts `mu client`
 - **THEN** row 1 shows no tab
 
 #### Scenario: The world entry comes before the game entry
-- **GIVEN** `clients/global.toml` holds `[world-layouts]` with `alpha = "focus"` and `"alpha/aria" = "classic"`, and a server has the fake world `alpha/aria`
+- **GIVEN** `clients/global.toml` holds `[world-layouts]` with `alpha = "bare"` and `"alpha/aria" = "default"`, `clients/layouts/bare.toml` holds `place = ["output", "editor below main"]`, and a server has the fake world `alpha/aria`
 - **WHEN** the user starts `mu client`
 - **THEN** row 1 shows `[alpha/aria]`
 
 #### Scenario: No world in focus
-- **GIVEN** `clients/global.toml` holds `layout = "status"` and `[world-layouts]` with `alpha = "focus"`, and a server with no world
+- **GIVEN** `clients/global.toml` holds `layout = "default"` and `[world-layouts]` with `alpha = "bare"`, `clients/layouts/bare.toml` holds `place = ["output", "editor below main"]`, and a server with no world
 - **WHEN** the user starts `mu client` in a terminal of 80 columns and 24 rows
 - **THEN** row 24 is the statusline
 
 #### Scenario: A world keeps its text across a change of layout
 - **GIVEN** the client of the scenario "A world with its own layout", and the user typed `draft`
 - **WHEN** the user runs the entry `focus-next`, and then the entry `focus-prev`
-- **THEN** the editor holds `draft`, and row 24 is the statusline
+- **THEN** the editor holds `draft`, and row 24 is the editor
 
 ### Requirement: An output shows the streams that its patterns match
 The form `output as <id> showing <pattern>, ...` SHALL set the streams of an output. A pattern SHALL be a glob with `*` and `?`. A pattern with `!` in front SHALL exclude. An output SHALL show a stream that matches at least one pattern without `!` and no pattern with `!`. The order of the patterns SHALL NOT matter.
@@ -583,7 +594,7 @@ A line SHALL show in each output that shows one of its streams. One output SHALL
 
 #### Scenario: A line in two streams of one output
 - **GIVEN** `global.toml` has the rule `page` with `pattern = '^You say, "page'` and `stream = ["pages", "main"]`
-- **AND** the layout `classic` is in use with the line `output` replaced by `output as main showing main, notices, pages`, and the world in focus is the fake world `alpha/aria`
+- **AND** the layout `default` is in use with the line `output` replaced by `output as main showing main, notices, pages`, and the world in focus is the fake world `alpha/aria`
 - **WHEN** the user sends `page hi`
 - **THEN** the pane of `main` shows `You say, "page hi"` one time
 
@@ -592,18 +603,18 @@ A line can have a stream that no output of the layout of its world shows. Then t
 
 #### Scenario: A channel with no output
 - **GIVEN** `global.toml` has the rule `chan` with `pattern = '^You say, "\[(\w+)\] '` and `stream = "chan-$1"`
-- **AND** the layout `classic` is in use, and the world in focus is the fake world `alpha/aria`
+- **AND** the layout `default` is in use, and the world in focus is the fake world `alpha/aria`
 - **WHEN** the user sends `[Public] one` and `[Public] two`
 - **THEN** the pane of `main` shows one line that starts with `-- ` and contains `chan-public` and `alpha/aria`
 - **AND** the pane of `main` shows neither `You say, "[Public] one"` nor `You say, "[Public] two"`
 
 #### Scenario: The notice of a stream comes back after a Reset
-- **GIVEN** the layout `classic` is in use, and a line of the stream `chan-public` of `alpha/aria` gave the notice of a stream with no output
+- **GIVEN** the layout `default` is in use, and a line of the stream `chan-public` of `alpha/aria` gave the notice of a stream with no output
 - **WHEN** the server sends a Reset, and the replay of the journal sends that line again
 - **THEN** the pane of `main` shows one line that contains `chan-public`
 
 #### Scenario: The notice of a stream goes to the world of the line
-- **GIVEN** the layout `classic` is in use, the fake worlds `alpha/aria` and `beta/bob` exist, and `beta/bob` has the focus
+- **GIVEN** the layout `default` is in use, the fake worlds `alpha/aria` and `beta/bob` exist, and `beta/bob` has the focus
 - **WHEN** a line of the stream `chan-public` of `alpha/aria` comes
 - **THEN** the pane of `main` of `beta/bob` shows no line that contains `chan-public`
 - **AND** after the command `/focus alpha/aria`, the pane of `main` shows one line that contains `chan-public`
@@ -612,7 +623,7 @@ A line can have a stream that no output of the layout of its world shows. Then t
 The client SHALL remember at most 256 pairs of a stream and a world that got the notice of a stream with no output. If a new pair comes past that limit, the client SHALL forget the oldest pair. A forgotten pair SHALL get the notice again.
 
 #### Scenario: The oldest stream gets its notice again
-- **GIVEN** the layout `classic` is in use, and lines of `alpha/aria` came in the streams `chan-0` to `chan-256`, one stream for each line
+- **GIVEN** the layout `default` is in use, and lines of `alpha/aria` came in the streams `chan-0` to `chan-256`, one stream for each line
 - **WHEN** a line of `chan-1` comes, and then a line of `chan-0`
 - **THEN** the line of `chan-1` gives no notice
 - **AND** the line of `chan-0` gives the notice that names `chan-0`
@@ -621,13 +632,13 @@ The client SHALL remember at most 256 pairs of a stream and a world that got the
 A change can leave the layout with no `main`, or with no output that shows `notices`. Then the client SHALL refuse the change, also from a command, the mouse or arrange mode. The refusal SHALL change nothing, and SHALL show a notice with the reason.
 
 #### Scenario: Hide the main output
-- **GIVEN** the layout `classic` is in use
+- **GIVEN** the layout `default` is in use
 - **WHEN** the user runs the command `/pane hide main`
 - **THEN** the pane of `main` still shows
 - **AND** the pane of `main` shows a line that starts with `-- ` and contains `main`
 
 #### Scenario: Hide the only output of the notices
-- **GIVEN** the layout `sidebar` is in use
+- **GIVEN** the layout in use holds the lines `output as main showing main`, `tabs above main`, `editor below main`, `statusline below editor` and `output as notices right of main, 30%`
 - **WHEN** the user runs the command `/pane hide notices`
 - **THEN** the pane of `notices` still shows, and its last line starts with `-- ` and contains `notices`
 
@@ -667,7 +678,7 @@ The form `output as <id> of all worlds` SHALL place an output that shows its str
 - **THEN** stderr holds one line that contains `line 3`
 
 #### Scenario: A place command with the scope
-- **GIVEN** the layout `classic` is in use, and the world in focus is the fake world `alpha/aria`
+- **GIVEN** the layout `default` is in use, and the world in focus is the fake world `alpha/aria`
 - **WHEN** the user runs the command `/place output as notices of all worlds right of main` and then `/focus nowhere/nobody`
 - **THEN** the pane of `notices` shows a line that starts with `alpha/aria: -- ` and contains `nowhere/nobody`
 
@@ -716,7 +727,7 @@ A line of a world SHALL go to the panes that the layout of that world names for 
 
 #### Scenario: A world with another layout
 - **GIVEN** `global.toml` has the rule `chan` with `pattern = '^You say, "\['` and `stream = "chat"`
-- **AND** the world `alpha/aria` has a layout with the lines `output`, `editor below main` and `output as chat of all worlds right of main`, and the world `beta/bryn` has the layout `classic`
+- **AND** the world `alpha/aria` has a layout with the lines `output`, `editor below main` and `output as chat of all worlds right of main`, and the world `beta/bryn` has the layout `default`
 - **WHEN** the user sends `[Public] two` to `beta/bryn`, and runs `/focus alpha/aria`
 - **THEN** the pane of `chat` does not show `beta/bryn: You say, "[Public] two"`
 
@@ -727,3 +738,17 @@ The id of a block and each pattern after `showing` SHALL be lower case. Before m
 - **GIVEN** `clients/layouts/mine.toml` holds the lines `output`, `editor below main` and `output as Comms showing Chan-*, Pages right of main`
 - **WHEN** the user runs `mu layout show mine`
 - **THEN** stdout holds the line `output as comms showing chan-*, pages right of main`
+
+### Requirement: A rule lies between each two panes
+The client SHALL draw a rule of one column of `│` between two parts of a split of columns, and a rule of one row of `─` between two parts of a split of rows. Where two rules meet, it SHALL draw the box character that joins them. It SHALL draw no rule on the outer edge of the screen. Each rule SHALL take its row or its column from the parts beside it.
+
+#### Scenario: The joins of a rule
+- **GIVEN** the layout in use holds the lines `output as main showing main`, `tabs above main`, `editor below main`, `statusline below editor` and `output as notices right of main, 30%`, and a server has the fake world `alpha/aria`
+- **WHEN** the user starts `mu client` in a terminal of 80 columns and 24 rows
+- **THEN** row 2 holds `─` in each column and `┬` in column 56
+- **AND** the rule above the editor holds `┴` in column 56, and column 56 holds `│` in each row between
+
+#### Scenario: No rule on the outer edge
+- **GIVEN** the layout `default` is in use, and a server has the fake world `alpha/aria`
+- **WHEN** the user starts `mu client` in a terminal of 80 columns and 24 rows
+- **THEN** column 1 and column 80 hold no `│`, and row 1 and row 24 hold no `─`
