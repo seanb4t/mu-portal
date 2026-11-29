@@ -1,0 +1,5 @@
+schema: spec-driven-reviewed
+created: 2026-11-28
+goal: |
+  Help and notices need a real UX, not `-- ` lines in the output (#218).
+  Each notice should have a theme, possibly an emoji leader, that is readily identifiable. We're in the 2020's now, let's leave ascii art/primary 'chrome' behind please.

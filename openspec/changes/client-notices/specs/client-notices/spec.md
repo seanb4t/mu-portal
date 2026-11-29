@@ -1,0 +1,124 @@
+## Purpose
+
+Defines how the terminal client shows its notices and the events of the system: the level of a notice, the leader and the style of each kind of line, and where each level shows. It also covers the statusline notice, the strip, their times, and `notice-dismiss`.
+
+An info, warning, error or system line is a line of one of the four kinds of the requirement "Each kind of line has a leader and a style". A notice line is an info, warning or error line. "The warning line `x`" is the leader of `notice-warning`, one space and `x`.
+
+## ADDED Requirements
+
+### Requirement: A notice has a level
+Each notice of the client SHALL have one level: info, warning or error. If the client or the server refuses what the user asked, the notice SHALL be a warning. If a layer or the terminal is in a bad state, the notice SHALL be a warning. If a call to the server fails, the server sends bad data, or the event stream ends, the notice SHALL be an error. Each other notice SHALL be info. A notice of a bad layer from the server SHALL be a warning.
+
+#### Scenario: A bad command is a warning
+- **GIVEN** the layout `default` is in use, and the world in focus is the fake world `alpha/aria`
+- **WHEN** the user runs the command `/nosuch`
+- **THEN** the screen shows a warning line that contains `unknown command`
+
+#### Scenario: A failed list is an error
+- **GIVEN** the client opened the screen, and its first list of the worlds did not end yet
+- **WHEN** the reply to the list is the error `boom`
+- **THEN** the screen shows an error line that contains `boom`
+
+#### Scenario: A bad layer is a warning
+- **GIVEN** `clients/devices/laptop.toml` holds `echo = `, and a server has the fake world `alpha/aria`
+- **WHEN** the user starts `mu client --device laptop`
+- **THEN** the screen shows a warning line that contains `clients/devices/laptop.toml`
+
+### Requirement: Each kind of line has a leader and a style
+The client SHALL show a notice of the level info, warning or error with the part `notice-info`, `notice-warning` or `notice-error` of the theme. It SHALL show an event of the system or a credential with the part `system`. Such a line SHALL start with the `leader` of its part and one space, and the text SHALL follow. Each cell of the line SHALL have the style of the part.
+
+#### Scenario: The leader and the style of a warning
+- **GIVEN** the configuration directory of the server holds no `clients` directory, `COLORTERM` is `truecolor`, and the world in focus is the fake world `alpha/aria`
+- **WHEN** the user runs the command `/nosuch`
+- **THEN** the pane of `main` shows a line that starts with `🔶 ` and contains `unknown command`
+- **AND** the cells of that line have the foreground color red 229, green 192 and blue 123
+
+#### Scenario: A system line
+- **GIVEN** the world in focus is the fake world `alpha/aria`, and the configuration directory of the server holds no `clients` directory
+- **WHEN** the user sends `connect aria secret`
+- **THEN** the screen shows the line `🔌 connect aria ****`
+
+### Requirement: An empty leader shows the text alone
+With an empty `leader`, a line of that part SHALL be the text alone, with no space in front.
+
+#### Scenario: An empty leader
+- **GIVEN** `clients/global.toml` holds `[theme.notice-warning]` with `leader = ""`, and the world in focus is the fake world `alpha/aria`
+- **WHEN** the user runs the command `/nosuch`
+- **THEN** the pane of `main` shows a line that starts with `unknown command`
+
+### Requirement: No line has the mark of a notice
+No line that the client adds SHALL start with `-- `.
+
+#### Scenario: No mark
+- **GIVEN** the world in focus is the fake world `alpha/aria`
+- **WHEN** the user runs the commands `/nosuch` and `/layout list`, and sends `connect aria secret`
+- **THEN** no row of the screen starts with `-- `
+
+### Requirement: A reply shows only in the notices output
+A notice that answers a command of the user SHALL be a reply. The lines of `/help`, `/layout list` and `/layout plan` SHALL be replies. A reply SHALL be an info line in the outputs that show the stream `notices`. It SHALL NOT show in the statusline.
+
+#### Scenario: The list of the layouts
+- **GIVEN** the layout `default` is in use, and the world in focus is the fake world `alpha/aria`
+- **WHEN** the user runs the command `/layout list`
+- **THEN** the pane of `main` shows an info line that contains `layouts:` and `default`
+- **AND** the row of the statusline holds no `layouts:`
+
+### Requirement: An info notice shows in the statusline
+An info notice that is not a reply SHALL show in the segment `notice` of the statusline. It SHALL show with its leader and the style of `notice-info`. It SHALL show for 5 seconds by the clock of the client. A newer info notice SHALL replace it. The notice SHALL also be an info line in the outputs that show the stream `notices`.
+
+#### Scenario: A rewritten plan
+- **GIVEN** the layout in use holds the lines `output`, `output as notices right of main`, `tabs above notices`, `editor at bottom` and `statusline below editor`
+- **AND** `[statusline]` holds `left = ["notice"]` and `right = []`
+- **WHEN** the user runs the command `/pane hide notices`
+- **THEN** the row of the statusline starts with `💬 ` and contains `plan`
+- **AND** the pane of `main` shows an info line that contains `plan`
+
+#### Scenario: The notice goes after 5 seconds
+- **GIVEN** the statusline shows an info notice that came at the time 0 of the clock of the client
+- **WHEN** the clock of the client reaches 5 seconds
+- **THEN** the row of the statusline holds no text of that notice
+
+### Requirement: A warning or an error shows in the strip
+A warning or an error SHALL show in the strip: one row over the top row of the pane of `main` of the world in focus. The strip SHALL show the leader and the text of the newest warning or error. Its cells SHALL have the style of the part of its level, with `reverse` added. The strip SHALL NOT move a pane or change the rows of a pane. It SHALL cover the top row of `main` while it shows.
+
+#### Scenario: A refused hide
+- **GIVEN** the layout `default` is in use in a terminal of 80 columns and 24 rows
+- **AND** the world in focus is the fake world `alpha/aria`
+- **WHEN** the user runs the command `/pane hide main`
+- **THEN** the top row of the pane of `main` starts with `🔶 ` and contains `main`
+- **AND** the cells of that row are reversed
+- **AND** each other pane has the same rows as before the command
+
+#### Scenario: A newer warning replaces the strip
+- **GIVEN** the strip shows the warning of the command `/pane hide main`
+- **WHEN** the user runs the command `/nosuch`
+- **THEN** the strip contains `unknown command` and not `main`
+
+### Requirement: The strip goes after its time or a dismiss
+A warning SHALL leave the strip 10 seconds after it came, by the clock of the client. An error SHALL stay in the strip until the user dismisses it. The entry `notice-dismiss` SHALL remove the strip, and Esc SHALL run it by default. With no strip, `notice-dismiss` SHALL do nothing. A line of the notices output SHALL stay after the strip goes.
+
+#### Scenario: A warning goes after 10 seconds
+- **GIVEN** the strip shows a warning that came at the time 0 of the clock of the client
+- **WHEN** the clock of the client reaches 10 seconds
+- **THEN** the top row of the pane of `main` shows no strip
+
+#### Scenario: An error stays
+- **GIVEN** the strip shows an error that came at the time 0 of the clock of the client
+- **WHEN** the clock of the client reaches 60 seconds
+- **THEN** the strip still shows the error
+
+#### Scenario: Esc dismisses the strip
+- **GIVEN** the strip shows an error, and the editor holds `hi`
+- **WHEN** the user presses Esc
+- **THEN** the top row of the pane of `main` shows no strip
+- **AND** the editor holds `hi`
+- **AND** the outputs that show the stream `notices` still show the error line
+
+### Requirement: The strip and the statusline notice do not come back
+A Reset SHALL replay the kept notices into the outputs, with the level, the leader and the style that each had. A Reset SHALL NOT show a replayed notice in the strip or the statusline again.
+
+#### Scenario: A Reset after a dismiss
+- **GIVEN** the server refused a line of `alpha/aria` with the reason `down`, and the user dismissed the strip
+- **WHEN** the server sends a Reset
+- **THEN** the pane of `main` shows the warning line `down` one time
+- **AND** the top row of the pane of `main` shows no strip
