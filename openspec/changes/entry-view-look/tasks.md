@@ -6,13 +6,13 @@ Each group lands its own tests and documentation before the next group starts.
 
 ## 1. Tracking
 
-- [ ] 1.1 Set the Project status of #243 to In progress. Keep its milestone "Phase 1: Daily driver". Make sure that the output shows both. Verify with `gh issue view 243 --json milestone,projectItems`. Covers: none
+- [x] 1.1 Set the Project status of #243 to In progress. Keep its milestone "Phase 1: Daily driver". Make sure that the output shows both. Verify with `gh issue view 243 --json milestone,projectItems`. Covers: none
 
 ## 2. The theme parts
 
-- [ ] 2.1 Load the `rust-best-practices` skill. Add `ModalName`, `ModalArgument` and `ModalDescription` to `Part` in `crates/mu-config/src/theme.rs`, with the built-in values of the client-theme spec (design.md D4). Make sure that `the_built_in_values` in `crates/mu-config/tests/theme.rs` covers the three parts and passes (I4). Verify with `cargo nextest run -p mu-config --test theme --locked`. Covers: The entry view parts have a style; The built-in styles of the row parts
-- [ ] 2.2 Change `the_parts_show_with_their_source` in `crates/mu-cli/tests/config_store.rs` to the new scenario. Make sure that it passes. Verify with `cargo nextest run -p mu-cli --test config_store --locked -E 'test(=the_parts_show_with_their_source)'`. Covers: The entry view parts have a style
-- [ ] 2.3 Add the three parts to the part "The theme" of `docs/src/content/docs/guides/client.md`. Make sure that the docs build. Verify with `mise run docs:check`. Covers: none
+- [x] 2.1 Load the `rust-best-practices` skill. Add `ModalName`, `ModalArgument` and `ModalDescription` to `Part` in `crates/mu-config/src/theme.rs`, with the built-in values of the client-theme spec (design.md D4). Make sure that `the_built_in_values` in `crates/mu-config/tests/theme.rs` covers the three parts and passes (I4). Verify with `cargo nextest run -p mu-config --test theme --locked`. Covers: The entry view parts have a style; The built-in styles of the row parts
+- [x] 2.2 Change `the_parts_show_with_their_source` in `crates/mu-cli/tests/config_store.rs` to the new scenario. Make sure that it passes. Verify with `cargo nextest run -p mu-cli --test config_store --locked -E 'test(=the_parts_show_with_their_source)'`. Covers: The entry view parts have a style
+- [x] 2.3 Add the three parts to the part "The theme" of `docs/src/content/docs/guides/client.md`. Make sure that the docs build. Verify with `mise run docs:check`. Covers: none
 
 ## 3. The rows: rules, gaps and styles
 

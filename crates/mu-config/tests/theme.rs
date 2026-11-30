@@ -138,6 +138,15 @@ fn the_built_in_values() {
             Part::ModalFilter,
             style(rgb(0x5c, 0x63, 0x70), false, false),
         ),
+        (Part::ModalName, style(rgb(0xab, 0xb2, 0xbf), true, false)),
+        (
+            Part::ModalArgument,
+            style(rgb(0x5c, 0x63, 0x70), false, false),
+        ),
+        (
+            Part::ModalDescription,
+            style(rgb(0x7f, 0x84, 0x8e), false, false),
+        ),
     ];
     assert_eq!(wanted.len(), Part::ALL.len());
     for (part, style) in wanted {

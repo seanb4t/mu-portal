@@ -236,7 +236,10 @@ underline = true
 | `modal-key` | The keys of an entry in the help and in the detail area |
 | `modal-match` | Each character that matches the filter. Its fields add to the style of the cell |
 | `modal-selected` | The selected row. Its fields add to the style of each cell of the row |
-| `modal-filter` | The text `type to filter` in an empty filter row |
+| `modal-filter` | The text `type to filter` in an empty filter row, and the labels `group` and `keys` on the page of an entry |
+| `modal-name` | The name of an entry, and a value of the argument step |
+| `modal-argument` | The text of the argument of an entry, such as `[world]` |
+| `modal-description` | The description of an entry |
 
 The table of a part holds any of these fields:
 
@@ -290,6 +293,9 @@ The built-in theme sets no background color. Its values are:
 | `modal-match` | `fg = "#61afef"`, `bold = true` |
 | `modal-selected` | `reverse = true` |
 | `modal-filter` | `fg = "#5c6370"` |
+| `modal-name` | `fg = "#abb2bf"`, `bold = true` |
+| `modal-argument` | `fg = "#5c6370"` |
+| `modal-description` | `fg = "#7f848e"` |
 
 To dim the panes under a modal, set `dim` on `modal-backdrop`:
 

@@ -57,13 +57,19 @@ pub enum Part {
     ModalMatch,
     /// The selected row of the entry view, added to the style of each cell.
     ModalSelected,
-    /// The hint of an empty filter.
+    /// The hint of an empty filter, and the labels of the page of an entry.
     ModalFilter,
+    /// The name of an entry and a value of the argument step.
+    ModalName,
+    /// The text of the argument of an entry.
+    ModalArgument,
+    /// The description of an entry.
+    ModalDescription,
 }
 
 impl Part {
     /// Every part, in the order of `mu config show`.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 25] = [
         Self::Tab,
         Self::TabFocus,
         Self::TabUnseen,
@@ -86,6 +92,9 @@ impl Part {
         Self::ModalMatch,
         Self::ModalSelected,
         Self::ModalFilter,
+        Self::ModalName,
+        Self::ModalArgument,
+        Self::ModalDescription,
     ];
 
     /// The name of the part, as a layer writes it.
@@ -114,6 +123,9 @@ impl Part {
             Self::ModalMatch => "modal-match",
             Self::ModalSelected => "modal-selected",
             Self::ModalFilter => "modal-filter",
+            Self::ModalName => "modal-name",
+            Self::ModalArgument => "modal-argument",
+            Self::ModalDescription => "modal-description",
         }
     }
 
@@ -441,6 +453,9 @@ impl Theme {
                 },
             ),
             (Part::ModalFilter, style("#5c6370", false, false)),
+            (Part::ModalName, style("#abb2bf", true, false)),
+            (Part::ModalArgument, style("#5c6370", false, false)),
+            (Part::ModalDescription, style("#7f848e", false, false)),
         ] {
             *theme.style_mut(part) = each;
         }
