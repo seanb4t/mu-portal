@@ -1420,6 +1420,17 @@ async fn the_defaults_with_their_source() {
 }
 
 #[tokio::test]
+async fn the_parts_show_with_their_source() {
+    let output = show_dir(&ConfigDir::empty()).await;
+    for line in [
+        "theme.modal-selected.reverse = true # default",
+        "theme.modal-key.fg = \"#e5c07b\" # default",
+    ] {
+        assert!(has_line(&output, line), "{line}: {}", stdout(&output));
+    }
+}
+
+#[tokio::test]
 async fn a_device_changes_one_field() {
     let dir = ConfigDir::empty()
         .file("clients/global.toml", "[theme.tab-focus]\nfg = \"green\"\n")

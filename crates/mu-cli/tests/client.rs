@@ -3774,7 +3774,8 @@ async fn the_leader_and_the_style_of_a_warning() {
 const F1: &[u8] = b"\x1bOP";
 const F2: &[u8] = b"\x1bOQ";
 const DOWN: &[u8] = b"\x1b[B";
-const PAGE_DOWN: &[u8] = b"\x1b[6~";
+const UP: &[u8] = b"\x1b[A";
+const END: &[u8] = b"\x1b[F";
 
 /// Whether a row holds the top of the frame of the help modal.
 fn shows_help(rows: &[String]) -> bool {
@@ -3858,6 +3859,11 @@ async fn typed_text_does_not_reach_the_editor() {
     editor_holds(&client, "draft").await;
     open_help(&mut client).await;
     client.send(b"xyz\x1b[200~pasted\x1b[201~\r");
+    client
+        .wait_rows("the filter row", |rows| {
+            shows_help(rows) && rows.iter().any(|row| row.contains("> xyzpasted"))
+        })
+        .await;
     client.send(b"\x1b");
     help_closed(&client).await;
     editor_holds(&client, "draft").await;
@@ -3889,18 +3895,156 @@ async fn a_rebound_key_closes_the_modal() {
     help_closed(&client).await;
 }
 
+/// Waits until the detail area of the modal shows `text`.
+async fn detail_shows(client: &PtyClient, text: &str) {
+    client
+        .wait_rows(text, |rows| rows.iter().any(|row| row.contains(text)))
+        .await;
+}
+
 #[tokio::test]
 async fn a_removed_modal_key() {
     let (_session, mut client, _config) =
         with_layer(&["alpha/aria"], "[keys.modal]\n\"down\" = \"none\"\n").await;
     open_help(&mut client).await;
-    // A page of the help on 80 by 24 is 19 lines. If Down moved one line, PageDown would show
-    // the lines 21 to 40.
+    // The last three entries are help, commands and quit. From commands, a Down that moves and
+    // an Up come back to commands, so only a Down that does not move reaches help.
+    client.send(END);
+    detail_shows(&client, "· leave the client").await;
+    client.send(UP);
+    detail_shows(&client, "· open or close the list of commands").await;
     client.send(DOWN);
-    client.send(PAGE_DOWN);
+    client.send(UP);
+    detail_shows(&client, "· open or close the help").await;
+}
+
+/// The row of the screen that holds `name` and two spaces after it, inside the modal.
+fn entry_row<'a>(rows: &'a [String], name: &str) -> Option<&'a String> {
+    let cell = format!("│ {name}  ");
+    rows.iter().find(|row| row.contains(&cell))
+}
+
+/// Ctrl+Shift+P in the kitty keyboard protocol.
+const CTRL_SHIFT_P: &[u8] = b"\x1b[112;6u";
+
+/// Presses Ctrl+Shift+P and waits for the list of commands.
+async fn open_commands(client: &mut PtyClient) {
+    client.send(CTRL_SHIFT_P);
     client
-        .wait_rows("the second page", |rows| {
-            rows.iter().any(|row| row.contains("20-39/"))
+        .wait_rows("the list of commands", |rows| {
+            rows.iter().any(|row| row.contains("╭Commands"))
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn the_keys_of_a_layer() {
+    let (_session, mut client, _config) =
+        with_layer(&["alpha/aria"], "[keys]\n\"alt+n\" = \"focus-next\"\n").await;
+    open_help(&mut client).await;
+    client.send(b"focus-next");
+    client
+        .wait_rows("both keys of focus-next", |rows| {
+            entry_row(rows, "focus-next")
+                .is_some_and(|row| row.contains("ctrl+n") && row.contains("alt+n"))
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn a_removed_key_does_not_show() {
+    let (_session, mut client, _config) =
+        with_layer(&["alpha/aria"], "[keys]\n\"ctrl+n\" = \"none\"\n").await;
+    open_help(&mut client).await;
+    client.send(b"focus-next");
+    client
+        .wait_rows("the row of focus-next", |rows| {
+            entry_row(rows, "focus-next").is_some()
+        })
+        .await;
+    let rows = client.rows();
+    let row = entry_row(&rows, "focus-next").unwrap();
+    assert!(!row.contains("ctrl+n"), "{row}");
+}
+
+#[tokio::test]
+async fn a_bound_letter_does_not_filter() {
+    let (_session, mut client, _config) =
+        with_layer(&["alpha/aria"], "[keys.modal]\n\"q\" = \"modal-close\"\n").await;
+    open_help(&mut client).await;
+    client.send(b"q");
+    help_closed(&client).await;
+}
+
+#[tokio::test]
+async fn the_palette_on_a_key_of_a_layer() {
+    let (_session, mut client, _config) =
+        with_layer(&["alpha/aria"], "[keys]\n\"alt+p\" = \"commands\"\n").await;
+    client.send(b"\x1bp");
+    client
+        .wait_rows("the list of commands", |rows| {
+            rows.iter().any(|row| row.contains("╭Commands"))
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn a_modal_key_that_runs_the_entry_run() {
+    let (_session, mut client, _config) = with_layer(
+        &["alpha/aria", "beta/bryn"],
+        "[keys.modal]\n\"tab\" = \"modal-run\"\n",
+    )
+    .await;
+    client
+        .wait_top("the mark of beta/bryn", |top| top.contains("beta/bryn*"))
+        .await;
+    open_commands(&mut client).await;
+    client.send(b"focus-next\t");
+    client
+        .wait_top("the focus on beta/bryn", |top| top.contains("[beta/bryn]"))
+        .await;
+    let rows = client.rows();
+    assert!(!rows.iter().any(|row| row.contains("╭")), "{rows:#?}");
+}
+
+#[tokio::test]
+async fn the_palette_and_a_key_give_the_same_focus() {
+    let (_session, mut client) = attached().await;
+    open_commands(&mut client).await;
+    client.send(b"focus-next\r");
+    client
+        .wait_top("the focus on beta/bryn", |top| top.contains("[beta/bryn]"))
+        .await;
+}
+
+#[tokio::test]
+async fn a_theme_that_changes_the_selection() {
+    let (_session, mut client, _config) = with_layer(
+        &["alpha/aria"],
+        "[theme.modal-selected]\nreverse = false\nunderline = true\n",
+    )
+    .await;
+    open_commands(&mut client).await;
+    client
+        .wait_screen("the selected row of send", |screen| {
+            screen
+                .rows(0, 80)
+                .position(|row| row.contains("│ send  "))
+                .and_then(|row| u16::try_from(row).ok())
+                .is_some_and(|row| {
+                    let start = screen
+                        .rows(0, 80)
+                        .nth(usize::from(row))
+                        .unwrap()
+                        .find("send")
+                        .unwrap();
+                    let col = u16::try_from(start).unwrap();
+                    (col..col + 4).all(|col| {
+                        screen
+                            .cell(row, col)
+                            .is_some_and(|cell| cell.underline() && !cell.inverse())
+                    })
+                })
         })
         .await;
 }
