@@ -85,6 +85,8 @@ pub enum Run {
     Step(EntryId),
     /// Close the view, then run the entry with the argument.
     Entry(EntryId, Option<String>),
+    /// Open the page of the entry.
+    Page(EntryId),
 }
 
 /// The text of the keys of each entry, and the widths of the columns of the help layout.
@@ -124,6 +126,7 @@ pub struct EntryView {
     rows: Vec<Row>,
     selected: Option<usize>,
     step: Option<ArgStep>,
+    page: Option<EntryId>,
     columns: Columns,
 }
 
@@ -159,6 +162,7 @@ impl EntryView {
             rows: Vec::new(),
             selected: None,
             step: None,
+            page: None,
             columns: Columns { keys, name, key },
         };
         view.build();
@@ -171,9 +175,13 @@ impl EntryView {
         self.layout
     }
 
-    /// The title: `Help`, `Commands`, or the name of the entry of the argument step.
+    /// The title: `Help`, `Commands`, or the name of the entry of the argument step or of the
+    /// page.
     #[must_use]
     pub fn title(&self) -> &'static str {
+        if let Some(id) = self.page {
+            return id.entry().name;
+        }
         match (&self.step, self.layout) {
             (Some(step), _) => step.entry.entry().name,
             (None, Layout::Help) => "Help",
@@ -207,6 +215,17 @@ impl EntryView {
         self.step.is_some()
     }
 
+    /// The entry whose page is open.
+    #[must_use]
+    pub const fn page_entry(&self) -> Option<EntryId> {
+        self.page
+    }
+
+    /// Opens the page of `entry`. The list keeps its filter and its selection.
+    pub fn open_page(&mut self, entry: EntryId) {
+        self.page = Some(entry);
+    }
+
     /// The text of each row, as the view draws it.
     #[must_use]
     pub fn texts(&self) -> Vec<String> {
@@ -236,17 +255,19 @@ impl EntryView {
         (width, rows.len() + 1 + DETAIL_ROWS)
     }
 
-    /// Switches to `layout`, and keeps the filter. In the argument step, leaves the step first.
+    /// Switches to `layout`, and keeps the filter. On the page or in the argument step, leaves it
+    /// first.
     pub fn set_layout(&mut self, layout: Layout) {
         self.step = None;
+        self.page = None;
         self.layout = layout;
         self.build();
     }
 
-    /// Leaves the argument step. The list keeps its filter and its selection. With no step, it
-    /// does nothing and gives `false`.
-    pub fn leave_step(&mut self) -> bool {
-        self.step.take().is_some()
+    /// Leaves the page or the argument step. The list keeps its filter and its selection. With
+    /// neither, it does nothing and gives `false`.
+    pub fn leave(&mut self) -> bool {
+        self.page.take().is_some() || self.step.take().is_some()
     }
 
     /// Opens the argument step of `entry`, with `values` as its list.
@@ -268,7 +289,7 @@ impl EntryView {
 
     /// Adds `text` to the end of the filter, or of the input of the argument step.
     pub fn type_text(&mut self, text: &str) {
-        if text.is_empty() {
+        if text.is_empty() || self.page.is_some() {
             return;
         }
         if let Some(step) = self.step.as_mut() {
@@ -283,6 +304,9 @@ impl EntryView {
     /// Removes the last character of the filter, or of the input of the argument step. An
     /// empty text stays as it is.
     pub fn erase(&mut self) {
+        if self.page.is_some() {
+            return;
+        }
         let text = match self.step.as_mut() {
             Some(step) => &mut step.input,
             None => &mut self.filter,
@@ -300,6 +324,9 @@ impl EntryView {
     /// Moves the selection by `step`, over the rows that it can be on. `rows` is the count of
     /// rows in view, for a page.
     pub fn move_selection(&mut self, step: ModalMove, rows: usize) {
+        if self.page.is_some() {
+            return;
+        }
         let (list, selected) = match self.step.as_mut() {
             Some(arg) => (&arg.rows, &mut arg.selected),
             None => (&self.rows, &mut self.selected),
@@ -344,12 +371,16 @@ impl EntryView {
         *selected = Some(places[next]);
     }
 
-    /// What Enter asks for. The help asks for nothing. In the palette, an entry with an argument
+    /// What Enter asks for. On the page it asks for nothing. In the help, the selected entry asks
+    /// for its page. In the palette, an entry with an argument
     /// asks for its step, and each other entry asks to run. In the step, the selected value or
     /// the text runs the entry. With no selected value and an empty input, an entry with an
     /// optional argument runs with no argument, and an entry with a required one asks for nothing.
     #[must_use]
     pub fn run(&self) -> Run {
+        if self.page.is_some() {
+            return Run::Nothing;
+        }
         if let Some(step) = &self.step {
             let value = step
                 .selected
@@ -365,10 +396,8 @@ impl EntryView {
                 arg => Run::Entry(step.entry, arg),
             };
         }
-        if self.layout == Layout::Help {
-            return Run::Nothing;
-        }
         match self.selected.and_then(|at| self.rows.get(at)) {
+            Some(Row::Entry { id, .. }) if self.layout == Layout::Help => Run::Page(*id),
             Some(Row::Entry { id, .. }) if id.entry().arg.is_some() => Run::Step(*id),
             Some(Row::Entry { id, .. }) => Run::Entry(*id, None),
             _ => Run::Nothing,
@@ -418,6 +447,39 @@ impl EntryView {
             Span::raw(" · "),
             Span::styled(id.entry().description, styles.description),
         ])
+    }
+
+    /// The page of the open entry: its rows and its hint. The rows hold the name and the
+    /// argument, `group` and `keys` with their values in one column, an empty row and the full
+    /// description. The hint holds the keys of `modal-close`, then ` · back`. With no page open,
+    /// both are empty.
+    #[must_use]
+    pub fn page(&self, styles: &Styles) -> (Vec<Line<'static>>, Line<'static>) {
+        let Some(id) = self.page else {
+            return (Vec::new(), Line::default());
+        };
+        let entry = id.entry();
+        let width = "group".width().max("keys".width()) + GAP;
+        let label = |text: &str| Span::styled(format!("{text}{}", pad(text, width)), styles.filter);
+        let rows = vec![
+            Line::from(vec![
+                Span::styled(entry.name, styles.name),
+                Span::styled(arg_text(id), styles.argument),
+            ]),
+            Line::from(vec![label("group"), Span::raw(entry.group.heading())]),
+            Line::from(vec![
+                label("keys"),
+                Span::styled(self.keys_text(id).to_owned(), styles.key),
+            ]),
+            Line::default(),
+            Line::styled(entry.description, styles.description),
+        ];
+        let close = EntryId::named("modal-close").map_or("no key", |close| self.keys_text(close));
+        let hint = Line::from(vec![
+            Span::styled(close.to_owned(), styles.key),
+            Span::raw(" · back"),
+        ]);
+        (rows, hint)
     }
 
     /// The keys of `id`, joined by `, `, or `no key`.

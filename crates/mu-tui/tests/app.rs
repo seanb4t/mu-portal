@@ -4735,6 +4735,144 @@ fn a_layer_sets_the_argument_part() {
     );
 }
 
+/// Opens the help of `app` at `width` by `height`, types `filter`, presses Enter, and draws it.
+fn page_on(app: &mut Model, width: u16, height: u16, filter: &str) -> Buffer {
+    help_on(app, width, height);
+    type_text(app, filter);
+    assert_eq!(press(app, key(KeyCode::Enter)), []);
+    draw_at(app, width, height)
+}
+
+/// The rows inside the frame of the modal, inside the padding.
+fn page_rows(app: &Model, buffer: &Buffer) -> Vec<String> {
+    let area = modal_area(app, buffer);
+    (area.y + 1..area.bottom() - 1)
+        .map(|y| support::row_of(buffer, y, area.x + 2..area.right() - 2))
+        .collect()
+}
+
+/// The words of `rows`, joined by one space.
+fn words_of(rows: &[String]) -> String {
+    rows.iter()
+        .flat_map(|row| row.split_whitespace())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The description of the entry `name`.
+fn description_of(name: &str) -> &'static str {
+    mu_tui::ENTRIES
+        .iter()
+        .find(|entry| entry.name == name)
+        .expect("the entry")
+        .description
+}
+
+#[test]
+fn the_page_of_an_entry_with_keys() {
+    let mut app = two_worlds();
+    let buffer = page_on(&mut app, 120, 40, "quit");
+    let rows = page_rows(&app, &buffer);
+    let row = |label: &str| rows.iter().find(|row| row.starts_with(label)).cloned();
+    assert!(
+        app.modal().unwrap().title() == "quit"
+            && row("group").is_some_and(|row| row.contains("Client"))
+            && row("keys").is_some_and(|row| row.contains("ctrl+c"))
+            && words_of(&rows).contains(description_of("quit")),
+        "{rows:#?}"
+    );
+}
+
+#[test]
+fn the_page_of_an_entry_with_an_argument_and_no_key() {
+    let mut app = two_worlds();
+    let buffer = page_on(&mut app, 120, 40, "connect");
+    let rows = page_rows(&app, &buffer);
+    assert!(
+        rows[0].starts_with("connect [world]")
+            && rows
+                .iter()
+                .any(|row| row.starts_with("keys") && row.contains("no key")),
+        "{rows:#?}"
+    );
+}
+
+#[test]
+fn the_parts_of_the_page_have_their_styles() {
+    let mut app = two_worlds();
+    let buffer = page_on(&mut app, 120, 40, "quit");
+    let area = modal_area(&app, &buffer);
+    let name = modal_cells(&app, &buffer, area.y + 1, "quit");
+    let (keys, _) = modal_row(&app, &buffer, "keys");
+    let keys = modal_cells(&app, &buffer, keys, "ctrl+c");
+    let (text, _) = modal_row(&app, &buffer, "leave the client");
+    let text = modal_cells(&app, &buffer, text, "leave the client");
+    assert!(
+        all_in(&name, xterm(0xab, 0xb2, 0xbf), true)
+            && all_in(&keys, xterm(0xe5, 0xc0, 0x7b), false)
+            && all_in(&text, xterm(0x7f, 0x84, 0x8e), false),
+        "{name:?} {keys:?} {text:?}"
+    );
+}
+
+#[test]
+fn a_description_longer_than_the_detail_area() {
+    let mut app = two_worlds();
+    help_on(&mut app, 40, 40);
+    type_text(&mut app, "layout-insert");
+    let buffer = draw_at(&mut app, 40, 40);
+    let detail = detail_of(&app, &buffer);
+    let description = description_of("layout-insert");
+    assert!(!detail.contains(description), "{detail}");
+    assert_eq!(press(&mut app, key(KeyCode::Enter)), []);
+    let buffer = draw_at(&mut app, 40, 40);
+    let rows = page_rows(&app, &buffer);
+    assert!(words_of(&rows).contains(description), "{rows:#?}");
+}
+
+#[test]
+fn the_labels_of_the_page() {
+    let mut app = two_worlds();
+    let buffer = page_on(&mut app, 120, 40, "quit");
+    let (group, group_row) = modal_row(&app, &buffer, "group");
+    let (keys, keys_row) = modal_row(&app, &buffer, "keys");
+    let label = modal_cells(&app, &buffer, group, "group")
+        .into_iter()
+        .chain(modal_cells(&app, &buffer, keys, "keys"))
+        .collect::<Vec<_>>();
+    assert!(
+        group_row.find("Client") == keys_row.find("ctrl+c")
+            && all_in(&label, xterm(0x5c, 0x63, 0x70), false),
+        "{group_row} / {keys_row}"
+    );
+}
+
+#[test]
+fn the_hint_of_the_page() {
+    let mut app = two_worlds();
+    let buffer = page_on(&mut app, 120, 40, "");
+    let area = modal_area(&app, &buffer);
+    let last = support::row_of(&buffer, area.bottom() - 2, area.x + 2..area.right() - 2);
+    assert!(last.contains("esc · back"), "{last}");
+}
+
+#[test]
+fn the_page_does_not_shrink_the_view() {
+    let mut app = two_worlds();
+    let buffer = help_on(&mut app, 120, 40);
+    let before = modal_area(&app, &buffer);
+    assert_eq!(press(&mut app, key(KeyCode::Enter)), []);
+    let buffer = draw_at(&mut app, 120, 40);
+    assert_eq!(modal_area(&app, &buffer), before);
+}
+
+#[test]
+fn the_look_of_the_page() {
+    let mut app = two_worlds();
+    let buffer = page_on(&mut app, 80, 24, "connect");
+    insta::assert_snapshot!(text_rows(&buffer).join("\n"));
+}
+
 /// The two text rows of the detail area, joined by a space.
 fn detail_of(app: &Model, buffer: &Buffer) -> String {
     let area = modal_area(app, buffer);

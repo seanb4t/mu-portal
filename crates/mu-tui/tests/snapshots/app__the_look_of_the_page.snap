@@ -1,0 +1,28 @@
+---
+source: crates/mu-tui/tests/app.rs
+expression: "text_rows(&buffer).join(\"\\n\")"
+---
+[alpha/aria] beta/bryn*
+──╭connect───────────────────────────────────────────────────────────────────╮──
+We│ connect [world]                                                          │
+  │ group  Worlds                                                            │
+  │ keys   no key                                                            │
+  │                                                                          │
+  │ connect a world, the world in focus by default                           │
+  │                                                                          │
+  │                                                                          │
+  │                                                                          │
+  │                                                                          │
+  │                                                                          │
+  │                                                                          │
+  │                                                                          │
+  │                                                                          │
+  │                                                                          │
+  │                                                                          │
+  │                                                                          │
+  │                                                                          │
+  │                                                                          │
+──│                                                                          │──
+  │ esc · back                                                               │
+──╰──────────────────────────────────────────────────────────────────────────╯──
+alpha/aria

@@ -3161,11 +3161,92 @@ fn enter_in_the_help_runs_nothing() {
     type_text(&mut model, "hi");
     open_help(&mut model);
     let effects = press(&mut model, KeyCode::Enter, Modifiers::NONE);
-    let open = model.modal().is_some();
+    let shown = title(&model);
+    press(&mut model, KeyCode::Escape, Modifiers::NONE);
     press(&mut model, KeyCode::Escape, Modifiers::NONE);
     assert_eq!(
-        (open, effects, model.input().as_str()),
-        (true, vec![], "hi")
+        (shown.as_str(), effects, model.input().as_str()),
+        ("send", vec![], "hi")
+    );
+}
+
+/// Opens the help at 80 by 24, types `conn`, selects `connect` and opens its page.
+fn page_of_connect() -> Model {
+    let mut model = help_at(80, 24);
+    type_text(&mut model, "conn");
+    select(&mut model, "connect");
+    assert_eq!(press(&mut model, KeyCode::Enter, Modifiers::NONE), []);
+    assert_eq!(title(&model), "connect");
+    model
+}
+
+#[test]
+fn esc_returns_to_the_help() {
+    let mut model = page_of_connect();
+    press(&mut model, KeyCode::Escape, Modifiers::NONE);
+    assert!(
+        title(&model) == "Help"
+            && filter_row(&mut model) == "> conn"
+            && selected(&model).starts_with("connect "),
+        "{}",
+        selected(&model)
+    );
+}
+
+#[test]
+fn enter_on_no_match() {
+    let mut model = model();
+    open_help(&mut model);
+    type_text(&mut model, "zzzz");
+    let effects = press(&mut model, KeyCode::Enter, Modifiers::NONE);
+    assert_eq!(
+        (effects, title(&model), row_texts(&model)),
+        (vec![], "Help".to_owned(), vec!["no match".to_owned()])
+    );
+}
+
+#[test]
+fn keys_do_nothing_on_the_page() {
+    let mut model = page_of_connect();
+    let mut effects = Vec::new();
+    for code in [
+        KeyCode::Down,
+        KeyCode::PageDown,
+        KeyCode::End,
+        KeyCode::Enter,
+        KeyCode::Backspace,
+    ] {
+        effects.extend(press(&mut model, code, Modifiers::NONE));
+    }
+    effects.extend(mouse(&mut model, MouseEventKind::ScrollDown, 40, 12));
+    effects.extend(paste(&mut model, "x"));
+    type_text(&mut model, "x");
+    let shown = title(&model);
+    press(&mut model, KeyCode::Escape, Modifiers::NONE);
+    assert!(
+        effects.is_empty()
+            && shown == "connect"
+            && filter_row(&mut model) == "> conn"
+            && selected(&model).starts_with("connect "),
+        "{shown} {effects:?} {}",
+        selected(&model)
+    );
+}
+
+#[test]
+fn f1_on_the_page_closes_the_view() {
+    let mut model = page_of_connect();
+    press(&mut model, KeyCode::Function(1), Modifiers::NONE);
+    assert!(model.modal().is_none());
+}
+
+#[test]
+fn ctrl_shift_p_on_the_page() {
+    let mut model = page_of_connect();
+    assert_eq!(ctrl_shift_p(&mut model), []);
+    assert_eq!(
+        (title(&model), filter_row(&mut model)),
+        ("Commands".to_owned(), "> conn".to_owned())
     );
 }
 
