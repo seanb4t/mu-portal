@@ -6,7 +6,7 @@ Defines the fields of a client layer that the server serves to a client: the key
 ## Requirements
 
 ### Requirement: The keys table binds a key to an entry
-The table `[keys]` of a client layer SHALL map a key to the name of an entry of the registry, or to `"none"`. A key SHALL be modifiers from `ctrl`, `alt`, `shift` and `super`, then one key, joined with `+`. A key is one character that is not an uppercase letter, not a control character and not `+`, the name `plus`, the name `period`, or a name of a special key. The names `.` and `period` SHALL be one key. Each binding SHALL replace the default binding of that key. A key bound to `"none"` SHALL do nothing. The keys that no layer names SHALL keep their defaults.
+`[keys]` SHALL map a key to the name of an entry that runs in the panes, or to `"none"`. A key SHALL be modifiers from `ctrl`, `alt`, `shift` and `super`, then one key, joined with `+`. That key SHALL be `plus`, `period`, a special key name, or one character other than an uppercase letter, a control character or `+`. `.` and `period` SHALL be one key. A binding SHALL replace the default of its key. A key bound to `"none"` SHALL do nothing. Keys that no layer names SHALL keep their defaults.
 
 #### Scenario: A new binding
 - **GIVEN** `clients/global.toml` holds `[keys]` with `"alt+n" = "focus-next"`, and a server serves that directory with the fake worlds `alpha/aria` and `beta/bryn`
@@ -163,7 +163,7 @@ The terminal reports Shift and such a character as the shifted character, such a
 - **THEN** the editor is empty
 
 ### Requirement: The table keys.modal binds the keys of a modal
-The keys of the modal context SHALL come from the table `[keys.modal]`, inside `[keys]`. It SHALL map a key to the name of a modal entry, to `help`, to `quit`, or to `"none"`. Its keys SHALL use the key names of `[keys]`. It SHALL merge key by key, as `[keys]` does. Each binding SHALL replace the default binding of that key in the modal context. A key bound to `"none"` SHALL do nothing in a modal. The keys that no layer names SHALL keep their defaults.
+The keys of the modal context SHALL come from the table `[keys.modal]`, inside `[keys]`. It SHALL map a key to the name of a modal entry, to `help`, to `commands`, to `quit`, or to `"none"`. Its keys SHALL use the key names of `[keys]`. It SHALL merge key by key, as `[keys]` does. Each binding SHALL replace the default binding of that key in the modal context. A key bound to `"none"` SHALL do nothing in a modal. The keys that no layer names SHALL keep their defaults.
 
 #### Scenario: A rebound key closes the modal
 - **GIVEN** `clients/global.toml` holds `[keys.modal]` with `"f2" = "modal-close"`, and a server serves that directory with the fake world `alpha/aria`
@@ -173,15 +173,21 @@ The keys of the modal context SHALL come from the table `[keys.modal]`, inside `
 #### Scenario: A removed modal key
 - **GIVEN** `clients/global.toml` holds `[keys.modal]` with `"down" = "none"`, and a server serves that directory with the fake world `alpha/aria`
 - **WHEN** the user starts `mu client`, presses F1 and then Down
-- **THEN** the modal still shows its first line on its first row
+- **THEN** the first entry of the view is still selected
 
 #### Scenario: The source of a modal key
 - **GIVEN** `clients/devices/laptop.toml` holds `[keys.modal]` with `"q" = "modal-close"`, and a server serves that directory on `<dir>/s.sock`
 - **WHEN** the user runs `mu config show --server unix://<dir>/s.sock --device laptop`
 - **THEN** stdout holds `keys.modal.q` with the value `modal-close` and the source `clients/devices/laptop.toml`
 
+#### Scenario: A modal key that runs the entry run
+- **GIVEN** `clients/global.toml` holds `[keys.modal]` with `"tab" = "modal-run"`, and a server serves that directory with the fake worlds `alpha/aria` and `beta/bryn`
+- **WHEN** the user starts `mu client`, presses Ctrl+Shift+P, types `focus-next` and presses Tab
+- **THEN** no modal shows
+- **AND** the top row shows `[beta/bryn]`
+
 ### Requirement: A bad binding of a modal key makes its layer bad
-A binding of `[keys.modal]` SHALL make its layer bad in each case that makes a binding of `[keys]` bad. It SHALL also make its layer bad when it names an entry that is not a modal entry, `help` or `quit`. A binding of `[keys]` that names a modal entry SHALL make its layer bad. A table in `[keys]` other than `modal` SHALL make its layer bad. The notice SHALL name the file and the binding.
+A binding of `[keys.modal]` SHALL make its layer bad in each case that makes a binding of `[keys]` bad. IF it names an entry that is not a modal entry, `help`, `commands` or `quit`, THEN it SHALL also make its layer bad. A binding of `[keys]` that names a modal entry SHALL make its layer bad. A table in `[keys]` other than `modal` SHALL make its layer bad. The notice SHALL name the file and the binding.
 
 #### Scenario: An entry of the panes in the modal table
 - **GIVEN** `clients/global.toml` holds `[keys.modal]` with `"ctrl+n" = "focus-next"`, and a server serves that directory on `<dir>/s.sock`
@@ -189,11 +195,19 @@ A binding of `[keys.modal]` SHALL make its layer bad in each case that makes a b
 - **THEN** stderr contains `clients/global.toml`, `ctrl+n` and `focus-next`
 
 #### Scenario: A modal entry in the keys table
-- **GIVEN** `clients/global.toml` holds `[keys]` with `"alt+x" = "modal-close"`, and a server serves that directory on `<dir>/s.sock`
+- **GIVEN** `clients/global.toml` holds `[keys]` with `"alt+x" = "modal-run"`, and a server serves that directory on `<dir>/s.sock`
 - **WHEN** the user runs `mu config show --server unix://<dir>/s.sock --device laptop`
-- **THEN** stderr contains `clients/global.toml`, `alt+x` and `modal-close`
+- **THEN** stderr contains `clients/global.toml`, `alt+x` and `modal-run`
 
 #### Scenario: An unknown key context
 - **GIVEN** `clients/global.toml` holds `[keys.arrange]` with `"q" = "quit"`, and a server serves that directory on `<dir>/s.sock`
 - **WHEN** the user runs `mu config show --server unix://<dir>/s.sock --device laptop`
 - **THEN** stderr contains `clients/global.toml` and `arrange`
+
+### Requirement: The keys table holds the panes context
+The table `[keys]` SHALL bind the keys of the panes context. The entries that run in the panes SHALL be each entry of the registry except the modal entries. `[keys]` SHALL hold no table except `[keys.modal]`.
+
+#### Scenario: The palette on a key of a layer
+- **GIVEN** `clients/global.toml` holds `[keys]` with `"alt+p" = "commands"`, and a server serves that directory with the fake world `alpha/aria`
+- **WHEN** the user starts `mu client` and presses Alt+P
+- **THEN** a modal with the title `Commands` shows
