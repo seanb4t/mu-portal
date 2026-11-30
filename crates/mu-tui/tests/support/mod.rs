@@ -134,11 +134,23 @@ pub fn game_line(world: &str, text: &str, streams: &[&str]) -> Msg {
     Msg::Client(game_event(world, text, streams))
 }
 
-/// Types each char of `text`.
+/// Types each char of `text`. A key can only ask for the pause before the ghost text.
 pub fn type_text(model: &mut Model, text: &str) {
     for c in text.chars() {
-        assert_eq!(press(model, KeyCode::Char(c), Modifiers::NONE), []);
+        let effects = press(model, KeyCode::Char(c), Modifiers::NONE);
+        assert!(effects.iter().all(is_ghost_wait), "{effects:?}");
     }
+}
+
+/// Whether `effect` is the pause before the ghost text.
+pub fn is_ghost_wait(effect: &Effect) -> bool {
+    matches!(
+        effect,
+        Effect::Wait {
+            then: mu_tui::Timer::Ghost(_),
+            ..
+        }
+    )
 }
 
 /// Types each line, with Ctrl+J between each two.

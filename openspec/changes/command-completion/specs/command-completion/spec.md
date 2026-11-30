@@ -128,7 +128,7 @@ WHEN the name of a command is the name of an entry that runs as a command, no ar
 #### Scenario: The hint stops at the edge
 - **GIVEN** the client runs on a screen of 30 columns with the fake world `alpha/aria`
 - **WHEN** the user types `/connect`
-- **THEN** the editor row shows `/connect [world]  connect a w`, cut at the last column of the editor
+- **THEN** the editor row shows `/connect [world]  connect a wo`, cut at the last column of the editor
 
 #### Scenario: A hint is not part of the text
 - **GIVEN** the world in focus is the fake world `alpha/aria`

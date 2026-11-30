@@ -529,13 +529,30 @@ fn draw_editor(model: &mut Model, pane: &Placed, frame: &mut Frame) {
         return;
     };
     let has_input = model.input_id() == id;
+    let ghost = if has_input { ghost_text(model) } else { None };
+    let style = model.part(Part::CompletionGhost);
     let world = model.focused().map(str::to_owned);
     let state = model.editor_of(world.as_deref(), &id);
     frame.render_stateful_widget(Editor, rect(pane.area), state);
+    if let Some((back, text)) = ghost {
+        state.draw_ghost(frame.buffer_mut(), back, &text, style);
+    }
     // The editor with the input focus takes the keys, so the terminal cursor is its cursor.
     if has_input && let Some(cursor) = state.cursor() {
         frame.set_cursor_position(cursor);
     }
+}
+
+/// The ghost text of completion, or else the argument hint, with the count of columns before the
+/// cursor where it starts.
+fn ghost_text(model: &mut Model) -> Option<(usize, String)> {
+    if let Some(ghost) = model.completion.ghost() {
+        return Some((0, ghost));
+    }
+    let (text, cursor) = crate::completion::command_text(model)?;
+    let (after_name, hint) = crate::completion::hint(&text, cursor)?;
+    let back = model.caps.profile.width_of(&text[after_name..]);
+    Some((back, hint))
 }
 
 fn draw_tabs(model: &mut Model, pane: &Placed, frame: &mut Frame) {

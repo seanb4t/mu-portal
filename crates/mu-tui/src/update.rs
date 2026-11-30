@@ -78,6 +78,9 @@ pub enum Msg {
     /// The wait of an [`Effect::Wait`] for [`Timer::Tick`] ended, at this time of the clock in
     /// milliseconds since the Unix epoch.
     Tick(i64),
+    /// The wait of an [`Effect::Wait`] for [`Timer::Ghost`] ended. If the editor did not change
+    /// since the wait of this generation started, the ghost text shows the best match.
+    Ghost(u64),
     /// The first read of the clock, in milliseconds, before the first frame. No wait ended, so
     /// a wait of a tick that is pending stays pending.
     Clock(i64),
@@ -291,6 +294,9 @@ pub enum Timer {
     /// The next second of the clock. The wait gives back a [`Msg::Tick`] with the time of the
     /// clock at its end.
     Tick,
+    /// The pause before the ghost text of completion. The wait gives back a [`Msg::Ghost`] with
+    /// the same generation.
+    Ghost(u64),
 }
 
 /// The wait between two ticks of the clock.
@@ -359,10 +365,7 @@ fn step(model: &mut Model, msg: Msg) -> Vec<Effect> {
         Msg::Layouts { next, names } => on_layouts(model, next, names),
         Msg::Terminal(TermEvent::Key(key)) => on_key(model, key),
         Msg::Terminal(TermEvent::Mouse(mouse)) => on_mouse(model, mouse),
-        Msg::Terminal(TermEvent::Paste(text)) => {
-            on_paste(model, &text);
-            Vec::new()
-        }
+        Msg::Terminal(TermEvent::Paste(text)) => on_paste(model, &text),
         Msg::Terminal(TermEvent::Csi(Csi::Device(Device::DeviceAttributes(())))) => {
             model.late = Late::None;
             Vec::new()
@@ -389,6 +392,7 @@ fn step(model: &mut Model, msg: Msg) -> Vec<Effect> {
             Vec::new()
         }
         Msg::Config(Err(reason)) => config_failed(model, &reason),
+        Msg::Ghost(generation) => on_ghost(model, generation),
         Msg::RetryConfig => {
             model.config_retry = ConfigRetry::Idle;
             if config_stale(model) {
@@ -573,11 +577,12 @@ fn on_cut_reply_key(model: &mut Model, mut bytes: Vec<u8>, key: KeyEvent) -> Vec
 
 /// A paste replaces a selection of the pose editor, and one undo removes its text. With a modal
 /// open, the first line of the paste goes to the filter, with no tab.
-fn on_paste(model: &mut Model, text: &str) {
+fn on_paste(model: &mut Model, text: &str) -> Vec<Effect> {
     let clean = clean_paste(text);
     match model.modal.as_mut() {
         None => {
             model.pose().textarea().insert_str(clean);
+            edited(model)
         }
         Some(open) => {
             let line: String = clean
@@ -589,6 +594,7 @@ fn on_paste(model: &mut Model, text: &str) {
                 .collect();
             open.view.type_text(&line);
             fit_modal(model);
+            Vec::new()
         }
     }
 }
@@ -607,14 +613,34 @@ fn on_input_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
         model.keymap.get(&key)
     };
     if let Some(entry) = entry {
-        return run_entry(model, entry, None);
+        let name = entry.entry().name;
+        if model.modal.is_some() || ["complete-next", "undo", "redo"].contains(&name) {
+            return run_entry(model, entry, None);
+        }
+        if name == "complete" {
+            if model.quit_arm == Some(QuitArm::Key) {
+                model.quit_arm = None;
+            }
+            if crate::completion::complete(model) {
+                return Vec::new();
+            }
+            let before = snapshot(model);
+            model.pose().textarea().input(input_key(key));
+            return edited_since(model, &before);
+        }
+        let before = snapshot(model);
+        let mut effects = run_entry(model, entry, None);
+        effects.extend(edited_since(model, &before));
+        return effects;
     }
     if model.quit_arm == Some(QuitArm::Key) {
         model.quit_arm = None;
     }
     match model.modal.as_mut() {
         None => {
+            let before = snapshot(model);
             model.pose().textarea().input(input_key(key));
+            return edited_since(model, &before);
         }
         Some(open) => {
             if let KeyCode::Char(c) = key.code
@@ -627,6 +653,85 @@ fn on_input_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
         }
     }
     Vec::new()
+}
+
+/// Records a change of the text or the cursor of the editor: hides the ghost text, ends a cycle
+/// of `complete-next`, and forgets the undo steps of the last completion. Asks for the pause
+/// before the ghost text if a match can show.
+pub(crate) fn edited(model: &mut Model) -> Vec<Effect> {
+    let completion = &mut model.completion;
+    completion.generation += 1;
+    completion.matches = None;
+    completion.shown = 0;
+    completion.steps = 0;
+    completion.redo = 0;
+    let generation = completion.generation;
+    if crate::completion::wants_ghost(model) {
+        vec![Effect::Wait {
+            after: crate::completion::GHOST_DELAY,
+            then: Timer::Ghost(generation),
+        }]
+    } else {
+        Vec::new()
+    }
+}
+
+/// Shows the ghost text of the pause of `generation`.
+fn on_ghost(model: &mut Model, generation: u64) -> Vec<Effect> {
+    crate::completion::show_ghost(model, generation);
+    Vec::new()
+}
+
+/// Runs undo, redo, `complete` or `complete-next`. Undo and redo take the steps of the last
+/// completion at once.
+fn act_completion(model: &mut Model, action: &Action) {
+    match action {
+        Action::Undo => {
+            let steps = std::mem::take(&mut model.completion.steps);
+            for _ in 0..steps.max(1) {
+                model.pose().textarea().undo();
+            }
+            forget_ghost(model);
+            model.completion.redo = steps;
+        }
+        Action::Redo => {
+            let steps = std::mem::take(&mut model.completion.redo);
+            for _ in 0..steps.max(1) {
+                model.pose().textarea().redo();
+            }
+            forget_ghost(model);
+            model.completion.steps = steps;
+        }
+        Action::Complete => {
+            crate::completion::complete(model);
+        }
+        Action::CompleteNext => crate::completion::show_next(model),
+        _ => {}
+    }
+}
+
+/// The text and the cursor of the editor with the input focus.
+fn snapshot(model: &mut Model) -> (String, (usize, usize)) {
+    let area = model.pose().textarea();
+    let cursor = area.cursor();
+    (area.lines().join("\n"), (cursor.0, cursor.1))
+}
+
+/// [`edited`], if the text or the cursor of the editor with the input focus differs from
+/// `before`.
+fn edited_since(model: &mut Model, before: &(String, (usize, usize))) -> Vec<Effect> {
+    if snapshot(model) == *before {
+        Vec::new()
+    } else {
+        edited(model)
+    }
+}
+
+/// Hides the ghost text and ends a cycle, and keeps the undo steps.
+fn forget_ghost(model: &mut Model) {
+    model.completion.generation += 1;
+    model.completion.matches = None;
+    model.completion.shown = 0;
 }
 
 /// Brings the selected row of the open modal into view.
@@ -1153,12 +1258,8 @@ fn act(model: &mut Model, action: &Action) -> Vec<Effect> {
             }
             Vec::new()
         }
-        Action::Undo => {
-            model.pose().textarea().undo();
-            Vec::new()
-        }
-        Action::Redo => {
-            model.pose().textarea().redo();
+        Action::Undo | Action::Redo | Action::Complete | Action::CompleteNext => {
+            act_completion(model, action);
             Vec::new()
         }
         Action::Ignore => Vec::new(),

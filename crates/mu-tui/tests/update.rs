@@ -3616,3 +3616,14 @@ fn the_tiers_of_the_ranking() {
         .collect();
     assert_eq!(first, ["editor-next", "layout-edit"]);
 }
+
+#[test]
+fn a_whole_name_ranks_first() {
+    use mu_tui::entry_view::rank_words;
+    let texts = ["focus-1", "focus-next", "focus"];
+    let ranked: Vec<&str> = rank_words("focus", &texts)
+        .into_iter()
+        .map(|(place, _)| texts[place])
+        .collect();
+    assert_eq!(ranked.first(), Some(&"focus"));
+}

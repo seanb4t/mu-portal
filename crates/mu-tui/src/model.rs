@@ -335,6 +335,8 @@ pub struct Model {
     pub(crate) completion_keymap: Keymap,
     /// The open modal.
     pub(crate) modal: Option<crate::modal::Modal>,
+    /// The ghost text and the undo steps of completion.
+    pub(crate) completion: crate::completion::Completion,
     /// The layout of the field `layout`, and its name.
     pub(crate) layout: Layout,
     pub(crate) layout_name: String,
@@ -488,6 +490,7 @@ impl Model {
             modal_keymap: Keymap::modal(),
             completion_keymap: Keymap::completion(),
             modal: None,
+            completion: crate::completion::Completion::default(),
             layout: default_layout(),
             layout_name: DEFAULT_LAYOUT.to_owned(),
             world_layouts: BTreeMap::new(),

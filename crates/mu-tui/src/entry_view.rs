@@ -753,7 +753,7 @@ fn search_text(id: EntryId) -> String {
 
 /// The text of the argument of `id`: ` <word>` for a required argument, ` [word]` for an
 /// optional one, and nothing for none.
-fn arg_text(id: EntryId) -> String {
+pub(crate) fn arg_text(id: EntryId) -> String {
     match id.entry().arg {
         None => String::new(),
         Some(arg) if arg.required => format!(" <{}>", arg.kind.word()),
