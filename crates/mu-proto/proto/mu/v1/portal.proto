@@ -192,6 +192,9 @@ message GetClientConfigResponse {
   map<string, string> theme = 13;
   // Each key of the modal context, by its canonical name, and the entry that it runs, or `none`.
   repeated Binding modal_bindings = 14;
+  // Each key of the completion context, by its canonical name, and the entry that it runs, or
+  // `none`.
+  repeated Binding completion_bindings = 15;
 }
 
 // One layout with its lines.

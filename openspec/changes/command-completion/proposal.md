@@ -78,4 +78,7 @@ A command starts with `/`, but the editor gives no help to type it. The player m
   - `entry_view.rs`: `rank_words`, split out of `rank_entries`, and the row text, reused.
 - `crates/mu-config`: `entries.rs` (three entry names and the completion context), `layer.rs` (the table `[keys.completion]`) and `theme.rs` (the part `completion-ghost`).
 - `docs/src/content/docs/guides/client.md`: the keys and completion. The test `the_guide_lists_every_default_key` holds the guide and the keymaps in step.
-- No change to the API, the server or the world configuration.
+- `crates/mu-proto`: the field `completion_bindings` of `GetClientConfigResponse`, so the client gets the bindings of `[keys.completion]`.
+- `crates/mu-server`: `store.rs` and `service.rs` resolve, merge and send the completion bindings, as they do for `[keys.modal]`.
+- `crates/mu-cli`: `mu config show` prints `[keys.completion]` with the source of each key.
+- No change to the world configuration.

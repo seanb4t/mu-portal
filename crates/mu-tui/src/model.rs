@@ -331,6 +331,8 @@ pub struct Model {
     pub(crate) keymap: Keymap,
     /// The keymap of the modal context, which applies while a modal is open.
     pub(crate) modal_keymap: Keymap,
+    /// The keymap of the completion context, which applies while the completion menu is open.
+    pub(crate) completion_keymap: Keymap,
     /// The open modal.
     pub(crate) modal: Option<crate::modal::Modal>,
     /// The layout of the field `layout`, and its name.
@@ -484,6 +486,7 @@ impl Model {
             lost: false,
             keymap: Keymap::default(),
             modal_keymap: Keymap::modal(),
+            completion_keymap: Keymap::completion(),
             modal: None,
             layout: default_layout(),
             layout_name: DEFAULT_LAYOUT.to_owned(),

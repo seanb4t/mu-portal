@@ -170,6 +170,13 @@ pub enum Action {
     Undo,
     /// Bring back the edit that the last undo removed.
     Redo,
+    /// In a command, put the best match, or the match that the ghost text shows, in place of
+    /// the word under the cursor. Outside a command, give the key to the pose editor.
+    Complete,
+    /// In a command, show the next match as the ghost text, after the last match the first.
+    CompleteNext,
+    /// In a command, open the menu of the matches of the word under the cursor.
+    CompleteMenu,
     /// Do nothing. An entry with it keeps a key from the pose editor.
     Ignore,
     /// Scroll the pane in focus by this many pages: back for a negative count, forward for a

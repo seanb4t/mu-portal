@@ -1703,6 +1703,55 @@ fn help_lists_the_entries() {
 }
 
 #[test]
+fn the_help_lists_the_completion_entries() {
+    use mu_tui::entry_view::Row;
+    let mut app = two_worlds();
+    let mut terminal = Terminal::new(TestBackend::new(120, 200)).unwrap();
+    terminal.draw(|frame| view(&mut app, frame)).unwrap();
+    update(
+        &mut app,
+        Msg::Terminal(TermEvent::Key(KeyEvent::new(
+            KeyCode::Function(1),
+            Modifiers::NONE,
+        ))),
+    );
+    let mut group = None;
+    let mut found = Vec::new();
+    for row in app.modal().expect("the help").view().rows() {
+        match row {
+            Row::Heading(heading) => group = Some(*heading),
+            Row::Entry { id, .. } if id.entry().name.starts_with("complete") => {
+                found.push((id.entry().name, group));
+            }
+            _ => {}
+        }
+    }
+    let editor = Some(mu_tui::Group::Editor);
+    assert_eq!(
+        found,
+        [
+            ("complete", editor),
+            ("complete-next", editor),
+            ("complete-menu", editor)
+        ]
+    );
+}
+
+#[test]
+fn tab_in_the_help_does_nothing() {
+    let mut app = two_worlds();
+    draw(&mut app);
+    press(&mut app, key(KeyCode::Function(1)));
+    let before = app.modal().expect("the help").view().selected();
+    press(&mut app, key(KeyCode::Tab));
+    assert!(before.is_some());
+    assert_eq!(
+        app.modal().map(|modal| modal.view().selected()),
+        Some(before)
+    );
+}
+
+#[test]
 fn each_group_holds_an_entry() {
     let group_of = |name: &str| mu_tui::EntryId::named(name).map(|id| id.entry().group);
     for group in mu_tui::Group::ALL {

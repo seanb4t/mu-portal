@@ -102,6 +102,9 @@ pub struct ClientConfig {
     /// Each key of the modal context, by its canonical name, and the entry that it runs, or
     /// `none`.
     pub modal_bindings: Vec<(String, String)>,
+    /// Each key of the completion context, by its canonical name, and the entry that it runs, or
+    /// `none`.
+    pub completion_bindings: Vec<(String, String)>,
     /// The name of the layout of the screen.
     pub layout_name: String,
     /// The lines of that layout.
@@ -367,7 +370,7 @@ fn canonical_keys(keys: &BTreeMap<String, KeyValue>) -> Result<BTreeMap<String, 
     };
     let tables = key_tables(keys).map_err(|error| notice_of(error, KeyContext::Panes))?;
     let mut canonical = KeyTables::default();
-    for context in [KeyContext::Panes, KeyContext::Modal] {
+    for context in KeyContext::ALL {
         let table = tables.of(context);
         let bindings = check_keys(context, table).map_err(|error| notice_of(error, context))?;
         let names: BTreeMap<String, String> = bindings
@@ -375,10 +378,7 @@ fn canonical_keys(keys: &BTreeMap<String, KeyValue>) -> Result<BTreeMap<String, 
             .zip(table.values())
             .map(|((name, _), value)| (name.to_string(), value.clone()))
             .collect();
-        match context {
-            KeyContext::Panes => canonical.panes = names,
-            KeyContext::Modal => canonical.modal = names,
-        }
+        *canonical.of_mut(context) = names;
     }
     Ok(canonical.to_keys())
 }
@@ -629,6 +629,7 @@ impl ClientPart {
             echo: merged.echo.unwrap_or_default(),
             bindings: keys.panes.into_iter().collect(),
             modal_bindings: keys.modal.into_iter().collect(),
+            completion_bindings: keys.completion.into_iter().collect(),
             layout_name: chosen.name,
             layout: chosen.lines,
             world_layouts: chosen.worlds,
@@ -657,7 +658,7 @@ fn merge_paths(layers: &[&ClientLayer]) -> Vec<String> {
         .filter_map(|layer| layer.keys.as_ref())
         .filter_map(|keys| key_tables(keys).ok())
         .collect();
-    for context in [KeyContext::Panes, KeyContext::Modal] {
+    for context in KeyContext::ALL {
         paths.extend(keyed(
             &context.table(),
             tables

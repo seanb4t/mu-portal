@@ -13,16 +13,16 @@ We│ > type to filter                                                         �
   │ delete-to-line-start       ctrl+u                 delete from the start  │
   │ undo                       ctrl+z                 undo the last edit     │
   │ redo                       ctrl+shift+z           bring back the edit th │
+  │ complete                   tab                    in a command, put the  │
+  │ complete-next              shift+tab              in a command, show the │
+  │ complete-menu              ctrl+space             in a command, open the │
   │ ignore                     ctrl+r                 do nothing             │
   │                                                                          │
   │ ── History ───────────────────────────────────────────────────────────── │
   │ history-prev               up                     on the first line, put │
   │ history-next               down                   on the last line, put  │
-  │                                                                          │
-  │ ── Scroll ────────────────────────────────────────────────────────────── │
-  │ scroll-page-up             pageup                 scroll the pane back o │
   │ ──────────────────────────────────────────────────────────────────────── │
 ──│ enter, ctrl+m · send the text of the editor as one line                  │──
   │                                                                          │
-──╰───────────────────────────────────────────────────────────────────1-16/75╯──
+──╰───────────────────────────────────────────────────────────────────1-16/78╯──
 alpha/aria
