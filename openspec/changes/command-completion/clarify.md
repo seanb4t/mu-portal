@@ -15,3 +15,11 @@ The ask is the `goal` of `.openspec.yaml`, in the requester's words.
 ### Q3: How does a typed word match names and values: the ranking of the palette, or a prefix only?
 
 **Answer:** The ranking of the palette, with prefixes first and then fuzzy matches. Issue #229 also asks for one matcher.
+
+### Q4: In the completion menu, Backspace can delete the `/`, so the text is no longer a command. What does the menu do?
+
+**Answer:** It closes, and the editor keeps the text. The plan review (a question of the edges reviewer) asked it, and the owner answered.
+
+### Q5: Which keys act on the completion menu: only Tab, Shift+Tab, Enter, Esc and Ctrl+Space, or the whole modal keymap with Up, Down, PageUp, PageDown, Home and End?
+
+**Answer:** Only the keys of the goal: Tab, Shift+Tab, Enter, Esc and Ctrl+Space. Up, Down, Home, End and the other keys close the menu and act on the editor. The owner also chose that the argument step of the palette ranks values with prefixes first, as completion does, so one value list has one order.

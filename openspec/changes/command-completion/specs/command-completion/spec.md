@@ -7,7 +7,7 @@ Defines the completion of a client command in the editor: the ghost text, the en
 ## ADDED Requirements
 
 ### Requirement: Completion offers names and then values
-IF the cursor is in the name of a command, THEN the word under the cursor SHALL be the name. Otherwise it SHALL be the argument. For a name, the matches SHALL be the entries that run as a command. For an argument, they SHALL be the values of the argument of the named entry: the worlds, the block ids of the layout in use, or the layout names. The client SHALL rank the matches as the palette ranks them.
+IF the cursor is in the name of a command, THEN the word under the cursor SHALL be the name. Otherwise it SHALL be the argument. For a name, the matches SHALL be the entries that run as a command. For an argument, they SHALL be the values of the argument of the named entry: the worlds, the block ids of the layout in use, or the layout names. The client SHALL rank names and values as the palette ranks names: first the matches that hold the word, with the prefixes first, then the fuzzy matches.
 
 #### Scenario: Names that run as a command
 - **GIVEN** the client runs with the fake world `alpha/aria`
@@ -50,7 +50,7 @@ WHEN no key came for 250 ms in a command, the editor SHALL show the best match a
 - **THEN** the editor row shows `/focus be` and then `ta/bryn`
 
 ### Requirement: The ghost text waits for a pause
-IF the word under the cursor has fewer than 2 characters, THEN the editor SHALL show no ghost text. It SHALL also show none until 250 ms passed since the last key. Each key that changes the text or moves the cursor SHALL hide the ghost text until the next pause.
+IF the word under the cursor has fewer than 2 characters, THEN the editor SHALL show no ghost text. It SHALL also show none until 250 ms passed since the last key. Each change of the text or of the cursor SHALL hide the ghost text until the next pause. This holds for a key, a paste and an edit in the completion menu.
 
 #### Scenario: Before the pause
 - **GIVEN** the client runs with the fake world `alpha/aria`
@@ -61,6 +61,11 @@ IF the word under the cursor has fewer than 2 characters, THEN the editor SHALL 
 - **GIVEN** the client runs with the fake world `alpha/aria`
 - **WHEN** the user types `/d` and no key comes for 250 ms
 - **THEN** the editor row shows `/d` and no more
+
+#### Scenario: A paste hides the ghost text
+- **GIVEN** the editor shows `/disc` with the ghost text `onnect`
+- **WHEN** the terminal sends a bracketed paste of `o`
+- **THEN** the editor row shows `/disco` and no more, until the next pause
 
 #### Scenario: A key hides the ghost text
 - **GIVEN** the editor shows `/disc` with the ghost text `onnect`
@@ -96,7 +101,7 @@ WHEN `complete` runs in a command, the client SHALL put the best match in place 
 #### Scenario: Tab before the pause
 - **GIVEN** the client runs with the fake world `alpha/aria`
 - **WHEN** the user types `/disc` and presses Tab at once
-- **THEN** the editor holds `/disconnect`
+- **THEN** the editor holds `/disconnect ` with one trailing space
 
 #### Scenario: A space after a name with an argument
 - **GIVEN** the client runs with the fake world `alpha/aria`
@@ -107,6 +112,7 @@ WHEN `complete` runs in a command, the client SHALL put the best match in place 
 - **GIVEN** the client runs with the fake world `alpha/aria`
 - **WHEN** the user types `/fon` and presses Tab
 - **THEN** the editor holds `/focus-next`
+- **AND** one Ctrl+Z gives back `/fon`
 
 #### Scenario: An empty argument
 - **GIVEN** a server with the fake worlds `alpha/aria` and `beta/bryn`
@@ -122,23 +128,30 @@ WHEN `complete` runs in a command, the client SHALL put the best match in place 
 ### Requirement: Tab outside a command keeps its old effect
 IF the text is not a command, THEN `complete` SHALL give its key to the editor, as if no entry bound the key. The same SHALL hold for the text `/` alone.
 
+#### Scenario: Tab on a slash alone
+- **GIVEN** the client runs with the fake world `alpha/aria`
+- **WHEN** the user types `/` and presses Tab
+- **THEN** the editor holds the same text as after `/` and a Tab with no binding
+
 #### Scenario: Tab in text for the game
 - **GIVEN** the world in focus is the fake world `alpha/aria`
 - **WHEN** the user types `a`, presses Tab and types `b`
 - **THEN** the editor holds the same text as with no binding of Tab
 
 ### Requirement: Complete-next cycles the ghost text
-WHEN `complete-next` runs in a command that has a match, the ghost text SHALL show the next match in rank order, at once. After the last match, it SHALL show the first again. `complete` SHALL then accept the match that the ghost text shows.
+WHEN `complete-next` runs in a command with a match, the ghost text SHALL show the next match in rank order, at once and with no pause. It SHALL do so for a word of any length, also an empty argument. After the last match, it SHALL show the first again. `complete` and `complete-next` SHALL keep the cycle. `complete` SHALL then accept the match that the ghost text shows. Each other key SHALL end the cycle.
 
 #### Scenario: The next match
 - **GIVEN** the client runs with the fake worlds `alpha/aria` and `beta/bryn`
 - **WHEN** the user types `/focus a`, presses Shift+Tab once and presses Tab
-- **THEN** the editor holds `/focus beta/bryn`
+- **THEN** after the Shift+Tab the editor row shows `/focus a → beta/bryn`
+- **AND** after the Tab the editor holds `/focus beta/bryn`
 
 #### Scenario: Back to the first
-- **GIVEN** the editor shows `/disc` with the ghost text `onnect`, and `disconnect` is the only match
-- **WHEN** the user presses Shift+Tab
-- **THEN** the editor row still shows `/disc` and then `onnect`
+- **GIVEN** the client runs with the fake worlds `alpha/aria`, `beta/bryn` and `gamma/gil`
+- **WHEN** the user types `/focus ` and presses Shift+Tab four times
+- **THEN** after the first, second and third Shift+Tab the ghost text holds `beta/bryn`, `gamma/gil` and `alpha/aria`
+- **AND** after the fourth it holds `beta/bryn`
 
 ### Requirement: The completion menu lists the matches
 WHEN `complete-menu` runs in a command of at least 2 characters, the client SHALL open a modal of the kind `completion`. The modal SHALL list at most 8 matches of the word under the cursor, in rank order, with the first selected. Its title SHALL be `command` for names and the word of the argument kind for values. With no match, it SHALL show `no match`. Otherwise `complete-menu` SHALL do nothing.
@@ -164,7 +177,7 @@ WHEN `complete-menu` runs in a command of at least 2 characters, the client SHAL
 - **THEN** the modal shows 8 rows of names
 
 ### Requirement: Typing in the menu edits the command
-WHILE the completion menu is open, a printable character SHALL go to the editor, and the menu SHALL list the matches of the new word. `modal-erase` SHALL delete the character before the cursor of the editor. `modal-run` SHALL put the selected match in place of the word, as `complete` does, and close the menu. `modal-close` SHALL close the menu and keep the text. No key in the menu SHALL send a text to a world.
+WHILE the completion menu is open, a printable character SHALL go to the editor, and the menu SHALL list the matches of the new word. `modal-erase` SHALL delete the character before the cursor of the editor. `modal-run` SHALL put the selected match in place of the word, as `complete` does, and close the menu. `modal-close` SHALL close the menu and keep the text. IF an edit leaves no command, THEN the menu SHALL close. No key in the menu SHALL send a text to a world.
 
 #### Scenario: Typing filters the menu
 - **GIVEN** the client runs with the fake world `alpha/aria`, the user typed `/la` and pressed Ctrl+Space
@@ -175,13 +188,24 @@ WHILE the completion menu is open, a printable character SHALL go to the editor,
 #### Scenario: Enter accepts and does not run
 - **GIVEN** the client runs with the fake world `alpha/aria`, the user typed `/disc` and pressed Ctrl+Space
 - **WHEN** the user presses Enter
-- **THEN** no modal shows, and the editor holds `/disconnect`
+- **THEN** no modal shows, and the editor holds `/disconnect ` with one trailing space
 - **AND** `alpha/aria` is still connected
 
 #### Scenario: Esc keeps the text
 - **GIVEN** the user typed `/disc` and pressed Ctrl+Space
 - **WHEN** the user presses Esc
 - **THEN** no modal shows, and the editor holds `/disc`
+
+#### Scenario: Backspace over the slash closes the menu
+- **GIVEN** the user typed `/d` and pressed Ctrl+Space
+- **WHEN** the user presses Backspace twice
+- **THEN** after the second Backspace no modal shows, and the editor is empty
+
+#### Scenario: A send key in the menu sends nothing
+- **GIVEN** the world in focus is the fake world `alpha/aria`, the user typed `/disc` and pressed Ctrl+Space
+- **WHEN** the client gets the key event of Ctrl+M
+- **THEN** no modal shows, and the editor holds `/disc`
+- **AND** the server records no player event, and `alpha/aria` is still connected
 
 #### Scenario: Backspace edits the command
 - **GIVEN** the user typed `/disc` and pressed Ctrl+Space
@@ -199,7 +223,7 @@ The registry SHALL hold the entries `complete`, `complete-next` and `complete-me
 #### Scenario: Another key
 - **GIVEN** `clients/global.toml` holds `[keys]` with `"alt+/" = "complete"` and `tab = "none"`
 - **WHEN** the user types `/disc` and presses Alt+/
-- **THEN** the editor holds `/disconnect`
+- **THEN** the editor holds `/disconnect ` with one trailing space
 
 #### Scenario: The help lists them
 - **GIVEN** the client runs on a screen of 120 columns and 200 rows

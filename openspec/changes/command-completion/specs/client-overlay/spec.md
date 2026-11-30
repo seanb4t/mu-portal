@@ -23,7 +23,7 @@ The client SHALL show at most one modal. It SHALL draw the modal after every pan
 - **THEN** a modal shows, and no cell outside it has the attribute `dim`
 
 ### Requirement: The content of a modal gives its size
-The width of a modal SHALL be its longest line, plus 2 columns of frame and 1 column of padding on each side. Its height SHALL be its lines, plus 2 rows of frame. The lines of the entry view SHALL be its filter row and the rows of its full help layout. The modal SHALL leave at least 2 columns on the left and on the right, and 1 row above and below. A modal that does not fit SHALL take the largest size inside that margin. The client SHALL center a modal of the entry view on the screen.
+The width of a modal SHALL be its longest line, plus 2 columns of frame and 1 column of padding on each side. Its height SHALL be its lines, plus 2 rows of frame. The lines of the entry view SHALL be its filter row and the rows of its full help layout. The entry view SHALL leave 2 columns left and right, and 1 row above and below. If it does not fit, it SHALL take the largest size inside that margin. The client SHALL center it.
 
 #### Scenario: A modal in the center
 - **GIVEN** the client runs on a screen of 120 columns and 40 rows
@@ -44,12 +44,12 @@ The width of a modal SHALL be its longest line, plus 2 columns of frame and 1 co
 ## ADDED Requirements
 
 ### Requirement: The completion menu sits on the editor
-A modal of the kind `completion` SHALL take the place of its lines and frame directly above the editor that has the input focus. Its left edge SHALL be at the column of the `/` of the command. IF it does not fit above the editor, THEN it SHALL show the rows that fit, from the first row of the screen. It SHALL NOT cover the editor. It SHALL fit inside the screen width.
+A modal of the kind `completion` SHALL put the bottom row of its frame on the row above the editor that has the input focus. If a rule is above that editor, it SHALL go above the rule. Its left edge SHALL be at the column of the `/`, and it SHALL move left to stay inside the screen. Its width SHALL be at most the width of the screen. IF it does not fit above the editor, THEN it SHALL show the rows that fit, from the first row of the screen.
 
 #### Scenario: Above the editor
 - **GIVEN** the layout `default` is in use on a screen of 80 columns and 24 rows, and the user typed `/disc`
 - **WHEN** the user presses Ctrl+Space
-- **THEN** the bottom row of the frame of the modal is row 21, the row above the rule of the editor
+- **THEN** the bottom row of the frame of the modal is the row above the rule of the editor
 - **AND** the left edge of the frame is in column 1
 - **AND** the editor row still shows `/disc`
 
@@ -59,8 +59,13 @@ A modal of the kind `completion` SHALL take the place of its lines and frame dir
 - **THEN** the frame of the modal starts in row 1 and ends above the rule of the editor
 - **AND** the editor row still shows `/la`
 
-### Requirement: The completion menu gives typing to the editor
-WHILE a modal of the kind `completion` is open, a printable character SHALL go to the editor and not to a filter. This holds for each such character that the context does not bind. A paste SHALL close the menu and go to the editor. Each other key that the context does not bind SHALL close the menu and then go to the keymap of the panes.
+#### Scenario: A narrow screen
+- **GIVEN** the client runs on a screen of 10 columns and 24 rows, and the user typed `/layout-i`
+- **WHEN** the user presses Ctrl+Space
+- **THEN** the frame of the modal starts in column 1 and ends in column 10
+
+### Requirement: The completion menu has its own key context
+WHILE a modal of the kind `completion` is open, each key SHALL go to the completion context and not to the modal context. A key that the completion context binds SHALL run its entry. A printable character that it does not bind SHALL go to the editor. A paste SHALL close the menu and go to the editor. Each other key SHALL close the menu and then go to the keymap of the panes. A key that the panes bind to `send` or `send-lines` SHALL only close the menu.
 
 #### Scenario: A letter reaches the editor
 - **GIVEN** the user typed `/dis` and pressed Ctrl+Space
@@ -72,16 +77,27 @@ WHILE a modal of the kind `completion` is open, a printable character SHALL go t
 - **WHEN** the user presses Left and types `x`
 - **THEN** no modal shows, and the editor holds `/disxc`
 
-### Requirement: Tab and Ctrl+Space in the modal context
-By default, the modal context SHALL bind Tab to `modal-down`, Shift+Tab to `modal-up` and Ctrl+Space to `modal-close`. A layer SHALL be able to bind each of these keys in `[keys.modal]`, as it binds each other key of the context.
+#### Scenario: Up closes the menu
+- **GIVEN** the user typed `/disc` and pressed Ctrl+Space
+- **WHEN** the user presses Up
+- **THEN** no modal shows
+- **AND** the editor shows what Up gives with no menu open
 
-#### Scenario: Tab moves the selection
-- **GIVEN** the view is open in the help layout, and the first entry is selected
+### Requirement: The default keys of the completion context
+By default, the completion context SHALL bind Tab to `modal-down`, Shift+Tab to `modal-up`, Enter to `modal-run`, Esc and Ctrl+Space to `modal-close`, Backspace to `modal-erase` and Ctrl+C to `quit`. It SHALL bind no other key. The modal context SHALL keep its default keys.
+
+#### Scenario: Tab moves the selection of the menu
+- **GIVEN** the user typed `/la` and pressed Ctrl+Space
 - **WHEN** the user presses Tab, then Shift+Tab
-- **THEN** after the Tab the second entry is selected
-- **AND** after the Shift+Tab the first entry is selected
+- **THEN** after the Tab the second row of the menu is selected
+- **AND** after the Shift+Tab the first row is selected
 
 #### Scenario: Ctrl+Space closes the menu
 - **GIVEN** the user typed `/disc` and pressed Ctrl+Space
 - **WHEN** the user presses Ctrl+Space
 - **THEN** no modal shows, and the editor holds `/disc`
+
+#### Scenario: Tab in the help does nothing
+- **GIVEN** the view is open in the help layout, and the first entry is selected
+- **WHEN** the user presses Tab
+- **THEN** the first entry is still selected
