@@ -4593,7 +4593,7 @@ fn a_heading_is_a_rule_with_the_name_of_its_group() {
         .collect();
     let above = support::row_of(&buffer, y - 1, area.x + 2..area.right() - 2);
     assert!(
-        row.ends_with('─')
+        buffer[(area.right() - 3, y)].symbol() == "─"
             && name.iter().all(|cell| {
                 cell.fg == xterm(0xc6, 0x78, 0xdd) && cell.modifier.contains(Modifier::BOLD)
             })
