@@ -25,6 +25,12 @@ The built-in theme SHALL also set these values, with no background color:
 
 The style of `modal-match` and the style of `modal-selected` SHALL add to these styles.
 
+#### Scenario: A layer sets the argument part
+- **GIVEN** `clients/global.toml` holds `[theme.modal-argument]` with `fg = "green"`
+- **WHEN** the user presses F1
+- **THEN** the cells of `[world]` in the row of `connect` have the color green
+- **AND** the cells of the filter hint `type to filter` keep the color `#5c6370`
+
 #### Scenario: A match on a name
 - **GIVEN** the client runs with the built-in theme
 - **WHEN** the user presses Ctrl+Shift+P and types `undo`

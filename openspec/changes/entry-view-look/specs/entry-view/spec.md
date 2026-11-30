@@ -104,7 +104,7 @@ In both layouts, the name of an entry SHALL be in the style of `modal-name`. The
 
 #### Scenario: The columns of the palette have their styles
 - **GIVEN** the client runs with the built-in theme on a screen of 120 columns and 40 rows
-- **WHEN** the user presses Ctrl+Shift+P and Down
+- **WHEN** the user presses Ctrl+Shift+P
 - **THEN** the cells of `send-lines` in its row have the color `#abb2bf` and bold, and none of them has the attribute `reverse`
 - **AND** the cells of `send each line` in that row have the color `#7f848e`
 
@@ -136,13 +136,29 @@ The page SHALL show in the view, with the name of the entry as its title, and wi
 - **THEN** the first row of the page starts with `connect [world]`
 - **AND** a row starts with `keys` and holds `no key`
 
+#### Scenario: The parts of the page have their styles
+- **GIVEN** the client runs with the built-in theme and the built-in keys on a screen of 120 columns and 40 rows
+- **AND** the view is open in the help layout
+- **WHEN** the user types `quit` and presses Enter
+- **THEN** the cells of `quit` in the first row of the page have the color `#abb2bf` and bold
+- **AND** the cells of `ctrl+c` have the color `#e5c07b`
+- **AND** the cells of `leave the client` have the color `#7f848e`
+
 #### Scenario: A description longer than the detail area
-- **GIVEN** the client runs on a screen of 60 columns and 40 rows, and the view is open in the help layout
+- **GIVEN** the client runs on a screen of 40 columns and 40 rows, and the view is open in the help layout
+- **AND** the detail area of `layout-insert` cannot hold its description
 - **WHEN** the user types `layout-insert` and presses Enter
 - **THEN** the page holds each word of the description of `layout-insert`
 
 ### Requirement: The labels and the hint of the page
-The words `group` and `keys` SHALL be in the style of `modal-filter`, and their values SHALL start in one column. The last row of the page SHALL hold the keys of `modal-close` in the style of `modal-key`, then ` · back`.
+The words `group` and `keys` SHALL be in the style of `modal-filter`, and their values SHALL start in one column. The last row of the page SHALL hold the keys of `modal-close` in the style of `modal-key`, or `no key`, then ` · back`.
+
+#### Scenario: The labels of the page
+- **GIVEN** the client runs with the built-in theme on a screen of 120 columns and 40 rows
+- **AND** the view is open in the help layout
+- **WHEN** the user types `quit` and presses Enter
+- **THEN** the value `Client` of `group` and the value `ctrl+c` of `keys` start in the same column
+- **AND** the cells of `group` and of `keys` have the color `#5c6370`
 
 #### Scenario: The hint of the page
 - **GIVEN** the client runs with the built-in keys on a screen of 120 columns and 40 rows
@@ -165,9 +181,14 @@ On the page, `modal-close` SHALL leave the page and show the list again, with it
 - **AND** the filter row holds `> conn`
 - **AND** the row of `connect` is selected
 
+#### Scenario: Enter on no match
+- **GIVEN** the view is open in the help layout, and the filter holds `zzzz`
+- **WHEN** the user presses Enter
+- **THEN** the title of the modal is `Help`, and the list shows `no match`
+
 #### Scenario: Keys do nothing on the page
 - **GIVEN** the view is open in the help layout, the filter holds `conn`, and the user opened the page of `connect`
-- **WHEN** the user presses Down, Enter and Backspace, and types `x`
+- **WHEN** the user presses Down, PageDown, End, Enter and Backspace, turns the wheel, pastes `x` and types `x`
 - **THEN** the title of the modal is `connect`
 - **AND** after Esc the filter row holds `> conn`
 
