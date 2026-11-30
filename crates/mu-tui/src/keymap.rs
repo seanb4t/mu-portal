@@ -146,6 +146,17 @@ pub enum Wheel {
     Down,
 }
 
+impl Wheel {
+    /// The name that the entry view shows for the step.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Up => "wheel up",
+            Self::Down => "wheel down",
+        }
+    }
+}
+
 /// The table from a [`Chord`] or a [`Wheel`] step to an [`EntryId`]. A key for which
 /// [`Keymap::get`] gives no entry goes to the pose editor.
 #[derive(Clone, Debug)]
@@ -199,6 +210,16 @@ impl Keymap {
             .collect()
     }
 
+    /// The wheel steps bound to `entry`, in the order of the binds.
+    #[must_use]
+    pub fn wheel_of(&self, entry: EntryId) -> Vec<Wheel> {
+        self.wheel
+            .iter()
+            .filter(|(_, each)| *each == entry)
+            .map(|(step, _)| *step)
+            .collect()
+    }
+
     /// Each chord and its entry, in the order of the binds.
     pub fn chords(&self) -> impl Iterator<Item = (Chord, EntryId)> + '_ {
         self.entries.iter().copied()
@@ -222,11 +243,11 @@ impl Keymap {
         }
     }
 
-    /// The default keymap of the modal context. Esc closes the modal, F1 runs help,
-    /// Ctrl+Shift+P runs palette, and Ctrl+C quits. Enter runs the selected entry and Backspace
-    /// erases the filter. Up and Down move the selection one row, `PageUp` and `PageDown` one
-    /// page, and Home and End to the first and the last row. Each step of the mouse wheel moves
-    /// it one row.
+    /// The default keymap of the modal context. Esc leaves the argument step or closes the
+    /// modal, F1 runs `help`, Ctrl+Shift+P runs `commands`, and Ctrl+C quits. Enter runs
+    /// `modal-run`, and Backspace removes the last character of the filter. Up and Down move the
+    /// selection one row, `PageUp` and `PageDown` one page, and Home and End to the first and the
+    /// last row. Each step of the mouse wheel moves it one row.
     #[must_use]
     pub fn modal() -> Self {
         let mut keymap = Self::empty();
@@ -296,8 +317,8 @@ impl Keymap {
 
 impl Default for Keymap {
     /// Ctrl+C quits, Ctrl+N and Ctrl+P move the focus, and Alt+1 to Alt+9 give it to the world
-    /// at that place. F1 opens the help, and Ctrl+Shift+P the palette. Alt+E gives the input focus to the next editor, and
-    /// Alt+L starts arrange mode. Alt+Home and Alt+End scroll the pane to its ends. The page keys
+    /// at that place. F1 opens the help, and Ctrl+Shift+P the list of commands. Alt+E gives the
+    /// input focus to the next editor, and Alt+L starts arrange mode. Alt+Home and Alt+End scroll the pane to its ends. The page keys
     /// scroll one page, and each step of the mouse wheel scrolls three rows.
     ///
     /// Enter and Ctrl+M send the text of the pose editor as one command. Alt+Enter and

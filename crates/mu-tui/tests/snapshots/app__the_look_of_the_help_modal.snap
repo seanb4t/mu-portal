@@ -20,7 +20,7 @@ We│ > type to filter                                                         �
   │ Scroll                                                                   │
   │ scroll-page-up             pageup                 scroll the pane back o │
   │ scroll-page-down           pagedown               scroll the pane forwar │
-  │ scroll-up                                         scroll the pane back t │
+  │ scroll-up                  wheel up               scroll the pane back t │
   │ ──────────────────────────────────────────────────────────────────────── │
 ──│ enter, ctrl+m · send the text of the editor as one line                  │──
   │                                                                          │

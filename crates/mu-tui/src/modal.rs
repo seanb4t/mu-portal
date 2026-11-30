@@ -5,7 +5,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 
-use crate::entry_view::{DETAIL_ROWS, EntryView};
+use crate::entry_view::{DETAIL_ROWS, EntryView, Row};
 use crate::text::PLACEHOLDER;
 
 /// The columns that a modal leaves free on the left and on the right of the screen.
@@ -20,7 +20,7 @@ const CHROME_Y: u16 = 2;
 /// What a modal shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModalKind {
-    /// The entry view: the help or the palette.
+    /// The entry view: the help or the list of commands.
     Entries,
 }
 
@@ -48,8 +48,8 @@ pub struct Modal {
 }
 
 impl Modal {
-    /// The modal of `view`, at its first row. Its size is the size of the full help layout and
-    /// the filter row, so a later filter does not change it.
+    /// The modal of `view`, at its first row. Its size is the size of the full help layout, the
+    /// filter row and the detail area, so a later filter does not change it.
     #[must_use]
     pub fn new(view: EntryView) -> Self {
         let (width, height) = view.full_size();
@@ -130,7 +130,11 @@ impl Modal {
     pub(crate) fn fit(&mut self, rows: usize) {
         if let Some(selected) = self.view.selected() {
             if selected < self.offset {
-                self.offset = selected;
+                // The heading of a group shows with its first entry, if two rows fit.
+                let heading = selected.checked_sub(1).filter(|&above| {
+                    rows > 1 && matches!(self.view.rows()[above], Row::Heading(_))
+                });
+                self.offset = heading.unwrap_or(selected);
             } else if selected >= self.offset + rows {
                 self.offset = selected + 1 - rows;
             }

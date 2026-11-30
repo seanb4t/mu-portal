@@ -146,11 +146,12 @@ pub enum Action {
     ModalClose,
     /// Move the selection of the modal.
     ModalScroll(crate::modal::ModalMove),
-    /// Run the selected entry of the palette, or open its argument step.
+    /// Run the selected entry of the palette, open its argument step, or in the step run the
+    /// entry with the selected value or the typed text.
     ModalRun,
     /// Remove the last character of the filter of the modal.
     ModalErase,
-    /// Open or close the palette.
+    /// Open or close the palette, which the entry `commands` runs.
     Palette,
     /// Send the text of the pose editor to the world in focus as one command, and return its
     /// pane to the bottom.

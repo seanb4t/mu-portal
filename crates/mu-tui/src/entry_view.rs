@@ -1,6 +1,7 @@
-//! The entry view: the content of the modal that shows the help and the palette. It holds one
-//! list of the entries of the registry in two layouts, a filter, a selection and the argument
-//! step of the palette.
+//! The entry view: the content of the modal that shows the help and the palette. The palette is
+//! the list of commands that the entry `commands` opens, with the title `Commands`. The view
+//! holds one list of the entries of the registry in two layouts, a filter, a selection and the
+//! argument step of the palette.
 
 use mu_config::KeyContext;
 use nucleo_matcher::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
@@ -24,9 +25,11 @@ pub const DETAIL_ROWS: usize = 3;
 /// The layout of the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layout {
-    /// Each entry under the heading of its group. Enter runs nothing.
+    /// With an empty filter, each entry under the heading of its group. With a filter, the
+    /// ranked matches. Enter runs nothing.
     Help,
-    /// One flat list of the entries that run outside a modal. Enter runs the selected entry.
+    /// One flat list of the entries that run outside a modal, or the ranked matches. Enter runs
+    /// the selected entry, or opens the argument step of an entry with an argument.
     Palette,
 }
 
@@ -122,13 +125,17 @@ impl EntryView {
         let keys: Vec<String> = EntryId::all()
             .map(|id| {
                 let keymap = if is_modal(id) { modal } else { panes };
-                keymap
-                    .keys_of(id)
+                let chords = keymap.keys_of(id).into_iter().map(|chord| {
+                    // Each chord of a keymap comes from a key name of the configuration.
+                    let name = Chord::name(chord);
+                    debug_assert!(name.is_some(), "a bound chord has no name: {chord:?}");
+                    name.map(|name| name.to_string())
+                });
+                let wheel = keymap
+                    .wheel_of(id)
                     .into_iter()
-                    .filter_map(Chord::name)
-                    .map(|name| name.to_string())
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                    .map(|step| Some(step.name().to_owned()));
+                chords.chain(wheel).flatten().collect::<Vec<_>>().join(", ")
             })
             .collect();
         let name = EntryId::all()
@@ -234,6 +241,10 @@ impl EntryView {
 
     /// Opens the argument step of `entry`, with `values` as its list.
     pub fn open_step(&mut self, entry: EntryId, values: Vec<String>) {
+        debug_assert!(
+            self.layout == Layout::Palette && entry.entry().arg.is_some(),
+            "a step is for a palette entry with an argument"
+        );
         let mut step = ArgStep {
             entry,
             input: String::new(),
@@ -325,8 +336,8 @@ impl EntryView {
 
     /// What Enter asks for. The help asks for nothing. In the palette, an entry with an argument
     /// asks for its step, and each other entry asks to run. In the step, the selected value or
-    /// the text runs the entry. An empty input runs an entry with an optional argument with no
-    /// argument, and asks for nothing for a required argument.
+    /// the text runs the entry. With no selected value and an empty input, an entry with an
+    /// optional argument runs with no argument, and an entry with a required one asks for nothing.
     #[must_use]
     pub fn run(&self) -> Run {
         if let Some(step) = &self.step {
@@ -355,7 +366,7 @@ impl EntryView {
     }
 
     /// The line of the filter row: `> ` and the filter, or `> ` and the hint of an empty
-    /// filter in `filter`.
+    /// filter in `styles.filter`.
     #[must_use]
     pub fn filter_line(&self, styles: &Styles) -> Line<'static> {
         let text = self.filter();
@@ -408,7 +419,7 @@ impl EntryView {
             Row::Value { text, matched } => Line::from(marked(text, 0, matched, styles.matched)),
             Row::Entry { id, matched } => {
                 let entry = id.entry();
-                let name_chars = entry.name.chars().count();
+                let name_places = entry.name.graphemes(true).count();
                 let mut spans = marked(entry.name, 0, matched, styles.matched);
                 let name = name_text(*id);
                 spans.push(Span::raw(arg_text(*id)));
@@ -418,7 +429,7 @@ impl EntryView {
                     spans.push(Span::styled(keys.clone(), styles.key));
                     spans.push(Span::raw(pad(keys, self.columns.key + GAP)));
                 }
-                let start = u32::try_from(name_chars + 1).unwrap_or(u32::MAX);
+                let start = u32::try_from(name_places + 1).unwrap_or(u32::MAX);
                 spans.extend(marked(entry.description, start, matched, styles.matched));
                 Line::from(spans)
             }
@@ -494,13 +505,33 @@ impl ArgStep {
 
 /// The places of `texts` that match `filter`, best first, each with the places of its matched
 /// characters. Places with the same score keep their order. The match ignores case, unless the
-/// filter holds an uppercase letter.
+/// filter holds an uppercase letter. The filter is parsed as nucleo-matcher parses it: each word
+/// must match, and `^`, `$`, `!` and `'` at the edge of a word change how it matches.
 #[must_use]
 pub fn rank<'a>(filter: &str, texts: impl IntoIterator<Item = &'a str>) -> Vec<(usize, Vec<u32>)> {
     ranked_by(
         &Pattern::parse(filter, CaseMatching::Smart, Normalization::Smart),
         texts,
     )
+}
+
+/// The longest text, in bytes, that the filter matches. A longer text never matches. The matrix
+/// of nucleo-matcher 0.3.1 takes a slice past its allocation for a long text, so the view keeps
+/// its texts well below that size. Every entry and every name of mu is shorter.
+const LONGEST_MATCH: usize = 256;
+
+/// `text` as nucleo-matcher reads it, with one place for each grapheme. `Utf32Str::new` can
+/// count bytes for a text with combining marks, so the view builds the places itself.
+fn haystack<'a>(text: &'a str, buf: &'a mut Vec<char>) -> Utf32Str<'a> {
+    if text.is_ascii() {
+        return Utf32Str::Ascii(text.as_bytes());
+    }
+    buf.clear();
+    buf.extend(
+        text.graphemes(true)
+            .filter_map(|grapheme| grapheme.chars().next()),
+    );
+    Utf32Str::Unicode(buf)
 }
 
 /// The places of `texts` that `pattern` matches, best first, each with its matched places in
@@ -513,10 +544,11 @@ fn ranked_by<'a>(
     let mut buf = Vec::new();
     let mut found: Vec<(usize, u32, Vec<u32>)> = Vec::new();
     for (place, text) in texts.into_iter().enumerate() {
+        if text.len() > LONGEST_MATCH {
+            continue;
+        }
         let mut indices = Vec::new();
-        if let Some(score) =
-            pattern.indices(Utf32Str::new(text, &mut buf), &mut matcher, &mut indices)
-        {
+        if let Some(score) = pattern.indices(haystack(text, &mut buf), &mut matcher, &mut indices) {
             indices.sort_unstable();
             indices.dedup();
             found.push((place, score, indices));
@@ -530,9 +562,9 @@ fn ranked_by<'a>(
 }
 
 /// The places of `ids` that match `filter`, with their matched places in `<name>
-/// <description>`, in four tiers: the name holds the filter as a substring, with the prefixes
-/// first; the name is a fuzzy match; the description holds the filter as a substring; the
-/// description is a fuzzy match. An entry is in its first tier only. Inside a tier the score of
+/// <description>`, in four tiers: the name holds each word of the filter as a substring, with
+/// the matches from the first place first; the name is a fuzzy match; the text `<name>
+/// <description>` holds each word as a substring; that text is a fuzzy match. An entry is in its first tier only. Inside a tier the score of
 /// the match orders the entries, and the order of `ids` breaks a tie.
 fn rank_entries(filter: &str, ids: &[EntryId]) -> Vec<(usize, Vec<u32>)> {
     let exact = Pattern::new(
@@ -613,19 +645,20 @@ fn pad(text: &str, width: usize) -> String {
     " ".repeat(width.saturating_sub(text.width()).max(1))
 }
 
-/// The spans of `text`, whose first character is at the place `start` of the matched text. The
-/// characters at the places of `matched` take `style` on top of their own.
+/// The spans of `text`, whose first grapheme is at the place `start` of the matched text. The
+/// graphemes at the places of `matched` take `style` on top of their own. A place counts one
+/// grapheme, as in [`haystack`].
 fn marked(text: &str, start: u32, matched: &[u32], style: Style) -> Vec<Span<'static>> {
     let mut spans: Vec<Span<'static>> = Vec::new();
     let mut run = String::new();
     let mut run_on = false;
-    for (place, c) in (start..).zip(text.chars()) {
+    for (place, grapheme) in (start..).zip(text.graphemes(true)) {
         let on = matched.binary_search(&place).is_ok();
         if on != run_on && !run.is_empty() {
             spans.push(span(std::mem::take(&mut run), run_on, style));
         }
         run_on = on;
-        run.push(c);
+        run.push_str(grapheme);
     }
     if !run.is_empty() {
         spans.push(span(run, run_on, style));

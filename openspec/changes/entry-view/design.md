@@ -37,7 +37,7 @@ Other choice: a second modal kind for the step. That needs a stack of modals to 
 
 `crates/mu-tui/src/entry_view.rs` holds one function, `rank`. It takes a pattern and a list of texts. It returns the indices that match, with their scores and the places of their matched characters. It builds one `Matcher::new(Config::DEFAULT)` and one `Pattern::parse(filter, CaseMatching::Smart, Normalization::Smart)`. For each text it calls `Pattern::indices` with `Utf32Str::new(text, &mut buf)`, which gives the score and the places of the matched characters. Those places are not sorted, so `rank` sorts them and removes repeats. `Pattern::parse` reads each word of the filter as its own atom, and all atoms must match. It also gives `^`, `$`, `!` and `'` at the edge of a word the meaning that fzf gives them. The entry view ranks in four tiers, as the owner chose. First come the names that hold the filter as a substring, with the prefixes first. Then come the names that are a fuzzy match. Then come the descriptions that hold the filter as a substring, and last the descriptions that are a fuzzy match. An entry is in its first tier only. The substring tiers use `Pattern::new` with `AtomKind::Substring`. Inside a tier, the score orders the entries. One pass over the full text put the marks on a later word, such as the second `quit` in the description of `quit`. It also let a fuzzy match outrank an exact one. The test `the_tiers_of_the_ranking` in `crates/mu-tui/tests/update.rs` pins the order of the tiers. Rows with the same score keep the order of the registry, because the sort is stable over the registry order. The argument step calls the same function over its values. The completion of #229 calls it too.
 
-`nucleo-matcher` comes in through `[workspace.dependencies]` of `Cargo.toml`. Its license, MPL-2.0, goes into `allow` of `deny.toml`, as the owner chose (clarify.md, Q1). The crate also goes on the list of mu-tui in `ALLOWED_CRATES` of `crates/mu-cli/tests/workspace_boundary.rs`. MPL-2.0 is copyleft per file, and mu does not change a file of the crate.
+`nucleo-matcher` comes in through `[workspace.dependencies]` of `Cargo.toml`. Its license, MPL-2.0, is allowed in `deny.toml`, as the owner chose (clarify.md, Q1), as an exception for this crate only, after the security review of the branch. The crate also goes on the list of mu-tui in `ALLOWED_CRATES` of `crates/mu-cli/tests/workspace_boundary.rs`. MPL-2.0 is copyleft per file, and mu does not change a file of the crate.
 
 Other choices: `frizbee` and `fuzzy-matcher`, both MIT. The owner chose the matcher of Helix.
 
@@ -170,7 +170,8 @@ When the view opens, and after each resize, its size comes from the full help la
 ## Risks / Trade-offs
 
 - [Enter after Ctrl+Shift+P sends the text of the editor, because `send` is the first entry] → The proposal names it. The text is the text that Enter sends with no view. In the help, Enter does nothing.
-- [MPL-2.0 enters the license list] → The owner chose it (clarify.md, Q1). `cargo deny check` still refuses every license outside the list.
+- [MPL-2.0 enters the license policy] → The owner chose it (clarify.md, Q1). The exception names `nucleo-matcher` only, so `cargo deny check` still refuses MPL-2.0 for any other crate.
+- [nucleo-matcher 0.3.1 takes a slice past its allocation for a long text] → The view matches no text longer than 256 bytes. Every entry and every name of mu is shorter.
 - [Typed characters and bound letters share the keys] → A layer that binds a plain letter in `[keys.modal]` loses that letter in the filter. The guide says so.
 
 ## Migration Plan

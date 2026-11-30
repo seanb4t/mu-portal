@@ -165,7 +165,7 @@ If the server starts again, the client puts each kept notice back in its block o
 
 The help and the list of commands are one view in two layouts. The view is a modal: a box that the client draws in the middle of the screen, over the panes. The panes keep their place under it, and the lines of the worlds still arrive.
 
-- Press F1, or run `/help`, to open the help. The help is for reading. It lists each entry of the client under its group, such as Editor, History or Layout. Each row shows the name and the argument of the entry, its keys, and what it does. Enter runs nothing in the help.
+- Press F1, or run `/help`, to open the help. The help is for reading. It lists each entry of the client under its group, such as Editor, History or Layouts. Each row shows the name and the argument of the entry, its keys, and what it does. Enter runs nothing in the help.
 - Press Ctrl+Shift+P, or run `/commands`, to open the list of commands. It lists each entry in one flat list, with no keys column. Enter runs the selected entry, as its key or its command does.
 
 The same key closes its layout, and the other key changes the layout. The view keeps its size while it is open, so a filter does not make it smaller. In arrange mode, F1 and Ctrl+Shift+P do nothing.
@@ -430,7 +430,9 @@ The default keys leave Tab, Shift+Tab and Ctrl+Space with no binding. A later ve
 
 ### Keys that a terminal does not send
 
-Some terminals do not send each key. In Terminal.app on macOS, the Option key types a character unless the setting "Use Option as Meta key" is on. So Alt+1 to Alt+9, Alt+Home and Alt+End do not reach the client. Terminal.app also sends Ctrl+Shift+Z as Ctrl+Z, so the key runs undo and not redo. A terminal without the kitty keyboard protocol sends Ctrl+Shift+P as Ctrl+P, so the key runs `focus-prev` and does not open the list of commands. In such a terminal, run `/commands`, or bind `commands` to another key in `[keys]` and `[keys.modal]`. In such a terminal, bind those entries to other keys in `[keys]`.
+Some terminals do not send each key. In Terminal.app on macOS, the Option key types a character unless the setting "Use Option as Meta key" is on. So Alt+1 to Alt+9, Alt+Home and Alt+End do not reach the client. Terminal.app also sends Ctrl+Shift+Z as Ctrl+Z, so the key runs undo and not redo. In such a terminal, bind those entries to other keys in `[keys]`.
+
+A terminal without the kitty keyboard protocol sends Ctrl+Shift+P as Ctrl+P, so the key runs `focus-prev` and does not open the list of commands. In such a terminal, run `/commands`, or bind `commands` to another key in `[keys]` and `[keys.modal]`.
 
 ## A bad layer
 

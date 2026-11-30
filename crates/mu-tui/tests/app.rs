@@ -4499,7 +4499,7 @@ fn modal_row(app: &Model, buffer: &Buffer, start: &str) -> (u16, String) {
         .unwrap_or_else(|| panic!("no row starts with {start}"))
 }
 
-/// The cells of `count` columns from the column of `text` in the row `y` of the modal.
+/// The cells under `text` in the row `y` of the modal, one for each byte, so for ASCII text only.
 fn modal_cells(app: &Model, buffer: &Buffer, y: u16, text: &str) -> Vec<Cell> {
     let area = modal_area(app, buffer);
     let row = support::row_of(buffer, y, area.x + 2..area.right() - 2);

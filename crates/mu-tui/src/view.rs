@@ -144,6 +144,7 @@ pub fn view(model: &mut Model, frame: &mut Frame) {
 /// `modal-match` on top of their style, and the selected row takes `modal-selected` on each cell.
 /// Under the list, the detail area holds a rule in `modal-frame`, then the keys and the full
 /// description of the selected entry, wrapped to two rows.
+///
 /// If the rows do not fit, the bottom row of the frame shows the rows in view. The selected row
 /// stays in view after a resize. A box with fewer than 2 rows of the list has no detail area. A
 /// box too small for a frame, the padding, the filter row and one row draws nothing.

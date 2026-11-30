@@ -3770,7 +3770,7 @@ async fn the_leader_and_the_style_of_a_warning() {
 
 // The modal over the panes, on the built binary.
 
-// The keys F1, F2, Down and PageDown, as the terminal sends them.
+// The keys F1, F2, Down, Up and End, as the terminal sends them.
 const F1: &[u8] = b"\x1bOP";
 const F2: &[u8] = b"\x1bOQ";
 const DOWN: &[u8] = b"\x1b[B";
@@ -4032,13 +4032,21 @@ async fn a_theme_that_changes_the_selection() {
                 .position(|row| row.contains("│ send  "))
                 .and_then(|row| u16::try_from(row).ok())
                 .is_some_and(|row| {
-                    let start = screen
-                        .rows(0, 80)
-                        .nth(usize::from(row))
-                        .unwrap()
-                        .find("send")
-                        .unwrap();
-                    let col = u16::try_from(start).unwrap();
+                    // The column of `send`, read from the cells: a wide character on the left
+                    // takes two cells.
+                    let holds = |col: u16, text: &str| {
+                        screen
+                            .cell(row, col)
+                            .is_some_and(|cell| cell.contents() == text)
+                    };
+                    let Some(col) = (0..76).find(|&col| {
+                        ["s", "e", "n", "d"]
+                            .iter()
+                            .zip(col..)
+                            .all(|(text, col)| holds(col, text))
+                    }) else {
+                        return false;
+                    };
                     (col..col + 4).all(|col| {
                         screen
                             .cell(row, col)

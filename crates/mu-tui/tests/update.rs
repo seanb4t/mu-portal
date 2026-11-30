@@ -2467,7 +2467,7 @@ fn filter_row(model: &mut Model) -> String {
     support::row_of(&buffer, area.y + 1, area.x + 2..area.right() - 2)
 }
 
-/// Presses Down until the selected row starts with `name` and a space, or ends with it.
+/// Presses Down until the selected row starts with `name` and a space, or is `name`.
 fn select(model: &mut Model, name: &str) {
     for _ in 0..80 {
         let now = selected(model);
@@ -3342,6 +3342,75 @@ fn tier(entry: &mu_tui::Entry, filter: &str) -> u8 {
     } else {
         4
     }
+}
+
+#[test]
+fn home_shows_the_first_heading() {
+    let mut model = help_at(80, 24);
+    assert_eq!(press(&mut model, KeyCode::End, Modifiers::NONE), []);
+    assert_eq!(press(&mut model, KeyCode::Home, Modifiers::NONE), []);
+    assert!(
+        offset(&model) == 0 && selected(&model).starts_with("send "),
+        "{}",
+        offset(&model)
+    );
+}
+
+#[test]
+fn a_wheel_bind_is_a_key() {
+    let mut model = model();
+    open_help(&mut model);
+    let view = entry_view(&model);
+    let row = view
+        .texts()
+        .into_iter()
+        .find(|text| text.starts_with("scroll-up "))
+        .unwrap_or_default();
+    assert!(row.contains("wheel up"), "{row}");
+}
+
+#[test]
+fn a_mark_on_a_combined_character() {
+    use mu_tui::entry_view::{EntryView, Styles};
+    use mu_tui::{EntryId, Keymap};
+    use ratatui::style::{Modifier, Style};
+    let mut view = EntryView::new(ViewLayout::Palette, &Keymap::default(), &Keymap::modal());
+    // The second value holds `e` and a combining acute accent: two characters, one grapheme.
+    view.open_step(
+        EntryId::named("connect").expect("connect"),
+        vec!["cafe\u{301}x".to_owned()],
+    );
+    view.type_text("x");
+    let styles = Styles {
+        matched: Style::new().add_modifier(Modifier::BOLD),
+        ..Styles::default()
+    };
+    let row = view.rows().first().cloned().expect("a row");
+    let marked: String = view
+        .line(&row, &styles)
+        .spans
+        .iter()
+        .filter(|span| span.style.add_modifier.contains(Modifier::BOLD))
+        .map(|span| span.content.to_string())
+        .collect();
+    assert_eq!(marked, "x");
+}
+
+#[test]
+fn a_long_text_does_not_match() {
+    let long = "a".repeat(300);
+    assert_eq!(mu_tui::entry_view::rank("a", [long.as_str()]), []);
+}
+
+#[test]
+fn each_group_is_in_its_order() {
+    use mu_tui::{ENTRIES, Group};
+    assert!(
+        Group::ALL.windows(2).all(|pair| pair[0] < pair[1])
+            && ENTRIES
+                .iter()
+                .all(|entry| Group::ALL.contains(&entry.group))
+    );
 }
 
 #[test]

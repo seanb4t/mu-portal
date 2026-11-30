@@ -238,7 +238,8 @@ const fn on_world(
     }
 }
 
-/// Every entry, in the order that the help lists them.
+/// Every entry. The list of commands shows them in this order, and the help in this order
+/// inside each group.
 pub static ENTRIES: &[Entry] = &[
     plain(
         Group::Editor,
@@ -561,7 +562,7 @@ pub static ENTRIES: &[Entry] = &[
     plain(
         Group::Modal,
         "modal-run",
-        "run the selected entry of the palette",
+        "run the selected command, or open the step of its argument",
         false,
         |_| Action::ModalRun,
     ),
