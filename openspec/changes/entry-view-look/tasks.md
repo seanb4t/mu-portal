@@ -34,7 +34,7 @@ Each group lands its own tests and documentation before the next group starts.
 ## 6. Review and checks
 
 - [x] 6.1 Run `/sb:openspec-review entry-view-look implementation`, and fix each finding that is changes-requested. Make sure that the review.md of the change has a verdict that is not changes-requested. Verify with `rg -n '^verdict:' openspec/changes/entry-view-look/review.md`. Covers: none
-- [ ] 6.2 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding. Make sure that every check of the workspace passes. Verify with `mise run check`. Covers: none
+- [x] 6.2 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding. Make sure that every check of the workspace passes. Verify with `mise run check`. Covers: none
 
 ## Workflow follow-up
 
