@@ -2779,7 +2779,7 @@ fn down_moves_the_selection() {
 }
 
 #[test]
-fn down_skips_a_heading() {
+fn down_skips_the_empty_row_and_the_heading() {
     let mut model = help_at(80, 200);
     let rows = entry_view(&model).rows().to_vec();
     let last_editor = rows
@@ -2803,6 +2803,26 @@ fn down_skips_a_heading() {
         "{}",
         selected(&model)
     );
+}
+
+#[test]
+fn every_move_selects_an_entry() {
+    let mut model = help_at(80, 24);
+    for key in [
+        KeyCode::Down,
+        KeyCode::PageDown,
+        KeyCode::Up,
+        KeyCode::PageUp,
+        KeyCode::End,
+        KeyCode::Home,
+    ] {
+        for _ in 0..120 {
+            press(&mut model, key, Modifiers::NONE);
+            let view = entry_view(&model);
+            let row = view.selected().and_then(|at| view.rows().get(at));
+            assert!(matches!(row, Some(Row::Entry { .. })), "{key:?}: {row:?}");
+        }
+    }
 }
 
 #[test]
@@ -2859,11 +2879,11 @@ fn up_at_the_first_entry() {
 
 #[test]
 fn a_modal_that_fits_does_not_scroll() {
-    let mut model = help_at(200, 80);
+    let mut model = help_at(200, 100);
     for code in [KeyCode::Down, KeyCode::PageDown, KeyCode::End] {
         press(&mut model, code, Modifiers::NONE);
     }
-    let buffer = draw_at(&mut model, 200, 80);
+    let buffer = draw_at(&mut model, 200, 100);
     let area = model.modal().unwrap().area(buffer.area);
     let bottom = support::row_of(&buffer, area.bottom() - 1, area.x..area.right());
     assert!(offset(&model) == 0 && !bottom.contains('/'), "{bottom}");
@@ -2917,7 +2937,7 @@ fn slash_help_opens_the_help_layout() {
     let before = block_rows(&mut model, "main");
     run_command(&mut model, "/help");
     let rows = row_texts(&model);
-    let worlds = rows.iter().position(|row| row == "Worlds");
+    let worlds = rows.iter().position(|row| row == "── Worlds ");
     let connect = rows
         .iter()
         .position(|row| row.starts_with("connect [world]"));
@@ -2997,7 +3017,7 @@ fn ctrl_shift_p_opens_the_palette() {
     assert!(
         title(&model) == "Commands"
             && first_entry(&model).starts_with("send ")
-            && !rows.iter().any(|row| row == "Worlds"),
+            && !rows.iter().any(|row| row.contains("──")),
         "{rows:?}"
     );
 }
@@ -3100,7 +3120,7 @@ fn a_filter_in_the_help() {
     type_text(&mut model, "discon");
     let rows = row_texts(&model);
     assert!(
-        first_entry(&model).starts_with("disconnect") && !rows.iter().any(|row| row == "Worlds"),
+        first_entry(&model).starts_with("disconnect") && !rows.iter().any(|row| row.contains("──")),
         "{rows:?}"
     );
 }
@@ -3387,7 +3407,7 @@ fn a_mark_on_a_combined_character() {
     };
     let row = view.rows().first().cloned().expect("a row");
     let marked: String = view
-        .line(&row, &styles)
+        .line(&row, &styles, 0)
         .spans
         .iter()
         .filter(|span| span.style.add_modifier.contains(Modifier::BOLD))

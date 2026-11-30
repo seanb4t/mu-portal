@@ -4303,17 +4303,17 @@ fn a_resize_after_the_end() {
     let mut app = two_worlds();
     help_on(&mut app, 80, 24);
     assert_eq!(press(&mut app, key(KeyCode::End)), []);
-    let buffer = draw_at(&mut app, 200, 80);
+    let buffer = draw_at(&mut app, 200, 100);
     let area = modal_area(&app, &buffer);
-    // The rows of the list: under the filter row, above the rule and the two rows of the detail.
-    let empty = (area.y + 2..area.bottom() - 4)
-        .filter(|&y| support::row_of(&buffer, y, area.x + 1..area.right() - 1).is_empty())
-        .count();
+    // The last row of the list is above the rule and the two rows of the detail.
+    let last = support::row_of(&buffer, area.bottom() - 5, area.x + 2..area.right() - 2);
     let first = support::row_of(&buffer, area.y + 2, area.x + 2..area.right() - 2);
-    let line = app.modal().unwrap().view().texts()[0].clone();
+    let texts = app.modal().unwrap().view().texts();
     assert!(
-        app.modal().unwrap().offset() == 0 && empty == 0 && first == line,
-        "{first}"
+        app.modal().unwrap().offset() == 0
+            && first.starts_with(texts[0].as_str())
+            && last.starts_with(texts[texts.len() - 1].as_str()),
+        "{first} / {last}"
     );
 }
 
@@ -4499,12 +4499,14 @@ fn modal_row(app: &Model, buffer: &Buffer, start: &str) -> (u16, String) {
         .unwrap_or_else(|| panic!("no row starts with {start}"))
 }
 
-/// The cells under `text` in the row `y` of the modal, one for each byte, so for ASCII text only.
+/// The cells under `text` in the row `y` of the modal, one for each character, so for text of
+/// one-cell characters only.
 fn modal_cells(app: &Model, buffer: &Buffer, y: u16, text: &str) -> Vec<Cell> {
     let area = modal_area(app, buffer);
     let row = support::row_of(buffer, y, area.x + 2..area.right() - 2);
-    let at = u16::try_from(row.find(text).expect("the text")).unwrap();
-    let len = u16::try_from(text.len()).unwrap();
+    let at = row[..row.find(text).expect("the text")].chars().count();
+    let at = u16::try_from(at).unwrap();
+    let len = u16::try_from(text.chars().count()).unwrap();
     (0..len)
         .map(|place| buffer[(area.x + 2 + at + place, y)].clone())
         .collect()
@@ -4563,7 +4565,7 @@ fn the_selected_row() {
 fn a_heading_and_a_key() {
     let mut app = two_worlds();
     let buffer = help_on(&mut app, 120, 200);
-    let (heading, _) = modal_row(&app, &buffer, "Editor");
+    let (heading, _) = modal_row(&app, &buffer, "── Editor");
     let heading = modal_cells(&app, &buffer, heading, "Editor");
     let (send, _) = modal_row(&app, &buffer, "send ");
     let keys = modal_cells(&app, &buffer, send, "enter, ctrl+m");
@@ -4575,6 +4577,161 @@ fn a_heading_and_a_key() {
         ) && keys.iter().all(|cell| cell.fg == xterm(0xe5, 0xc0, 0x7b))
             && hint.iter().all(|cell| cell.fg == xterm(0x5c, 0x63, 0x70)),
         "{heading:?} {keys:?} {hint:?}"
+    );
+}
+
+#[test]
+fn a_heading_is_a_rule_with_the_name_of_its_group() {
+    let mut app = two_worlds();
+    let buffer = help_on(&mut app, 120, 200);
+    let (y, row) = modal_row(&app, &buffer, "── History ─");
+    let name = modal_cells(&app, &buffer, y, "History");
+    let area = modal_area(&app, &buffer);
+    let lines: Vec<Cell> = (area.x + 2..area.right() - 2)
+        .map(|x| buffer[(x, y)].clone())
+        .filter(|cell| cell.symbol() == "─")
+        .collect();
+    let above = support::row_of(&buffer, y - 1, area.x + 2..area.right() - 2);
+    assert!(
+        row.ends_with('─')
+            && name.iter().all(|cell| {
+                cell.fg == xterm(0xc6, 0x78, 0xdd) && cell.modifier.contains(Modifier::BOLD)
+            })
+            && lines.len() > 3
+            && lines.iter().all(|cell| cell.fg == xterm(0x61, 0xaf, 0xef))
+            && above.trim().is_empty(),
+        "{row} / {above}"
+    );
+}
+
+#[test]
+fn a_filter_has_no_rule() {
+    let mut app = two_worlds();
+    help_on(&mut app, 120, 40);
+    type_text(&mut app, "conn");
+    let buffer = draw_at(&mut app, 120, 40);
+    let area = modal_area(&app, &buffer);
+    let rows: Vec<String> = (area.y + 2..area.bottom() - 1)
+        .map(|y| support::row_of(&buffer, y, area.x + 2..area.right() - 2))
+        .collect();
+    assert!(!rows.iter().any(|row| row.contains("── ")), "{rows:?}");
+}
+
+proptest! {
+    #[test]
+    fn the_rule_fills_the_list(width in 0usize..=300) {
+        let view = mu_tui::entry_view::EntryView::new(
+            mu_tui::entry_view::Layout::Help,
+            &mu_tui::Keymap::default(),
+            &mu_tui::Keymap::modal(),
+        );
+        let styles = mu_tui::entry_view::Styles::default();
+        for row in view.rows() {
+            if let mu_tui::entry_view::Row::Heading(group) = row {
+                let start = 3 + group.heading().len() + 1;
+                prop_assert_eq!(view.line(row, &styles, width).width(), width.max(start));
+            }
+        }
+    }
+}
+
+/// Whether each of `cells` has the color `fg`, and bold if `bold`.
+fn all_in(cells: &[Cell], fg: Color, bold: bool) -> bool {
+    !cells.is_empty()
+        && cells
+            .iter()
+            .all(|cell| cell.fg == fg && cell.modifier.contains(Modifier::BOLD) == bold)
+}
+
+#[test]
+fn the_columns_of_the_help_have_their_styles() {
+    let mut app = two_worlds();
+    let buffer = help_on(&mut app, 160, 100);
+    let (y, row) = modal_row(&app, &buffer, "connect ");
+    let name = modal_cells(&app, &buffer, y, "connect");
+    let argument = modal_cells(&app, &buffer, y, "[world]");
+    let description = modal_cells(&app, &buffer, y, "connect a world");
+    assert!(
+        all_in(&name, xterm(0xab, 0xb2, 0xbf), true)
+            && all_in(&argument, xterm(0x5c, 0x63, 0x70), false)
+            && all_in(&description, xterm(0x7f, 0x84, 0x8e), false),
+        "{row}"
+    );
+}
+
+#[test]
+fn the_columns_of_the_palette_have_their_styles() {
+    let mut app = two_worlds();
+    let buffer = palette_on(&mut app, 120, 40, "");
+    let (y, row) = modal_row(&app, &buffer, "send-lines ");
+    let name = modal_cells(&app, &buffer, y, "send-lines");
+    let description = modal_cells(&app, &buffer, y, "send each line");
+    assert!(
+        all_in(&name, xterm(0xab, 0xb2, 0xbf), true)
+            && !name
+                .iter()
+                .any(|cell| cell.modifier.contains(Modifier::REVERSED))
+            && all_in(&description, xterm(0x7f, 0x84, 0x8e), false),
+        "{row}"
+    );
+}
+
+#[test]
+fn the_description_of_the_detail_has_its_style() {
+    let mut app = two_worlds();
+    let buffer = palette_on(&mut app, 80, 24, "quit");
+    let area = modal_area(&app, &buffer);
+    let y = (area.bottom() - 3..area.bottom() - 1)
+        .find(|&y| {
+            support::row_of(&buffer, y, area.x + 2..area.right() - 2).contains("leave the client")
+        })
+        .expect("the description in the detail");
+    let cells = modal_cells(&app, &buffer, y, "leave the client");
+    assert!(all_in(&cells, xterm(0x7f, 0x84, 0x8e), false), "{cells:?}");
+}
+
+#[test]
+fn a_value_has_the_style_of_a_name() {
+    let mut app = two_worlds();
+    palette_on(&mut app, 120, 40, "connect");
+    assert_eq!(press(&mut app, key(KeyCode::Enter)), []);
+    let buffer = draw_at(&mut app, 120, 40);
+    let (y, row) = modal_row(&app, &buffer, "alpha/aria");
+    let cells = modal_cells(&app, &buffer, y, "alpha/aria");
+    assert!(all_in(&cells, xterm(0xab, 0xb2, 0xbf), true), "{row}");
+}
+
+#[test]
+fn a_match_on_a_name() {
+    let mut app = two_worlds();
+    let buffer = palette_on(&mut app, 80, 24, "undo");
+    let (y, row) = modal_row(&app, &buffer, "undo ");
+    let cells = modal_cells(&app, &buffer, y, "undo");
+    assert!(all_in(&cells, xterm(0x61, 0xaf, 0xef), true), "{row}");
+}
+
+#[test]
+fn a_layer_sets_the_argument_part() {
+    let mut app = two_worlds();
+    let mut config = config_with(
+        support::sidebar_lines(),
+        &[],
+        "{world}",
+        &["world", "state"],
+        &[],
+    );
+    config
+        .theme
+        .insert("modal-argument.fg".to_owned(), "\"green\"".to_owned());
+    app.apply_config(config);
+    let buffer = help_on(&mut app, 160, 100);
+    let (y, row) = modal_row(&app, &buffer, "connect ");
+    let argument = modal_cells(&app, &buffer, y, "[world]");
+    let area = modal_area(&app, &buffer);
+    let hint = modal_cells(&app, &buffer, area.y + 1, "type to filter");
+    assert!(
+        all_in(&argument, Color::Green, false) && all_in(&hint, xterm(0x5c, 0x63, 0x70), false),
+        "{row}"
     );
 }
 

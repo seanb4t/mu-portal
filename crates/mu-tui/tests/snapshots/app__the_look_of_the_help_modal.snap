@@ -5,7 +5,7 @@ expression: "help_look(80, 24)"
 [alpha/aria] beta/bryn*
 ──╭Help──────────────────────────────────────────────────────────────────────╮──
 We│ > type to filter                                                         │
-  │ Editor                                                                   │
+  │ ── Editor ────────────────────────────────────────────────────────────── │
   │ send                       enter, ctrl+m          send the text of the e │
   │ send-lines                 alt+enter, ctrl+enter  send each line of the  │
   │ newline                    shift+enter, ctrl+j    insert a line break    │
@@ -14,15 +14,15 @@ We│ > type to filter                                                         �
   │ undo                       ctrl+z                 undo the last edit     │
   │ redo                       ctrl+shift+z           bring back the edit th │
   │ ignore                     ctrl+r                 do nothing             │
-  │ History                                                                  │
+  │                                                                          │
+  │ ── History ───────────────────────────────────────────────────────────── │
   │ history-prev               up                     on the first line, put │
   │ history-next               down                   on the last line, put  │
-  │ Scroll                                                                   │
+  │                                                                          │
+  │ ── Scroll ────────────────────────────────────────────────────────────── │
   │ scroll-page-up             pageup                 scroll the pane back o │
-  │ scroll-page-down           pagedown               scroll the pane forwar │
-  │ scroll-up                  wheel up               scroll the pane back t │
   │ ──────────────────────────────────────────────────────────────────────── │
 ──│ enter, ctrl+m · send the text of the editor as one line                  │──
   │                                                                          │
-──╰───────────────────────────────────────────────────────────────────1-16/67╯──
+──╰───────────────────────────────────────────────────────────────────1-16/75╯──
 alpha/aria

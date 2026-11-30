@@ -36,8 +36,10 @@ pub enum Layout {
 /// One row of the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Row {
-    /// The heading of a group.
+    /// The heading of a group: a rule that holds its name.
     Heading(Group),
+    /// The empty row between two groups.
+    Gap,
     /// An entry, with the places of the characters of `<name> <description>` that match the
     /// filter.
     Entry {
@@ -96,8 +98,16 @@ struct Columns {
 /// The styles of the parts of the view.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Styles {
-    /// A heading.
+    /// The name in a heading.
     pub heading: Style,
+    /// The `─` cells of a rule.
+    pub frame: Style,
+    /// The name of an entry, and a value of the argument step.
+    pub name: Style,
+    /// The text of the argument of an entry.
+    pub argument: Style,
+    /// The description of an entry.
+    pub description: Style,
     /// The keys of an entry.
     pub key: Style,
     /// A matched character, added to the style of its cell.
@@ -202,7 +212,7 @@ impl EntryView {
     pub fn texts(&self) -> Vec<String> {
         self.rows()
             .iter()
-            .map(|row| self.line(row, &Styles::default()).to_string())
+            .map(|row| self.line(row, &Styles::default(), 0).to_string())
             .collect()
     }
 
@@ -210,7 +220,7 @@ impl EntryView {
     #[must_use]
     pub fn selected_text(&self) -> Option<String> {
         let row = self.rows().get(self.selected()?)?;
-        Some(self.line(row, &Styles::default()).to_string())
+        Some(self.line(row, &Styles::default(), 0).to_string())
     }
 
     /// The columns and the rows of the full help layout, its filter row and its detail area:
@@ -220,7 +230,7 @@ impl EntryView {
         let rows = help_rows();
         let width = rows
             .iter()
-            .map(|row| self.row_line(row, &Styles::default(), true).width())
+            .map(|row| self.row_line(row, &Styles::default(), true, 0).width())
             .max()
             .unwrap_or(0);
         (width, rows.len() + 1 + DETAIL_ROWS)
@@ -380,11 +390,12 @@ impl EntryView {
         }
     }
 
-    /// The line of `row`. A row of an entry in the help has three columns: the name and the
-    /// argument, the keys, and the description. In the palette it has no keys column.
+    /// The line of `row` in a list `width` cells wide. A row of an entry in the help has three
+    /// columns: the name and the argument, the keys, and the description. In the palette it has
+    /// no keys column. A heading is a rule as wide as the list.
     #[must_use]
-    pub fn line(&self, row: &Row, styles: &Styles) -> Line<'static> {
-        self.row_line(row, styles, self.layout == Layout::Help)
+    pub fn line(&self, row: &Row, styles: &Styles, width: usize) -> Line<'static> {
+        self.row_line(row, styles, self.layout == Layout::Help, width)
     }
 
     /// The line of the detail area: the keys of the selected entry, or `no key`, then ` · ` and
@@ -402,27 +413,34 @@ impl EntryView {
         let Some(id) = id else {
             return Line::default();
         };
-        let keys = &self.columns.keys[id.index()];
-        let keys = if keys.is_empty() { "no key" } else { keys };
         Line::from(vec![
-            Span::styled(keys.to_owned(), styles.key),
+            Span::styled(self.keys_text(id).to_owned(), styles.key),
             Span::raw(" · "),
-            Span::raw(id.entry().description),
+            Span::styled(id.entry().description, styles.description),
         ])
     }
 
-    /// The line of `row`, with the keys column if `with_keys`.
-    fn row_line(&self, row: &Row, styles: &Styles, with_keys: bool) -> Line<'static> {
+    /// The keys of `id`, joined by `, `, or `no key`.
+    fn keys_text(&self, id: EntryId) -> &str {
+        let keys = &self.columns.keys[id.index()];
+        if keys.is_empty() { "no key" } else { keys }
+    }
+
+    /// The line of `row` in a list `width` cells wide, with the keys column if `with_keys`.
+    fn row_line(&self, row: &Row, styles: &Styles, with_keys: bool, width: usize) -> Line<'static> {
         match row {
-            Row::Heading(group) => Line::styled(group.heading(), styles.heading),
+            Row::Heading(group) => rule(width, Some(group.heading()), styles),
+            Row::Gap => Line::default(),
             Row::NoMatch => Line::from("no match"),
-            Row::Value { text, matched } => Line::from(marked(text, 0, matched, styles.matched)),
+            Row::Value { text, matched } => {
+                Line::from(marked(text, 0, matched, styles.name, styles.matched))
+            }
             Row::Entry { id, matched } => {
                 let entry = id.entry();
                 let name_places = entry.name.graphemes(true).count();
-                let mut spans = marked(entry.name, 0, matched, styles.matched);
+                let mut spans = marked(entry.name, 0, matched, styles.name, styles.matched);
                 let name = name_text(*id);
-                spans.push(Span::raw(arg_text(*id)));
+                spans.push(Span::styled(arg_text(*id), styles.argument));
                 spans.push(Span::raw(pad(&name, self.columns.name + GAP)));
                 if with_keys {
                     let keys = &self.columns.keys[id.index()];
@@ -430,7 +448,13 @@ impl EntryView {
                     spans.push(Span::raw(pad(keys, self.columns.key + GAP)));
                 }
                 let start = u32::try_from(name_places + 1).unwrap_or(u32::MAX);
-                spans.extend(marked(entry.description, start, matched, styles.matched));
+                spans.extend(marked(
+                    entry.description,
+                    start,
+                    matched,
+                    styles.description,
+                    styles.matched,
+                ));
                 Line::from(spans)
             }
         }
@@ -606,6 +630,9 @@ fn is_modal(id: EntryId) -> bool {
 fn help_rows() -> Vec<Row> {
     let mut rows = Vec::new();
     for group in Group::ALL {
+        if !rows.is_empty() {
+            rows.push(Row::Gap);
+        }
         rows.push(Row::Heading(group));
         rows.extend(
             EntryId::all()
@@ -645,31 +672,51 @@ fn pad(text: &str, width: usize) -> String {
     " ".repeat(width.saturating_sub(text.width()).max(1))
 }
 
-/// The spans of `text`, whose first grapheme is at the place `start` of the matched text. The
-/// graphemes at the places of `matched` take `style` on top of their own. A place counts one
-/// grapheme, as in [`haystack`].
-fn marked(text: &str, start: u32, matched: &[u32], style: Style) -> Vec<Span<'static>> {
+/// A rule `width` cells wide: `─` in `styles.frame`. With a label, it starts with `── `, the
+/// label in `styles.heading` and a space. A width narrower than that start gives the start alone.
+#[must_use]
+pub fn rule(width: usize, label: Option<&str>, styles: &Styles) -> Line<'static> {
+    let Some(label) = label else {
+        return Line::styled("─".repeat(width), styles.frame);
+    };
+    let start = 3 + label.width() + 1;
+    Line::from(vec![
+        Span::styled("── ", styles.frame),
+        Span::styled(label.to_owned(), styles.heading),
+        Span::styled(
+            format!(" {}", "─".repeat(width.saturating_sub(start))),
+            styles.frame,
+        ),
+    ])
+}
+
+/// The spans of `text`, whose first grapheme is at the place `start` of the matched text. Each
+/// grapheme takes `base`, and the graphemes at the places of `matched` take `style` on top. A
+/// place counts one grapheme, as in [`haystack`].
+fn marked(
+    text: &str,
+    start: u32,
+    matched: &[u32],
+    base: Style,
+    style: Style,
+) -> Vec<Span<'static>> {
     let mut spans: Vec<Span<'static>> = Vec::new();
     let mut run = String::new();
     let mut run_on = false;
     for (place, grapheme) in (start..).zip(text.graphemes(true)) {
         let on = matched.binary_search(&place).is_ok();
         if on != run_on && !run.is_empty() {
-            spans.push(span(std::mem::take(&mut run), run_on, style));
+            spans.push(span(std::mem::take(&mut run), run_on, base, style));
         }
         run_on = on;
         run.push_str(grapheme);
     }
     if !run.is_empty() {
-        spans.push(span(run, run_on, style));
+        spans.push(span(run, run_on, base, style));
     }
     spans
 }
 
-fn span(text: String, on: bool, style: Style) -> Span<'static> {
-    if on {
-        Span::styled(text, style)
-    } else {
-        Span::raw(text)
-    }
+fn span(text: String, on: bool, base: Style, style: Style) -> Span<'static> {
+    Span::styled(text, if on { base.patch(style) } else { base })
 }

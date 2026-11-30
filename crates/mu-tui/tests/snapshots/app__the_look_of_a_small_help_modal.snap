@@ -5,12 +5,12 @@ expression: "help_look(40, 12)"
 [alpha/aria] beta/bryn*
 ──╭Help──────────────────────────────╮──
 We│ > type to filter                 │
-  │ Editor                           │
+  │ ── Editor ────────────────────── │
   │ send                       enter │
   │ send-lines                 alt+e │
   │ newline                    shift │
   │ ──────────────────────────────── │
 ──│ enter, ctrl+m · send the text of │──
   │ the editor as one line           │
-──╰────────────────────────────1-4/67╯──
+──╰────────────────────────────1-4/75╯──
 alpha/aria

@@ -159,6 +159,10 @@ fn draw_modal(model: &mut Model, frame: &mut Frame) {
     );
     let styles = crate::entry_view::Styles {
         heading: model.part(Part::ModalHeading),
+        frame: border,
+        name: model.part(Part::ModalName),
+        argument: model.part(Part::ModalArgument),
+        description: model.part(Part::ModalDescription),
         key: model.part(Part::ModalKey),
         matched: crate::theme::patch(model.theme.style(Part::ModalMatch), truecolor),
         filter: model.part(Part::ModalFilter),
@@ -212,7 +216,7 @@ fn draw_modal(model: &mut Model, frame: &mut Frame) {
         .iter()
         .skip(open.offset)
         .take(rows)
-        .map(|row| open.view.line(row, &styles))
+        .map(|row| open.view.line(row, &styles, usize::from(list.width)))
         .collect();
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);
@@ -221,7 +225,7 @@ fn draw_modal(model: &mut Model, frame: &mut Frame) {
         filter_row,
     );
     frame.render_widget(Paragraph::new(shown).style(lines), list);
-    draw_detail(frame, open.view.detail(&styles), (lines, border), detail);
+    draw_detail(frame, open.view.detail(&styles), lines, &styles, detail);
     if let Some(at) = open.view.selected()
         && let Some(place) = at.checked_sub(open.offset).filter(|place| *place < rows)
     {
@@ -241,13 +245,19 @@ fn draw_modal(model: &mut Model, frame: &mut Frame) {
     }
 }
 
-/// The detail area of the entry view in `area`: a rule in the style `styles.1`, then `text` in
-/// the style `styles.0`, wrapped. An area of fewer than 2 rows draws nothing.
-fn draw_detail(frame: &mut Frame, text: Line<'static>, styles: (Style, Style), area: Rect) {
+/// The detail area of the entry view in `area`: a rule, then `text` in the style `lines`,
+/// wrapped. An area of fewer than 2 rows draws nothing.
+fn draw_detail(
+    frame: &mut Frame,
+    text: Line<'static>,
+    lines: Style,
+    styles: &crate::entry_view::Styles,
+    area: Rect,
+) {
     if area.height < 2 {
         return;
     }
-    let rule = Line::styled("─".repeat(usize::from(area.width)), styles.1);
+    let rule = crate::entry_view::rule(usize::from(area.width), None, styles);
     frame.render_widget(Paragraph::new(rule), Rect { height: 1, ..area });
     let rows = Rect {
         y: area.y + 1,
@@ -256,7 +266,7 @@ fn draw_detail(frame: &mut Frame, text: Line<'static>, styles: (Style, Style), a
     };
     frame.render_widget(
         Paragraph::new(text)
-            .style(styles.0)
+            .style(lines)
             .wrap(ratatui::widgets::Wrap { trim: true }),
         rows,
     );
