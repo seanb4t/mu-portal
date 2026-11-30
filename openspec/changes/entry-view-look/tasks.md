@@ -29,7 +29,7 @@ Each group lands its own tests and documentation before the next group starts.
 
 ## 5. The built binary
 
-- [ ] 5.1 Add `a_layer_changes_the_key_of_the_hint` and `a_layer_sets_a_new_part` in `crates/mu-cli/tests/client.rs`, through the terminal emulator of the tests. Change `enter_in_the_help_runs_nothing` there if it reads the old behavior. Make sure that each passes, and that `a_theme_that_changes_the_selection` and `a_removed_modal_key` still pass. Verify with `cargo nextest run -p mu-cli --test client --locked`. Covers: The labels and the hint of the page; The entry view parts have a style; Enter runs the selected entry
+- [x] 5.1 Add `a_layer_changes_the_key_of_the_hint` and `a_layer_sets_a_new_part` in `crates/mu-cli/tests/client.rs`, through the terminal emulator of the tests. Change `enter_in_the_help_runs_nothing` there if it reads the old behavior. Make sure that each passes, and that `a_theme_that_changes_the_selection` and `a_removed_modal_key` still pass. Verify with `cargo nextest run -p mu-cli --test client --locked`. Covers: The labels and the hint of the page; The entry view parts have a style; Enter runs the selected entry
 
 ## 6. Review and checks
 
