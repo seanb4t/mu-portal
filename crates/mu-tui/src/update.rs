@@ -996,12 +996,8 @@ fn act_modal(model: &mut Model, action: &Action) -> Vec<Effect> {
         Action::Help => open_view(model, Layout::Help),
         Action::Palette => open_view(model, Layout::Palette),
         Action::ModalClose => {
-            // In the argument step, the close returns to the list.
-            if !model
-                .modal
-                .as_mut()
-                .is_some_and(|open| open.view.leave_step())
-            {
+            // On the page or in the argument step, the close returns to the list.
+            if !model.modal.as_mut().is_some_and(|open| open.view.leave()) {
                 model.modal = None;
             }
             fit_modal(model);
@@ -1025,8 +1021,9 @@ fn act_modal(model: &mut Model, action: &Action) -> Vec<Effect> {
     Vec::new()
 }
 
-/// Enter in the view: opens the argument step of the selected entry, or closes the view and
-/// runs the entry as a key runs it.
+/// Enter in the view: in the help, opens the page of the selected entry. In the palette, opens
+/// the argument step of the selected entry, or closes the view and runs the entry as a key runs
+/// it.
 fn modal_run(model: &mut Model) -> Vec<Effect> {
     let Some(open) = model.modal.as_ref() else {
         return Vec::new();
@@ -1040,6 +1037,13 @@ fn modal_run(model: &mut Model) -> Vec<Effect> {
                 .map_or_else(Vec::new, |arg| candidates(model, arg.kind));
             if let Some(open) = model.modal.as_mut() {
                 open.view.open_step(entry, values);
+            }
+            fit_modal(model);
+            Vec::new()
+        }
+        Run::Page(entry) => {
+            if let Some(open) = model.modal.as_mut() {
+                open.view.open_page(entry);
             }
             fit_modal(model);
             Vec::new()

@@ -4056,3 +4056,34 @@ async fn a_theme_that_changes_the_selection() {
         })
         .await;
 }
+
+#[tokio::test]
+async fn a_layer_changes_the_key_of_the_hint() {
+    let (_session, mut client, _config) = with_layer(
+        &["alpha/aria"],
+        "[keys.modal]\n\"ctrl+q\" = \"modal-close\"\n",
+    )
+    .await;
+    open_help(&mut client).await;
+    client.send(b"\r");
+    client
+        .wait_rows("the hint of the page", |rows| {
+            rows.iter()
+                .any(|row| row.contains("ctrl+q") && row.contains("· back"))
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn a_layer_sets_a_new_part() {
+    let (_session, mut client, _config) = with_layer(
+        &["alpha/aria"],
+        "[theme.modal-description]\nfg = \"green\"\n",
+    )
+    .await;
+    open_help(&mut client).await;
+    wait_cells(&client, "send the text", |look| {
+        look.fg == vt100::Color::Idx(2)
+    })
+    .await;
+}

@@ -513,7 +513,7 @@ pub static ENTRIES: &[Entry] = &[
     plain(
         Group::Modal,
         "modal-close",
-        "close the modal",
+        "close the modal, or go back to the list",
         false,
         |_| Action::ModalClose,
     ),
@@ -562,7 +562,7 @@ pub static ENTRIES: &[Entry] = &[
     plain(
         Group::Modal,
         "modal-run",
-        "run the selected command, or open the step of its argument",
+        "open the page of the selected entry in the help, or run it in the list of commands",
         false,
         |_| Action::ModalRun,
     ),

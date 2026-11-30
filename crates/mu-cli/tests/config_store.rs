@@ -1425,6 +1425,7 @@ async fn the_parts_show_with_their_source() {
     for line in [
         "theme.modal-selected.reverse = true # default",
         "theme.modal-key.fg = \"#e5c07b\" # default",
+        "theme.modal-name.fg = \"#abb2bf\" # default",
     ] {
         assert!(has_line(&output, line), "{line}: {}", stdout(&output));
     }

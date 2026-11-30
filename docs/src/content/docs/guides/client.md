@@ -165,7 +165,7 @@ If the server starts again, the client puts each kept notice back in its block o
 
 The help and the list of commands are one view in two layouts. The view is a modal: a box that the client draws in the middle of the screen, over the panes. The panes keep their place under it, and the lines of the worlds still arrive.
 
-- Press F1, or run `/help`, to open the help. The help is for reading. It lists each entry of the client under its group, such as Editor, History or Layouts. Each row shows the name and the argument of the entry, its keys, and what it does. Enter runs nothing in the help.
+- Press F1, or run `/help`, to open the help. The help is for reading. It lists each entry of the client under its group, such as Editor, History or Layouts. The heading of a group is a rule with its name, and an empty row separates two groups. Each row shows the name and the argument of the entry, its keys, and what it does. Enter opens the page of the entry and runs nothing.
 - Press Ctrl+Shift+P, or run `/commands`, to open the list of commands. It lists each entry in one flat list, with no keys column. Enter runs the selected entry, as its key or its command does.
 
 The same key closes its layout, and the other key changes the layout. The view keeps its size while it is open, so a filter does not make it smaller. In arrange mode, F1 and Ctrl+Shift+P do nothing.
@@ -182,6 +182,12 @@ One row is selected. Up, Down, PageUp, PageDown, Home, End and the mouse wheel m
 
 The detail area at the bottom of the view shows the selected entry: its keys, or `no key`, then its full description. A screen with too few rows has no detail area.
 
+### The page of an entry
+
+In the help, Enter opens the page of the selected entry. The title of the view changes to the name of the entry. The page shows the name and the argument, then `group` and the group of the entry, then `keys` and its keys or `no key`. Then the full description follows, wrapped. The last row shows the key that goes back, such as `esc · back`.
+
+On the page, the moves and typed text do nothing. Esc goes back to the help, with its filter and its selection. F1 closes the view, and Ctrl+Shift+P changes to the list of commands with the same filter.
+
 ### The argument step
 
 In the list of commands, Enter on an entry that takes an argument opens the argument step. The title of the view changes to the name of the entry. For a world, a block or a layout, the step lists the names that you can give, and the typed text filters them. Enter runs the entry with the selected name. With no selected name, Enter runs the entry with the typed text. An entry whose argument is required does not run with no text. Esc goes back to the list of commands.
@@ -190,8 +196,8 @@ In the list of commands, Enter on an entry that takes an argument opens the argu
 
 | Key | What it does |
 |---|---|
-| Esc | Leave the argument step, or close the view |
-| Enter | Run the selected entry, in the list of commands |
+| Esc | Leave the page or the argument step, or close the view |
+| Enter | Open the page of the selected entry in the help, or run it in the list of commands |
 | Backspace | Remove the last character of the filter |
 | Up, Down | Move the selection by one row |
 | PageUp, PageDown | Move the selection by one page |
@@ -236,7 +242,10 @@ underline = true
 | `modal-key` | The keys of an entry in the help and in the detail area |
 | `modal-match` | Each character that matches the filter. Its fields add to the style of the cell |
 | `modal-selected` | The selected row. Its fields add to the style of each cell of the row |
-| `modal-filter` | The text `type to filter` in an empty filter row |
+| `modal-filter` | The text `type to filter` in an empty filter row, and the labels `group` and `keys` on the page of an entry |
+| `modal-name` | The name of an entry, and a value of the argument step |
+| `modal-argument` | The text of the argument of an entry, such as `[world]` |
+| `modal-description` | The description of an entry |
 
 The table of a part holds any of these fields:
 
@@ -290,6 +299,9 @@ The built-in theme sets no background color. Its values are:
 | `modal-match` | `fg = "#61afef"`, `bold = true` |
 | `modal-selected` | `reverse = true` |
 | `modal-filter` | `fg = "#5c6370"` |
+| `modal-name` | `fg = "#abb2bf"`, `bold = true` |
+| `modal-argument` | `fg = "#5c6370"` |
+| `modal-description` | `fg = "#7f848e"` |
 
 To dim the panes under a modal, set `dim` on `modal-backdrop`:
 
@@ -330,8 +342,8 @@ A modal is a box that the client draws over its panes, such as the help. While a
 
 | Entry | What it does |
 |---|---|
-| `modal-close` | Close the modal, or leave the argument step of the list of commands |
-| `modal-run` | Run the selected entry of the list of commands |
+| `modal-close` | Close the modal, or leave the page of an entry or the argument step |
+| `modal-run` | Open the page of the selected entry in the help, or run it in the list of commands |
 | `modal-erase` | Remove the last character of the filter |
 | `modal-up`, `modal-down` | Move the selection by one row |
 | `modal-page-up`, `modal-page-down` | Move the selection by one page |
