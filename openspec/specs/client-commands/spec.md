@@ -11,8 +11,8 @@ The client SHALL have one registry of entries. Each entry SHALL have a unique na
 #### Scenario: Help lists the entries
 - **GIVEN** the client runs
 - **WHEN** the user types `/help` and presses Enter
-- **THEN** the screen shows an info line that holds `connect`
-- **AND** the screen shows an info line that holds `focus-next`
+- **THEN** the help modal shows a line that holds `connect`
+- **AND** the help modal shows a line that holds `focus-next`
 - **AND** the server records no player event
 
 #### Scenario: An entry takes the id of a block
@@ -157,5 +157,5 @@ A bad command names no entry, or an entry that does not run as a command. It can
 #### Scenario: A command with no world in focus
 - **GIVEN** a server with no world
 - **WHEN** the user types `/help` and presses Enter
-- **THEN** the screen shows an info line that holds `connect`
+- **THEN** the help modal shows a line that holds `connect`
 - **AND** the client is still running

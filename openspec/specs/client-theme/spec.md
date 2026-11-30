@@ -7,7 +7,7 @@ Defines how the terminal client styles its chrome: the parts of the chrome and t
 ## Requirements
 
 ### Requirement: Each part of the chrome has a style
-The client SHALL draw each part of the chrome with the style of that part in the theme. The parts SHALL be `tab`, `tab-focus`, `tab-unseen`, `rule`, `rule-active`, `title`, `title-front`, `statusline`, `hint`, `notice-info`, `notice-warning`, `notice-error` and `system`. The style of a part SHALL apply to the cells of that part only. The lines of a game SHALL keep their own styles.
+The client SHALL draw each part of the chrome with the style of that part in the theme. The parts SHALL be `tab`, `tab-focus`, `tab-unseen`, `rule`, `rule-active`, `title`, `title-front`, `statusline`, `hint`, `notice-info`, `notice-warning`, `notice-error`, `system`, `modal`, `modal-frame`, `modal-title` and `modal-backdrop`. The style of a part SHALL apply to the cells of that part only. The lines of a game SHALL keep their own styles, and only `modal-backdrop` adds to them.
 
 #### Scenario: The tab in focus
 - **GIVEN** the configuration directory of the server holds no `clients` directory, `COLORTERM` is `truecolor`, and a server has the fake worlds `alpha/aria` and `beta/bryn`
@@ -199,3 +199,23 @@ A `leader` SHALL be a string of at most 4 graphemes with no control character. I
 - **GIVEN** `clients/global.toml` holds `[theme.notice-info]` with `leader = "🔵🔵🔵🔵"`
 - **WHEN** the user runs `mu config show --device laptop`
 - **THEN** stdout holds `theme.notice-info.leader = "🔵🔵🔵🔵"` with the source `clients/global.toml`
+
+### Requirement: The built-in styles of the modal parts
+The built-in theme SHALL set these values, with no background color:
+- `modal`: `fg = "#9da5b4"`
+- `modal-frame`: `fg = "#61afef"`
+- `modal-title`: `fg = "#61afef"`, `bold = true`
+- `modal-backdrop`: no field
+
+The style of `modal-backdrop` SHALL apply to each cell outside an open modal, on top of the style of that cell.
+
+#### Scenario: The built-in backdrop changes no cell
+- **GIVEN** the client runs with the built-in theme, and `main` shows a line of a game in red
+- **WHEN** the user presses F1
+- **THEN** each cell of that line outside the modal keeps its red color and has no `dim`
+
+#### Scenario: A backdrop that dims
+- **GIVEN** `clients/global.toml` holds `[theme.modal-backdrop]` with `dim = true`
+- **WHEN** the user presses F1
+- **THEN** each cell outside the modal has the attribute `dim`
+- **AND** after Esc no cell has the attribute `dim`

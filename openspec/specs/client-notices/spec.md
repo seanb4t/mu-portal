@@ -66,7 +66,7 @@ No line that the client adds SHALL hold the mark `-- ` in front of its text, als
 - **THEN** no row of the screen holds `-- `
 
 ### Requirement: A reply shows only in the notices output
-A notice that answers a command of the user SHALL be a reply. The lines of `/help`, `/layout list` and `/layout plan` SHALL be replies. A reply SHALL be an info line in the outputs that show the stream `notices`. It SHALL NOT show in the statusline.
+A notice that answers a command of the user SHALL be a reply. The lines of `/layout list` and `/layout plan` SHALL be replies. Help SHALL show in the help modal and SHALL add no reply. A reply SHALL be an info line in the outputs that show the stream `notices`. It SHALL NOT show in the statusline.
 
 #### Scenario: The list of the layouts
 - **GIVEN** the layout `default` is in use, and the world in focus is the fake world `alpha/aria`
