@@ -1,0 +1,3 @@
+schema: spec-driven-reviewed
+created: 2026-11-30
+goal: "do we have a followup for 'enter' on a help row to show the full text/description/help? I think in the commands window we need to style the columns a bit differently ( this can be the same in help ), and the help sections should have --- separators as well as the section names"
