@@ -155,7 +155,8 @@ fn entry_styles(model: &Model) -> crate::entry_view::Styles {
 /// `modal-backdrop`. Then the box of the modal is cleared and drawn: a rounded frame in
 /// `modal-frame` and the title in `modal-title`. Inside one column of padding on each side, the
 /// first row is the filter row, with the cursor of the terminal at the end of the filter. The rows
-/// of the list in view fill the rows below it, in `modal`. The matched characters take
+/// of the list in view fill the rows below it, in `modal`, with the parts of each column on
+/// top. The matched characters take
 /// `modal-match` on top of their style, and the selected row takes `modal-selected` on each cell.
 /// Under the list, the detail area holds a rule in `modal-frame`, then the keys and the full
 /// description of the selected entry, wrapped to two rows.
@@ -163,7 +164,8 @@ fn entry_styles(model: &Model) -> crate::entry_view::Styles {
 /// If the rows do not fit, the bottom row of the frame shows the rows in view. The selected row
 /// stays in view after a resize. A box with fewer than 2 rows of the list has no detail area. A
 /// box too small for a frame, the padding, the filter row and one row draws nothing. On the page
-/// of an entry, the box holds the page in place of the filter row, the list and the detail area.
+/// of an entry, the box holds the page in place of the filter row, the list and the detail area,
+/// and the frame shows no count of rows.
 fn draw_modal(model: &mut Model, frame: &mut Frame) {
     let screen = frame.area();
     let truecolor = model.caps.truecolor;

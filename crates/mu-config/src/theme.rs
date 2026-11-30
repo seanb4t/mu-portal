@@ -43,13 +43,13 @@ pub enum Part {
     System,
     /// A line of a modal.
     Modal,
-    /// The frame of a modal.
+    /// The frame of a modal, and the rules inside it.
     ModalFrame,
     /// The title of a modal.
     ModalTitle,
     /// Each cell outside an open modal, added to the style of the cell.
     ModalBackdrop,
-    /// A group heading of the entry view.
+    /// The name in the heading rule of a group of the entry view.
     ModalHeading,
     /// The keys of an entry in the entry view.
     ModalKey,

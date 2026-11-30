@@ -26,7 +26,7 @@ pub const DETAIL_ROWS: usize = 3;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layout {
     /// With an empty filter, each entry under the heading of its group. With a filter, the
-    /// ranked matches. Enter runs nothing.
+    /// ranked matches. Enter opens the page of the selected entry and runs nothing.
     Help,
     /// One flat list of the entries that run outside a modal, or the ranked matches. Enter runs
     /// the selected entry, or opens the argument step of an entry with an argument.
@@ -114,7 +114,7 @@ pub struct Styles {
     pub key: Style,
     /// A matched character, added to the style of its cell.
     pub matched: Style,
-    /// The hint of an empty filter.
+    /// The hint of an empty filter, and the labels of the page of an entry.
     pub filter: Style,
 }
 
@@ -226,7 +226,8 @@ impl EntryView {
         self.page = Some(entry);
     }
 
-    /// The text of each row, as the view draws it.
+    /// The text of each row, as the view draws it in a list 0 cells wide: a heading is the start
+    /// of its rule, `── <name> `.
     #[must_use]
     pub fn texts(&self) -> Vec<String> {
         self.rows()
@@ -287,7 +288,8 @@ impl EntryView {
         self.step = Some(step);
     }
 
-    /// Adds `text` to the end of the filter, or of the input of the argument step.
+    /// Adds `text` to the end of the filter, or of the input of the argument step. On the page,
+    /// it does nothing.
     pub fn type_text(&mut self, text: &str) {
         if text.is_empty() || self.page.is_some() {
             return;
@@ -302,7 +304,7 @@ impl EntryView {
     }
 
     /// Removes the last character of the filter, or of the input of the argument step. An
-    /// empty text stays as it is.
+    /// empty text stays as it is. On the page, it does nothing.
     pub fn erase(&mut self) {
         if self.page.is_some() {
             return;
@@ -322,7 +324,7 @@ impl EntryView {
     }
 
     /// Moves the selection by `step`, over the rows that it can be on. `rows` is the count of
-    /// rows in view, for a page.
+    /// rows in view, for a page. On the page of an entry, it does nothing.
     pub fn move_selection(&mut self, step: ModalMove, rows: usize) {
         if self.page.is_some() {
             return;
@@ -372,9 +374,8 @@ impl EntryView {
     }
 
     /// What Enter asks for. On the page it asks for nothing. In the help, the selected entry asks
-    /// for its page. In the palette, an entry with an argument
-    /// asks for its step, and each other entry asks to run. In the step, the selected value or
-    /// the text runs the entry. With no selected value and an empty input, an entry with an
+    /// for its page. In the palette, an entry with an argument asks for its step, and each other
+    /// entry asks to run. In the step, the selected value or the text runs the entry. With no selected value and an empty input, an entry with an
     /// optional argument runs with no argument, and an entry with a required one asks for nothing.
     #[must_use]
     pub fn run(&self) -> Run {
@@ -474,7 +475,7 @@ impl EntryView {
             Line::default(),
             Line::styled(entry.description, styles.description),
         ];
-        let close = EntryId::named("modal-close").map_or("no key", |close| self.keys_text(close));
+        let close = self.keys_text(EntryId::of("modal-close"));
         let hint = Line::from(vec![
             Span::styled(close.to_owned(), styles.key),
             Span::raw(" · back"),
@@ -735,7 +736,8 @@ fn pad(text: &str, width: usize) -> String {
 }
 
 /// A rule `width` cells wide: `─` in `styles.frame`. With a label, it starts with `── `, the
-/// label in `styles.heading` and a space. A width narrower than that start gives the start alone.
+/// label in `styles.heading` and a space. A width narrower than that start gives the start
+/// alone, so the line is then wider than `width`.
 #[must_use]
 pub fn rule(width: usize, label: Option<&str>, styles: &Styles) -> Line<'static> {
     let Some(label) = label else {

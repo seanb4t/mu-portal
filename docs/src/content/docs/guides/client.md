@@ -342,8 +342,8 @@ A modal is a box that the client draws over its panes, such as the help. While a
 
 | Entry | What it does |
 |---|---|
-| `modal-close` | Close the modal, or leave the argument step of the list of commands |
-| `modal-run` | Run the selected entry of the list of commands |
+| `modal-close` | Close the modal, or leave the page of an entry or the argument step |
+| `modal-run` | Open the page of the selected entry in the help, or run it in the list of commands |
 | `modal-erase` | Remove the last character of the filter |
 | `modal-up`, `modal-down` | Move the selection by one row |
 | `modal-page-up`, `modal-page-down` | Move the selection by one page |

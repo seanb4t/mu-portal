@@ -4635,7 +4635,7 @@ proptest! {
     }
 }
 
-/// Whether each of `cells` has the color `fg`, and bold if `bold`.
+/// Whether `cells` is not empty and each cell has the color `fg` and is bold exactly when `bold`.
 fn all_in(cells: &[Cell], fg: Color, bold: bool) -> bool {
     !cells.is_empty()
         && cells
