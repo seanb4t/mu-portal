@@ -4,13 +4,13 @@ expression: "help_look(40, 12)"
 ---
 [alpha/aria] beta/bryn*
 ──╭Help──────────────────────────────╮──
-We│ send: send the text of the edito │
-  │ send-lines: send each line of th │
-  │ newline: insert a line break     │
-  │ join-lines: join the lines with  │
-  │ delete-to-line-start: delete fro │
-  │ undo: undo the last edit         │
-──│ redo: bring back the edit that u │──
-  │ ignore: do nothing               │
-──╰────────────────────────────1-8/55╯──
+We│ > type to filter                 │
+  │ Editor                           │
+  │ send                       enter │
+  │ send-lines                 alt+e │
+  │ newline                    shift │
+  │ ──────────────────────────────── │
+──│ enter, ctrl+m · send the text of │──
+  │ the editor as one line           │
+──╰────────────────────────────1-4/67╯──
 alpha/aria

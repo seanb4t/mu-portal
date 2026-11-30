@@ -375,7 +375,7 @@ pub fn check_keys(
                         format!("{value} runs only in a modal, so bind it in keys.modal")
                     }
                     KeyContext::Modal => format!(
-                        "{value} does not run in a modal: keys.modal binds the modal entries, help and quit"
+                        "{value} does not run in a modal: keys.modal binds the modal entries, help, commands and quit"
                     ),
                 }));
             }

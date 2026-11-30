@@ -2376,7 +2376,9 @@ fn a_failed_control_comes_back_after_a_reset() {
     );
 }
 
-// The modal: its key context, the mouse, its scroll and the help.
+// The modal: its key context, the mouse, and the entry view of the help and the palette.
+
+use mu_tui::entry_view::{Layout as ViewLayout, Row};
 
 /// Draws `model` on a screen of `width` by `height`, so the model knows the size of the screen.
 fn draw_at(model: &mut Model, width: u16, height: u16) -> ratatui::buffer::Buffer {
@@ -2385,16 +2387,39 @@ fn draw_at(model: &mut Model, width: u16, height: u16) -> ratatui::buffer::Buffe
     terminal.backend().buffer().clone()
 }
 
-/// Presses F1 and checks that the help modal opens.
+/// The entry view of the open modal.
+fn entry_view(model: &Model) -> &mu_tui::entry_view::EntryView {
+    model.modal().expect("a modal").view()
+}
+
+/// Presses F1 and checks that the view opens in the help layout.
 fn open_help(model: &mut Model) {
     assert_eq!(press(model, KeyCode::Function(1), Modifiers::NONE), []);
     assert_eq!(
-        model.modal().map(mu_tui::modal::Modal::kind),
-        Some(mu_tui::modal::ModalKind::Help)
+        model.modal().map(|open| open.view().layout()),
+        Some(ViewLayout::Help)
     );
 }
 
-/// The help modal, open on a screen of `width` by `height` that the model drew.
+/// Presses Ctrl+Shift+P.
+fn ctrl_shift_p(model: &mut Model) -> Vec<Effect> {
+    press(
+        model,
+        KeyCode::Char('p'),
+        Modifiers::CONTROL.union(Modifiers::SHIFT),
+    )
+}
+
+/// Presses Ctrl+Shift+P and checks that the view opens in the palette layout.
+fn open_palette(model: &mut Model) {
+    assert_eq!(ctrl_shift_p(model), []);
+    assert_eq!(
+        model.modal().map(|open| open.view().layout()),
+        Some(ViewLayout::Palette)
+    );
+}
+
+/// The view in the help layout, open on a screen of `width` by `height` that the model drew.
 fn help_at(width: u16, height: u16) -> Model {
     let mut model = model();
     draw_at(&mut model, width, height);
@@ -2408,9 +2433,58 @@ fn offset(model: &Model) -> usize {
     model.modal().expect("a modal").offset()
 }
 
-/// The count of the lines of the open modal.
-fn line_count_of(model: &Model) -> usize {
-    model.modal().expect("a modal").lines().len()
+/// The title of the open modal, or `none`.
+fn title(model: &Model) -> String {
+    model
+        .modal()
+        .map_or_else(|| "none".to_owned(), |open| open.title().to_owned())
+}
+
+/// The text of the selected row.
+fn selected(model: &Model) -> String {
+    entry_view(model).selected_text().unwrap_or_default()
+}
+
+/// The text of each row of the list.
+fn row_texts(model: &Model) -> Vec<String> {
+    entry_view(model).texts()
+}
+
+/// The text of the first row of an entry or a value.
+fn first_entry(model: &Model) -> String {
+    let view = entry_view(model);
+    view.rows()
+        .iter()
+        .zip(view.texts())
+        .find(|(row, _)| matches!(row, Row::Entry { .. } | Row::Value { .. }))
+        .map_or_else(String::new, |(_, text)| text)
+}
+
+/// The text of the filter row, as the view draws it on a screen of 80 by 24.
+fn filter_row(model: &mut Model) -> String {
+    let buffer = draw_at(model, 80, 24);
+    let area = model.modal().expect("a modal").area(buffer.area);
+    support::row_of(&buffer, area.y + 1, area.x + 2..area.right() - 2)
+}
+
+/// Presses Down until the selected row starts with `name` and a space, or is `name`.
+fn select(model: &mut Model, name: &str) {
+    for _ in 0..80 {
+        let now = selected(model);
+        if now.starts_with(&format!("{name} ")) || now == name {
+            return;
+        }
+        press(model, KeyCode::Down, Modifiers::NONE);
+    }
+    panic!("no row of {name}");
+}
+
+/// Opens the palette, types `filter`, selects the row of `name` and presses Enter.
+fn run_in_palette(model: &mut Model, filter: &str, name: &str) -> Vec<Effect> {
+    open_palette(model);
+    type_text(model, filter);
+    select(model, name);
+    press(model, KeyCode::Enter, Modifiers::NONE)
 }
 
 fn paste(model: &mut Model, text: &str) -> Vec<Effect> {
@@ -2436,10 +2510,11 @@ fn typed_text_does_not_reach_the_editor() {
     let mut effects = paste(&mut model, "pasted");
     effects.extend(press(&mut model, KeyCode::Enter, Modifiers::NONE));
     let open = model.modal().is_some();
+    let filter = filter_row(&mut model);
     press(&mut model, KeyCode::Escape, Modifiers::NONE);
     assert_eq!(
-        (open, effects, model.input().as_str()),
-        (true, vec![], "draft")
+        (open, effects, filter.as_str(), model.input().as_str()),
+        (true, vec![], "> xyzpasted", "draft")
     );
 }
 
@@ -2457,9 +2532,9 @@ fn an_entry_of_the_panes_does_nothing() {
 
 #[test]
 fn a_modal_entry_is_no_command() {
-    let (input, effects, notice) = command("/modal-close");
+    let (input, effects, notice) = command("/modal-run");
     assert!(
-        input == "/modal-close" && effects.is_empty() && notice.contains("/modal-close"),
+        input == "/modal-run" && effects.is_empty() && notice.contains("/modal-run"),
         "{notice}"
     );
 }
@@ -2540,13 +2615,13 @@ fn any_input() -> impl Strategy<Value = Input> {
     ]
 }
 
-/// Whether the modal context binds `code` with `held` to an entry that closes the modal or
-/// leaves the client.
+/// Whether the modal context binds `code` with `held` to an entry that closes the modal before
+/// it acts, or that leaves the client.
 fn closes_or_quits(code: KeyCode, held: Modifiers) -> bool {
     let event = termina::event::KeyEvent::new(code, held);
-    mu_tui::Keymap::modal()
-        .get(&event)
-        .is_some_and(|entry| ["modal-close", "help", "quit"].contains(&entry.entry().name))
+    mu_tui::Keymap::modal().get(&event).is_some_and(|entry| {
+        ["modal-run", "modal-close", "help", "commands", "quit"].contains(&entry.entry().name)
+    })
 }
 
 proptest! {
@@ -2616,21 +2691,46 @@ fn a_click_under_the_modal() {
 fn the_wheel_scrolls_the_modal() {
     let mut model = help_at(80, 24);
     mouse(&mut model, MouseEventKind::ScrollDown, 40, 12);
-    assert_eq!(offset(&model), 1);
+    assert!(
+        selected(&model).starts_with("send-lines "),
+        "{}",
+        selected(&model)
+    );
+}
+
+#[test]
+fn the_wheel_moves_the_selection() {
+    let mut model = model();
+    draw_at(&mut model, 80, 24);
+    open_palette(&mut model);
+    mouse(&mut model, MouseEventKind::ScrollDown, 40, 12);
+    assert!(
+        selected(&model).starts_with("send-lines "),
+        "{}",
+        selected(&model)
+    );
 }
 
 #[test]
 fn page_down_in_the_help() {
     let mut model = help_at(80, 24);
     press(&mut model, KeyCode::PageDown, Modifiers::NONE);
+    press(&mut model, KeyCode::PageDown, Modifiers::NONE);
     let buffer = draw_at(&mut model, 80, 24);
-    let area = model.modal().unwrap().area(buffer.area);
+    let open = model.modal().unwrap();
+    let area = open.area(buffer.area);
+    let rows = open.rows_in_view(buffer.area);
+    let at = open.view().selected().unwrap();
     let bottom = support::row_of(&buffer, area.bottom() - 1, area.x..area.right());
-    let first = support::row_of(&buffer, area.y + 1, area.x + 2..area.right() - 2);
-    let twentieth = model.modal().unwrap().lines()[19].to_string();
     assert!(
-        offset(&model) == 19 && first == twentieth && bottom.contains("20-"),
-        "{first} / {bottom}"
+        offset(&model) > 0
+            && (offset(&model)..offset(&model) + rows).contains(&at)
+            && !bottom
+                .rsplit('─')
+                .next()
+                .unwrap_or_default()
+                .starts_with("1-"),
+        "{bottom}"
     );
 }
 
@@ -2652,11 +2752,72 @@ fn down_moves_one_line() {
     open_help(&mut model);
     draw_at(&mut model, 80, 24);
     press(&mut model, KeyCode::Down, Modifiers::NONE);
-    let moved = offset(&model);
+    let (moved, row) = (offset(&model), selected(&model));
     press(&mut model, KeyCode::Escape, Modifiers::NONE);
-    assert_eq!(
-        (walked.as_str(), moved, model.input().as_str()),
-        ("draft", 1, "draft")
+    assert!(
+        walked == "draft"
+            && moved == 0
+            && row.starts_with("send-lines ")
+            && model.input() == "draft",
+        "{row}"
+    );
+}
+
+#[test]
+fn down_moves_the_selection() {
+    let mut model = model();
+    type_text(&mut model, "kept");
+    open_palette(&mut model);
+    let first = selected(&model);
+    press(&mut model, KeyCode::Down, Modifiers::NONE);
+    let second = selected(&model);
+    press(&mut model, KeyCode::Escape, Modifiers::NONE);
+    assert!(
+        first.starts_with("send ") && second.starts_with("send-lines ") && model.input() == "kept",
+        "{first} / {second}"
+    );
+}
+
+#[test]
+fn down_skips_a_heading() {
+    let mut model = help_at(80, 200);
+    let rows = entry_view(&model).rows().to_vec();
+    let last_editor = rows
+        .iter()
+        .rposition(
+            |row| matches!(row, Row::Entry { id, .. } if id.entry().group == mu_tui::Group::Editor),
+        )
+        .unwrap();
+    let Row::Entry { id, .. } = &rows[last_editor] else {
+        unreachable!()
+    };
+    select(&mut model, id.entry().name);
+    press(&mut model, KeyCode::Down, Modifiers::NONE);
+    let first_history = mu_tui::ENTRIES
+        .iter()
+        .find(|entry| entry.group == mu_tui::Group::History)
+        .unwrap()
+        .name;
+    assert!(
+        selected(&model).starts_with(&format!("{first_history} ")),
+        "{}",
+        selected(&model)
+    );
+}
+
+#[test]
+fn end_selects_the_last_entry() {
+    let mut model = help_at(80, 24);
+    press(&mut model, KeyCode::End, Modifiers::NONE);
+    let buffer = draw_at(&mut model, 80, 24);
+    let area = model.modal().unwrap().area(buffer.area);
+    let last = mu_tui::ENTRIES.last().unwrap().name;
+    let shown = (area.y + 2..area.bottom() - 1)
+        .any(|y| support::row_of(&buffer, y, area.x + 2..area.right() - 2).starts_with(last));
+    assert!(
+        selected(&model).starts_with(last) && shown,
+        "{}",
+        selected(&model)
     );
 }
 
@@ -2668,10 +2829,10 @@ fn the_scroll_stops_at_the_end() {
     let buffer = draw_at(&mut model, 80, 24);
     let area = model.modal().unwrap().area(buffer.area);
     let rows = model.modal().unwrap().rows_in_view(buffer.area);
-    let count = line_count_of(&model);
+    let count = entry_view(&model).rows().len();
     let last_row = support::row_of(
         &buffer,
-        area.y + u16::try_from(rows).unwrap(),
+        area.y + 1 + u16::try_from(rows).unwrap(),
         area.x + 2..area.right() - 2,
     );
     let bottom = support::row_of(&buffer, area.bottom() - 1, area.x..area.right());
@@ -2684,12 +2845,16 @@ fn the_scroll_stops_at_the_end() {
 }
 
 #[test]
-fn up_at_the_first_line() {
+fn up_at_the_first_entry() {
     let mut model = help_at(80, 24);
+    let first = selected(&model);
     for code in [KeyCode::Up, KeyCode::PageUp, KeyCode::Home] {
         press(&mut model, code, Modifiers::NONE);
     }
-    assert_eq!(offset(&model), 0);
+    assert!(
+        offset(&model) == 0 && selected(&model) == first && first.starts_with("send "),
+        "{first}"
+    );
 }
 
 #[test]
@@ -2704,22 +2869,106 @@ fn a_modal_that_fits_does_not_scroll() {
     assert!(offset(&model) == 0 && !bottom.contains('/'), "{bottom}");
 }
 
+proptest! {
+    #[test]
+    fn the_selection_stays_on_an_entry_in_view(
+        width in 20u16..=200,
+        height in 6u16..=80,
+        palette in any::<bool>(),
+        inputs in proptest::collection::vec(
+            prop_oneof![
+                proptest::sample::select(vec!['a', 'e', 'l', 'o', 's', 'z', '-']).prop_map(KeyCode::Char),
+                proptest::sample::select(vec![
+                    KeyCode::Up,
+                    KeyCode::Down,
+                    KeyCode::PageUp,
+                    KeyCode::PageDown,
+                    KeyCode::Home,
+                    KeyCode::End,
+                    KeyCode::Backspace,
+                ]),
+            ],
+            0..30,
+        ),
+    ) {
+        let mut model = model();
+        draw_at(&mut model, width, height);
+        if palette { open_palette(&mut model) } else { open_help(&mut model) }
+        let screen = ratatui::layout::Rect::new(0, 0, width, height);
+        for code in inputs {
+            press(&mut model, code, Modifiers::NONE);
+            let open = model.modal().unwrap();
+            let rows = open.view().rows();
+            match open.view().selected() {
+                None => prop_assert_eq!(rows, &[Row::NoMatch][..]),
+                Some(at) => {
+                    prop_assert!(matches!(rows[at], Row::Entry { .. }), "row {}", at);
+                    let shown = open.rows_in_view(screen);
+                    prop_assert!((open.offset()..open.offset() + shown).contains(&at));
+                }
+            }
+        }
+    }
+}
+
 #[test]
-fn slash_help_opens_the_modal() {
+fn slash_help_opens_the_help_layout() {
     let mut model = model();
     let before = block_rows(&mut model, "main");
     run_command(&mut model, "/help");
-    let help = model.modal().expect("the help modal");
-    let has_connect = help
-        .lines()
+    let rows = row_texts(&model);
+    let worlds = rows.iter().position(|row| row == "Worlds");
+    let connect = rows
         .iter()
-        .any(|line| line.to_string().starts_with("connect [world]: "));
-    let title = help.title().to_owned();
+        .position(|row| row.starts_with("connect [world]"));
+    let title = title(&model);
     press(&mut model, KeyCode::Escape, Modifiers::NONE);
-    let rows = block_rows(&mut model, "main");
+    let after = block_rows(&mut model, "main");
     assert!(
-        title == "Help" && has_connect && model.input().is_empty() && rows == before,
+        title == "Help"
+            && worlds.is_some()
+            && connect > worlds
+            && model.input().is_empty()
+            && after == before
+            && !after.iter().any(|row| row.contains("connect [world]")),
         "{rows:?}"
+    );
+}
+
+#[test]
+fn the_groups_are_in_order() {
+    let model = help_at(120, 200);
+    let headings: Vec<&str> = entry_view(&model)
+        .rows()
+        .iter()
+        .filter_map(|row| match row {
+            Row::Heading(group) => Some(group.heading()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        headings,
+        [
+            "Editor", "History", "Scroll", "Focus", "Worlds", "Panes", "Layouts", "Modal", "Client"
+        ]
+    );
+}
+
+#[test]
+fn the_keys_of_an_entry() {
+    let mut model = model();
+    open_help(&mut model);
+    let rows = row_texts(&model);
+    let row_of = |name: &str| {
+        rows.iter()
+            .find(|row| row.starts_with(&format!("{name} ")))
+            .cloned()
+            .unwrap_or_default()
+    };
+    let (send, next) = (row_of("send"), row_of("focus-next"));
+    assert!(
+        send.contains("enter, ctrl+m") && next.contains("ctrl+n") && !next.contains("ctrl+n,"),
+        "{send} / {next}"
     );
 }
 
@@ -2738,4 +2987,459 @@ fn no_help_in_arrange_mode() {
     assert!(model.arranges(), "arrange mode is on");
     press(&mut model, KeyCode::Function(1), Modifiers::NONE);
     assert!(model.modal().is_none() && model.arranges());
+}
+
+#[test]
+fn ctrl_shift_p_opens_the_palette() {
+    let mut model = model();
+    open_palette(&mut model);
+    let rows = row_texts(&model);
+    assert!(
+        title(&model) == "Commands"
+            && first_entry(&model).starts_with("send ")
+            && !rows.iter().any(|row| row == "Worlds"),
+        "{rows:?}"
+    );
+}
+
+#[test]
+fn the_palette_lists_no_modal_entry() {
+    let mut model = model();
+    draw_at(&mut model, 120, 200);
+    open_palette(&mut model);
+    let palette = row_texts(&model);
+    ctrl_shift_p(&mut model);
+    let closed = model.modal().is_none();
+    open_help(&mut model);
+    let help = row_texts(&model);
+    assert!(
+        !palette.iter().any(|row| row.starts_with("modal-"))
+            && closed
+            && help.iter().any(|row| row.starts_with("modal-run")),
+        "{palette:?}"
+    );
+}
+
+#[test]
+fn switch_from_the_help_to_the_palette() {
+    let mut model = model();
+    open_help(&mut model);
+    type_text(&mut model, "lay");
+    ctrl_shift_p(&mut model);
+    assert_eq!(
+        (title(&model), filter_row(&mut model)),
+        ("Commands".to_owned(), "> lay".to_owned())
+    );
+}
+
+#[test]
+fn ctrl_shift_p_closes_the_palette() {
+    let mut model = model();
+    open_palette(&mut model);
+    ctrl_shift_p(&mut model);
+    assert!(model.modal().is_none());
+}
+
+#[test]
+fn typed_text_goes_to_the_filter() {
+    let mut model = model();
+    type_text(&mut model, "draft");
+    open_palette(&mut model);
+    type_text(&mut model, "foc");
+    let filter = filter_row(&mut model);
+    let effects = press(&mut model, KeyCode::Escape, Modifiers::NONE);
+    assert_eq!(
+        (filter.as_str(), model.input().as_str(), effects),
+        ("> foc", "draft", vec![])
+    );
+}
+
+#[test]
+fn backspace_removes_a_character() {
+    let mut model = model();
+    open_help(&mut model);
+    type_text(&mut model, "foc");
+    press(&mut model, KeyCode::Backspace, Modifiers::NONE);
+    assert_eq!(filter_row(&mut model), "> fo");
+}
+
+#[test]
+fn backspace_on_an_empty_filter() {
+    let mut model = model();
+    open_palette(&mut model);
+    press(&mut model, KeyCode::Down, Modifiers::NONE);
+    press(&mut model, KeyCode::Backspace, Modifiers::NONE);
+    let filter = filter_row(&mut model);
+    assert!(
+        filter.contains("type to filter") && selected(&model).starts_with("send-lines "),
+        "{filter} / {}",
+        selected(&model)
+    );
+}
+
+#[test]
+fn a_paste_goes_to_the_filter() {
+    let mut model = model();
+    open_help(&mut model);
+    paste(&mut model, "layout\nx");
+    assert_eq!(filter_row(&mut model), "> layout");
+}
+
+#[test]
+fn a_paste_with_a_carriage_return() {
+    let mut model = model();
+    open_help(&mut model);
+    paste(&mut model, "lay\tout\rx");
+    assert_eq!(filter_row(&mut model), "> layout");
+}
+
+#[test]
+fn a_filter_in_the_help() {
+    let mut model = model();
+    open_help(&mut model);
+    type_text(&mut model, "discon");
+    let rows = row_texts(&model);
+    assert!(
+        first_entry(&model).starts_with("disconnect") && !rows.iter().any(|row| row == "Worlds"),
+        "{rows:?}"
+    );
+}
+
+#[test]
+fn case_does_not_matter() {
+    let mut model = model();
+    open_palette(&mut model);
+    type_text(&mut model, "UNDO");
+    let upper = row_texts(&model);
+    for _ in 0..4 {
+        press(&mut model, KeyCode::Backspace, Modifiers::NONE);
+    }
+    type_text(&mut model, "undo");
+    assert!(
+        upper == ["no match"] && first_entry(&model).starts_with("undo "),
+        "{upper:?} / {}",
+        first_entry(&model)
+    );
+}
+
+#[test]
+fn no_match() {
+    let mut model = model();
+    open_palette(&mut model);
+    type_text(&mut model, "zzzz");
+    let rows = row_texts(&model);
+    let effects = press(&mut model, KeyCode::Enter, Modifiers::NONE);
+    assert!(
+        rows == ["no match"] && effects.is_empty() && model.modal().is_some(),
+        "{rows:?}"
+    );
+}
+
+#[test]
+fn enter_in_the_help_runs_nothing() {
+    let mut model = model();
+    type_text(&mut model, "hi");
+    open_help(&mut model);
+    let effects = press(&mut model, KeyCode::Enter, Modifiers::NONE);
+    let open = model.modal().is_some();
+    press(&mut model, KeyCode::Escape, Modifiers::NONE);
+    assert_eq!(
+        (open, effects, model.input().as_str()),
+        (true, vec![], "hi")
+    );
+}
+
+#[test]
+fn run_an_entry_from_the_palette() {
+    let mut model = model();
+    let effects = run_in_palette(&mut model, "focus-next", "focus-next");
+    assert_eq!(
+        (model.modal().is_none(), effects, model.focused()),
+        (true, vec![], Some("beta/bryn"))
+    );
+}
+
+#[test]
+fn run_an_editing_entry() {
+    let mut model = model();
+    paste(&mut model, "hi");
+    run_in_palette(&mut model, "undo", "undo");
+    assert_eq!(
+        (model.modal().is_none(), model.input().as_str()),
+        (true, "")
+    );
+}
+
+#[test]
+fn help_from_the_palette() {
+    let mut model = model();
+    run_in_palette(&mut model, "help", "help");
+    assert_eq!(title(&model), "Help");
+}
+
+#[test]
+fn quit_from_the_palette() {
+    let mut model = model();
+    let effects = run_in_palette(&mut model, "quit", "quit");
+    assert_eq!(effects, [Effect::Quit]);
+}
+
+#[test]
+fn the_title_of_the_step() {
+    let mut model = model();
+    run_in_palette(&mut model, "connect", "connect");
+    assert_eq!(
+        (title(&model), row_texts(&model)),
+        (
+            "connect".to_owned(),
+            vec!["alpha/aria".to_owned(), "beta/bryn".to_owned()]
+        )
+    );
+}
+
+#[test]
+fn esc_returns_to_the_list() {
+    let mut model = model();
+    run_in_palette(&mut model, "conn", "connect");
+    let step = title(&model);
+    press(&mut model, KeyCode::Escape, Modifiers::NONE);
+    assert!(
+        step == "connect"
+            && title(&model) == "Commands"
+            && filter_row(&mut model) == "> conn"
+            && selected(&model).starts_with("connect "),
+        "{}",
+        selected(&model)
+    );
+}
+
+#[test]
+fn f1_in_the_argument_step() {
+    let mut model = model();
+    run_in_palette(&mut model, "conn", "connect");
+    press(&mut model, KeyCode::Function(1), Modifiers::NONE);
+    assert_eq!(
+        (title(&model), filter_row(&mut model)),
+        ("Help".to_owned(), "> conn".to_owned())
+    );
+}
+
+#[test]
+fn pick_a_world() {
+    let mut model = model();
+    run_in_palette(&mut model, "focus", "focus");
+    type_text(&mut model, "bry");
+    let effects = press(&mut model, KeyCode::Enter, Modifiers::NONE);
+    assert_eq!(
+        (model.modal().is_none(), effects, model.focused()),
+        (true, vec![], Some("beta/bryn"))
+    );
+}
+
+#[test]
+fn text_for_a_text_argument() {
+    let mut model = model();
+    run_in_palette(&mut model, "layout-save", "layout-save");
+    let values = row_texts(&model);
+    type_text(&mut model, "mine");
+    let effects = press(&mut model, KeyCode::Enter, Modifiers::NONE);
+    let saved = effects
+        .iter()
+        .any(|effect| matches!(effect, Effect::SaveLayout { name, .. } if name == "mine"));
+    assert!(
+        values.is_empty() && model.modal().is_none() && saved,
+        "{effects:?}"
+    );
+}
+
+#[test]
+fn an_optional_argument_left_empty() {
+    let mut model = model();
+    run_in_palette(&mut model, "disconnect", "disconnect");
+    let effects = press(&mut model, KeyCode::Enter, Modifiers::NONE);
+    assert_eq!(
+        (model.modal().is_none(), effects),
+        (
+            true,
+            vec![Effect::Disconnect {
+                world: "alpha/aria".to_owned()
+            }]
+        )
+    );
+}
+
+#[test]
+fn a_required_argument_left_empty() {
+    let mut model = model();
+    let before = model.layout().lines();
+    run_in_palette(&mut model, "pane-hide", "pane-hide");
+    let effects = press(&mut model, KeyCode::Enter, Modifiers::NONE);
+    assert_eq!(
+        (title(&model), effects, model.layout().lines()),
+        ("pane-hide".to_owned(), vec![], before)
+    );
+}
+
+#[test]
+fn text_that_matches_no_value() {
+    let mut model = model();
+    run_in_palette(&mut model, "focus", "focus");
+    type_text(&mut model, "zzz");
+    press(&mut model, KeyCode::Enter, Modifiers::NONE);
+    let rows = block_rows(&mut model, "main");
+    let alert = rows.first().cloned().unwrap_or_default();
+    assert!(
+        model.modal().is_none()
+            && support::is_warning(&alert)
+            && alert.contains("zzz")
+            && model.focused() == Some("alpha/aria"),
+        "{alert}"
+    );
+}
+
+#[test]
+fn down_selects_the_first_value() {
+    let mut model = model();
+    press(&mut model, KeyCode::Char('n'), Modifiers::CONTROL);
+    assert_eq!(model.focused(), Some("beta/bryn"));
+    run_in_palette(&mut model, "focus", "focus");
+    press(&mut model, KeyCode::Down, Modifiers::NONE);
+    press(&mut model, KeyCode::Enter, Modifiers::NONE);
+    assert_eq!(
+        (model.modal().is_none(), model.focused()),
+        (true, Some("alpha/aria"))
+    );
+}
+
+#[test]
+fn up_selects_the_last_value() {
+    let mut model = model();
+    run_in_palette(&mut model, "focus", "focus");
+    press(&mut model, KeyCode::Up, Modifiers::NONE);
+    press(&mut model, KeyCode::Enter, Modifiers::NONE);
+    assert_eq!(
+        (model.modal().is_none(), model.focused()),
+        (true, Some("beta/bryn"))
+    );
+}
+
+/// The tier of `entry` for the lowercase `filter`: 0 for a name that starts with it, 1 for a
+/// name that holds it, 2 for a name that holds its characters in order, 3 for a description that
+/// holds it, and 4 for the rest.
+fn tier(entry: &mu_tui::Entry, filter: &str) -> u8 {
+    let in_order = |text: &str| {
+        let mut chars = text.chars();
+        filter.chars().all(|wanted| chars.any(|c| c == wanted))
+    };
+    if entry.name.starts_with(filter) {
+        0
+    } else if entry.name.contains(filter) {
+        1
+    } else if in_order(entry.name) {
+        2
+    } else if entry.description.contains(filter) {
+        3
+    } else {
+        4
+    }
+}
+
+#[test]
+fn home_shows_the_first_heading() {
+    let mut model = help_at(80, 24);
+    assert_eq!(press(&mut model, KeyCode::End, Modifiers::NONE), []);
+    assert_eq!(press(&mut model, KeyCode::Home, Modifiers::NONE), []);
+    assert!(
+        offset(&model) == 0 && selected(&model).starts_with("send "),
+        "{}",
+        offset(&model)
+    );
+}
+
+#[test]
+fn a_wheel_bind_is_a_key() {
+    let mut model = model();
+    open_help(&mut model);
+    let view = entry_view(&model);
+    let row = view
+        .texts()
+        .into_iter()
+        .find(|text| text.starts_with("scroll-up "))
+        .unwrap_or_default();
+    assert!(row.contains("wheel up"), "{row}");
+}
+
+#[test]
+fn a_mark_on_a_combined_character() {
+    use mu_tui::entry_view::{EntryView, Styles};
+    use mu_tui::{EntryId, Keymap};
+    use ratatui::style::{Modifier, Style};
+    let mut view = EntryView::new(ViewLayout::Palette, &Keymap::default(), &Keymap::modal());
+    // The second value holds `e` and a combining acute accent: two characters, one grapheme.
+    view.open_step(
+        EntryId::named("connect").expect("connect"),
+        vec!["cafe\u{301}x".to_owned()],
+    );
+    view.type_text("x");
+    let styles = Styles {
+        matched: Style::new().add_modifier(Modifier::BOLD),
+        ..Styles::default()
+    };
+    let row = view.rows().first().cloned().expect("a row");
+    let marked: String = view
+        .line(&row, &styles)
+        .spans
+        .iter()
+        .filter(|span| span.style.add_modifier.contains(Modifier::BOLD))
+        .map(|span| span.content.to_string())
+        .collect();
+    assert_eq!(marked, "x");
+}
+
+#[test]
+fn a_long_text_does_not_match() {
+    let long = "a".repeat(300);
+    assert_eq!(mu_tui::entry_view::rank("a", [long.as_str()]), []);
+}
+
+#[test]
+fn each_group_is_in_its_order() {
+    use mu_tui::{ENTRIES, Group};
+    assert!(
+        Group::ALL.windows(2).all(|pair| pair[0] < pair[1])
+            && ENTRIES
+                .iter()
+                .all(|entry| Group::ALL.contains(&entry.group))
+    );
+}
+
+#[test]
+fn the_tiers_of_the_ranking() {
+    for filter in ["lay", "next", "edit", "line", "sc", "top", "world"] {
+        let mut model = model();
+        open_help(&mut model);
+        type_text(&mut model, filter);
+        let tiers: Vec<u8> = entry_view(&model)
+            .rows()
+            .iter()
+            .filter_map(|row| match row {
+                Row::Entry { id, .. } => Some(tier(id.entry(), filter)),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            !tiers.is_empty() && tiers.is_sorted(),
+            "{filter}: {tiers:?} {:?}",
+            row_texts(&model)
+        );
+    }
+    let mut model = model();
+    open_help(&mut model);
+    type_text(&mut model, "edit");
+    let first: Vec<String> = row_texts(&model)
+        .into_iter()
+        .take(2)
+        .map(|row| row.split(' ').next().unwrap_or_default().to_owned())
+        .collect();
+    assert_eq!(first, ["editor-next", "layout-edit"]);
 }

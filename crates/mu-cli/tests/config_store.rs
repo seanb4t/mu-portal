@@ -393,13 +393,10 @@ async fn an_entry_of_the_panes_in_the_modal_table() {
 
 #[tokio::test]
 async fn a_modal_entry_in_the_keys_table() {
-    let dir = ConfigDir::empty().file(
-        "clients/global.toml",
-        "[keys]\n\"alt+x\" = \"modal-close\"\n",
-    );
+    let dir = ConfigDir::empty().file("clients/global.toml", "[keys]\n\"alt+x\" = \"modal-run\"\n");
     stderr_has(
         &show_dir(&dir).await,
-        &["clients/global.toml", "alt+x", "modal-close"],
+        &["clients/global.toml", "alt+x", "modal-run"],
     );
 }
 
@@ -1417,6 +1414,17 @@ async fn the_defaults_with_their_source() {
         "theme.tab-focus.fg = \"#61afef\" # default",
         "theme.tab-focus.bold = true # default",
         "theme.hint.italic = true # default",
+    ] {
+        assert!(has_line(&output, line), "{line}: {}", stdout(&output));
+    }
+}
+
+#[tokio::test]
+async fn the_parts_show_with_their_source() {
+    let output = show_dir(&ConfigDir::empty()).await;
+    for line in [
+        "theme.modal-selected.reverse = true # default",
+        "theme.modal-key.fg = \"#e5c07b\" # default",
     ] {
         assert!(has_line(&output, line), "{line}: {}", stdout(&output));
     }

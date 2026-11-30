@@ -161,21 +161,46 @@ Press Esc to dismiss the alert bar. The text stays in the block of the notices, 
 
 If the server starts again, the client puts each kept notice back in its block once. The alert bar and the statusline notice do not come back.
 
-## The help
+## Help and the list of commands
 
-Press F1, or run `/help`, to open the help. The help is a modal: a box that the client draws in the middle of the screen, over the panes. It lists one line for each entry of the client: the name, the argument, and what the entry does. The panes keep their place under it, and the lines of the worlds still arrive.
+The help and the list of commands are one view in two layouts. The view is a modal: a box that the client draws in the middle of the screen, over the panes. The panes keep their place under it, and the lines of the worlds still arrive.
 
-While the help is open, these keys work:
+- Press F1, or run `/help`, to open the help. The help is for reading. It lists each entry of the client under its group, such as Editor, History or Layouts. Each row shows the name and the argument of the entry, its keys, and what it does. Enter runs nothing in the help.
+- Press Ctrl+Shift+P, or run `/commands`, to open the list of commands. It lists each entry in one flat list, with no keys column. Enter runs the selected entry, as its key or its command does.
+
+The same key closes its layout, and the other key changes the layout. The view keeps its size while it is open, so a filter does not make it smaller. In arrange mode, F1 and Ctrl+Shift+P do nothing.
+
+### The filter
+
+The first row of the view is the filter row. Type to filter the entries. The view shows each entry whose name or description holds the typed characters, and it marks the characters that match. An entry whose name holds the text comes first, then an entry whose name holds the characters in order, then the same two for the description. A paste adds its first line to the filter. Backspace removes the last character. The editor keeps its text while the view is open.
+
+A letter that `[keys.modal]` binds runs its entry and does not go to the filter. With no match, the view shows one row that says so.
+
+### The selection and the detail area
+
+One row is selected. Up, Down, PageUp, PageDown, Home, End and the mouse wheel move the selection, and the view scrolls to keep it in view. If the rows do not fit on the screen, the bottom row of the frame shows the rows in view as `<first>-<last>/<count>`.
+
+The detail area at the bottom of the view shows the selected entry: its keys, or `no key`, then its full description. A screen with too few rows has no detail area.
+
+### The argument step
+
+In the list of commands, Enter on an entry that takes an argument opens the argument step. The title of the view changes to the name of the entry. For a world, a block or a layout, the step lists the names that you can give, and the typed text filters them. Enter runs the entry with the selected name. With no selected name, Enter runs the entry with the typed text. An entry whose argument is required does not run with no text. Esc goes back to the list of commands.
+
+### The keys of the view
 
 | Key | What it does |
 |---|---|
-| Esc or F1 | Close the help |
-| Up, Down | Move the help by one line |
-| PageUp, PageDown | Move the help by one page |
-| Home, End | Move the help to its first or its last line |
+| Esc | Leave the argument step, or close the view |
+| Enter | Run the selected entry, in the list of commands |
+| Backspace | Remove the last character of the filter |
+| Up, Down | Move the selection by one row |
+| PageUp, PageDown | Move the selection by one page |
+| Home, End | Move the selection to the first or the last row |
+| F1 | Close the help, or change to the help |
+| Ctrl+Shift+P | Close the list of commands, or change to it |
 | Ctrl+C | Leave the client |
 
-Each step of the mouse wheel moves the help by one line. Every other key, a typed character, a paste and a mouse click do nothing, and the editor keeps its text. If the lines do not fit on the screen, the bottom row of the frame shows the lines in view as `<first>-<last>/<count>`. The table `[keys.modal]` changes these keys. In arrange mode, F1 does nothing.
+The table `[keys.modal]` changes these keys. A mouse click does nothing.
 
 ## The theme
 
@@ -207,6 +232,11 @@ underline = true
 | `modal-frame` | The frame of a modal |
 | `modal-title` | The title of a modal, on the top row of its frame |
 | `modal-backdrop` | Each cell outside an open modal. Its fields add to the style of the cell |
+| `modal-heading` | The name of a group in the help |
+| `modal-key` | The keys of an entry in the help and in the detail area |
+| `modal-match` | Each character that matches the filter. Its fields add to the style of the cell |
+| `modal-selected` | The selected row. Its fields add to the style of each cell of the row |
+| `modal-filter` | The text `type to filter` in an empty filter row |
 
 The table of a part holds any of these fields:
 
@@ -255,6 +285,11 @@ The built-in theme sets no background color. Its values are:
 | `modal-frame` | `fg = "#61afef"` |
 | `modal-title` | `fg = "#61afef"`, `bold = true` |
 | `modal-backdrop` | No field, so the panes under a modal look as they do with no modal |
+| `modal-heading` | `fg = "#c678dd"`, `bold = true` |
+| `modal-key` | `fg = "#e5c07b"` |
+| `modal-match` | `fg = "#61afef"`, `bold = true` |
+| `modal-selected` | `reverse = true` |
+| `modal-filter` | `fg = "#5c6370"` |
 
 To dim the panes under a modal, set `dim` on `modal-backdrop`:
 
@@ -295,14 +330,17 @@ A modal is a box that the client draws over its panes, such as the help. While a
 
 | Entry | What it does |
 |---|---|
-| `modal-close` | Close the modal |
-| `modal-up`, `modal-down` | Move the modal by one line |
-| `modal-page-up`, `modal-page-down` | Move the modal by one page |
-| `modal-top`, `modal-bottom` | Move the modal to its first or its last line |
+| `modal-close` | Close the modal, or leave the argument step of the list of commands |
+| `modal-run` | Run the selected entry of the list of commands |
+| `modal-erase` | Remove the last character of the filter |
+| `modal-up`, `modal-down` | Move the selection by one row |
+| `modal-page-up`, `modal-page-down` | Move the selection by one page |
+| `modal-top`, `modal-bottom` | Move the selection to the first or the last row |
 | `help` | Open or close the help |
+| `commands` | Open or close the list of commands |
 | `quit` | Leave the client, as in `[keys]` |
 
-The modal entries do not run as commands, and `[keys]` cannot bind them. If a layer removes every key of `modal-close`, no key closes a modal.
+The modal entries do not run as commands, and `[keys]` cannot bind them. If a layer removes every key of `modal-close`, no key closes a modal. If `[keys.modal]` binds a plain letter, such as `q` above, you cannot type that letter in the filter.
 
 ### Default keys
 
@@ -314,6 +352,7 @@ The keys of the panes, which `[keys]` changes:
 |---|---|
 | `ctrl+c` | `quit` |
 | `f1` | `help` |
+| `ctrl+shift+p` | `commands` |
 | `esc` | `alert-dismiss` |
 | `enter` | `send` |
 | `ctrl+m` | `send` |
@@ -346,7 +385,7 @@ The keys of the panes, which `[keys]` changes:
 | `alt+e` | `editor-next` |
 | `alt+l` | `arrange` |
 
-The keys of a modal, which `[keys.modal]` changes. Each step of the mouse wheel moves the modal one line:
+The keys of a modal, which `[keys.modal]` changes. Each step of the mouse wheel moves the selection one row:
 
 | Key | Entry |
 |---|---|
@@ -357,7 +396,10 @@ The keys of a modal, which `[keys.modal]` changes. Each step of the mouse wheel 
 | `pagedown` | `modal-page-down` |
 | `home` | `modal-top` |
 | `end` | `modal-bottom` |
+| `enter` | `modal-run` |
+| `backspace` | `modal-erase` |
 | `f1` | `help` |
+| `ctrl+shift+p` | `commands` |
 | `ctrl+c` | `quit` |
 
 ### Key names
@@ -390,6 +432,8 @@ The default keys leave Tab, Shift+Tab and Ctrl+Space with no binding. A later ve
 
 Some terminals do not send each key. In Terminal.app on macOS, the Option key types a character unless the setting "Use Option as Meta key" is on. So Alt+1 to Alt+9, Alt+Home and Alt+End do not reach the client. Terminal.app also sends Ctrl+Shift+Z as Ctrl+Z, so the key runs undo and not redo. In such a terminal, bind those entries to other keys in `[keys]`.
 
+A terminal without the kitty keyboard protocol sends Ctrl+Shift+P as Ctrl+P, so the key runs `focus-prev` and does not open the list of commands. In such a terminal, run `/commands`, or bind `commands` to another key in `[keys]` and `[keys.modal]`.
+
 ## A bad layer
 
 A bad layer does not stop the server or the client. The server skips the whole layer and uses the good layers. A skipped layer counts as a file that does not exist. No field and no binding of a bad layer applies. The server writes one line to stderr that names the file and the reason. Each client that the layer applies to shows a notice with the same text. The client shows the notice once, until you fix the layer.
@@ -400,7 +444,7 @@ These layers are bad:
 - A file that is not TOML. The notice names the file and the line.
 - An unknown field or table, such as `[server]`, or a value of the wrong type. The notice names the file and the field.
 - An `echo` value that is not `show`, `dim` or `hide`.
-- A layer with a bad binding. The notice names the file and the binding. These bindings are bad: a bad key name, an unknown entry, and an entry that needs a world. A modal entry in `[keys]` is bad, and so is an entry other than a modal entry, `help` and `quit` in `[keys.modal]`. A table in `[keys]` other than `modal`, such as `[keys.arrange]`, is also bad. Two names of the same key in one layer are also bad, such as `ctrl+shift+z` and `shift+ctrl+z`.
+- A layer with a bad binding. The notice names the file and the binding. These bindings are bad: a bad key name, an unknown entry, and an entry that needs a world. A modal entry in `[keys]` is bad, and so is an entry other than a modal entry, `help`, `commands` and `quit` in `[keys.modal]`. A table in `[keys]` other than `modal`, such as `[keys.arrange]`, is also bad. Two names of the same key in one layer are also bad, such as `ctrl+shift+z` and `shift+ctrl+z`.
 - A file under `clients/` that is not one of the layer files, such as `clients/extra.toml` or `clients/os/windows.toml`.
 
 ## See the configuration of a client

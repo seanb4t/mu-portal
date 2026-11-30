@@ -177,9 +177,9 @@ fn an_entry_of_the_panes_in_the_modal_table() {
 
 #[test]
 fn a_modal_entry_in_the_keys_table() {
-    let reason = reason("alt+x", "modal-close");
+    let reason = reason("alt+x", "modal-run");
     assert!(
-        reason.starts_with("modal-close runs only in a modal"),
+        reason.starts_with("modal-run runs only in a modal"),
         "{reason}"
     );
 }
@@ -191,6 +191,14 @@ fn help_and_quit_bind_in_both_contexts() {
             ("f1".to_owned(), "help".to_owned()),
             ("ctrl+c".to_owned(), "quit".to_owned()),
         ]);
+        assert!(check_keys(context, &keys).is_ok(), "{context:?}");
+    }
+}
+
+#[test]
+fn the_palette_on_a_key_of_a_layer() {
+    for context in [KeyContext::Panes, KeyContext::Modal] {
+        let keys = BTreeMap::from([("alt+p".to_owned(), "commands".to_owned())]);
         assert!(check_keys(context, &keys).is_ok(), "{context:?}");
     }
 }

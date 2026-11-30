@@ -11,7 +11,6 @@ use mu_config::KeyContext;
 use mu_config::stream::Streams;
 use mu_proto::{EventKind, Source, World as ProtoWorld};
 use ratatui::style::{Modifier, Style};
-use ratatui::text::Line;
 use ratatui_textarea::{CursorMove, Input, Key};
 use termina::Event as TermEvent;
 use termina::escape::csi::{Csi, DecPrivateMode, DecPrivateModeCode, Device, Mode};
@@ -22,9 +21,10 @@ use termina::event::{
 use crate::command::{self, Parse};
 use crate::config::Echo;
 use crate::convert::convert;
+use crate::entry_view::{EntryView, Layout, Run};
 use crate::history::HISTORY_LIMIT;
 use crate::keymap::Wheel;
-use crate::modal::{Modal, ModalKind};
+use crate::modal::Modal;
 use crate::model::{
     ConfigRetry, Drag, Late, Level, Listing, Model, Owner, QuitArm, TickWait, WorldStatus,
 };
@@ -144,8 +144,15 @@ pub enum Action {
     Arrange,
     /// Close the modal.
     ModalClose,
-    /// Move the lines of the modal.
+    /// Move the selection of the modal.
     ModalScroll(crate::modal::ModalMove),
+    /// Run the selected entry of the palette, open its argument step, or in the step run the
+    /// entry with the selected value or the typed text.
+    ModalRun,
+    /// Remove the last character of the filter of the modal.
+    ModalErase,
+    /// Open or close the palette, which the entry `commands` runs.
+    Palette,
     /// Send the text of the pose editor to the world in focus as one command, and return its
     /// pane to the bottom.
     Submit,
@@ -557,17 +564,32 @@ fn on_cut_reply_key(model: &mut Model, mut bytes: Vec<u8>, key: KeyEvent) -> Vec
     on_key(model, key)
 }
 
-/// A paste replaces a selection of the pose editor, and one undo removes its text. An open modal
-/// drops it.
+/// A paste replaces a selection of the pose editor, and one undo removes its text. With a modal
+/// open, the first line of the paste goes to the filter, with no tab.
 fn on_paste(model: &mut Model, text: &str) {
-    if model.modal.is_none() {
-        model.pose().textarea().insert_str(clean_paste(text));
+    let clean = clean_paste(text);
+    match model.modal.as_mut() {
+        None => {
+            model.pose().textarea().insert_str(clean);
+        }
+        Some(open) => {
+            let line: String = clean
+                .split('\n')
+                .next()
+                .unwrap_or_default()
+                .chars()
+                .filter(|c| *c != '\t')
+                .collect();
+            open.view.type_text(&line);
+            fit_modal(model);
+        }
     }
 }
 
 /// Arrange mode takes a key first. Else the keymap of an open modal applies, or the keymap of the
 /// panes with no modal. A key that the keymap does not bind cancels a quit that waits for a second
-/// press. With no modal, the pose editor then takes that key, and with a modal it does nothing.
+/// press. With no modal, the pose editor then takes that key. With a modal, a printable character
+/// with no modifier or with only Shift goes to the filter, and any other key does nothing.
 fn on_input_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
     if model.arrange.is_some() {
         return model.arrange_key(key);
@@ -583,10 +605,30 @@ fn on_input_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
     if model.quit_arm == Some(QuitArm::Key) {
         model.quit_arm = None;
     }
-    if model.modal.is_none() {
-        model.pose().textarea().input(input_key(key));
+    match model.modal.as_mut() {
+        None => {
+            model.pose().textarea().input(input_key(key));
+        }
+        Some(open) => {
+            if let KeyCode::Char(c) = key.code
+                && !c.is_control()
+                && (key.modifiers - Modifiers::SHIFT).is_empty()
+            {
+                open.view.type_text(c.encode_utf8(&mut [0; 4]));
+                fit_modal(model);
+            }
+        }
     }
     Vec::new()
+}
+
+/// Brings the selected row of the open modal into view.
+fn fit_modal(model: &mut Model) {
+    let screen = model.screen_rect();
+    if let Some(open) = model.modal.as_mut() {
+        let rows = open.rows_in_view(screen);
+        open.fit(rows);
+    }
 }
 
 /// Each report records the cell of the mouse in `hover`. The wheel scrolls the pane in focus. A
@@ -948,19 +990,77 @@ fn editor_next(model: &mut Model) {
     }
 }
 
-/// The actions of the help and of an open modal.
-fn act_modal(model: &mut Model, action: &Action) {
+/// The actions of the help, the palette and an open modal.
+fn act_modal(model: &mut Model, action: &Action) -> Vec<Effect> {
     match *action {
-        Action::Help => help(model),
-        Action::ModalClose => model.modal = None,
+        Action::Help => open_view(model, Layout::Help),
+        Action::Palette => open_view(model, Layout::Palette),
+        Action::ModalClose => {
+            // In the argument step, the close returns to the list.
+            if !model
+                .modal
+                .as_mut()
+                .is_some_and(|open| open.view.leave_step())
+            {
+                model.modal = None;
+            }
+            fit_modal(model);
+        }
         Action::ModalScroll(step) => {
             let screen = model.screen_rect();
             if let Some(open) = model.modal.as_mut() {
                 let rows = open.rows_in_view(screen);
-                open.scroll(step, rows);
+                open.move_selection(step, rows);
             }
         }
+        Action::ModalErase => {
+            if let Some(open) = model.modal.as_mut() {
+                open.view.erase();
+            }
+            fit_modal(model);
+        }
+        Action::ModalRun => return modal_run(model),
         _ => {}
+    }
+    Vec::new()
+}
+
+/// Enter in the view: opens the argument step of the selected entry, or closes the view and
+/// runs the entry as a key runs it.
+fn modal_run(model: &mut Model) -> Vec<Effect> {
+    let Some(open) = model.modal.as_ref() else {
+        return Vec::new();
+    };
+    match open.view.run() {
+        Run::Nothing => Vec::new(),
+        Run::Step(entry) => {
+            let values = entry
+                .entry()
+                .arg
+                .map_or_else(Vec::new, |arg| candidates(model, arg.kind));
+            if let Some(open) = model.modal.as_mut() {
+                open.view.open_step(entry, values);
+            }
+            fit_modal(model);
+            Vec::new()
+        }
+        Run::Entry(entry, arg) => {
+            model.modal = None;
+            run_entry(model, entry, arg)
+        }
+    }
+}
+
+/// The actions of the entry view and of an open modal, then the actions of the layout.
+fn act_other(model: &mut Model, action: &Action) -> Vec<Effect> {
+    match action {
+        Action::Help
+        | Action::Palette
+        | Action::ModalClose
+        | Action::ModalScroll(_)
+        | Action::ModalRun
+        | Action::ModalErase => act_modal(model, action),
+        _ => act_layout(model, action),
     }
 }
 
@@ -1083,10 +1183,6 @@ fn act(model: &mut Model, action: &Action) -> Vec<Effect> {
             }
             Vec::new()
         }
-        Action::Help | Action::ModalClose | Action::ModalScroll(_) => {
-            act_modal(model, action);
-            Vec::new()
-        }
         Action::HistoryPrev => {
             history_prev(model);
             Vec::new()
@@ -1095,8 +1191,8 @@ fn act(model: &mut Model, action: &Action) -> Vec<Effect> {
             history_next(model);
             Vec::new()
         }
-        // Each other action changes or shows the layout.
-        _ => act_layout(model, action),
+        // Each other action acts on the view, or changes or shows the layout.
+        _ => act_other(model, action),
     }
 }
 
@@ -1174,40 +1270,27 @@ fn control(model: &mut Model, world: Option<String>, connect: bool) -> Vec<Effec
     }
 }
 
-/// Opens the help modal, with one line for each entry of the registry: its name, its argument
-/// and its description. If the help modal is open, closes it. Arrange mode keeps its keys, so
-/// help does nothing while it is on.
-fn help(model: &mut Model) {
+/// Opens the entry view in `layout`, the entry of `help` or `commands`. If the view is open in
+/// that layout, closes it. If it is open in the other layout, switches to `layout` and keeps the
+/// filter. In the argument step, help switches to the help and palette closes the view. Arrange
+/// mode keeps its keys, so this does nothing while it is on.
+fn open_view(model: &mut Model, layout: Layout) {
     if model.arrange.is_some() {
         return;
     }
-    if model
-        .modal
-        .as_ref()
-        .is_some_and(|modal| modal.kind == ModalKind::Help)
-    {
-        model.modal = None;
-        return;
+    match model.modal.as_mut() {
+        Some(open) if open.view.in_step() && layout == Layout::Palette => model.modal = None,
+        Some(open) if !open.view.in_step() && open.view.layout() == layout => model.modal = None,
+        Some(open) => {
+            open.view.set_layout(layout);
+            open.offset = 0;
+        }
+        None => {
+            let view = EntryView::new(layout, &model.keymap, &model.modal_keymap);
+            model.modal = Some(Modal::new(view));
+        }
     }
-    let mut lines = Vec::new();
-    for entry in crate::registry::ENTRIES {
-        let arg = match entry.arg {
-            None => String::new(),
-            Some(arg) => {
-                let kind = arg.kind.word();
-                if arg.required {
-                    format!(" <{kind}>")
-                } else {
-                    format!(" [{kind}]")
-                }
-            }
-        };
-        lines.push(Line::from(format!(
-            "{}{arg}: {}",
-            entry.name, entry.description
-        )));
-    }
-    model.modal = Some(Modal::new(ModalKind::Help, "Help".to_owned(), lines));
+    fit_modal(model);
 }
 
 /// The world in focus, or a notice that no world has the focus.

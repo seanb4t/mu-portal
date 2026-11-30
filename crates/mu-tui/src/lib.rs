@@ -11,6 +11,7 @@ pub mod config;
 pub mod convert;
 mod diacritics;
 mod editor;
+pub mod entry_view;
 pub mod history;
 mod keymap;
 pub mod kitty;
@@ -36,7 +37,7 @@ pub use editor::{Editor, EditorState};
 pub use keymap::{Chord, Keymap, Wheel};
 pub use model::{FALLBACK_LAYOUT, Level, Model, NO_OUTPUT_MAX, Owner, PaneId, PaneKey};
 pub use pane::{Caps, OutputPane, PaneState, Position};
-pub use registry::{Arg, ArgKind, ENTRIES, Entry, EntryId, candidates};
+pub use registry::{Arg, ArgKind, ENTRIES, Entry, EntryId, Group, candidates};
 pub use run::{
     CALL_LIMIT, control_error, control_of, ended, reply_of, run, start, step, system_ms, timed,
     within,

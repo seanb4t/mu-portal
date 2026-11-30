@@ -38,13 +38,15 @@ The built-in theme sets no background color on a pane. The client keeps the back
 An overlay is client chrome that the client draws over the solved layout. It is not a block of the layout, so it moves no pane and changes no rows of a pane. The client has two kinds of overlay:
 
 - The alert bar, one row over the top row of `main`.
-- A modal, one box with a frame and a title, such as the help.
+- A modal, one box with a frame and a title, such as the entry view.
 
-The client shows at most one modal at a time. It draws the modal last, over every pane, the alert bar and the statusline. A modal has its own key context. While it is open, each key goes to the keymap of `[keys.modal]`, and not to the keymap of the panes. A key that the modal context does not bind does nothing. A typed character and a paste do nothing, and the mouse wheel moves the modal. Every other mouse event does nothing. Esc closes the modal before it removes the alert bar.
+The client shows at most one modal at a time. It draws the modal last, over every pane, the alert bar and the statusline. A modal has its own key context. While it is open, each key goes to the keymap of `[keys.modal]`, and not to the keymap of the panes. A key that the modal context does not bind does nothing, except a typed character, which goes to the filter of the entry view. A paste goes to the filter too, and the mouse wheel moves the selection. Every other mouse event does nothing. Esc closes the modal before it removes the alert bar.
 
 The content of a modal gives its size, inside a margin of 2 columns and 1 row on each side of the screen. The client centers the modal. If its lines do not fit, the modal scrolls, and the bottom row of its frame shows the rows in view.
 
-The style parts of a modal are `modal`, `modal-frame`, `modal-title` and `modal-backdrop`. With the built-in theme, a modal sets no background color, and the panes under it do not dim.
+The entry view is the one modal of the client. It has two layouts: the help, which is for reading, and the list of commands, which runs an entry. From the top, the view holds a filter row, the list, and a detail area under a rule. The list keeps one selected row, and the view scrolls to keep it in view. The detail area shows the keys and the full description of the selected entry, wrapped to two rows. A screen with too few rows for 2 rows of the list has no detail area. The help has three columns: the name and the argument, the keys, and the description. The list of commands has no keys column, so the descriptions get the room. The size of the view comes from the full help layout, so a filter does not change it.
+
+The style parts of a modal are `modal`, `modal-frame`, `modal-title` and `modal-backdrop`. The entry view adds `modal-heading` for a group, `modal-key` for the keys, `modal-match` for the matched characters, `modal-selected` for the selected row and `modal-filter` for the hint of an empty filter. With the built-in theme, a modal sets no background color, and the panes under it do not dim.
 
 ## The proof of a change to the look
 
