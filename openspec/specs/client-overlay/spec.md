@@ -22,7 +22,7 @@ The client SHALL show at most one modal. It SHALL draw the modal after every pan
 - **THEN** after the user presses Esc, `main` shows the line `later`
 
 ### Requirement: The content of a modal gives its size
-The width of a modal SHALL be its longest line, plus 2 columns of frame and 1 column of padding on each side. Its height SHALL be its lines, plus 2 rows of frame. The modal SHALL leave at least 2 columns on the left and on the right, and 1 row above and below. A modal that does not fit SHALL take the largest size inside that margin. The client SHALL center the modal on the screen.
+The width of a modal SHALL be its longest line, plus 2 columns of frame and 1 column of padding on each side. Its height SHALL be its lines, plus 2 rows of frame. The lines of the entry view SHALL be its filter row and the rows of its full help layout. The modal SHALL leave at least 2 columns on the left and on the right, and 1 row above and below. A modal that does not fit SHALL take the largest size inside that margin. The client SHALL center the modal on the screen.
 
 #### Scenario: A modal in the center
 - **GIVEN** the client runs on a screen of 120 columns and 40 rows
@@ -51,19 +51,21 @@ A modal SHALL have a frame with rounded corners in the style of `modal-frame`. I
 - **AND** no cell of the modal has a background color
 
 ### Requirement: A modal scrolls its lines
-A modal SHALL open at its first line. IF the lines of a modal do not fit, THEN the bottom row of its frame SHALL show the rows in view as `<first>-<last>/<count>`. `modal-up` and `modal-down` SHALL move the modal by one line. `modal-page-up` and `modal-page-down` SHALL move it by the rows in view less one, and by at least one line. `modal-top` and `modal-bottom` SHALL move it to its first and its last line.
+A modal SHALL open at its first line. IF the lines of a modal do not fit, THEN the bottom row of its frame SHALL show the rows in view as `<first>-<last>/<count>`. The move entries `modal-up`, `modal-down`, `modal-page-up`, `modal-page-down`, `modal-top` and `modal-bottom` SHALL move the selection of the entry view. The modal SHALL scroll the fewest lines that bring the selected row into view.
 
 #### Scenario: Page down in the help
-- **GIVEN** the help modal is open on a screen of 80 columns and 24 rows
-- **AND** the modal shows its lines 1 to 20
-- **WHEN** the user presses PageDown
-- **THEN** the modal shows its line 20 on its first row
-- **AND** the bottom row of the frame holds `20-`
+- **GIVEN** the view is open in the help layout on a screen of 80 columns and 24 rows
+- **AND** the modal shows its first line on its first row
+- **WHEN** the user presses PageDown twice
+- **THEN** the selected row shows in the modal
+- **AND** the modal no longer shows its first line on its first row
+- **AND** the bottom row of the frame holds a range that does not start with `1-`
 
 #### Scenario: Down moves one line
-- **GIVEN** the help modal is open, does not fit, and shows its first line
+- **GIVEN** the view is open in the help layout, does not fit, and the first entry is selected
 - **WHEN** the user presses Down
-- **THEN** the first row of the modal shows its second line
+- **THEN** the second entry is selected
+- **AND** the modal still shows its first line on its first row
 - **AND** the editor keeps its text and the history of sends is not walked
 
 ### Requirement: A scroll stays inside the lines of a modal
@@ -92,30 +94,31 @@ A scroll SHALL NOT go before the first line or past the last line. The last line
 - **THEN** the modal shows its first line on its first row, and no row of the modal is empty
 
 ### Requirement: A modal has its own key context
-While a modal is open, each key SHALL go to the key context of the modal, and not to the keymap of the panes. A key that the context binds SHALL run its entry. A key that the context does not bind SHALL do nothing. A typed character and a paste SHALL do nothing, and the editor SHALL keep its text. No key SHALL send a text to a world while a modal is open.
+While a modal is open, each key SHALL go to the key context of the modal, and not to the keymap of the panes. A key that the context binds SHALL run its entry. A printable character with no modifier, or with only Shift, that the context does not bind SHALL go to the filter of the entry view. A paste SHALL go to the filter of the entry view. Every other key that the context does not bind SHALL do nothing. The editor SHALL keep its text. No key SHALL send a text to a world while a modal is open.
 
 #### Scenario: Typed text does not reach the editor
-- **GIVEN** the editor holds `draft`, and the help modal is open
+- **GIVEN** the editor holds `draft`, and the view is open in the help layout
 - **WHEN** the user types `xyz`, pastes `pasted`, and presses Enter
 - **THEN** the modal is still open
+- **AND** the filter row holds `> xyzpasted`
 - **AND** after Esc the editor holds `draft`
 - **AND** the server records no player event
 
 #### Scenario: An entry of the panes does nothing
-- **GIVEN** the fake worlds `alpha/aria` and `beta/bryn`, `alpha/aria` has the focus, and the help modal is open
+- **GIVEN** the fake worlds `alpha/aria` and `beta/bryn`, `alpha/aria` has the focus, and the view is open in the help layout
 - **WHEN** the user presses Ctrl+N
 - **THEN** after Esc `alpha/aria` still has the focus
 
 ### Requirement: The default keys of the modal context
-By default, the modal context SHALL bind Esc to `modal-close`, F1 to `help` and Ctrl+C to `quit`. A first `quit` that waits for a second press SHALL close the modal, so that its warning shows in the alert bar. It SHALL bind Up to `modal-up` and Down to `modal-down`. It SHALL bind PageUp to `modal-page-up` and PageDown to `modal-page-down`. It SHALL bind Home to `modal-top` and End to `modal-bottom`. A modal entry SHALL NOT run as a command.
+By default, the modal context SHALL bind Esc to `modal-close`, Enter to `modal-run` and Backspace to `modal-erase`. It SHALL bind F1 to `help`, Ctrl+Shift+P to `commands` and Ctrl+C to `quit`. A first `quit` that waits for a second press SHALL close the modal, so its warning shows. Up, Down, PageUp, PageDown, Home and End SHALL run `modal-up`, `modal-down`, `modal-page-up`, `modal-page-down`, `modal-top` and `modal-bottom`. A modal entry SHALL NOT run as a command.
 
 #### Scenario: Ctrl+C still quits
-- **GIVEN** no text waits for the server, and the help modal is open
+- **GIVEN** no text waits for the server, and the view is open in the help layout
 - **WHEN** the user presses Ctrl+C
 - **THEN** the client quits
 
 #### Scenario: Ctrl+C with a text that waits closes the modal
-- **GIVEN** a text waits for the server, and the help modal is open
+- **GIVEN** a text waits for the server, and the view is open in the help layout
 - **WHEN** the user presses Ctrl+C
 - **THEN** the modal closes
 - **AND** the alert bar shows the warning that the text is not sent yet
@@ -123,15 +126,15 @@ By default, the modal context SHALL bind Esc to `modal-close`, F1 to `help` and 
 
 #### Scenario: A modal entry is no command
 - **GIVEN** the client runs with the fake world `alpha/aria`, and no modal is open
-- **WHEN** the user types `/modal-close` and presses Enter
+- **WHEN** the user types `/modal-run` and presses Enter
 - **THEN** the screen shows a warning line
-- **AND** the editor holds `/modal-close`
+- **AND** the editor holds `/modal-run`
 
 ### Requirement: The modal closes before the alert bar
-IF a modal is open, THEN Esc SHALL close the modal and do nothing else. When the modal closes, each pane SHALL show what it shows with no modal. The next key SHALL go to the keymap of the panes.
+IF a modal is open, THEN Esc SHALL run `modal-close` and do nothing else. In the argument step of the entry view, `modal-close` SHALL show the list again. Otherwise it SHALL close the modal. When the modal closes, each pane SHALL show what it shows with no modal. The next key SHALL go to the keymap of the panes.
 
 #### Scenario: Esc closes the modal and keeps the alert bar
-- **GIVEN** the alert bar shows an error, and the help modal is open
+- **GIVEN** the alert bar shows an error, and the view is open in the help layout
 - **WHEN** the user presses Esc
 - **THEN** no modal shows
 - **AND** the alert bar still shows the error
@@ -141,37 +144,17 @@ IF a modal is open, THEN Esc SHALL close the modal and do nothing else. When the
 While a modal is open, each step of the mouse wheel SHALL run `modal-up` or `modal-down`. Every other mouse event SHALL do nothing. A move SHALL NOT light a rule. A press SHALL NOT close the modal, give the focus to a pane, start a drag or select text.
 
 #### Scenario: A click under the modal
-- **GIVEN** the editor has the input focus, the help modal is open, and a second editor shows outside the modal
+- **GIVEN** the editor has the input focus, the view is open in the help layout, and a second editor shows outside the modal
 - **WHEN** the user presses the left button on the second editor
 - **THEN** the modal is still open
 - **AND** after Esc the first editor still has the input focus
 
 #### Scenario: A move over a rule
-- **GIVEN** the help modal is open, and a rule between two panes shows outside the modal
+- **GIVEN** the view is open in the help layout, and a rule between two panes shows outside the modal
 - **WHEN** the mouse moves onto a cell of that rule
 - **THEN** the cells of the rule keep the style of `rule`
 
 #### Scenario: The wheel scrolls the modal
-- **GIVEN** the help modal is open, does not fit, and shows its first line
+- **GIVEN** the view is open in the help layout, and the first entry is selected
 - **WHEN** the user turns the wheel down one step
-- **THEN** the first row of the modal shows its second line
-
-### Requirement: Help opens the help modal
-The command `/help` and the entry `help` SHALL open the help modal, and F1 SHALL run `help` by default. The title of the help modal SHALL be `Help`. It SHALL hold one line for each entry of the registry, in the order of the registry: the name, the text of its argument, `: ` and its description. The client SHALL add no line to the notices output for help. IF the help modal is open, THEN `help` SHALL close it.
-
-#### Scenario: /help opens the modal
-- **GIVEN** the client runs with the fake world `alpha/aria`
-- **WHEN** the user types `/help` and presses Enter
-- **THEN** a modal with the title `Help` shows, and it holds a line that starts with `connect [world]: `
-- **AND** the editor is empty
-- **AND** after Esc, no row of `main` holds `connect [world]: `
-
-#### Scenario: F1 closes the help
-- **GIVEN** the help modal is open
-- **WHEN** the user presses F1
-- **THEN** no modal shows
-
-#### Scenario: No help in arrange mode
-- **GIVEN** arrange mode is on
-- **WHEN** the user presses F1
-- **THEN** no modal shows, and arrange mode is still on
+- **THEN** the second entry is selected
