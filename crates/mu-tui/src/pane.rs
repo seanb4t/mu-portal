@@ -483,8 +483,8 @@ impl PaneState {
         let Some(geometry) = self.geometry else {
             return;
         };
-        let step = i32::from(geometry.height.saturating_sub(1).max(1));
-        self.scroll_rows(pages.saturating_mul(step));
+        let step = page_step(usize::from(geometry.height));
+        self.scroll_rows(pages.saturating_mul(i32::try_from(step).unwrap_or(i32::MAX)));
     }
 
     /// The position of the screen cell `x`, `y` at the last render. A cell of a wide grapheme
@@ -774,4 +774,11 @@ impl StatefulWidget for OutputPane {
                 .render(bar_area, buf, &mut bar_state);
         }
     }
+}
+
+/// The rows of one page of a view of `rows` rows: the rows less one, and at least 1. So the last
+/// row of a page shows again on the first row of the next.
+#[must_use]
+pub(crate) const fn page_step(rows: usize) -> usize {
+    if rows > 1 { rows - 1 } else { 1 }
 }

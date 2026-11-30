@@ -1,0 +1,16 @@
+---
+source: crates/mu-tui/tests/app.rs
+expression: "help_look(40, 12)"
+---
+[alpha/aria] beta/bryn*
+──╭Help──────────────────────────────╮──
+We│ send: send the text of the edito │
+  │ send-lines: send each line of th │
+  │ newline: insert a line break     │
+  │ join-lines: join the lines with  │
+  │ delete-to-line-start: delete fro │
+  │ undo: undo the last edit         │
+──│ redo: bring back the edit that u │──
+  │ ignore: do nothing               │
+──╰────────────────────────────1-8/55╯──
+alpha/aria

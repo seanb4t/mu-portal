@@ -1,6 +1,9 @@
 //! The registry: one table of the entries that the player can run. A key of the keymap and a
 //! client command both choose an entry, and [`update`](crate::update) builds its [`Action`].
 
+use mu_config::{Contexts, EntryName, KeyContext};
+
+use crate::modal::ModalMove;
 use crate::model::Model;
 use crate::update::Action;
 
@@ -54,6 +57,20 @@ pub struct Entry {
     pub edits: bool,
     /// The action of the entry with its argument.
     pub build: fn(Option<String>) -> Action,
+}
+
+impl Entry {
+    /// The key contexts in which the entry runs, from the entry table of `mu-config`.
+    #[must_use]
+    pub fn contexts(&self) -> Contexts {
+        EntryName::named(self.name).map_or(Contexts::Panes, |entry| entry.contexts)
+    }
+
+    /// Whether the entry runs in `context`.
+    #[must_use]
+    pub fn runs_in(&self, context: KeyContext) -> bool {
+        self.contexts().has(context)
+    }
 }
 
 /// The place of an entry in [`ENTRIES`].
@@ -369,9 +386,43 @@ pub static ENTRIES: &[Entry] = &[
         false,
         |_| Action::Arrange,
     ),
-    plain("help", "show one line for each entry", false, |_| {
-        Action::Help
+    plain("modal-close", "close the modal", false, |_| {
+        Action::ModalClose
     }),
+    plain("modal-up", "move the modal back one line", false, |_| {
+        Action::ModalScroll(ModalMove::Lines(-1))
+    }),
+    plain(
+        "modal-down",
+        "move the modal forward one line",
+        false,
+        |_| Action::ModalScroll(ModalMove::Lines(1)),
+    ),
+    plain(
+        "modal-page-up",
+        "move the modal back one page",
+        false,
+        |_| Action::ModalScroll(ModalMove::Pages(-1)),
+    ),
+    plain(
+        "modal-page-down",
+        "move the modal forward one page",
+        false,
+        |_| Action::ModalScroll(ModalMove::Pages(1)),
+    ),
+    plain(
+        "modal-top",
+        "move the modal to its first line",
+        false,
+        |_| Action::ModalScroll(ModalMove::Top),
+    ),
+    plain(
+        "modal-bottom",
+        "move the modal to its last line",
+        false,
+        |_| Action::ModalScroll(ModalMove::Bottom),
+    ),
+    plain("help", "open or close the help", false, |_| Action::Help),
     plain(
         "quit",
         "leave the client; a second quit drops the lines not sent yet",

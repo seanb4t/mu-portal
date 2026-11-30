@@ -56,7 +56,7 @@ The client configuration is in the directory `clients/` in the configuration dir
 | `clients/os/<os>.toml` | Each client on one OS: `macos` or `linux` |
 | `clients/devices/<device>.toml` | Each client with that device name |
 
-The layers merge in this order, from first to last: the defaults, the global layer, the kind, the OS and the device. A field takes its value from the last layer that sets it. The table `[keys]` merges key by key. So a later layer replaces the binding of each key that it names, and keeps the other bindings.
+The layers merge in this order, from first to last: the defaults, the global layer, the kind, the OS and the device. A field takes its value from the last layer that sets it. The tables `[keys]` and `[keys.modal]` merge key by key. So a later layer replaces the binding of each key that it names, and keeps the other bindings.
 
 ```toml
 # clients/global.toml
@@ -84,6 +84,7 @@ A layer holds only these fields:
 | `[world-layouts]` | A table from a world id or a game name to the name of a layout |
 | `[theme]` | A table of the style of each part of the chrome |
 | `[keys]` | A table from a key name to the name of an entry, or to `none` |
+| `[keys.modal]` | The same kind of table, for the keys of a modal |
 
 The guide [The layout of the client](/guides/layouts/) describes `layout` and `[world-layouts]`.
 
@@ -150,19 +151,35 @@ A system line is a line about a world, such as a connect or a disconnect. It has
 
 Each notice goes to the block `notices` of its world. If the layout has no block `notices`, the notice goes to `main`. A notice also shows in one more place, by its level:
 
-- An info notice shows in the segment `notice` of the statusline for 5 seconds. A reply to a command, such as the text of `/help`, does not show there.
+- An info notice shows in the segment `notice` of the statusline for 5 seconds. A reply to a command, such as the list of `/layout list`, does not show there.
 - A warning shows in the alert bar for 10 seconds.
 - An error shows in the alert bar until you dismiss it.
 
 The alert bar is one row over the top row of the lines of `main`. It shows the leader and the text in reverse, cut to the width of the pane. It moves no pane. A newer warning or error replaces it. The alert bar and the statusline notice show only while their world has the focus. A notice of no world shows with each focus.
 
-Press Esc to dismiss the alert bar. The text stays in the block of the notices, and the editor keeps its text. With no alert bar, Esc does nothing. The entry is `alert-dismiss`, so a layer can bind it to another key. In arrange mode, Esc keeps its meaning of that mode.
+Press Esc to dismiss the alert bar. The text stays in the block of the notices, and the editor keeps its text. With no alert bar, Esc does nothing. If a modal is open, the first Esc closes the modal, and a second Esc dismisses the alert bar. The entry is `alert-dismiss`, so a layer can bind it to another key. In arrange mode, Esc keeps its meaning of that mode.
 
 If the server starts again, the client puts each kept notice back in its block once. The alert bar and the statusline notice do not come back.
 
+## The help
+
+Press F1, or run `/help`, to open the help. The help is a modal: a box that the client draws in the middle of the screen, over the panes. It lists one line for each entry of the client: the name, the argument, and what the entry does. The panes keep their place under it, and the lines of the worlds still arrive.
+
+While the help is open, these keys work:
+
+| Key | What it does |
+|---|---|
+| Esc or F1 | Close the help |
+| Up, Down | Move the help by one line |
+| PageUp, PageDown | Move the help by one page |
+| Home, End | Move the help to its first or its last line |
+| Ctrl+C | Leave the client |
+
+Each step of the mouse wheel moves the help by one line. Every other key, a typed character, a paste and a mouse click do nothing, and the editor keeps its text. If the lines do not fit on the screen, the bottom row of the frame shows the lines in view as `<first>-<last>/<count>`. The table `[keys.modal]` changes these keys. In arrange mode, F1 does nothing.
+
 ## The theme
 
-The chrome is the part of the screen that is not text of a game. It holds the tabs, the rules between panes, the title rows, the statusline, the hint with no world and the lines of the client. The table `[theme]` sets the style of each part of the chrome. The lines of a game keep their own colors.
+The chrome is the part of the screen that is not text of a game. It holds the tabs, the rules between panes, the title rows and the statusline. It also holds the hint with no world, the lines of the client and the modal. The table `[theme]` sets the style of each part of the chrome. The lines of a game keep their own colors. Only `modal-backdrop` adds to them.
 
 ```toml
 # clients/global.toml
@@ -186,6 +203,10 @@ underline = true
 | `notice-warning` | A notice of the level warning |
 | `notice-error` | A notice of the level error |
 | `system` | An event of the system, and a credential that you sent |
+| `modal` | A line of a modal, such as the help |
+| `modal-frame` | The frame of a modal |
+| `modal-title` | The title of a modal, on the top row of its frame |
+| `modal-backdrop` | Each cell outside an open modal. Its fields add to the style of the cell |
 
 The table of a part holds any of these fields:
 
@@ -230,6 +251,18 @@ The built-in theme sets no background color. Its values are:
 | `notice-warning` | `fg = "#e5c07b"`, `leader = "🔶"` |
 | `notice-error` | `fg = "#e06c75"`, `bold = true`, `leader = "⛔"` |
 | `system` | `fg = "#7f848e"`, `leader = "🔌"` |
+| `modal` | `fg = "#9da5b4"` |
+| `modal-frame` | `fg = "#61afef"` |
+| `modal-title` | `fg = "#61afef"`, `bold = true` |
+| `modal-backdrop` | No field, so the panes under a modal look as they do with no modal |
+
+To dim the panes under a modal, set `dim` on `modal-backdrop`:
+
+```toml
+# clients/global.toml
+[theme.modal-backdrop]
+dim = true
+```
 
 Each built-in leader is an emoji that the terminal draws in two columns. The client needs no special font for them.
 
@@ -243,9 +276,89 @@ COLORTERM=truecolor mu client
 
 ## The keys table
 
-Each line of `[keys]` binds one key to one entry. An entry is one thing that the client can do, such as `focus-next` or `send`. The command `/help` in the client lists each entry with what it does. A binding replaces the default binding of that key. The value `none` removes the binding, so the key does nothing. Each key that no layer names keeps its default.
+Each line of `[keys]` binds one key to one entry. An entry is one thing that the client can do, such as `focus-next` or `send`. The help of the client lists each entry with what it does. To open the help, press F1 or run `/help`. A binding replaces the default binding of that key. The value `none` removes the binding, so the key does nothing. Each key that no layer names keeps its default.
 
 An entry that needs a world, such as `focus`, cannot go on a key. Run it as a command instead, such as `/focus beta/bryn`.
+
+### The keys of a modal
+
+A modal is a box that the client draws over its panes, such as the help. While a modal is open, the keys of `[keys]` do not apply. The table `[keys.modal]` binds the keys of a modal instead. It uses the same key names and the value `none`, and it merges key by key, as `[keys]` does.
+
+```toml
+# clients/global.toml
+[keys.modal]
+"q" = "modal-close"
+"down" = "none"
+```
+
+`[keys.modal]` binds only these entries:
+
+| Entry | What it does |
+|---|---|
+| `modal-close` | Close the modal |
+| `modal-up`, `modal-down` | Move the modal by one line |
+| `modal-page-up`, `modal-page-down` | Move the modal by one page |
+| `modal-top`, `modal-bottom` | Move the modal to its first or its last line |
+| `help` | Open or close the help |
+| `quit` | Leave the client, as in `[keys]` |
+
+The modal entries do not run as commands, and `[keys]` cannot bind them. If a layer removes every key of `modal-close`, no key closes a modal.
+
+### Default keys
+
+These are the keys of the client before any layer changes them. Up on the first line of the editor and Down on its last line walk the history. Each step of the mouse wheel scrolls the pane three rows. No table binds the wheel or the keys of arrange mode.
+
+The keys of the panes, which `[keys]` changes:
+
+| Key | Entry |
+|---|---|
+| `ctrl+c` | `quit` |
+| `f1` | `help` |
+| `esc` | `alert-dismiss` |
+| `enter` | `send` |
+| `ctrl+m` | `send` |
+| `alt+enter` | `send-lines` |
+| `ctrl+enter` | `send-lines` |
+| `shift+enter` | `newline` |
+| `ctrl+j` | `newline` |
+| `alt+r` | `join-lines` |
+| `ctrl+u` | `delete-to-line-start` |
+| `ctrl+r` | `ignore` |
+| `ctrl+z` | `undo` |
+| `ctrl+shift+z` | `redo` |
+| `up` | `history-prev` |
+| `down` | `history-next` |
+| `pageup` | `scroll-page-up` |
+| `pagedown` | `scroll-page-down` |
+| `alt+home` | `scroll-top` |
+| `alt+end` | `scroll-bottom` |
+| `ctrl+n` | `focus-next` |
+| `ctrl+p` | `focus-prev` |
+| `alt+1` | `focus-1` |
+| `alt+2` | `focus-2` |
+| `alt+3` | `focus-3` |
+| `alt+4` | `focus-4` |
+| `alt+5` | `focus-5` |
+| `alt+6` | `focus-6` |
+| `alt+7` | `focus-7` |
+| `alt+8` | `focus-8` |
+| `alt+9` | `focus-9` |
+| `alt+e` | `editor-next` |
+| `alt+l` | `arrange` |
+
+The keys of a modal, which `[keys.modal]` changes. Each step of the mouse wheel moves the modal one line:
+
+| Key | Entry |
+|---|---|
+| `esc` | `modal-close` |
+| `up` | `modal-up` |
+| `down` | `modal-down` |
+| `pageup` | `modal-page-up` |
+| `pagedown` | `modal-page-down` |
+| `home` | `modal-top` |
+| `end` | `modal-bottom` |
+| `f1` | `help` |
+| `ctrl+c` | `quit` |
 
 ### Key names
 
@@ -287,7 +400,7 @@ These layers are bad:
 - A file that is not TOML. The notice names the file and the line.
 - An unknown field or table, such as `[server]`, or a value of the wrong type. The notice names the file and the field.
 - An `echo` value that is not `show`, `dim` or `hide`.
-- A layer with a bad binding. The notice names the file and the binding. These bindings are bad: a bad key name, an unknown entry, and an entry that needs a world. Two names of the same key in one layer are also bad, such as `ctrl+shift+z` and `shift+ctrl+z`.
+- A layer with a bad binding. The notice names the file and the binding. These bindings are bad: a bad key name, an unknown entry, and an entry that needs a world. A modal entry in `[keys]` is bad, and so is an entry other than a modal entry, `help` and `quit` in `[keys.modal]`. A table in `[keys]` other than `modal`, such as `[keys.arrange]`, is also bad. Two names of the same key in one layer are also bad, such as `ctrl+shift+z` and `shift+ctrl+z`.
 - A file under `clients/` that is not one of the layer files, such as `clients/extra.toml` or `clients/os/windows.toml`.
 
 ## See the configuration of a client

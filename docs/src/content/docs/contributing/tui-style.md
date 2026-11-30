@@ -35,7 +35,16 @@ The built-in theme sets no background color on a pane. The client keeps the back
 
 ## Overlays
 
-The client has no floating windows yet. Until it has them, an overlay is a row of the layout or a row that the client draws over a pane. The overlay does not move a pane or change its rows.
+An overlay is client chrome that the client draws over the solved layout. It is not a block of the layout, so it moves no pane and changes no rows of a pane. The client has two kinds of overlay:
+
+- The alert bar, one row over the top row of `main`.
+- A modal, one box with a frame and a title, such as the help.
+
+The client shows at most one modal at a time. It draws the modal last, over every pane, the alert bar and the statusline. A modal has its own key context. While it is open, each key goes to the keymap of `[keys.modal]`, and not to the keymap of the panes. A key that the modal context does not bind does nothing. A typed character and a paste do nothing, and the mouse wheel moves the modal. Every other mouse event does nothing. Esc closes the modal before it removes the alert bar.
+
+The content of a modal gives its size, inside a margin of 2 columns and 1 row on each side of the screen. The client centers the modal. If its lines do not fit, the modal scrolls, and the bottom row of its frame shows the rows in view.
+
+The style parts of a modal are `modal`, `modal-frame`, `modal-title` and `modal-backdrop`. With the built-in theme, a modal sets no background color, and the panes under it do not dim.
 
 ## The proof of a change to the look
 

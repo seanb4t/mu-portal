@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use mu_config::{Binding, Key, KeyName, Modifiers, check_keys};
+use mu_config::{Binding, Key, KeyContext, KeyName, KeyValue, Modifiers, check_keys, key_tables};
 use proptest::prelude::*;
 
 fn parse(name: &str) -> KeyName {
@@ -26,12 +26,17 @@ const ALT: Modifiers = Modifiers {
     super_key: false,
 };
 
-/// The reason of the check of a table with the one binding `key` = `value`.
-fn reason(key: &str, value: &str) -> String {
+/// The reason of the check of a table of `context` with the one binding `key` = `value`.
+fn reason_in(context: KeyContext, key: &str, value: &str) -> String {
     let keys = BTreeMap::from([(key.to_owned(), value.to_owned())]);
-    let error = check_keys(&keys).expect_err(key);
+    let error = check_keys(context, &keys).expect_err(key);
     assert_eq!(error.key, key);
     error.reason
+}
+
+/// The reason of the check of `[keys]` with the one binding `key` = `value`.
+fn reason(key: &str, value: &str) -> String {
+    reason_in(KeyContext::Panes, key, value)
 }
 
 #[test]
@@ -106,7 +111,7 @@ fn two_names_of_one_key_in_one_layer() {
         ("ctrl+shift+z".to_owned(), "redo".to_owned()),
         ("shift+ctrl+z".to_owned(), "undo".to_owned()),
     ]);
-    let error = check_keys(&keys).expect_err("two names");
+    let error = check_keys(KeyContext::Panes, &keys).expect_err("two names");
     assert_eq!(
         (error.key.as_str(), error.reason.as_str()),
         (
@@ -153,12 +158,77 @@ fn none_and_an_entry_are_bindings() {
         ("ctrl+n".to_owned(), "none".to_owned()),
     ]);
     assert_eq!(
-        check_keys(&keys).expect("good"),
+        check_keys(KeyContext::Panes, &keys).expect("good"),
         [
             (parse("alt+n"), Binding::Entry("focus-next")),
             (parse("ctrl+n"), Binding::None)
         ]
     );
+}
+
+#[test]
+fn an_entry_of_the_panes_in_the_modal_table() {
+    let reason = reason_in(KeyContext::Modal, "ctrl+n", "focus-next");
+    assert!(
+        reason.starts_with("focus-next does not run in a modal"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn a_modal_entry_in_the_keys_table() {
+    let reason = reason("alt+x", "modal-close");
+    assert!(
+        reason.starts_with("modal-close runs only in a modal"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn help_and_quit_bind_in_both_contexts() {
+    for context in [KeyContext::Panes, KeyContext::Modal] {
+        let keys = BTreeMap::from([
+            ("f1".to_owned(), "help".to_owned()),
+            ("ctrl+c".to_owned(), "quit".to_owned()),
+        ]);
+        assert!(check_keys(context, &keys).is_ok(), "{context:?}");
+    }
+}
+
+#[test]
+fn an_unknown_key_context() {
+    let keys = BTreeMap::from([(
+        "arrange".to_owned(),
+        KeyValue::Table(BTreeMap::from([("q".to_owned(), "quit".to_owned())])),
+    )]);
+    let error = key_tables(&keys).expect_err("arrange");
+    assert_eq!(
+        (error.key.as_str(), error.reason.contains("no key context")),
+        ("arrange", true)
+    );
+}
+
+#[test]
+fn the_modal_table_is_apart_from_the_bindings() {
+    let keys = BTreeMap::from([
+        (
+            "alt+n".to_owned(),
+            KeyValue::Binding("focus-next".to_owned()),
+        ),
+        (
+            "modal".to_owned(),
+            KeyValue::Table(BTreeMap::from([("q".to_owned(), "modal-close".to_owned())])),
+        ),
+    ]);
+    let tables = key_tables(&keys).expect("good");
+    assert_eq!(
+        (
+            tables.panes.len(),
+            tables.modal.get("q").map(String::as_str)
+        ),
+        (1, Some("modal-close"))
+    );
+    assert_eq!(tables.to_keys(), keys);
 }
 
 /// A key of a key name, as the name writes it, and whether Shift can go with it.

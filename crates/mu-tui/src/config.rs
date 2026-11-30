@@ -6,7 +6,7 @@ use mu_client::{ClientError, PortalClient};
 pub use mu_config::Echo;
 use mu_config::layout::{DEFAULT_LAYOUT, Layout};
 use mu_config::theme::Theme;
-use mu_config::{Kind, Label, Os, Segment};
+use mu_config::{KeyContext, Kind, Label, Os, Segment};
 use mu_proto::GetClientConfigResponse;
 
 use crate::keymap::Keymap;
@@ -42,8 +42,8 @@ impl Model {
     /// store hash. A reply with the revision of the last applied reply changes nothing else. For
     /// a reply with another revision:
     ///
-    /// - The keymap takes its bindings if they pass [`mu_config::check_keys`]. Else the keymap
-    ///   stays, and a notice names the bad binding.
+    /// - The keymap of each key context takes its bindings if they pass
+    ///   [`mu_config::check_keys`]. Else that keymap stays, and a notice names the bad binding.
     /// - The echo takes its echo if [`Echo::named`] knows the name. Else the echo stays, and a
     ///   notice names it.
     /// - The theme takes its theme if [`Theme::from_reply`] reads it. Else the theme stays, and a
@@ -62,17 +62,30 @@ impl Model {
             self.config = Some(reply);
             return;
         }
-        let keys: BTreeMap<String, String> = reply
-            .bindings
-            .iter()
-            .map(|binding| (binding.key.clone(), binding.entry.clone()))
-            .collect();
-        match mu_config::check_keys(&keys) {
-            Ok(bindings) => self.keymap = Keymap::with_bindings(&bindings),
-            Err(error) => self.notice(
-                Level::Error,
-                &format!("the server sent the bad binding {}: {error}", error.key),
-            ),
+        for (context, bindings) in [
+            (KeyContext::Panes, &reply.bindings),
+            (KeyContext::Modal, &reply.modal_bindings),
+        ] {
+            let keys: BTreeMap<String, String> = bindings
+                .iter()
+                .map(|binding| (binding.key.clone(), binding.entry.clone()))
+                .collect();
+            match mu_config::check_keys(context, &keys) {
+                Ok(bindings) => {
+                    let keymap = Keymap::with_bindings(context, &bindings);
+                    match context {
+                        KeyContext::Panes => self.keymap = keymap,
+                        KeyContext::Modal => self.modal_keymap = keymap,
+                    }
+                }
+                Err(error) => self.notice(
+                    Level::Error,
+                    &format!(
+                        "the server sent the bad binding {}: {error}",
+                        context.path(&error.key)
+                    ),
+                ),
+            }
         }
         match Echo::named(&reply.echo) {
             Some(echo) => self.echo = echo,

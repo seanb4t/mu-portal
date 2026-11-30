@@ -2375,3 +2375,367 @@ fn a_failed_control_comes_back_after_a_reset() {
         "{rows:?}"
     );
 }
+
+// The modal: its key context, the mouse, its scroll and the help.
+
+/// Draws `model` on a screen of `width` by `height`, so the model knows the size of the screen.
+fn draw_at(model: &mut Model, width: u16, height: u16) -> ratatui::buffer::Buffer {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+    terminal.draw(|frame| view(model, frame)).unwrap();
+    terminal.backend().buffer().clone()
+}
+
+/// Presses F1 and checks that the help modal opens.
+fn open_help(model: &mut Model) {
+    assert_eq!(press(model, KeyCode::Function(1), Modifiers::NONE), []);
+    assert_eq!(
+        model.modal().map(mu_tui::modal::Modal::kind),
+        Some(mu_tui::modal::ModalKind::Help)
+    );
+}
+
+/// The help modal, open on a screen of `width` by `height` that the model drew.
+fn help_at(width: u16, height: u16) -> Model {
+    let mut model = model();
+    draw_at(&mut model, width, height);
+    open_help(&mut model);
+    draw_at(&mut model, width, height);
+    model
+}
+
+/// The offset of the open modal.
+fn offset(model: &Model) -> usize {
+    model.modal().expect("a modal").offset()
+}
+
+/// The count of the lines of the open modal.
+fn line_count_of(model: &Model) -> usize {
+    model.modal().expect("a modal").lines().len()
+}
+
+fn paste(model: &mut Model, text: &str) -> Vec<Effect> {
+    update(model, Msg::Terminal(TermEvent::Paste(text.to_owned())))
+}
+
+fn mouse(model: &mut Model, kind: MouseEventKind, column: u16, row: u16) -> Vec<Effect> {
+    let event = MouseEvent {
+        kind,
+        column,
+        row,
+        modifiers: Modifiers::NONE,
+    };
+    update(model, Msg::Terminal(TermEvent::Mouse(event)))
+}
+
+#[test]
+fn typed_text_does_not_reach_the_editor() {
+    let mut model = model();
+    type_text(&mut model, "draft");
+    open_help(&mut model);
+    type_text(&mut model, "xyz");
+    let mut effects = paste(&mut model, "pasted");
+    effects.extend(press(&mut model, KeyCode::Enter, Modifiers::NONE));
+    let open = model.modal().is_some();
+    press(&mut model, KeyCode::Escape, Modifiers::NONE);
+    assert_eq!(
+        (open, effects, model.input().as_str()),
+        (true, vec![], "draft")
+    );
+}
+
+#[test]
+fn an_entry_of_the_panes_does_nothing() {
+    let mut model = model();
+    open_help(&mut model);
+    press(&mut model, KeyCode::Char('n'), Modifiers::CONTROL);
+    press(&mut model, KeyCode::Escape, Modifiers::NONE);
+    assert_eq!(
+        (model.modal().is_none(), model.focused()),
+        (true, Some("alpha/aria"))
+    );
+}
+
+#[test]
+fn a_modal_entry_is_no_command() {
+    let (input, effects, notice) = command("/modal-close");
+    assert!(
+        input == "/modal-close" && effects.is_empty() && notice.contains("/modal-close"),
+        "{notice}"
+    );
+}
+
+#[test]
+fn esc_closes_the_modal_and_keeps_the_alert_bar() {
+    let mut model = model();
+    update(
+        &mut model,
+        Msg::Control {
+            world: "alpha/aria".to_owned(),
+            result: Err(ControlError::Failed("boom".to_owned())),
+        },
+    );
+    open_help(&mut model);
+    press(&mut model, KeyCode::Escape, Modifiers::NONE);
+    let first = (model.modal().is_none(), model.shows_an_alert());
+    press(&mut model, KeyCode::Escape, Modifiers::NONE);
+    assert_eq!((first, model.shows_an_alert()), ((true, true), false));
+}
+
+#[test]
+fn esc_with_no_modal_still_dismisses_the_alert_bar() {
+    let mut model = model();
+    update(&mut model, Msg::Reply(refused("alpha/aria", "hi", "down")));
+    press(&mut model, KeyCode::Escape, Modifiers::NONE);
+    assert!(!model.shows_an_alert());
+}
+
+/// One input to the client: a key with modifiers, or a paste.
+#[derive(Clone, Debug)]
+enum Input {
+    Key(KeyCode, Modifiers),
+    Paste(String),
+}
+
+fn any_code() -> impl Strategy<Value = KeyCode> {
+    prop_oneof![
+        proptest::char::any().prop_map(KeyCode::Char),
+        (1u8..=12).prop_map(KeyCode::Function),
+        proptest::sample::select(vec![
+            KeyCode::Enter,
+            KeyCode::Tab,
+            KeyCode::BackTab,
+            KeyCode::Backspace,
+            KeyCode::Escape,
+            KeyCode::Up,
+            KeyCode::Down,
+            KeyCode::Left,
+            KeyCode::Right,
+            KeyCode::Home,
+            KeyCode::End,
+            KeyCode::PageUp,
+            KeyCode::PageDown,
+            KeyCode::Insert,
+            KeyCode::Delete,
+        ]),
+    ]
+}
+
+fn any_modifiers() -> impl Strategy<Value = Modifiers> {
+    proptest::sample::subsequence(
+        vec![
+            Modifiers::SHIFT,
+            Modifiers::CONTROL,
+            Modifiers::ALT,
+            Modifiers::SUPER,
+        ],
+        0..=4,
+    )
+    .prop_map(|held| held.into_iter().fold(Modifiers::NONE, Modifiers::union))
+}
+
+fn any_input() -> impl Strategy<Value = Input> {
+    prop_oneof![
+        4 => (any_code(), any_modifiers()).prop_map(|(code, held)| Input::Key(code, held)),
+        1 => ".{0,12}".prop_map(Input::Paste),
+    ]
+}
+
+/// Whether the modal context binds `code` with `held` to an entry that closes the modal or
+/// leaves the client.
+fn closes_or_quits(code: KeyCode, held: Modifiers) -> bool {
+    let event = termina::event::KeyEvent::new(code, held);
+    mu_tui::Keymap::modal()
+        .get(&event)
+        .is_some_and(|entry| ["modal-close", "help", "quit"].contains(&entry.entry().name))
+}
+
+proptest! {
+    #[test]
+    fn no_input_reaches_a_pane_while_a_modal_is_open(
+        inputs in proptest::collection::vec(any_input(), 1..24),
+    ) {
+        let mut model = model();
+        type_text(&mut model, "draft");
+        update(&mut model, Msg::Run { entry: mu_tui::EntryId::named("send").unwrap(), arg: None });
+        type_text(&mut model, "kept");
+        draw_at(&mut model, 80, 24);
+        open_help(&mut model);
+        let before = (model.input(), model.focused().map(str::to_owned));
+        for input in inputs {
+            let effects = match input {
+                Input::Key(code, held) => {
+                    if closes_or_quits(code, held) {
+                        continue;
+                    }
+                    press(&mut model, code, held)
+                }
+                Input::Paste(text) => paste(&mut model, &text),
+            };
+            prop_assert!(effects.is_empty(), "{:?}", effects);
+            prop_assert!(model.modal().is_some());
+            prop_assert_eq!(&(model.input(), model.focused().map(str::to_owned)), &before);
+        }
+        // The history of sends was not walked: Up after the close gives the last send.
+        press(&mut model, KeyCode::Escape, Modifiers::NONE);
+        prop_assert_eq!(model.input(), "kept");
+        press(&mut model, KeyCode::Up, Modifiers::NONE);
+        prop_assert_eq!(model.input(), "draft");
+    }
+}
+
+#[test]
+fn a_click_under_the_modal() {
+    let mut model = timeless();
+    model.apply_config(layout_config(
+        &[
+            "output",
+            "editor below main",
+            "editor as scratch right of editor",
+        ],
+        &[],
+        &[],
+        &[],
+    ));
+    draw_at(&mut model, 80, 24);
+    let first = model.input_id();
+    let (left, _, top, _) = support::rect_of(&model, "scratch");
+    open_help(&mut model);
+    draw_at(&mut model, 80, 24);
+    let effects = mouse(
+        &mut model,
+        MouseEventKind::Down(MouseButton::Left),
+        left - 1,
+        top - 1,
+    );
+    let open = model.modal().is_some();
+    press(&mut model, KeyCode::Escape, Modifiers::NONE);
+    assert_eq!((effects, open, model.input_id()), (vec![], true, first));
+}
+
+#[test]
+fn the_wheel_scrolls_the_modal() {
+    let mut model = help_at(80, 24);
+    mouse(&mut model, MouseEventKind::ScrollDown, 40, 12);
+    assert_eq!(offset(&model), 1);
+}
+
+#[test]
+fn page_down_in_the_help() {
+    let mut model = help_at(80, 24);
+    press(&mut model, KeyCode::PageDown, Modifiers::NONE);
+    let buffer = draw_at(&mut model, 80, 24);
+    let area = model.modal().unwrap().area(buffer.area);
+    let bottom = support::row_of(&buffer, area.bottom() - 1, area.x..area.right());
+    let first = support::row_of(&buffer, area.y + 1, area.x + 2..area.right() - 2);
+    let twentieth = model.modal().unwrap().lines()[19].to_string();
+    assert!(
+        offset(&model) == 19 && first == twentieth && bottom.contains("20-"),
+        "{first} / {bottom}"
+    );
+}
+
+#[test]
+fn down_moves_one_line() {
+    let mut model = model();
+    type_text(&mut model, "draft");
+    update(
+        &mut model,
+        Msg::Run {
+            entry: mu_tui::EntryId::named("send").unwrap(),
+            arg: None,
+        },
+    );
+    type_text(&mut model, "kept");
+    press(&mut model, KeyCode::Up, Modifiers::NONE);
+    let walked = model.input();
+    draw_at(&mut model, 80, 24);
+    open_help(&mut model);
+    draw_at(&mut model, 80, 24);
+    press(&mut model, KeyCode::Down, Modifiers::NONE);
+    let moved = offset(&model);
+    press(&mut model, KeyCode::Escape, Modifiers::NONE);
+    assert_eq!(
+        (walked.as_str(), moved, model.input().as_str()),
+        ("draft", 1, "draft")
+    );
+}
+
+#[test]
+fn the_scroll_stops_at_the_end() {
+    let mut model = help_at(80, 24);
+    press(&mut model, KeyCode::End, Modifiers::NONE);
+    press(&mut model, KeyCode::PageDown, Modifiers::NONE);
+    let buffer = draw_at(&mut model, 80, 24);
+    let area = model.modal().unwrap().area(buffer.area);
+    let rows = model.modal().unwrap().rows_in_view(buffer.area);
+    let count = line_count_of(&model);
+    let last_row = support::row_of(
+        &buffer,
+        area.y + u16::try_from(rows).unwrap(),
+        area.x + 2..area.right() - 2,
+    );
+    let bottom = support::row_of(&buffer, area.bottom() - 1, area.x..area.right());
+    assert!(
+        offset(&model) == count - rows
+            && last_row.starts_with(mu_tui::ENTRIES.last().unwrap().name)
+            && bottom.contains(&format!("/{count}")),
+        "{last_row} / {bottom}"
+    );
+}
+
+#[test]
+fn up_at_the_first_line() {
+    let mut model = help_at(80, 24);
+    for code in [KeyCode::Up, KeyCode::PageUp, KeyCode::Home] {
+        press(&mut model, code, Modifiers::NONE);
+    }
+    assert_eq!(offset(&model), 0);
+}
+
+#[test]
+fn a_modal_that_fits_does_not_scroll() {
+    let mut model = help_at(200, 80);
+    for code in [KeyCode::Down, KeyCode::PageDown, KeyCode::End] {
+        press(&mut model, code, Modifiers::NONE);
+    }
+    let buffer = draw_at(&mut model, 200, 80);
+    let area = model.modal().unwrap().area(buffer.area);
+    let bottom = support::row_of(&buffer, area.bottom() - 1, area.x..area.right());
+    assert!(offset(&model) == 0 && !bottom.contains('/'), "{bottom}");
+}
+
+#[test]
+fn slash_help_opens_the_modal() {
+    let mut model = model();
+    let before = block_rows(&mut model, "main");
+    run_command(&mut model, "/help");
+    let help = model.modal().expect("the help modal");
+    let has_connect = help
+        .lines()
+        .iter()
+        .any(|line| line.to_string().starts_with("connect [world]: "));
+    let title = help.title().to_owned();
+    press(&mut model, KeyCode::Escape, Modifiers::NONE);
+    let rows = block_rows(&mut model, "main");
+    assert!(
+        title == "Help" && has_connect && model.input().is_empty() && rows == before,
+        "{rows:?}"
+    );
+}
+
+#[test]
+fn f1_closes_the_help() {
+    let mut model = model();
+    open_help(&mut model);
+    press(&mut model, KeyCode::Function(1), Modifiers::NONE);
+    assert!(model.modal().is_none());
+}
+
+#[test]
+fn no_help_in_arrange_mode() {
+    let mut model = model();
+    press(&mut model, KeyCode::Char('l'), Modifiers::ALT);
+    assert!(model.arranges(), "arrange mode is on");
+    press(&mut model, KeyCode::Function(1), Modifiers::NONE);
+    assert!(model.modal().is_none() && model.arranges());
+}

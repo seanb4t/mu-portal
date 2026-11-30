@@ -1335,6 +1335,18 @@ fn another_key_cancels_the_second_quit() {
 }
 
 #[test]
+fn ctrl_c_with_a_text_that_waits_closes_the_modal() {
+    let mut app = three_lines_sent();
+    help_on(&mut app, 80, 24);
+    assert_eq!(press(&mut app, ctrl('c')), []);
+    let alert = alert_row(&mut app).unwrap_or_default();
+    assert!(
+        app.modal().is_none() && support::is_warning(&alert) && alert.contains("not sent yet"),
+        "{alert}"
+    );
+}
+
+#[test]
 fn quit_with_no_waiting_send_leaves_at_once() {
     let mut app = three_lines_sent();
     sent(&mut app, "alpha/aria", "one");
@@ -1655,12 +1667,18 @@ fn connect_with_no_world_in_focus() {
 fn a_command_with_no_world_in_focus() {
     let mut app = app(&[]);
     assert_eq!(run_command(&mut app, "/help"), []);
-    // The screen is high enough for one row for each entry.
-    assert!(
-        text_rows(&draw_sized(&mut app, 80))
-            .iter()
-            .any(|row| support::is_info(row) && row.contains("connect"))
-    );
+    assert!(help_has(&app, "connect"));
+}
+
+/// Whether the open help modal has a line that holds `text`.
+fn help_has(app: &Model, text: &str) -> bool {
+    app.modal().is_some_and(|modal| {
+        modal.kind() == mu_tui::modal::ModalKind::Help
+            && modal
+                .lines()
+                .iter()
+                .any(|line| line.to_string().contains(text))
+    })
 }
 
 #[test]
@@ -1681,13 +1699,10 @@ fn a_world_with_a_trailing_space() {
 fn help_lists_the_entries() {
     let mut app = two_worlds();
     assert_eq!(run_command(&mut app, "/help"), []);
-    // The screen is high enough for one row for each entry.
-    let rows = text_rows(&draw_sized(&mut app, 80));
-    let notice = |name: &str| {
-        rows.iter()
-            .any(|row| support::is_info(row) && row.contains(name))
-    };
-    assert_eq!((notice("connect"), notice("focus-next")), (true, true));
+    assert_eq!(
+        (help_has(&app, "connect"), help_has(&app, "focus-next")),
+        (true, true)
+    );
 }
 
 #[test]
@@ -4162,4 +4177,261 @@ fn a_send_with_no_reply_is_a_warning() {
     let reason = "the server gave no answer in 30 s, so the game can have the line or not";
     on_reply(&mut app, refused("alpha/aria", "hi", reason));
     assert!(has_line(&mut app, support::WARNING, "no answer"));
+}
+
+// The modal over the panes: its place, its size, its frame, its scroll and the backdrop.
+
+/// Draws `app` on a screen of `width` by `height`.
+fn draw_at(app: &mut Model, width: u16, height: u16) -> Buffer {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+    terminal.draw(|frame| view(app, frame)).unwrap();
+    terminal.backend().buffer().clone()
+}
+
+/// Draws `app` at `width` by `height`, presses F1, and draws it again.
+fn help_on(app: &mut Model, width: u16, height: u16) -> Buffer {
+    draw_at(app, width, height);
+    assert_eq!(press(app, key(KeyCode::Function(1))), []);
+    assert!(app.modal().is_some(), "F1 opens the help");
+    draw_at(app, width, height)
+}
+
+/// The box of the frame of the open modal on `buffer`.
+fn modal_area(app: &Model, buffer: &Buffer) -> ratatui::layout::Rect {
+    app.modal().expect("a modal").area(buffer.area)
+}
+
+/// Whether the cell `x`, `y` is outside `area`.
+fn outside(area: ratatui::layout::Rect, x: u16, y: u16) -> bool {
+    !area.contains(ratatui::layout::Position { x, y })
+}
+
+#[test]
+fn the_panes_keep_their_place() {
+    let mut app = app(&["alpha/aria"]);
+    on_event(&mut app, game("alpha/aria", "hello"));
+    let before_rects: Vec<_> = mu_tui::solved(&app, 80, 24)
+        .panes
+        .iter()
+        .map(|pane| pane.area)
+        .collect();
+    let before = draw(&mut app);
+    let after = help_on(&mut app, 80, 24);
+    let after_rects: Vec<_> = mu_tui::solved(&app, 80, 24)
+        .panes
+        .iter()
+        .map(|pane| pane.area)
+        .collect();
+    let area = modal_area(&app, &after);
+    let moved: Vec<(u16, u16)> = (0..24)
+        .flat_map(|y| (0..80).map(move |x| (x, y)))
+        .filter(|&(x, y)| outside(area, x, y) && before[(x, y)] != after[(x, y)])
+        .collect();
+    assert!(
+        before_rects == after_rects && moved.is_empty() && !area.is_empty(),
+        "{moved:?}"
+    );
+}
+
+#[test]
+fn a_modal_in_the_center() {
+    let mut app = two_worlds();
+    let buffer = help_on(&mut app, 120, 40);
+    let area = modal_area(&app, &buffer);
+    let (left, right) = (area.x, 120 - area.right());
+    let (above, below) = (area.y, 40 - area.bottom());
+    assert!(
+        left.abs_diff(right) <= 1 && above.abs_diff(below) <= 1,
+        "{area:?}"
+    );
+}
+
+#[test]
+fn a_screen_too_small_for_the_help() {
+    let mut app = two_worlds();
+    let buffer = help_on(&mut app, 40, 12);
+    // Column 3 and row 2 from 1 are the cell (2, 1), and column 38 and row 11 the cell (37, 10).
+    assert_eq!(
+        (buffer[(2, 1)].symbol(), buffer[(37, 10)].symbol()),
+        ("╭", "╯")
+    );
+}
+
+#[test]
+fn the_size_follows_a_resize() {
+    let mut app = two_worlds();
+    help_on(&mut app, 80, 24);
+    let buffer = draw_at(&mut app, 50, 14);
+    let corner = (0..14)
+        .flat_map(|y| (0..50).map(move |x| (x, y)))
+        .find(|&(x, y)| buffer[(x, y)].symbol() == "╯");
+    assert!(
+        // The corner is in a column at least 2 before the right edge, and a row at least 1 above
+        // the bottom edge.
+        corner.is_some_and(|(x, y)| x < 50 - 2 && y < 14 - 1),
+        "{corner:?}"
+    );
+}
+
+#[test]
+fn a_resize_after_the_end() {
+    let mut app = two_worlds();
+    help_on(&mut app, 80, 24);
+    assert_eq!(press(&mut app, key(KeyCode::End)), []);
+    let buffer = draw_at(&mut app, 200, 80);
+    let area = modal_area(&app, &buffer);
+    let empty = (area.y + 1..area.bottom() - 1)
+        .filter(|&y| support::row_of(&buffer, y, area.x + 1..area.right() - 1).is_empty())
+        .count();
+    let first = support::row_of(&buffer, area.y + 1, area.x + 2..area.right() - 2);
+    let line = app.modal().unwrap().lines()[0].to_string();
+    assert!(
+        app.modal().unwrap().offset() == 0 && empty == 0 && first == line,
+        "{first}"
+    );
+}
+
+#[test]
+fn the_frame_of_the_help() {
+    let mut app = two_worlds();
+    let buffer = help_on(&mut app, 80, 24);
+    let area = modal_area(&app, &buffer);
+    let top = support::row_of(&buffer, area.y, area.x..area.right());
+    let at = u16::try_from(top.chars().position(|c| c == 'H').unwrap()).unwrap();
+    let title = buffer[(area.x + at, area.y)].clone();
+    // The tab in focus has `#61afef` and bold in the built-in theme, so its cell shows how the
+    // terminal of the test draws that color.
+    let tab = buffer[(1, 0)].clone();
+    let backgrounds = (area.y..area.bottom())
+        .flat_map(|y| (area.x..area.right()).map(move |x| (x, y)))
+        .filter(|&(x, y)| buffer[(x, y)].bg != Color::Reset)
+        .count();
+    assert!(
+        buffer[(area.x, area.y)].symbol() == "╭"
+            && top.contains("Help")
+            && title.fg == tab.fg
+            && title.modifier.contains(Modifier::BOLD)
+            && backgrounds == 0,
+        "{top} {title:?} {tab:?}"
+    );
+}
+
+#[test]
+fn the_built_in_backdrop_changes_no_cell() {
+    let mut app = app(&["alpha/aria"]);
+    on_event(&mut app, game("alpha/aria", "\u{1b}[31mred line"));
+    let before = draw(&mut app);
+    let y = (0..24)
+        .find(|&y| support::row_of(&before, y, 0..80).starts_with("red line"))
+        .expect("the red line");
+    let after = help_on(&mut app, 80, 24);
+    let area = modal_area(&app, &after);
+    let cells: Vec<&Cell> = (0..8)
+        .filter(|&x| outside(area, x, y))
+        .map(|x| &after[(x, y)])
+        .collect();
+    assert!(
+        !cells.is_empty()
+            && cells
+                .iter()
+                .all(|cell| cell.fg == Color::Red && !cell.modifier.contains(Modifier::DIM)),
+        "{cells:?}"
+    );
+}
+
+#[test]
+fn a_backdrop_that_dims() {
+    let mut app = two_worlds();
+    let mut config = config_with(&["output", "editor below main"], &[], "{world}", &[], &[]);
+    config
+        .theme
+        .insert("modal-backdrop.dim".to_owned(), "true".to_owned());
+    app.apply_config(config);
+    let buffer = help_on(&mut app, 80, 24);
+    let area = modal_area(&app, &buffer);
+    let plain = (0..24)
+        .flat_map(|y| (0..80).map(move |x| (x, y)))
+        .filter(|&(x, y)| outside(area, x, y) && !buffer[(x, y)].modifier.contains(Modifier::DIM))
+        .count();
+    assert_eq!(press(&mut app, key(KeyCode::Escape)), []);
+    let closed = draw(&mut app);
+    let dim = closed
+        .content
+        .iter()
+        .filter(|cell| cell.modifier.contains(Modifier::DIM))
+        .count();
+    assert_eq!((plain, dim), (0, 0));
+}
+
+#[test]
+fn a_move_over_a_rule() {
+    // A narrow sidebar puts its rule to the right of the help on a wide screen.
+    let mut app = laptop_with(&[
+        "output as main showing main",
+        "tabs above main",
+        "editor below main",
+        "output as notices right of main, 10%",
+    ]);
+    let buffer = help_on(&mut app, 200, 24);
+    let area = modal_area(&app, &buffer);
+    let (x, y) = (2..22)
+        .flat_map(|y| (0..200).map(move |x| (x, y)))
+        .find(|&(x, y)| outside(area, x, y) && buffer[(x, y)].symbol() == "│")
+        .expect("a rule outside the modal");
+    let before = buffer[(x, y)].clone();
+    mouse(&mut app, MouseEventKind::Moved, x, y);
+    let after = draw_at(&mut app, 200, 24)[(x, y)].clone();
+    assert!(
+        before == after && !after.modifier.contains(Modifier::BOLD),
+        "{after:?}"
+    );
+}
+
+/// The lines of a modal: `count` lines, each of the width of its entry of `widths`, in turn.
+fn modal_of(count: usize, widths: &[usize]) -> mu_tui::modal::Modal {
+    let lines = (0..count)
+        .map(|place| {
+            let width = widths[place % widths.len()];
+            ratatui::text::Line::from("x".repeat(width))
+        })
+        .collect();
+    mu_tui::modal::Modal::new(mu_tui::modal::ModalKind::Help, "Help".to_owned(), lines)
+}
+
+proptest! {
+    #[test]
+    fn the_frame_stays_inside_the_margin(
+        width in 1u16..=300,
+        height in 1u16..=100,
+        count in 0usize..200,
+        widths in proptest::collection::vec(0usize..400, 1..8),
+    ) {
+        let modal = modal_of(count, &widths);
+        let screen = ratatui::layout::Rect::new(0, 0, width, height);
+        let area = modal.area(screen);
+        prop_assert!(area.width <= width.saturating_sub(4) && area.height <= height.saturating_sub(2));
+        if !area.is_empty() {
+            prop_assert!(area.x >= 2 && area.right() <= width - 2, "{:?}", area);
+            prop_assert!(area.y >= 1 && area.bottom() < height, "{:?}", area);
+        }
+        let rows = modal.rows_in_view(screen);
+        prop_assert!(rows >= 1 && rows <= usize::from(height.max(1)));
+    }
+}
+
+/// The rows of `app` with the help open on a screen of `width` by `height`.
+fn help_look(width: u16, height: u16) -> String {
+    let mut app = two_worlds();
+    let buffer = help_on(&mut app, width, height);
+    text_rows(&buffer).join("\n")
+}
+
+#[test]
+fn the_look_of_the_help_modal() {
+    insta::assert_snapshot!(help_look(80, 24));
+}
+
+#[test]
+fn the_look_of_a_small_help_modal() {
+    insta::assert_snapshot!(help_look(40, 12));
 }

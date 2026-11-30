@@ -259,3 +259,62 @@ proptest! {
         prop_assert_eq!(Chord::of_name(name), Chord::of_key(&event));
     }
 }
+
+// The guide lists each default key of each key context.
+
+/// The rows of the tables after the heading `### Default keys` of the client guide, one list
+/// for each table, as pairs of the chord of a key name and an entry.
+fn guide_tables() -> Vec<Vec<(Chord, EntryId)>> {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/src/content/docs/guides/client.md"
+    );
+    let text = std::fs::read_to_string(path).expect("the client guide");
+    let part = text
+        .split_once("### Default keys\n")
+        .expect("the part Default keys")
+        .1;
+    let part = part.split("\n#").next().unwrap_or(part);
+    let mut tables: Vec<Vec<(Chord, EntryId)>> = Vec::new();
+    let mut in_table = false;
+    for line in part.lines() {
+        let Some(row) = line.strip_prefix('|') else {
+            in_table = false;
+            continue;
+        };
+        if !in_table {
+            tables.push(Vec::new());
+            in_table = true;
+        }
+        let cells: Vec<&str> = row
+            .split('|')
+            .map(|cell| cell.trim().trim_matches('`'))
+            .collect();
+        if cells[0] == "Key" || cells[0].starts_with("---") {
+            continue;
+        }
+        let key = KeyName::parse(cells[0]).unwrap_or_else(|error| panic!("{error}"));
+        tables
+            .last_mut()
+            .unwrap()
+            .push((Chord::of_name(key), named(cells[1])));
+    }
+    tables
+}
+
+/// Whether `a` and `b` hold the same pairs.
+fn same_pairs(a: &[(Chord, EntryId)], b: &[(Chord, EntryId)]) -> bool {
+    a.len() == b.len()
+        && a.iter().all(|pair| b.contains(pair))
+        && b.iter().all(|pair| a.contains(pair))
+}
+
+#[test]
+fn the_guide_lists_every_default_key() {
+    let tables = guide_tables();
+    let panes: Vec<_> = Keymap::default().chords().collect();
+    let modal: Vec<_> = Keymap::modal().chords().collect();
+    assert_eq!(tables.len(), 2);
+    assert!(same_pairs(&tables[0], &panes), "{:?}", tables[0]);
+    assert!(same_pairs(&tables[1], &modal), "{:?}", tables[1]);
+}

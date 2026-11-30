@@ -67,3 +67,30 @@ pub fn style(theme: &Style, truecolor: bool) -> style::Style {
     }
     out
 }
+
+/// The ratatui style that adds the fields of `theme` to a cell: each color and each attribute
+/// that `theme` sets, and nothing else. So a style with no field changes no cell.
+#[must_use]
+pub fn patch(theme: &Style, truecolor: bool) -> style::Style {
+    let mut out = style::Style::default();
+    if let Some(fg) = theme.fg {
+        out = out.fg(color(fg, truecolor));
+    }
+    if let Some(bg) = theme.bg {
+        out = out.bg(color(bg, truecolor));
+    }
+    for (set, modifier) in [
+        (theme.bold, Modifier::BOLD),
+        (theme.dim, Modifier::DIM),
+        (theme.italic, Modifier::ITALIC),
+        (theme.underline, Modifier::UNDERLINED),
+        (theme.reverse, Modifier::REVERSED),
+    ] {
+        out = match set {
+            Some(true) => out.add_modifier(modifier),
+            Some(false) => out.remove_modifier(modifier),
+            None => out,
+        };
+    }
+    out
+}

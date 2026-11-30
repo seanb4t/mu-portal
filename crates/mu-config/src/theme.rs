@@ -41,11 +41,19 @@ pub enum Part {
     NoticeError,
     /// An event of the system or a credential.
     System,
+    /// A line of a modal.
+    Modal,
+    /// The frame of a modal.
+    ModalFrame,
+    /// The title of a modal.
+    ModalTitle,
+    /// Each cell outside an open modal, added to the style of the cell.
+    ModalBackdrop,
 }
 
 impl Part {
     /// Every part, in the order of `mu config show`.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 17] = [
         Self::Tab,
         Self::TabFocus,
         Self::TabUnseen,
@@ -59,6 +67,10 @@ impl Part {
         Self::NoticeWarning,
         Self::NoticeError,
         Self::System,
+        Self::Modal,
+        Self::ModalFrame,
+        Self::ModalTitle,
+        Self::ModalBackdrop,
     ];
 
     /// The name of the part, as a layer writes it.
@@ -78,6 +90,10 @@ impl Part {
             Self::NoticeWarning => "notice-warning",
             Self::NoticeError => "notice-error",
             Self::System => "system",
+            Self::Modal => "modal",
+            Self::ModalFrame => "modal-frame",
+            Self::ModalTitle => "modal-title",
+            Self::ModalBackdrop => "modal-backdrop",
         }
     }
 
@@ -358,7 +374,7 @@ pub type ThemeTable = BTreeMap<String, BTreeMap<String, ThemeValue>>;
 /// A style for each part of the chrome.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Theme {
-    styles: [Style; 13],
+    styles: [Style; Part::ALL.len()],
 }
 
 impl Theme {
@@ -391,6 +407,9 @@ impl Theme {
             (Part::NoticeWarning, led("#e5c07b", false, "🔶")),
             (Part::NoticeError, led("#e06c75", true, "⛔")),
             (Part::System, led("#7f848e", false, "🔌")),
+            (Part::Modal, style("#9da5b4", false, false)),
+            (Part::ModalFrame, style("#61afef", false, false)),
+            (Part::ModalTitle, style("#61afef", true, false)),
         ] {
             *theme.style_mut(part) = each;
         }

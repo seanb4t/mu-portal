@@ -3767,3 +3767,140 @@ async fn the_leader_and_the_style_of_a_warning() {
         client.contents()
     );
 }
+
+// The modal over the panes, on the built binary.
+
+// The keys F1, F2, Down and PageDown, as the terminal sends them.
+const F1: &[u8] = b"\x1bOP";
+const F2: &[u8] = b"\x1bOQ";
+const DOWN: &[u8] = b"\x1b[B";
+const PAGE_DOWN: &[u8] = b"\x1b[6~";
+
+/// Whether a row holds the top of the frame of the help modal.
+fn shows_help(rows: &[String]) -> bool {
+    rows.iter().any(|row| row.contains("╭Help"))
+}
+
+/// The text of the first `columns` columns of `row`, with no trailing spaces.
+fn first_columns(row: &str, columns: usize) -> String {
+    let mut width = 0;
+    row.chars()
+        .take_while(|c| {
+            width += c.width().unwrap_or(0);
+            width <= columns
+        })
+        .collect::<String>()
+        .trim_end()
+        .to_owned()
+}
+
+/// Presses F1 and waits for the help modal.
+async fn open_help(client: &mut PtyClient) {
+    client.send(F1);
+    client.wait_rows("the help modal", shows_help).await;
+}
+
+/// Waits until no help modal shows.
+async fn help_closed(client: &PtyClient) {
+    client
+        .wait_rows("no help modal", |rows| !shows_help(rows))
+        .await;
+}
+
+#[tokio::test]
+async fn the_panes_keep_their_place() {
+    let (_session, mut client) = attached().await;
+    // The greeting of `beta/bryn` comes after the one of `alpha/aria` and marks its tab. With
+    // the mark in place, the top row does not change while the modal is open.
+    client
+        .wait_top("the mark of beta/bryn", |top| top.contains("beta/bryn*"))
+        .await;
+    let before = client.rows();
+    open_help(&mut client).await;
+    let after = client.rows();
+    // On 80 by 24 the help takes the columns 3 to 78 of the rows 2 to 23, so the first two
+    // columns of each row, the top row and the statusline stay in view.
+    let left =
+        |rows: &[String]| -> Vec<String> { rows.iter().map(|row| first_columns(row, 2)).collect() };
+    assert_eq!(
+        (left(&after), &after[0], &after[23]),
+        (left(&before), &before[0], &before[23])
+    );
+}
+
+#[tokio::test]
+async fn events_still_show_under_the_modal() {
+    let (session, mut client) = attached().await;
+    open_help(&mut client).await;
+    session
+        .server
+        .client()
+        .send("alpha/aria", "later")
+        .await
+        .unwrap();
+    client
+        .wait_rows("the reply beside the modal", |rows| {
+            rows.iter().any(|row| row.starts_with("Yo"))
+        })
+        .await;
+    client.send(b"\x1b");
+    client
+        .wait_rows("the reply", |rows| {
+            rows.iter().any(|row| row.contains("You say, \"later\""))
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn typed_text_does_not_reach_the_editor() {
+    let (mut session, mut client) = attached().await;
+    client.send(b"draft");
+    editor_holds(&client, "draft").await;
+    open_help(&mut client).await;
+    client.send(b"xyz\x1b[200~pasted\x1b[201~\r");
+    client.send(b"\x1b");
+    help_closed(&client).await;
+    editor_holds(&client, "draft").await;
+    // The first player event is the send of `draft`, so no key under the modal sent a text.
+    client.send(b"\r");
+    let event = session
+        .until("the player event", |event| {
+            event.kind == EventKind::EVENT_KIND_INPUT
+        })
+        .await;
+    assert_eq!(event.text, "draft");
+}
+
+#[tokio::test]
+async fn ctrl_c_still_quits() {
+    let (_session, mut client) = attached().await;
+    open_help(&mut client).await;
+    client.send(b"\x03");
+    let status = client.exit_within(BOUND).await.expect("the client exits");
+    assert!(status.success(), "{status:?}");
+}
+
+#[tokio::test]
+async fn a_rebound_key_closes_the_modal() {
+    let (_session, mut client, _config) =
+        with_layer(&["alpha/aria"], "[keys.modal]\n\"f2\" = \"modal-close\"\n").await;
+    open_help(&mut client).await;
+    client.send(F2);
+    help_closed(&client).await;
+}
+
+#[tokio::test]
+async fn a_removed_modal_key() {
+    let (_session, mut client, _config) =
+        with_layer(&["alpha/aria"], "[keys.modal]\n\"down\" = \"none\"\n").await;
+    open_help(&mut client).await;
+    // A page of the help on 80 by 24 is 19 lines. If Down moved one line, PageDown would show
+    // the lines 21 to 40.
+    client.send(DOWN);
+    client.send(PAGE_DOWN);
+    client
+        .wait_rows("the second page", |rows| {
+            rows.iter().any(|row| row.contains("20-39/"))
+        })
+        .await;
+}

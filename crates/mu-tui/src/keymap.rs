@@ -1,7 +1,7 @@
 //! The keymap: a table from a key with its modifiers, or a step of the mouse wheel, to an entry
 //! of the [registry](crate::registry).
 
-use mu_config::{Binding, Key, KeyName};
+use mu_config::{Binding, Key, KeyContext, KeyName};
 use termina::event::{KeyCode, KeyEvent, Modifiers};
 
 use crate::registry::EntryId;
@@ -154,6 +154,11 @@ impl Keymap {
             .chain(self.wheel.iter().map(|(_, entry)| *entry))
     }
 
+    /// Each chord and its entry, in the order of the binds.
+    pub fn chords(&self) -> impl Iterator<Item = (Chord, EntryId)> + '_ {
+        self.entries.iter().copied()
+    }
+
     /// Maps `chord` to `entry`, in place of an earlier entry of the same chord.
     pub fn bind(&mut self, chord: Chord, entry: EntryId) {
         match self.entries.iter_mut().find(|(each, _)| *each == chord) {
@@ -162,11 +167,46 @@ impl Keymap {
         }
     }
 
-    /// The default keymap with each binding in place of the default of its key. A key bound to
-    /// [`Binding::None`] runs `ignore`, so it does not fall back to the key with no modifier.
+    /// The default keymap of `context`: [`Keymap::default`] for the panes and [`Keymap::modal`]
+    /// for a modal.
     #[must_use]
-    pub fn with_bindings(bindings: &[(KeyName, Binding)]) -> Self {
-        let mut keymap = Self::default();
+    pub fn default_of(context: KeyContext) -> Self {
+        match context {
+            KeyContext::Panes => Self::default(),
+            KeyContext::Modal => Self::modal(),
+        }
+    }
+
+    /// The default keymap of the modal context. Esc closes the modal, F1 runs help, and Ctrl+C
+    /// quits. Up and Down move the modal one line, `PageUp` and `PageDown` one page, and Home and
+    /// End to its first and its last line. Each step of the mouse wheel moves it one line.
+    #[must_use]
+    pub fn modal() -> Self {
+        let mut keymap = Self::empty();
+        for (code, entry) in [
+            (KeyCode::Escape, "modal-close"),
+            (KeyCode::Function(1), "help"),
+            (KeyCode::Up, "modal-up"),
+            (KeyCode::Down, "modal-down"),
+            (KeyCode::PageUp, "modal-page-up"),
+            (KeyCode::PageDown, "modal-page-down"),
+            (KeyCode::Home, "modal-top"),
+            (KeyCode::End, "modal-bottom"),
+        ] {
+            keymap.bind(Chord::plain(code), EntryId::of(entry));
+        }
+        keymap.bind(Chord::ctrl('c'), EntryId::of("quit"));
+        keymap.bind_wheel(Wheel::Up, EntryId::of("modal-up"));
+        keymap.bind_wheel(Wheel::Down, EntryId::of("modal-down"));
+        keymap
+    }
+
+    /// The default keymap of `context` with each binding in place of the default of its key. A
+    /// key bound to [`Binding::None`] runs `ignore`, so it does not fall back to the key with no
+    /// modifier.
+    #[must_use]
+    pub fn with_bindings(context: KeyContext, bindings: &[(KeyName, Binding)]) -> Self {
+        let mut keymap = Self::default_of(context);
         for (name, binding) in bindings {
             let entry = match binding {
                 Binding::None => EntryId::of("ignore"),
@@ -198,9 +238,9 @@ impl Keymap {
 
 impl Default for Keymap {
     /// Ctrl+C quits, Ctrl+N and Ctrl+P move the focus, and Alt+1 to Alt+9 give it to the world
-    /// at that place. Alt+E gives the input focus to the next editor, and Alt+L starts arrange mode. Alt+Home and Alt+End scroll
-    /// the pane to its ends. The page keys scroll one
-    /// page, and each step of the mouse wheel scrolls three rows.
+    /// at that place. F1 opens the help. Alt+E gives the input focus to the next editor, and
+    /// Alt+L starts arrange mode. Alt+Home and Alt+End scroll the pane to its ends. The page keys
+    /// scroll one page, and each step of the mouse wheel scrolls three rows.
     ///
     /// Enter and Ctrl+M send the text of the pose editor as one command. Alt+Enter and
     /// Ctrl+Enter send each line as its own command. Shift+Enter and Ctrl+J insert a line
@@ -214,6 +254,7 @@ impl Default for Keymap {
     fn default() -> Self {
         let mut keymap = Self::empty();
         keymap.bind(Chord::ctrl('c'), EntryId::of("quit"));
+        keymap.bind(Chord::plain(KeyCode::Function(1)), EntryId::of("help"));
         keymap.bind(Chord::ctrl('n'), EntryId::of("focus-next"));
         keymap.bind(Chord::plain(KeyCode::Escape), EntryId::of("alert-dismiss"));
         keymap.bind(Chord::ctrl('p'), EntryId::of("focus-prev"));

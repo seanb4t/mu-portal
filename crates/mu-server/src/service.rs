@@ -148,15 +148,8 @@ pub fn client_config(
         store_hash: config.store_hash,
         revision: config.revision,
         echo: config.echo.name().to_owned(),
-        bindings: config
-            .bindings
-            .into_iter()
-            .map(|(key, entry)| proto::Binding {
-                key,
-                entry,
-                ..Default::default()
-            })
-            .collect(),
+        bindings: config.bindings.into_iter().map(binding).collect(),
+        modal_bindings: config.modal_bindings.into_iter().map(binding).collect(),
         sources: config.sources.into_iter().collect(),
         notices: config.notices.iter().map(notice).collect(),
         layout_name: config.layout_name,
@@ -168,6 +161,14 @@ pub fn client_config(
         theme: config.theme.into_iter().collect(),
         ..Default::default()
     })
+}
+
+fn binding((key, entry): (String, String)) -> proto::Binding {
+    proto::Binding {
+        key,
+        entry,
+        ..Default::default()
+    }
 }
 
 fn named_layout(layout: NamedLayout) -> proto::NamedLayout {

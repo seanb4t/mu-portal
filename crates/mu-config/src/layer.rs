@@ -1,11 +1,12 @@
-//! The fields of a client layer, and the check of its `[keys]` table.
+//! The fields of a client layer, and the check of its `[keys]` table and the tables of key
+//! contexts in it.
 
 use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::entries::EntryName;
+use crate::entries::{EntryName, KeyContext, MODAL_TABLE};
 use crate::key::KeyName;
 use crate::label::{FieldError, LABEL_DEFAULT, Label, Segment};
 use crate::layout::DEFAULT_LAYOUT;
@@ -82,9 +83,10 @@ pub struct ClientLayer {
     /// The table `[statusline]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub statusline: Option<Statusline>,
-    /// Each key name and the name of the entry that it runs, or `none`.
+    /// Each key name and the name of the entry that it runs, or `none`, and the table of the
+    /// keys of a modal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub keys: Option<BTreeMap<String, String>>,
+    pub keys: Option<BTreeMap<String, KeyValue>>,
     /// Each world id or game name, and the name of the layout of those worlds.
     #[serde(
         default,
@@ -95,6 +97,107 @@ pub struct ClientLayer {
     /// The table `[theme]`: each part of the chrome and the fields of its style.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<ThemeTable>,
+}
+
+/// A value of `[keys]`: a binding, or the table of the bindings of a key context.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum KeyValue {
+    /// The name of an entry, or `none`.
+    Binding(String),
+    /// Each key name of the table and what it runs.
+    Table(BTreeMap<String, String>),
+}
+
+// An untagged derive reports only that no variant matched. This visitor keeps the reason, such as
+// a number where the name of an entry goes.
+impl<'de> Deserialize<'de> for KeyValue {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = KeyValue;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+                formatter.write_str("the name of an entry, or the table keys.modal")
+            }
+
+            fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<KeyValue, E> {
+                Ok(KeyValue::Binding(value.to_owned()))
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<KeyValue, A::Error> {
+                let mut table = BTreeMap::new();
+                while let Some((key, value)) = map.next_entry::<String, String>()? {
+                    table.insert(key, value);
+                }
+                Ok(KeyValue::Table(table))
+            }
+        }
+
+        deserializer.deserialize_any(Visitor)
+    }
+}
+
+/// The bindings of `[keys]` and of `[keys.modal]`, apart.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KeyTables {
+    /// The bindings of the panes, from `[keys]`.
+    pub panes: BTreeMap<String, String>,
+    /// The bindings of a modal, from `[keys.modal]`.
+    pub modal: BTreeMap<String, String>,
+}
+
+impl KeyTables {
+    /// The bindings of `context`.
+    #[must_use]
+    pub const fn of(&self, context: KeyContext) -> &BTreeMap<String, String> {
+        match context {
+            KeyContext::Panes => &self.panes,
+            KeyContext::Modal => &self.modal,
+        }
+    }
+
+    /// The table `[keys]` that holds these bindings, with `[keys.modal]` in it if it has one.
+    #[must_use]
+    pub fn to_keys(&self) -> BTreeMap<String, KeyValue> {
+        let mut keys: BTreeMap<String, KeyValue> = self
+            .panes
+            .iter()
+            .map(|(key, value)| (key.clone(), KeyValue::Binding(value.clone())))
+            .collect();
+        if !self.modal.is_empty() {
+            keys.insert(MODAL_TABLE.to_owned(), KeyValue::Table(self.modal.clone()));
+        }
+        keys
+    }
+}
+
+/// Splits a `[keys]` table into its bindings and the bindings of `[keys.modal]`.
+///
+/// # Errors
+///
+/// A [`KeyError`] whose key is the name of the first table other than `modal`.
+pub fn key_tables(keys: &BTreeMap<String, KeyValue>) -> Result<KeyTables, KeyError> {
+    let mut tables = KeyTables::default();
+    for (key, value) in keys {
+        match value {
+            KeyValue::Binding(entry) => {
+                tables.panes.insert(key.clone(), entry.clone());
+            }
+            KeyValue::Table(table) if key == MODAL_TABLE => table.clone_into(&mut tables.modal),
+            KeyValue::Table(_) => {
+                return Err(KeyError {
+                    key: key.clone(),
+                    reason: format!("{key} is no key context: the only table in keys is modal"),
+                });
+            }
+        }
+    }
+    Ok(tables)
 }
 
 /// The table `[tabs]` of a client layer.
@@ -232,13 +335,16 @@ impl fmt::Display for KeyError {
 
 impl std::error::Error for KeyError {}
 
-/// Checks each binding of a `[keys]` table, and gives each key with what it runs.
+/// Checks each binding of the table of `context`, and gives each key with what it runs.
 ///
 /// # Errors
 ///
-/// A [`KeyError`] for the first bad key name, unknown entry, entry that needs an argument, or
-/// two names of one key.
-pub fn check_keys(keys: &BTreeMap<String, String>) -> Result<Vec<(KeyName, Binding)>, KeyError> {
+/// A [`KeyError`] for the first bad key name, unknown entry, entry that needs an argument, entry
+/// that does not run in `context`, or two names of one key.
+pub fn check_keys(
+    context: KeyContext,
+    keys: &BTreeMap<String, String>,
+) -> Result<Vec<(KeyName, Binding)>, KeyError> {
     let mut bindings: Vec<(KeyName, Binding)> = Vec::new();
     let mut names: Vec<&str> = Vec::new();
     for (key, value) in keys {
@@ -262,6 +368,16 @@ pub fn check_keys(keys: &BTreeMap<String, String>) -> Result<Vec<(KeyName, Bindi
                 return Err(error(format!(
                     "{value} needs an argument, so a key cannot run it"
                 )));
+            }
+            if !entry.contexts.has(context) {
+                return Err(error(match context {
+                    KeyContext::Panes => {
+                        format!("{value} runs only in a modal, so bind it in keys.modal")
+                    }
+                    KeyContext::Modal => format!(
+                        "{value} does not run in a modal: keys.modal binds the modal entries, help and quit"
+                    ),
+                }));
             }
             Binding::Entry(entry.name)
         };

@@ -135,3 +135,39 @@ fn the_segments_of_a_list() {
         Ok(Segment::LEFT_DEFAULT.to_vec())
     );
 }
+
+#[test]
+fn a_layer_reads_the_modal_table_inside_keys() {
+    let layer: ClientLayer =
+        toml::from_str("[keys]\n\"alt+n\" = \"focus-next\"\n\n[keys.modal]\nq = \"modal-close\"\n")
+            .unwrap();
+    let tables = mu_config::key_tables(&layer.keys.unwrap()).unwrap();
+    assert_eq!(
+        (
+            tables.panes.get("alt+n").map(String::as_str),
+            tables.modal.get("q").map(String::as_str)
+        ),
+        (Some("focus-next"), Some("modal-close"))
+    );
+}
+
+#[test]
+fn a_number_in_keys_names_what_goes_there() {
+    let error = toml::from_str::<ClientLayer>("[keys]\nesc = 1\n").expect_err("a number");
+    let text = error.to_string();
+    assert!(
+        text.contains("the name of an entry, or the table keys.modal")
+            && !text.contains("untagged"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_number_in_the_modal_table_asks_for_a_string() {
+    let error = toml::from_str::<ClientLayer>("[keys.modal]\nesc = 1\n").expect_err("a number");
+    let text = error.to_string();
+    assert!(
+        text.contains("expected a string") && !text.contains("untagged"),
+        "{text}"
+    );
+}

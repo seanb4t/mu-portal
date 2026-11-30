@@ -117,7 +117,12 @@ fn the_built_in_values() {
         (Part::NoticeWarning, led(rgb(0xe5, 0xc0, 0x7b), false, "🔶")),
         (Part::NoticeError, led(rgb(0xe0, 0x6c, 0x75), true, "⛔")),
         (Part::System, led(rgb(0x7f, 0x84, 0x8e), false, "🔌")),
+        (Part::Modal, style(rgb(0x9d, 0xa5, 0xb4), false, false)),
+        (Part::ModalFrame, style(rgb(0x61, 0xaf, 0xef), false, false)),
+        (Part::ModalTitle, style(rgb(0x61, 0xaf, 0xef), true, false)),
+        (Part::ModalBackdrop, Style::default()),
     ];
+    assert_eq!(wanted.len(), Part::ALL.len());
     for (part, style) in wanted {
         assert_eq!(theme.style(part), &style, "{}", part.name());
     }
