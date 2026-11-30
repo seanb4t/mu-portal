@@ -207,6 +207,11 @@ underline = true
 | `modal-frame` | The frame of a modal |
 | `modal-title` | The title of a modal, on the top row of its frame |
 | `modal-backdrop` | Each cell outside an open modal. Its fields add to the style of the cell |
+| `modal-heading` | The name of a group in the help |
+| `modal-key` | The keys of an entry in the help and the palette |
+| `modal-match` | Each character that matches the filter. Its fields add to the style of the cell |
+| `modal-selected` | The selected row. Its fields add to the style of each cell of the row |
+| `modal-filter` | The text `type to filter` in an empty filter row |
 
 The table of a part holds any of these fields:
 
@@ -255,6 +260,11 @@ The built-in theme sets no background color. Its values are:
 | `modal-frame` | `fg = "#61afef"` |
 | `modal-title` | `fg = "#61afef"`, `bold = true` |
 | `modal-backdrop` | No field, so the panes under a modal look as they do with no modal |
+| `modal-heading` | `fg = "#c678dd"`, `bold = true` |
+| `modal-key` | `fg = "#e5c07b"` |
+| `modal-match` | `fg = "#61afef"`, `bold = true` |
+| `modal-selected` | `reverse = true` |
+| `modal-filter` | `fg = "#5c6370"` |
 
 To dim the panes under a modal, set `dim` on `modal-backdrop`:
 
@@ -295,14 +305,17 @@ A modal is a box that the client draws over its panes, such as the help. While a
 
 | Entry | What it does |
 |---|---|
-| `modal-close` | Close the modal |
-| `modal-up`, `modal-down` | Move the modal by one line |
-| `modal-page-up`, `modal-page-down` | Move the modal by one page |
-| `modal-top`, `modal-bottom` | Move the modal to its first or its last line |
+| `modal-close` | Close the modal, or leave the argument step of the palette |
+| `modal-run` | Run the selected entry of the palette |
+| `modal-erase` | Remove the last character of the filter |
+| `modal-up`, `modal-down` | Move the selection by one row |
+| `modal-page-up`, `modal-page-down` | Move the selection by one page |
+| `modal-top`, `modal-bottom` | Move the selection to the first or the last row |
 | `help` | Open or close the help |
+| `palette` | Open or close the palette |
 | `quit` | Leave the client, as in `[keys]` |
 
-The modal entries do not run as commands, and `[keys]` cannot bind them. If a layer removes every key of `modal-close`, no key closes a modal.
+The modal entries do not run as commands, and `[keys]` cannot bind them. If a layer removes every key of `modal-close`, no key closes a modal. If `[keys.modal]` binds a plain letter, such as `q` above, you cannot type that letter in the filter.
 
 ### Default keys
 
@@ -400,7 +413,7 @@ These layers are bad:
 - A file that is not TOML. The notice names the file and the line.
 - An unknown field or table, such as `[server]`, or a value of the wrong type. The notice names the file and the field.
 - An `echo` value that is not `show`, `dim` or `hide`.
-- A layer with a bad binding. The notice names the file and the binding. These bindings are bad: a bad key name, an unknown entry, and an entry that needs a world. A modal entry in `[keys]` is bad, and so is an entry other than a modal entry, `help` and `quit` in `[keys.modal]`. A table in `[keys]` other than `modal`, such as `[keys.arrange]`, is also bad. Two names of the same key in one layer are also bad, such as `ctrl+shift+z` and `shift+ctrl+z`.
+- A layer with a bad binding. The notice names the file and the binding. These bindings are bad: a bad key name, an unknown entry, and an entry that needs a world. A modal entry in `[keys]` is bad, and so is an entry other than a modal entry, `help`, `palette` and `quit` in `[keys.modal]`. A table in `[keys]` other than `modal`, such as `[keys.arrange]`, is also bad. Two names of the same key in one layer are also bad, such as `ctrl+shift+z` and `shift+ctrl+z`.
 - A file under `clients/` that is not one of the layer files, such as `clients/extra.toml` or `clients/os/windows.toml`.
 
 ## See the configuration of a client

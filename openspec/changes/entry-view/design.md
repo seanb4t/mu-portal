@@ -6,7 +6,7 @@ The modal of `client-overlay` is in place (`crates/mu-tui/src/modal.rs`). A `Mod
 
 The registry (`crates/mu-tui/src/registry.rs`) holds each entry with its name, its description, its argument and its action. `candidates` already gives the values of an argument of each kind. The key context of an entry comes from `crates/mu-config/src/entries.rs`. A `Keymap` holds a list of `(Chord, EntryId)`, and `Chord::of_name` turns a key name of the configuration into a chord.
 
-The matcher is `nucleo-matcher`, release 0.3.1, as `cargo info` shows it. Its API in this design is from memory of that release. Task 1.2 reads its current documentation before the work depends on it.
+The matcher is `nucleo-matcher`. Task 1.2 read its documentation for release 0.3.1 with Context7. Task 1.3 read the ratatui documentation for `Frame::set_cursor_position` and `Span::patch_style`.
 
 See proposal.md for the reasons, and clarify.md for the choices of the owner.
 
@@ -35,7 +35,7 @@ Other choice: a second modal kind for the step. That needs a stack of modals to 
 
 ### D2: The matcher
 
-`crates/mu-tui/src/entry_view.rs` holds one function, `rank`. It takes a pattern and a list of texts. It returns the indices that match, with their scores and the places of their matched characters. It calls `nucleo-matcher` with smart case and smart normalization. The text of an entry is its name, a space and its description. Rows with the same score keep the order of the registry, because the sort is stable over the registry order. The argument step calls the same function over its values. The completion of #229 calls it too.
+`crates/mu-tui/src/entry_view.rs` holds one function, `rank`. It takes a pattern and a list of texts. It returns the indices that match, with their scores and the places of their matched characters. It builds one `Matcher::new(Config::DEFAULT)` and one `Pattern::parse(filter, CaseMatching::Smart, Normalization::Smart)`. For each text it calls `Pattern::indices` with `Utf32Str::new(text, &mut buf)`, which gives the score and the places of the matched characters. Those places are not sorted, so `rank` sorts them and removes repeats. `Pattern::parse` reads each word of the filter as its own atom, and all atoms must match. It also gives `^`, `$`, `!` and `'` at the edge of a word the meaning that fzf gives them. The text of an entry is its name, a space and its description. Rows with the same score keep the order of the registry, because the sort is stable over the registry order. The argument step calls the same function over its values. The completion of #229 calls it too.
 
 `nucleo-matcher` comes in through `[workspace.dependencies]` of `Cargo.toml`. Its license, MPL-2.0, goes into `allow` of `deny.toml`, as the owner chose (clarify.md, Q1). MPL-2.0 is copyleft per file, and mu does not change a file of the crate.
 
@@ -88,7 +88,7 @@ The registry gets the entry `palette` in the group Client, before `quit`. It als
 
 ### D9: The draw of the view
 
-`draw_modal` keeps the backdrop, the frame, the title and the range. The first row inside the frame is the filter row. It shows `> ` and the filter, or `type to filter` in `modal-filter`. The cursor of the terminal is at its end, through `frame.set_cursor_position`. The rows of the list fill the rows below it. A row of an entry has three columns: the name and the argument, the keys in `modal-key`, and the description. Each column is as wide as its widest cell in the full help layout, plus two spaces. The matched characters take `modal-match` on top of their style, and the selected row takes `modal-selected` across the width inside the padding. The title is `Help`, `Palette`, or the name of the entry in the argument step.
+`draw_modal` keeps the backdrop, the frame, the title and the range. The first row inside the frame is the filter row. It shows `> ` and the filter, or `type to filter` in `modal-filter`. The cursor of the terminal is at its end, through `frame.set_cursor_position`. The rows of the list fill the rows below it. A row of an entry has three columns: the name and the argument, the keys in `modal-key`, and the description. Each column is as wide as its widest cell in the full help layout, plus two spaces. The matched characters take `modal-match` on top of their style through `Span::patch_style`, and the selected row takes `modal-selected` across the width inside the padding. The title is `Help`, `Palette`, or the name of the entry in the argument step.
 
 When the view opens, and after each resize, its size comes from the full help layout and the filter row. `Modal::area` reads that size and not the rows in view, so the filter does not change the box.
 
@@ -160,6 +160,7 @@ When the view opens, and after each resize, its size comes from the full help la
 
 ## Not covered
 
+- The fzf signs `^`, `$`, `!` and `'` in the filter. `Pattern::parse` gives them their meaning, and no test pins them.
 - The feel of the ranking on long filters. The matcher owns the score. The tests pin only the first row for a few filters.
 - The values of an argument that change while the argument step is open, such as a world that the server adds. The step reads the values one time, as it opens.
 - A terminal without the kitty keyboard protocol sends Ctrl+Shift+P as Ctrl+P. The guide names the limit, and `/palette` still opens the view.

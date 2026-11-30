@@ -49,11 +49,21 @@ pub enum Part {
     ModalTitle,
     /// Each cell outside an open modal, added to the style of the cell.
     ModalBackdrop,
+    /// A group heading of the entry view.
+    ModalHeading,
+    /// The keys of an entry in the entry view.
+    ModalKey,
+    /// A character that matches the filter, added to the style of the cell.
+    ModalMatch,
+    /// The selected row of the entry view, added to the style of each cell.
+    ModalSelected,
+    /// The hint of an empty filter.
+    ModalFilter,
 }
 
 impl Part {
     /// Every part, in the order of `mu config show`.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 22] = [
         Self::Tab,
         Self::TabFocus,
         Self::TabUnseen,
@@ -71,6 +81,11 @@ impl Part {
         Self::ModalFrame,
         Self::ModalTitle,
         Self::ModalBackdrop,
+        Self::ModalHeading,
+        Self::ModalKey,
+        Self::ModalMatch,
+        Self::ModalSelected,
+        Self::ModalFilter,
     ];
 
     /// The name of the part, as a layer writes it.
@@ -94,6 +109,11 @@ impl Part {
             Self::ModalFrame => "modal-frame",
             Self::ModalTitle => "modal-title",
             Self::ModalBackdrop => "modal-backdrop",
+            Self::ModalHeading => "modal-heading",
+            Self::ModalKey => "modal-key",
+            Self::ModalMatch => "modal-match",
+            Self::ModalSelected => "modal-selected",
+            Self::ModalFilter => "modal-filter",
         }
     }
 
@@ -410,6 +430,17 @@ impl Theme {
             (Part::Modal, style("#9da5b4", false, false)),
             (Part::ModalFrame, style("#61afef", false, false)),
             (Part::ModalTitle, style("#61afef", true, false)),
+            (Part::ModalHeading, style("#c678dd", true, false)),
+            (Part::ModalKey, style("#e5c07b", false, false)),
+            (Part::ModalMatch, style("#61afef", true, false)),
+            (
+                Part::ModalSelected,
+                Style {
+                    reverse: Some(true),
+                    ..Style::default()
+                },
+            ),
+            (Part::ModalFilter, style("#5c6370", false, false)),
         ] {
             *theme.style_mut(part) = each;
         }

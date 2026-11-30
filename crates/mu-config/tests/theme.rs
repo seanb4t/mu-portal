@@ -121,6 +121,23 @@ fn the_built_in_values() {
         (Part::ModalFrame, style(rgb(0x61, 0xaf, 0xef), false, false)),
         (Part::ModalTitle, style(rgb(0x61, 0xaf, 0xef), true, false)),
         (Part::ModalBackdrop, Style::default()),
+        (
+            Part::ModalHeading,
+            style(rgb(0xc6, 0x78, 0xdd), true, false),
+        ),
+        (Part::ModalKey, style(rgb(0xe5, 0xc0, 0x7b), false, false)),
+        (Part::ModalMatch, style(rgb(0x61, 0xaf, 0xef), true, false)),
+        (
+            Part::ModalSelected,
+            Style {
+                reverse: Some(true),
+                ..Style::default()
+            },
+        ),
+        (
+            Part::ModalFilter,
+            style(rgb(0x5c, 0x63, 0x70), false, false),
+        ),
     ];
     assert_eq!(wanted.len(), Part::ALL.len());
     for (part, style) in wanted {

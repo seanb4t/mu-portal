@@ -393,13 +393,10 @@ async fn an_entry_of_the_panes_in_the_modal_table() {
 
 #[tokio::test]
 async fn a_modal_entry_in_the_keys_table() {
-    let dir = ConfigDir::empty().file(
-        "clients/global.toml",
-        "[keys]\n\"alt+x\" = \"modal-close\"\n",
-    );
+    let dir = ConfigDir::empty().file("clients/global.toml", "[keys]\n\"alt+x\" = \"modal-run\"\n");
     stderr_has(
         &show_dir(&dir).await,
-        &["clients/global.toml", "alt+x", "modal-close"],
+        &["clients/global.toml", "alt+x", "modal-run"],
     );
 }
 
