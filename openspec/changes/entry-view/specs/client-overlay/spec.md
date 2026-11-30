@@ -54,7 +54,7 @@ While a modal is open, each key SHALL go to the key context of the modal, and no
 - **THEN** after Esc `alpha/aria` still has the focus
 
 ### Requirement: The default keys of the modal context
-By default, the modal context SHALL bind Esc to `modal-close`, Enter to `modal-run` and Backspace to `modal-erase`. It SHALL bind F1 to `help`, Ctrl+Shift+P to `palette` and Ctrl+C to `quit`. A first `quit` that waits for a second press SHALL close the modal, so its warning shows. Up, Down, PageUp, PageDown, Home and End SHALL run `modal-up`, `modal-down`, `modal-page-up`, `modal-page-down`, `modal-top` and `modal-bottom`. A modal entry SHALL NOT run as a command.
+By default, the modal context SHALL bind Esc to `modal-close`, Enter to `modal-run` and Backspace to `modal-erase`. It SHALL bind F1 to `help`, Ctrl+Shift+P to `commands` and Ctrl+C to `quit`. A first `quit` that waits for a second press SHALL close the modal, so its warning shows. Up, Down, PageUp, PageDown, Home and End SHALL run `modal-up`, `modal-down`, `modal-page-up`, `modal-page-down`, `modal-top` and `modal-bottom`. A modal entry SHALL NOT run as a command.
 
 #### Scenario: Ctrl+C still quits
 - **GIVEN** no text waits for the server, and the view is open in the help layout

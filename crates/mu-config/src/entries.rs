@@ -152,7 +152,7 @@ pub const ENTRY_NAMES: &[EntryName] = &[
     modal("modal-run"),
     modal("modal-erase"),
     both("help"),
-    both("palette"),
+    both("commands"),
     both("quit"),
 ];
 

@@ -31,7 +31,7 @@
 
 
 ### Requirement: The table keys.modal binds the keys of a modal
-The keys of the modal context SHALL come from the table `[keys.modal]`, inside `[keys]`. It SHALL map a key to the name of a modal entry, to `help`, to `palette`, to `quit`, or to `"none"`. Its keys SHALL use the key names of `[keys]`. It SHALL merge key by key, as `[keys]` does. Each binding SHALL replace the default binding of that key in the modal context. A key bound to `"none"` SHALL do nothing in a modal. The keys that no layer names SHALL keep their defaults.
+The keys of the modal context SHALL come from the table `[keys.modal]`, inside `[keys]`. It SHALL map a key to the name of a modal entry, to `help`, to `commands`, to `quit`, or to `"none"`. Its keys SHALL use the key names of `[keys]`. It SHALL merge key by key, as `[keys]` does. Each binding SHALL replace the default binding of that key in the modal context. A key bound to `"none"` SHALL do nothing in a modal. The keys that no layer names SHALL keep their defaults.
 
 #### Scenario: A rebound key closes the modal
 - **GIVEN** `clients/global.toml` holds `[keys.modal]` with `"f2" = "modal-close"`, and a server serves that directory with the fake world `alpha/aria`
@@ -55,7 +55,7 @@ The keys of the modal context SHALL come from the table `[keys.modal]`, inside `
 - **AND** the top row shows `[beta/bryn]`
 
 ### Requirement: A bad binding of a modal key makes its layer bad
-A binding of `[keys.modal]` SHALL make its layer bad in each case that makes a binding of `[keys]` bad. IF it names an entry that is not a modal entry, `help`, `palette` or `quit`, THEN it SHALL also make its layer bad. A binding of `[keys]` that names a modal entry SHALL make its layer bad. A table in `[keys]` other than `modal` SHALL make its layer bad. The notice SHALL name the file and the binding.
+A binding of `[keys.modal]` SHALL make its layer bad in each case that makes a binding of `[keys]` bad. IF it names an entry that is not a modal entry, `help`, `commands` or `quit`, THEN it SHALL also make its layer bad. A binding of `[keys]` that names a modal entry SHALL make its layer bad. A table in `[keys]` other than `modal` SHALL make its layer bad. The notice SHALL name the file and the binding.
 
 #### Scenario: An entry of the panes in the modal table
 - **GIVEN** `clients/global.toml` holds `[keys.modal]` with `"ctrl+n" = "focus-next"`, and a server serves that directory on `<dir>/s.sock`
@@ -78,6 +78,6 @@ A binding of `[keys.modal]` SHALL make its layer bad in each case that makes a b
 The table `[keys]` SHALL bind the keys of the panes context. The entries that run in the panes SHALL be each entry of the registry except the modal entries. `[keys]` SHALL hold no table except `[keys.modal]`.
 
 #### Scenario: The palette on a key of a layer
-- **GIVEN** `clients/global.toml` holds `[keys]` with `"alt+p" = "palette"`, and a server serves that directory with the fake world `alpha/aria`
+- **GIVEN** `clients/global.toml` holds `[keys]` with `"alt+p" = "commands"`, and a server serves that directory with the fake world `alpha/aria`
 - **WHEN** the user starts `mu client` and presses Alt+P
-- **THEN** a modal with the title `Palette` shows
+- **THEN** a modal with the title `Commands` shows

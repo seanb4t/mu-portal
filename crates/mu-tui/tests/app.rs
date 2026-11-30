@@ -1673,11 +1673,8 @@ fn a_command_with_no_world_in_focus() {
 /// Whether the open help modal has a line that holds `text`.
 fn help_has(app: &Model, text: &str) -> bool {
     app.modal().is_some_and(|modal| {
-        modal.kind() == mu_tui::modal::ModalKind::Help
-            && modal
-                .lines()
-                .iter()
-                .any(|line| line.to_string().contains(text))
+        modal.view().layout() == mu_tui::entry_view::Layout::Help
+            && modal.view().texts().iter().any(|row| row.contains(text))
     })
 }
 
@@ -1702,6 +1699,34 @@ fn help_lists_the_entries() {
     assert_eq!(
         (help_has(&app, "connect"), help_has(&app, "focus-next")),
         (true, true)
+    );
+}
+
+#[test]
+fn each_group_holds_an_entry() {
+    let group_of = |name: &str| mu_tui::EntryId::named(name).map(|id| id.entry().group);
+    for group in mu_tui::Group::ALL {
+        assert!(
+            mu_tui::ENTRIES.iter().any(|entry| entry.group == group),
+            "{} holds no entry",
+            group.heading()
+        );
+    }
+    assert_eq!(
+        [
+            group_of("send"),
+            group_of("connect"),
+            group_of("layout-use"),
+            group_of("modal-run"),
+            group_of("quit"),
+        ],
+        [
+            Some(mu_tui::Group::Editor),
+            Some(mu_tui::Group::Worlds),
+            Some(mu_tui::Group::Layouts),
+            Some(mu_tui::Group::Modal),
+            Some(mu_tui::Group::Client),
+        ]
     );
 }
 
@@ -4280,11 +4305,12 @@ fn a_resize_after_the_end() {
     assert_eq!(press(&mut app, key(KeyCode::End)), []);
     let buffer = draw_at(&mut app, 200, 80);
     let area = modal_area(&app, &buffer);
-    let empty = (area.y + 1..area.bottom() - 1)
+    // The rows of the list: under the filter row, above the rule and the two rows of the detail.
+    let empty = (area.y + 2..area.bottom() - 4)
         .filter(|&y| support::row_of(&buffer, y, area.x + 1..area.right() - 1).is_empty())
         .count();
-    let first = support::row_of(&buffer, area.y + 1, area.x + 2..area.right() - 2);
-    let line = app.modal().unwrap().lines()[0].to_string();
+    let first = support::row_of(&buffer, area.y + 2, area.x + 2..area.right() - 2);
+    let line = app.modal().unwrap().view().texts()[0].clone();
     assert!(
         app.modal().unwrap().offset() == 0 && empty == 0 && first == line,
         "{first}"
@@ -4387,28 +4413,30 @@ fn a_move_over_a_rule() {
     );
 }
 
-/// The lines of a modal: `count` lines, each of the width of its entry of `widths`, in turn.
-fn modal_of(count: usize, widths: &[usize]) -> mu_tui::modal::Modal {
-    let lines = (0..count)
-        .map(|place| {
-            let width = widths[place % widths.len()];
-            ratatui::text::Line::from("x".repeat(width))
-        })
-        .collect();
-    mu_tui::modal::Modal::new(mu_tui::modal::ModalKind::Help, "Help".to_owned(), lines)
-}
-
 proptest! {
     #[test]
     fn the_frame_stays_inside_the_margin(
         width in 1u16..=300,
         height in 1u16..=100,
-        count in 0usize..200,
-        widths in proptest::collection::vec(0usize..400, 1..8),
+        palette in any::<bool>(),
+        filter in "[a-z ]{0,8}",
     ) {
-        let modal = modal_of(count, &widths);
+        let layout = if palette {
+            mu_tui::entry_view::Layout::Palette
+        } else {
+            mu_tui::entry_view::Layout::Help
+        };
+        let mut view = mu_tui::entry_view::EntryView::new(
+            layout,
+            &mu_tui::Keymap::default(),
+            &mu_tui::Keymap::modal(),
+        );
+        let full = mu_tui::modal::Modal::new(view.clone());
+        view.type_text(&filter);
+        let modal = mu_tui::modal::Modal::new(view);
         let screen = ratatui::layout::Rect::new(0, 0, width, height);
         let area = modal.area(screen);
+        prop_assert_eq!(area, full.area(screen));
         prop_assert!(area.width <= width.saturating_sub(4) && area.height <= height.saturating_sub(2));
         if !area.is_empty() {
             prop_assert!(area.x >= 2 && area.right() <= width - 2, "{:?}", area);
@@ -4417,6 +4445,216 @@ proptest! {
         let rows = modal.rows_in_view(screen);
         prop_assert!(rows >= 1 && rows <= usize::from(height.max(1)));
     }
+}
+
+#[test]
+fn a_filter_does_not_shrink_the_view() {
+    let mut app = two_worlds();
+    draw_at(&mut app, 120, 40);
+    assert_eq!(
+        press(
+            &mut app,
+            KeyEvent::new(
+                KeyCode::Char('p'),
+                Modifiers::CONTROL.union(Modifiers::SHIFT)
+            )
+        ),
+        []
+    );
+    let buffer = draw_at(&mut app, 120, 40);
+    let before = modal_area(&app, &buffer);
+    type_text(&mut app, "quit");
+    let buffer = draw_at(&mut app, 120, 40);
+    let after = modal_area(&app, &buffer);
+    assert_eq!(before, after);
+}
+
+/// The color `red`, `green`, `blue` as the model of a test draws it: the nearest color of the
+/// 256-color table, because the test has no `COLORTERM`.
+fn xterm(red: u8, green: u8, blue: u8) -> Color {
+    Color::Indexed(anstyle_lossy::rgb_to_xterm(anstyle::RgbColor(red, green, blue)).index())
+}
+
+fn ctrl_shift_p() -> KeyEvent {
+    KeyEvent::new(
+        KeyCode::Char('p'),
+        Modifiers::CONTROL.union(Modifiers::SHIFT),
+    )
+}
+
+/// Draws `app` at `width` by `height`, presses Ctrl+Shift+P, types `filter`, and draws it again.
+fn palette_on(app: &mut Model, width: u16, height: u16, filter: &str) -> Buffer {
+    draw_at(app, width, height);
+    assert_eq!(press(app, ctrl_shift_p()), []);
+    type_text(app, filter);
+    draw_at(app, width, height)
+}
+
+/// The row and the text of the first row inside the modal that starts with `start`.
+fn modal_row(app: &Model, buffer: &Buffer, start: &str) -> (u16, String) {
+    let area = modal_area(app, buffer);
+    (area.y + 1..area.bottom() - 1)
+        .map(|y| (y, support::row_of(buffer, y, area.x + 2..area.right() - 2)))
+        .find(|(_, text)| text.starts_with(start))
+        .unwrap_or_else(|| panic!("no row starts with {start}"))
+}
+
+/// The cells of `count` columns from the column of `text` in the row `y` of the modal.
+fn modal_cells(app: &Model, buffer: &Buffer, y: u16, text: &str) -> Vec<Cell> {
+    let area = modal_area(app, buffer);
+    let row = support::row_of(buffer, y, area.x + 2..area.right() - 2);
+    let at = u16::try_from(row.find(text).expect("the text")).unwrap();
+    let len = u16::try_from(text.len()).unwrap();
+    (0..len)
+        .map(|place| buffer[(area.x + 2 + at + place, y)].clone())
+        .collect()
+}
+
+#[test]
+fn the_columns_line_up() {
+    let mut app = two_worlds();
+    let buffer = palette_on(&mut app, 160, 60, "");
+    let column = |name: &str| {
+        let entry = mu_tui::ENTRIES
+            .iter()
+            .find(|entry| entry.name == name)
+            .unwrap();
+        modal_row(&app, &buffer, &format!("{name} "))
+            .1
+            .find(entry.description)
+    };
+    let (send, connect) = (column("send"), column("connect"));
+    assert!(send.is_some() && send == connect, "{send:?} {connect:?}");
+}
+
+#[test]
+fn the_matched_characters() {
+    let mut app = two_worlds();
+    let buffer = palette_on(&mut app, 80, 24, "quit");
+    let (y, _) = modal_row(&app, &buffer, "quit");
+    let cells = modal_cells(&app, &buffer, y, "quit");
+    assert!(
+        cells.len() == 4
+            && cells.iter().all(|cell| {
+                cell.fg == xterm(0x61, 0xaf, 0xef) && cell.modifier.contains(Modifier::BOLD)
+            }),
+        "{cells:?}"
+    );
+}
+
+#[test]
+fn the_selected_row() {
+    let mut app = two_worlds();
+    let buffer = palette_on(&mut app, 80, 24, "");
+    let area = modal_area(&app, &buffer);
+    let reversed = |y: u16| {
+        (area.x + 2..area.right() - 2).all(|x| buffer[(x, y)].modifier.contains(Modifier::REVERSED))
+    };
+    let (first, second) = (reversed(area.y + 2), reversed(area.y + 3));
+    let row = support::row_of(&buffer, area.y + 2, area.x + 2..area.right() - 2);
+    assert!(first && !second && row.starts_with("send "), "{row}");
+}
+
+#[test]
+fn a_heading_and_a_key() {
+    let mut app = two_worlds();
+    let buffer = help_on(&mut app, 120, 200);
+    let (heading, _) = modal_row(&app, &buffer, "Editor");
+    let heading = modal_cells(&app, &buffer, heading, "Editor");
+    let (send, _) = modal_row(&app, &buffer, "send ");
+    let keys = modal_cells(&app, &buffer, send, "enter, ctrl+m");
+    let area = modal_area(&app, &buffer);
+    let hint = modal_cells(&app, &buffer, area.y + 1, "type to filter");
+    assert!(
+        heading.iter().all(
+            |cell| cell.fg == xterm(0xc6, 0x78, 0xdd) && cell.modifier.contains(Modifier::BOLD)
+        ) && keys.iter().all(|cell| cell.fg == xterm(0xe5, 0xc0, 0x7b))
+            && hint.iter().all(|cell| cell.fg == xterm(0x5c, 0x63, 0x70)),
+        "{heading:?} {keys:?} {hint:?}"
+    );
+}
+
+/// The two text rows of the detail area, joined by a space.
+fn detail_of(app: &Model, buffer: &Buffer) -> String {
+    let area = modal_area(app, buffer);
+    (area.bottom() - 3..area.bottom() - 1)
+        .map(|y| support::row_of(buffer, y, area.x + 2..area.right() - 2))
+        .collect::<Vec<_>>()
+        .join(" ")
+        .trim_end()
+        .to_owned()
+}
+
+#[test]
+fn the_palette_has_no_keys_column() {
+    let mut app = two_worlds();
+    let buffer = palette_on(&mut app, 120, 40, "");
+    let (_, send) = modal_row(&app, &buffer, "send ");
+    assert!(!send.contains("enter"), "{send}");
+}
+
+#[test]
+fn the_detail_of_the_selected_entry() {
+    let mut app = two_worlds();
+    let buffer = palette_on(&mut app, 80, 24, "quit");
+    let area = modal_area(&app, &buffer);
+    let rule = support::row_of(&buffer, area.bottom() - 4, area.x + 2..area.right() - 2);
+    let detail = detail_of(&app, &buffer);
+    let keys = modal_cells(&app, &buffer, area.bottom() - 3, "ctrl+c");
+    assert!(
+        rule.chars().all(|c| c == '─')
+            && detail.starts_with("ctrl+c · leave the client")
+            && detail.ends_with("the lines not sent yet")
+            && keys.iter().all(|cell| cell.fg == xterm(0xe5, 0xc0, 0x7b)),
+        "{rule} / {detail}"
+    );
+}
+
+#[test]
+fn an_entry_with_no_key() {
+    let mut app = two_worlds();
+    let buffer = palette_on(&mut app, 80, 24, "layout-use");
+    assert!(
+        detail_of(&app, &buffer).starts_with("no key · set the layout of this device"),
+        "{}",
+        detail_of(&app, &buffer)
+    );
+}
+
+#[test]
+fn the_detail_in_the_argument_step() {
+    let mut app = two_worlds();
+    palette_on(&mut app, 80, 24, "connect");
+    assert_eq!(press(&mut app, key(KeyCode::Enter)), []);
+    let buffer = draw_at(&mut app, 80, 24);
+    let detail = detail_of(&app, &buffer);
+    assert!(
+        app.modal().unwrap().title() == "connect" && detail.starts_with("no key · connect a world"),
+        "{detail}"
+    );
+}
+
+#[test]
+fn no_detail_in_a_small_box() {
+    let mut app = two_worlds();
+    let buffer = help_on(&mut app, 40, 9);
+    let area = modal_area(&app, &buffer);
+    let rule = (area.y + 1..area.bottom() - 1).any(|y| {
+        let row = support::row_of(&buffer, y, area.x + 2..area.right() - 2);
+        !row.is_empty() && row.chars().all(|c| c == '─')
+    });
+    assert!(!rule && area.height == 7, "{area:?}");
+}
+
+#[test]
+fn the_cursor_ends_the_filter() {
+    let mut app = two_worlds();
+    palette_on(&mut app, 80, 24, "foc");
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    terminal.draw(|frame| view(&mut app, frame)).unwrap();
+    let area = modal_area(&app, terminal.backend().buffer());
+    let cursor = terminal.backend_mut().get_cursor_position().unwrap();
+    assert_eq!((cursor.x, cursor.y), (area.x + 2 + 5, area.y + 1));
 }
 
 /// The rows of `app` with the help open on a screen of `width` by `height`.
@@ -4434,4 +4672,11 @@ fn the_look_of_the_help_modal() {
 #[test]
 fn the_look_of_a_small_help_modal() {
     insta::assert_snapshot!(help_look(40, 12));
+}
+
+#[test]
+fn the_look_of_the_palette() {
+    let mut app = two_worlds();
+    let buffer = palette_on(&mut app, 80, 24, "lay");
+    insta::assert_snapshot!(text_rows(&buffer).join("\n"));
 }

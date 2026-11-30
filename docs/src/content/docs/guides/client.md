@@ -312,7 +312,7 @@ A modal is a box that the client draws over its panes, such as the help. While a
 | `modal-page-up`, `modal-page-down` | Move the selection by one page |
 | `modal-top`, `modal-bottom` | Move the selection to the first or the last row |
 | `help` | Open or close the help |
-| `palette` | Open or close the palette |
+| `commands` | Open or close the list of commands |
 | `quit` | Leave the client, as in `[keys]` |
 
 The modal entries do not run as commands, and `[keys]` cannot bind them. If a layer removes every key of `modal-close`, no key closes a modal. If `[keys.modal]` binds a plain letter, such as `q` above, you cannot type that letter in the filter.
@@ -327,6 +327,7 @@ The keys of the panes, which `[keys]` changes:
 |---|---|
 | `ctrl+c` | `quit` |
 | `f1` | `help` |
+| `ctrl+shift+p` | `commands` |
 | `esc` | `alert-dismiss` |
 | `enter` | `send` |
 | `ctrl+m` | `send` |
@@ -359,7 +360,7 @@ The keys of the panes, which `[keys]` changes:
 | `alt+e` | `editor-next` |
 | `alt+l` | `arrange` |
 
-The keys of a modal, which `[keys.modal]` changes. Each step of the mouse wheel moves the modal one line:
+The keys of a modal, which `[keys.modal]` changes. Each step of the mouse wheel moves the selection one row:
 
 | Key | Entry |
 |---|---|
@@ -370,7 +371,10 @@ The keys of a modal, which `[keys.modal]` changes. Each step of the mouse wheel 
 | `pagedown` | `modal-page-down` |
 | `home` | `modal-top` |
 | `end` | `modal-bottom` |
+| `enter` | `modal-run` |
+| `backspace` | `modal-erase` |
 | `f1` | `help` |
+| `ctrl+shift+p` | `commands` |
 | `ctrl+c` | `quit` |
 
 ### Key names
@@ -413,7 +417,7 @@ These layers are bad:
 - A file that is not TOML. The notice names the file and the line.
 - An unknown field or table, such as `[server]`, or a value of the wrong type. The notice names the file and the field.
 - An `echo` value that is not `show`, `dim` or `hide`.
-- A layer with a bad binding. The notice names the file and the binding. These bindings are bad: a bad key name, an unknown entry, and an entry that needs a world. A modal entry in `[keys]` is bad, and so is an entry other than a modal entry, `help`, `palette` and `quit` in `[keys.modal]`. A table in `[keys]` other than `modal`, such as `[keys.arrange]`, is also bad. Two names of the same key in one layer are also bad, such as `ctrl+shift+z` and `shift+ctrl+z`.
+- A layer with a bad binding. The notice names the file and the binding. These bindings are bad: a bad key name, an unknown entry, and an entry that needs a world. A modal entry in `[keys]` is bad, and so is an entry other than a modal entry, `help`, `commands` and `quit` in `[keys.modal]`. A table in `[keys]` other than `modal`, such as `[keys.arrange]`, is also bad. Two names of the same key in one layer are also bad, such as `ctrl+shift+z` and `shift+ctrl+z`.
 - A file under `clients/` that is not one of the layer files, such as `clients/extra.toml` or `clients/os/windows.toml`.
 
 ## See the configuration of a client

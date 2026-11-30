@@ -1,7 +1,7 @@
 //! The keymap: a table from a key with its modifiers, or a step of the mouse wheel, to an entry
 //! of the [registry](crate::registry).
 
-use mu_config::{Binding, Key, KeyContext, KeyName};
+use mu_config::{Binding, Key, KeyContext, KeyName, Modifiers as Held};
 use termina::event::{KeyCode, KeyEvent, Modifiers};
 
 use crate::registry::EntryId;
@@ -73,6 +73,41 @@ impl Chord {
             Key::F(n) => KeyCode::Function(n),
         };
         Self { code, modifiers }
+    }
+
+    /// The key name of the chord, the inverse of [`Chord::of_name`]. A key that no key name
+    /// names, such as a media key, has none.
+    #[must_use]
+    pub fn name(self) -> Option<KeyName> {
+        let held = Held {
+            ctrl: self.modifiers.contains(Modifiers::CONTROL),
+            alt: self.modifiers.contains(Modifiers::ALT),
+            shift: self.modifiers.contains(Modifiers::SHIFT),
+            super_key: self.modifiers.contains(Modifiers::SUPER),
+        };
+        let key = match self.code {
+            KeyCode::Char(c) => Key::Char(c),
+            KeyCode::Enter => Key::Enter,
+            KeyCode::Tab | KeyCode::BackTab => Key::Tab,
+            KeyCode::Backspace => Key::Backspace,
+            KeyCode::Escape => Key::Esc,
+            KeyCode::Up => Key::Up,
+            KeyCode::Down => Key::Down,
+            KeyCode::Left => Key::Left,
+            KeyCode::Right => Key::Right,
+            KeyCode::Home => Key::Home,
+            KeyCode::End => Key::End,
+            KeyCode::PageUp => Key::PageUp,
+            KeyCode::PageDown => Key::PageDown,
+            KeyCode::Insert => Key::Insert,
+            KeyCode::Delete => Key::Delete,
+            KeyCode::Function(n) => Key::F(n),
+            _ => return None,
+        };
+        Some(KeyName {
+            modifiers: held,
+            key,
+        })
     }
 
     /// The chord that a binding of `key` has. An uppercase letter is its lowercase letter with
@@ -154,6 +189,16 @@ impl Keymap {
             .chain(self.wheel.iter().map(|(_, entry)| *entry))
     }
 
+    /// The chords bound to `entry`, in the order of the binds.
+    #[must_use]
+    pub fn keys_of(&self, entry: EntryId) -> Vec<Chord> {
+        self.entries
+            .iter()
+            .filter(|(_, each)| *each == entry)
+            .map(|(chord, _)| *chord)
+            .collect()
+    }
+
     /// Each chord and its entry, in the order of the binds.
     pub fn chords(&self) -> impl Iterator<Item = (Chord, EntryId)> + '_ {
         self.entries.iter().copied()
@@ -177,9 +222,11 @@ impl Keymap {
         }
     }
 
-    /// The default keymap of the modal context. Esc closes the modal, F1 runs help, and Ctrl+C
-    /// quits. Up and Down move the modal one line, `PageUp` and `PageDown` one page, and Home and
-    /// End to its first and its last line. Each step of the mouse wheel moves it one line.
+    /// The default keymap of the modal context. Esc closes the modal, F1 runs help,
+    /// Ctrl+Shift+P runs palette, and Ctrl+C quits. Enter runs the selected entry and Backspace
+    /// erases the filter. Up and Down move the selection one row, `PageUp` and `PageDown` one
+    /// page, and Home and End to the first and the last row. Each step of the mouse wheel moves
+    /// it one row.
     #[must_use]
     pub fn modal() -> Self {
         let mut keymap = Self::empty();
@@ -192,10 +239,13 @@ impl Keymap {
             (KeyCode::PageDown, "modal-page-down"),
             (KeyCode::Home, "modal-top"),
             (KeyCode::End, "modal-bottom"),
+            (KeyCode::Enter, "modal-run"),
+            (KeyCode::Backspace, "modal-erase"),
         ] {
             keymap.bind(Chord::plain(code), EntryId::of(entry));
         }
         keymap.bind(Chord::ctrl('c'), EntryId::of("quit"));
+        keymap.bind(Self::palette_chord(), EntryId::of("commands"));
         keymap.bind_wheel(Wheel::Up, EntryId::of("modal-up"));
         keymap.bind_wheel(Wheel::Down, EntryId::of("modal-down"));
         keymap
@@ -228,6 +278,14 @@ impl Keymap {
         })
     }
 
+    /// Ctrl+Shift+P, the default key of `commands` in both contexts.
+    const fn palette_chord() -> Chord {
+        Chord::with(
+            KeyCode::Char('p'),
+            Modifiers::CONTROL.union(Modifiers::SHIFT),
+        )
+    }
+
     fn find(&self, chord: Chord) -> Option<EntryId> {
         self.entries
             .iter()
@@ -238,7 +296,7 @@ impl Keymap {
 
 impl Default for Keymap {
     /// Ctrl+C quits, Ctrl+N and Ctrl+P move the focus, and Alt+1 to Alt+9 give it to the world
-    /// at that place. F1 opens the help. Alt+E gives the input focus to the next editor, and
+    /// at that place. F1 opens the help, and Ctrl+Shift+P the palette. Alt+E gives the input focus to the next editor, and
     /// Alt+L starts arrange mode. Alt+Home and Alt+End scroll the pane to its ends. The page keys
     /// scroll one page, and each step of the mouse wheel scrolls three rows.
     ///
@@ -255,6 +313,7 @@ impl Default for Keymap {
         let mut keymap = Self::empty();
         keymap.bind(Chord::ctrl('c'), EntryId::of("quit"));
         keymap.bind(Chord::plain(KeyCode::Function(1)), EntryId::of("help"));
+        keymap.bind(Self::palette_chord(), EntryId::of("commands"));
         keymap.bind(Chord::ctrl('n'), EntryId::of("focus-next"));
         keymap.bind(Chord::plain(KeyCode::Escape), EntryId::of("alert-dismiss"));
         keymap.bind(Chord::ctrl('p'), EntryId::of("focus-prev"));

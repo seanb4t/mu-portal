@@ -4,94 +4,95 @@
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
-use ratatui::text::Line;
 
-use crate::pane::page_step;
+use crate::entry_view::{DETAIL_ROWS, EntryView};
 use crate::text::PLACEHOLDER;
 
 /// The columns that a modal leaves free on the left and on the right of the screen.
 const MARGIN_X: u16 = 2;
 /// The rows that a modal leaves free above and below it.
 const MARGIN_Y: u16 = 1;
-/// The columns of a modal around its lines: the frame and one column of padding on each side.
+/// The columns of a modal around its content: the frame and one column of padding on each side.
 const CHROME_X: u16 = 4;
-/// The rows of a modal around its lines: the frame above and below.
+/// The rows of a modal around its content: the frame above and below.
 const CHROME_Y: u16 = 2;
 
 /// What a modal shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModalKind {
-    /// One line for each entry of the registry.
-    Help,
+    /// The entry view: the help or the palette.
+    Entries,
 }
 
-/// A move of the lines of a modal.
+/// A move of the selection of a modal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModalMove {
-    /// By this many lines: back for a negative count, forward for a positive one.
+    /// By this many rows: back for a negative count, forward for a positive one.
     Lines(i32),
-    /// By this many pages. A page is the rows in view less one, and at least one line.
+    /// By this many pages. A page is the rows in view less one, and at least one row.
     Pages(i32),
-    /// To the first line.
+    /// To the first row.
     Top,
-    /// To the last line.
+    /// To the last row.
     Bottom,
 }
 
-/// The open modal: its kind, its title, its lines, and the line on its first row.
+/// The open modal: the entry view, the row of the list on its first row, and the size of its
+/// content.
 #[derive(Clone, Debug)]
 pub struct Modal {
-    pub(crate) kind: ModalKind,
-    pub(crate) title: String,
-    pub(crate) lines: Vec<Line<'static>>,
+    pub(crate) view: EntryView,
     pub(crate) offset: usize,
+    width: usize,
+    height: usize,
 }
 
 impl Modal {
-    /// A modal of `kind` with `title` and `lines`, at its first line.
+    /// The modal of `view`, at its first row. Its size is the size of the full help layout and
+    /// the filter row, so a later filter does not change it.
     #[must_use]
-    pub const fn new(kind: ModalKind, title: String, lines: Vec<Line<'static>>) -> Self {
+    pub fn new(view: EntryView) -> Self {
+        let (width, height) = view.full_size();
         Self {
-            kind,
-            title,
-            lines,
+            view,
             offset: 0,
+            width,
+            height,
         }
     }
 
     /// What the modal shows.
     #[must_use]
     pub const fn kind(&self) -> ModalKind {
-        self.kind
+        ModalKind::Entries
     }
 
     /// The title, on the top row of the frame.
     #[must_use]
     pub fn title(&self) -> &str {
-        &self.title
+        self.view.title()
     }
 
-    /// The lines, in order.
+    /// The entry view.
     #[must_use]
-    pub fn lines(&self) -> &[Line<'static>] {
-        &self.lines
+    pub const fn view(&self) -> &EntryView {
+        &self.view
     }
 
-    /// The place of the line on the first row, from 0.
+    /// The place of the row of the list on the first row under the filter row, from 0.
     #[must_use]
     pub const fn offset(&self) -> usize {
         self.offset
     }
 
-    /// The box of the frame on a screen of `screen`: the size of the lines, inside the margin,
-    /// in the center.
+    /// The box of the frame on a screen of `screen`: the size of the content, inside the
+    /// margin, in the center.
     #[must_use]
     pub fn area(&self, screen: Rect) -> Rect {
-        let longest = self.lines.iter().map(Line::width).max().unwrap_or(0);
-        let wanted_width = u16::try_from(longest)
+        let wanted_width = u16::try_from(self.width)
             .unwrap_or(u16::MAX)
             .saturating_add(CHROME_X);
-        let wanted_height = u16::try_from(self.lines.len())
+        let wanted_height = u16::try_from(self.height)
             .unwrap_or(u16::MAX)
             .saturating_add(CHROME_Y);
         let width = wanted_width.min(screen.width.saturating_sub(2 * MARGIN_X));
@@ -104,44 +105,43 @@ impl Modal {
         }
     }
 
-    /// The rows of lines that the modal shows on a screen of `screen`, and at least 1.
+    /// The rows of the detail area on a screen of `screen`. A box with fewer than 2 rows of the
+    /// list beside it has none.
+    #[must_use]
+    pub fn detail_rows(&self, screen: Rect) -> usize {
+        let inner = usize::from(self.area(screen).height.saturating_sub(CHROME_Y));
+        if inner >= 1 + DETAIL_ROWS + 2 {
+            DETAIL_ROWS
+        } else {
+            0
+        }
+    }
+
+    /// The rows of the list that the modal shows on a screen of `screen`: the rows inside the
+    /// frame less the filter row and the detail area, and at least 1.
     #[must_use]
     pub fn rows_in_view(&self, screen: Rect) -> usize {
-        usize::from(self.area(screen).height.saturating_sub(CHROME_Y).max(1))
+        let inner = usize::from(self.area(screen).height.saturating_sub(CHROME_Y));
+        inner.saturating_sub(1 + self.detail_rows(screen)).max(1)
     }
 
-    /// The last offset at which the last line is on the last of `rows` rows.
-    const fn last_offset(&self, rows: usize) -> usize {
-        self.lines.len().saturating_sub(rows)
-    }
-
-    /// Clamps the offset to the range from 0 to the last offset for `rows` rows.
-    pub(crate) fn clamp(&mut self, rows: usize) {
-        self.offset = self.offset.min(self.last_offset(rows));
-    }
-
-    /// Moves the lines by `step` with `rows` rows in view, inside the lines.
-    pub(crate) fn scroll(&mut self, step: ModalMove, rows: usize) {
-        let by = |count: i32, size: usize| {
-            let size = isize::try_from(size).unwrap_or(isize::MAX);
-            isize::try_from(count)
-                .unwrap_or(isize::MAX)
-                .saturating_mul(size)
-        };
-        let moved = |offset: usize, delta: isize| {
-            if delta < 0 {
-                offset.saturating_sub(delta.unsigned_abs())
-            } else {
-                offset.saturating_add(delta.unsigned_abs())
+    /// Moves the offset by the fewest rows that bring the selected row into `rows` rows, then
+    /// keeps it in the range from 0 to the last offset.
+    pub(crate) fn fit(&mut self, rows: usize) {
+        if let Some(selected) = self.view.selected() {
+            if selected < self.offset {
+                self.offset = selected;
+            } else if selected >= self.offset + rows {
+                self.offset = selected + 1 - rows;
             }
-        };
-        self.offset = match step {
-            ModalMove::Lines(count) => moved(self.offset, by(count, 1)),
-            ModalMove::Pages(count) => moved(self.offset, by(count, page_step(rows))),
-            ModalMove::Top => 0,
-            ModalMove::Bottom => usize::MAX,
-        };
-        self.clamp(rows);
+        }
+        self.offset = self.offset.min(self.view.rows().len().saturating_sub(rows));
+    }
+
+    /// Moves the selection by `step` with `rows` rows in view, and the offset with it.
+    pub(crate) fn move_selection(&mut self, step: ModalMove, rows: usize) {
+        self.view.move_selection(step, rows);
+        self.fit(rows);
     }
 }
 

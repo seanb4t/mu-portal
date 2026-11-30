@@ -42,9 +42,66 @@ pub struct Arg {
     pub required: bool,
 }
 
+/// The group of an entry: the heading that the help lists it under. The order of the values is
+/// the order of the headings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Group {
+    /// The text of the pose editor.
+    Editor,
+    /// The history of sends.
+    History,
+    /// The scroll of a pane.
+    Scroll,
+    /// The world and the editor in focus.
+    Focus,
+    /// The connection of a world.
+    Worlds,
+    /// The blocks on the screen.
+    Panes,
+    /// The layouts and arrange mode.
+    Layouts,
+    /// The keys of an open modal.
+    Modal,
+    /// The client itself.
+    Client,
+}
+
+impl Group {
+    /// Every group, in the order of the headings.
+    pub const ALL: [Self; 9] = [
+        Self::Editor,
+        Self::History,
+        Self::Scroll,
+        Self::Focus,
+        Self::Worlds,
+        Self::Panes,
+        Self::Layouts,
+        Self::Modal,
+        Self::Client,
+    ];
+
+    /// The heading of the group.
+    #[must_use]
+    pub const fn heading(self) -> &'static str {
+        match self {
+            Self::Editor => "Editor",
+            Self::History => "History",
+            Self::Scroll => "Scroll",
+            Self::Focus => "Focus",
+            Self::Worlds => "Worlds",
+            Self::Panes => "Panes",
+            Self::Layouts => "Layouts",
+            Self::Modal => "Modal",
+            Self::Client => "Client",
+        }
+    }
+}
+
 /// One thing that the player can run.
 #[derive(Clone, Copy, Debug)]
 pub struct Entry {
+    /// The group that the help lists it under.
+    pub group: Group,
     /// The name, in lowercase words joined with `-`.
     pub name: &'static str,
     /// What the entry does, in one line.
@@ -78,6 +135,12 @@ impl Entry {
 pub struct EntryId(usize);
 
 impl EntryId {
+    /// The place of the entry in the table, from 0.
+    #[must_use]
+    pub const fn index(self) -> usize {
+        self.0
+    }
+
     /// The entry at this place.
     #[must_use]
     pub fn entry(self) -> &'static Entry {
@@ -106,12 +169,14 @@ impl EntryId {
 
 /// An entry that takes no argument.
 const fn plain(
+    group: Group,
     name: &'static str,
     description: &'static str,
     edits: bool,
     build: fn(Option<String>) -> Action,
 ) -> Entry {
     Entry {
+        group,
         name,
         description,
         arg: None,
@@ -124,6 +189,7 @@ const fn plain(
 macro_rules! focus_place {
     ($n:literal) => {
         plain(
+            Group::Focus,
             concat!("focus-", $n),
             concat!("give the focus to world ", $n, " of the top row"),
             false,
@@ -134,6 +200,7 @@ macro_rules! focus_place {
 
 /// An entry that takes an argument of `kind`.
 const fn with_arg(
+    group: Group,
     name: &'static str,
     description: &'static str,
     kind: ArgKind,
@@ -141,6 +208,7 @@ const fn with_arg(
     build: fn(Option<String>) -> Action,
 ) -> Entry {
     Entry {
+        group,
         name,
         description,
         arg: Some(Arg { kind, required }),
@@ -151,12 +219,14 @@ const fn with_arg(
 
 /// An entry that takes a world, the world in focus if `required` is false and no world is given.
 const fn on_world(
+    group: Group,
     name: &'static str,
     description: &'static str,
     required: bool,
     build: fn(Option<String>) -> Action,
 ) -> Entry {
     Entry {
+        group,
         name,
         description,
         arg: Some(Arg {
@@ -171,81 +241,104 @@ const fn on_world(
 /// Every entry, in the order that the help lists them.
 pub static ENTRIES: &[Entry] = &[
     plain(
+        Group::Editor,
         "send",
         "send the text of the editor as one line",
         true,
         |_| Action::Submit,
     ),
     plain(
+        Group::Editor,
         "send-lines",
         "send each line of the editor as its own line",
         true,
         |_| Action::SubmitLines,
     ),
-    plain("newline", "insert a line break", true, |_| Action::Newline),
     plain(
+        Group::Editor,
+        "newline",
+        "insert a line break",
+        true,
+        |_| Action::Newline,
+    ),
+    plain(
+        Group::Editor,
         "join-lines",
         "join the lines with the line break of the world",
         true,
         |_| Action::JoinLines,
     ),
     plain(
+        Group::Editor,
         "delete-to-line-start",
         "delete from the start of the line to the cursor",
         true,
         |_| Action::DeleteToLineStart,
     ),
-    plain("undo", "undo the last edit", true, |_| Action::Undo),
+    plain(Group::Editor, "undo", "undo the last edit", true, |_| {
+        Action::Undo
+    }),
     plain(
+        Group::Editor,
         "redo",
         "bring back the edit that undo removed",
         true,
         |_| Action::Redo,
     ),
-    plain("ignore", "do nothing", true, |_| Action::Ignore),
+    plain(Group::Editor, "ignore", "do nothing", true, |_| {
+        Action::Ignore
+    }),
     plain(
+        Group::History,
         "history-prev",
         "on the first line, put the previous entry of the history in the editor",
         true,
         |_| Action::HistoryPrev,
     ),
     plain(
+        Group::History,
         "history-next",
         "on the last line, put the next entry of the history, or the draft, in the editor",
         true,
         |_| Action::HistoryNext,
     ),
     plain(
+        Group::Scroll,
         "scroll-page-up",
         "scroll the pane back one page",
         false,
         |_| Action::ScrollPage(-1),
     ),
     plain(
+        Group::Scroll,
         "scroll-page-down",
         "scroll the pane forward one page",
         false,
         |_| Action::ScrollPage(1),
     ),
     plain(
+        Group::Scroll,
         "scroll-up",
         "scroll the pane back three rows",
         false,
         |_| Action::ScrollRows(-3),
     ),
     plain(
+        Group::Scroll,
         "scroll-down",
         "scroll the pane forward three rows",
         false,
         |_| Action::ScrollRows(3),
     ),
     plain(
+        Group::Scroll,
         "scroll-top",
         "scroll the pane to its oldest line",
         false,
         |_| Action::ScrollTop,
     ),
     plain(
+        Group::Scroll,
         "scroll-bottom",
         "return the pane to the bottom",
         false,
@@ -261,45 +354,56 @@ pub static ENTRIES: &[Entry] = &[
     focus_place!(8),
     focus_place!(9),
     plain(
+        Group::Client,
         "alert-dismiss",
         "remove the alert bar of a warning or an error",
         false,
         |_| Action::AlertDismiss,
     ),
     plain(
+        Group::Focus,
         "focus-next",
         "give the focus to the next world",
         false,
         |_| Action::FocusNext,
     ),
     plain(
+        Group::Focus,
         "focus-prev",
         "give the focus to the previous world",
         false,
         |_| Action::FocusPrev,
     ),
     plain(
+        Group::Focus,
         "editor-next",
         "give the input focus to the next editor",
         false,
         |_| Action::EditorNext,
     ),
-    on_world("focus", "give the focus to a world", true, |world| {
-        Action::Focus(world.unwrap_or_default())
-    }),
     on_world(
+        Group::Focus,
+        "focus",
+        "give the focus to a world",
+        true,
+        |world| Action::Focus(world.unwrap_or_default()),
+    ),
+    on_world(
+        Group::Worlds,
         "connect",
         "connect a world, the world in focus by default",
         false,
         Action::Connect,
     ),
     on_world(
+        Group::Worlds,
         "disconnect",
         "disconnect a world, the world in focus by default",
         false,
         Action::Disconnect,
     ),
     with_arg(
+        Group::Panes,
         "place",
         "put a block on the screen with a sentence, such as: tabs at top",
         ArgKind::Text,
@@ -307,6 +411,7 @@ pub static ENTRIES: &[Entry] = &[
         |text| Action::Place(text.unwrap_or_default()),
     ),
     with_arg(
+        Group::Panes,
         "pane-hide",
         "take a block off the screen",
         ArgKind::Block,
@@ -314,16 +419,22 @@ pub static ENTRIES: &[Entry] = &[
         |id| Action::PaneHide(id.unwrap_or_default()),
     ),
     with_arg(
+        Group::Panes,
         "pane-size",
         "set the size of a block: its id, then 30%, 12, max 3 or fill",
         ArgKind::Text,
         true,
         |text| Action::PaneSize(text.unwrap_or_default()),
     ),
-    plain("pane-next", "show the next block of a stack", false, |_| {
-        Action::PaneNext
-    }),
+    plain(
+        Group::Panes,
+        "pane-next",
+        "show the next block of a stack",
+        false,
+        |_| Action::PaneNext,
+    ),
     with_arg(
+        Group::Layouts,
         "layout-use",
         "set the layout of this device",
         ArgKind::Layout,
@@ -331,28 +442,36 @@ pub static ENTRIES: &[Entry] = &[
         |name| Action::LayoutUse(name.unwrap_or_default()),
     ),
     with_arg(
+        Group::Layouts,
         "layout-save",
         "save the layout on the screen under a name",
         ArgKind::Text,
         true,
         |name| Action::LayoutSave(name.unwrap_or_default()),
     ),
-    plain("layout-list", "show the name of each layout", false, |_| {
-        Action::LayoutList
-    }),
     plain(
+        Group::Layouts,
+        "layout-list",
+        "show the name of each layout",
+        false,
+        |_| Action::LayoutList,
+    ),
+    plain(
+        Group::Layouts,
         "layout-next",
         "use the next layout in the order of the names",
         false,
         |_| Action::LayoutNext,
     ),
     plain(
+        Group::Layouts,
         "layout-plan",
         "show the numbered lines of the layout on the screen",
         false,
         |_| Action::LayoutPlan,
     ),
     with_arg(
+        Group::Layouts,
         "layout-insert",
         "put a line into the plan: its number, then a sentence",
         ArgKind::Text,
@@ -360,6 +479,7 @@ pub static ENTRIES: &[Entry] = &[
         |text| Action::LayoutInsert(text.unwrap_or_default()),
     ),
     with_arg(
+        Group::Layouts,
         "layout-delete",
         "remove a line of the plan, by its number or the id of its block",
         ArgKind::Text,
@@ -367,6 +487,7 @@ pub static ENTRIES: &[Entry] = &[
         |line| Action::LayoutDelete(line.unwrap_or_default()),
     ),
     with_arg(
+        Group::Layouts,
         "layout-edit",
         "replace a line of the plan: its number or id, then a sentence",
         ArgKind::Text,
@@ -374,6 +495,7 @@ pub static ENTRIES: &[Entry] = &[
         |text| Action::LayoutEdit(text.unwrap_or_default()),
     ),
     with_arg(
+        Group::Layouts,
         "layout-here",
         "set the layout of the world in focus, or remove it with no name",
         ArgKind::Layout,
@@ -381,49 +503,91 @@ pub static ENTRIES: &[Entry] = &[
         Action::LayoutHere,
     ),
     plain(
+        Group::Layouts,
         "arrange",
         "arrange the blocks of the screen with keys or the mouse",
         false,
         |_| Action::Arrange,
     ),
-    plain("modal-close", "close the modal", false, |_| {
-        Action::ModalClose
-    }),
-    plain("modal-up", "move the modal back one line", false, |_| {
-        Action::ModalScroll(ModalMove::Lines(-1))
-    }),
     plain(
+        Group::Modal,
+        "modal-close",
+        "close the modal",
+        false,
+        |_| Action::ModalClose,
+    ),
+    plain(
+        Group::Modal,
+        "modal-up",
+        "move the selection back one row",
+        false,
+        |_| Action::ModalScroll(ModalMove::Lines(-1)),
+    ),
+    plain(
+        Group::Modal,
         "modal-down",
-        "move the modal forward one line",
+        "move the selection forward one row",
         false,
         |_| Action::ModalScroll(ModalMove::Lines(1)),
     ),
     plain(
+        Group::Modal,
         "modal-page-up",
-        "move the modal back one page",
+        "move the selection back one page",
         false,
         |_| Action::ModalScroll(ModalMove::Pages(-1)),
     ),
     plain(
+        Group::Modal,
         "modal-page-down",
-        "move the modal forward one page",
+        "move the selection forward one page",
         false,
         |_| Action::ModalScroll(ModalMove::Pages(1)),
     ),
     plain(
+        Group::Modal,
         "modal-top",
-        "move the modal to its first line",
+        "move the selection to the first row",
         false,
         |_| Action::ModalScroll(ModalMove::Top),
     ),
     plain(
+        Group::Modal,
         "modal-bottom",
-        "move the modal to its last line",
+        "move the selection to the last row",
         false,
         |_| Action::ModalScroll(ModalMove::Bottom),
     ),
-    plain("help", "open or close the help", false, |_| Action::Help),
     plain(
+        Group::Modal,
+        "modal-run",
+        "run the selected entry of the palette",
+        false,
+        |_| Action::ModalRun,
+    ),
+    plain(
+        Group::Modal,
+        "modal-erase",
+        "remove the last character of the filter",
+        false,
+        |_| Action::ModalErase,
+    ),
+    plain(
+        Group::Client,
+        "help",
+        "open or close the help",
+        false,
+        |_| Action::Help,
+    ),
+    plain(
+        Group::Client,
+        "commands",
+        "open or close the list of commands, to run one",
+        false,
+        |_| Action::Palette,
+    ),
+    plain(
+        Group::Client,
         "quit",
         "leave the client; a second quit drops the lines not sent yet",
         false,

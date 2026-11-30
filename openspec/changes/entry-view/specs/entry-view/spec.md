@@ -18,12 +18,12 @@ The command `/help` and the entry `help` SHALL open the entry view in the help l
 - **AND** from top to bottom they are `Editor`, `History`, `Scroll`, `Focus`, `Worlds`, `Panes`, `Layouts`, `Modal` and `Client`
 
 ### Requirement: Palette opens the entry view in the palette layout
-The command `/palette` and the entry `palette` SHALL open the entry view in the palette layout. By default, Ctrl+Shift+P SHALL run `palette` in the panes and in a modal. The title of the view SHALL be `Palette`. The palette layout SHALL list each entry except the modal entries, in one flat list, in the order of the registry, with no heading.
+The command `/commands` and the entry `commands` SHALL open the entry view in the palette layout. By default, Ctrl+Shift+P SHALL run `commands` in the panes and in a modal. The title of the view SHALL be `Commands`. The palette layout SHALL list each entry except the modal entries, in one flat list, in the order of the registry, with no heading.
 
 #### Scenario: Ctrl+Shift+P opens the palette
 - **GIVEN** the client runs with the fake world `alpha/aria`
 - **WHEN** the user presses Ctrl+Shift+P
-- **THEN** a modal with the title `Palette` shows
+- **THEN** a modal with the title `Commands` shows
 - **AND** its first row of entries starts with `send`
 - **AND** no row of it holds `Worlds` alone
 
@@ -34,7 +34,7 @@ The command `/palette` and the entry `palette` SHALL open the entry view in the 
 - **AND** after Ctrl+Shift+P closes it and F1 opens the help, a row starts with `modal-run`
 
 ### Requirement: Help and palette close or switch the view
-IF the view is open in the layout of `help` or `palette`, THEN that entry SHALL close it. IF the view is open in the other layout, THEN the entry SHALL switch the view to its own layout and keep the filter. In the argument step, `help` SHALL leave the step and switch to the help layout with the filter of the list. In the argument step, `palette` SHALL close the view. Arrange mode SHALL keep its keys, so `help` and `palette` SHALL do nothing while it is on.
+IF the view is open in the layout of `help` or `commands`, THEN that entry SHALL close it. IF the view is open in the other layout, THEN the entry SHALL switch the view to its own layout and keep the filter. In the argument step, `help` SHALL leave the step and switch to the help layout with the filter of the list. In the argument step, `commands` SHALL close the view. Arrange mode SHALL keep its keys, so `help` and `commands` SHALL do nothing while it is on.
 
 #### Scenario: F1 closes the help
 - **GIVEN** the view is open in the help layout
@@ -44,7 +44,7 @@ IF the view is open in the layout of `help` or `palette`, THEN that entry SHALL 
 #### Scenario: Switch from the help to the palette
 - **GIVEN** the view is open in the help layout, and the filter holds `lay`
 - **WHEN** the user presses Ctrl+Shift+P
-- **THEN** the title of the modal is `Palette`
+- **THEN** the title of the modal is `Commands`
 - **AND** the filter row holds `lay`
 
 #### Scenario: Ctrl+Shift+P closes the palette
@@ -64,15 +64,50 @@ IF the view is open in the layout of `help` or `palette`, THEN that entry SHALL 
 - **THEN** no modal shows, and arrange mode is still on
 
 ### Requirement: A row shows the entry, its keys and its description
-Each row of an entry SHALL show its name and the text of its argument, then its keys, then its description. The text of the argument SHALL be `<word>` for a required argument and `[word]` for an optional one, with the word of its kind. In the rows of the view, the keys SHALL start in one column, and the descriptions SHALL start in a second column. A row wider than the view SHALL be cut at the right padding.
+In the help layout, each row of an entry SHALL show its name and the text of its argument, then its keys, then its description. The text of the argument SHALL be `<word>` for a required argument and `[word]` for an optional one, with the word of its kind. In the rows of the view, the keys SHALL start in one column, and the descriptions SHALL start in a second column. A row wider than the view SHALL be cut at the right padding.
 
 #### Scenario: The columns line up
 - **GIVEN** the client runs on a screen of 160 columns and 60 rows
 - **WHEN** the user presses Ctrl+Shift+P
 - **THEN** the description of `send` and the description of `connect` start in the same column
 
+### Requirement: A row of the palette has no keys
+In the palette layout, a row of an entry SHALL show its name and the text of its argument, then its description, with no keys. The descriptions SHALL start in one column.
+
+#### Scenario: The palette has no keys column
+- **GIVEN** the client runs with the built-in keys on a screen of 120 columns and 40 rows
+- **WHEN** the user presses Ctrl+Shift+P
+- **THEN** the row of `send` holds no `enter`
+
+### Requirement: The detail area shows the selected entry
+The entry view SHALL have a detail area at its bottom, inside the frame. The area SHALL hold a rule in the style of `modal-frame`, then two rows. The rows SHALL hold the keys of the selected entry in the style of `modal-key`, or `no key` for an entry with no key. Then they SHALL hold ` · ` and the full description of the entry, wrapped.
+
+#### Scenario: The detail of the selected entry
+- **GIVEN** the client runs with the built-in keys on a screen of 80 columns and 24 rows
+- **WHEN** the user presses Ctrl+Shift+P and types `quit`
+- **THEN** the detail area starts with `ctrl+c · leave the client`
+- **AND** it ends with `the lines not sent yet`
+
+#### Scenario: An entry with no key
+- **GIVEN** the client runs with the built-in keys on a screen of 80 columns and 24 rows
+- **WHEN** the user presses Ctrl+Shift+P and types `layout-use`
+- **THEN** the detail area starts with `no key · set the layout of this device`
+
+### Requirement: The detail area follows the step and the size
+In the argument step, the detail area SHALL show the entry of the step. With no entry selected, its rows SHALL be empty. IF the box has fewer than 2 rows for the list, THEN the view SHALL have no detail area.
+
+#### Scenario: The detail in the argument step
+- **GIVEN** the fake worlds `alpha/aria` and `beta/bryn`, and the view is open in the palette layout
+- **WHEN** the user selects the row of `connect` and presses Enter
+- **THEN** the detail area starts with `no key · connect a world`
+
+#### Scenario: No detail in a small box
+- **GIVEN** the client runs on a screen of 40 columns and 9 rows
+- **WHEN** the user presses F1
+- **THEN** the modal holds no rule row under the list
+
 ### Requirement: The keys of an entry come from the keymaps in use
-The keys of a row SHALL be every key that binds the entry in the keymap in use. That keymap includes the layers of the player. They SHALL show in the key names of the configuration, joined by `, `, in the style of `modal-key`. The keys of a modal entry SHALL come from the keymap of the modal context. The keys of every other entry SHALL come from the keymap of the panes.
+The keys of an entry SHALL be every key that binds the entry in the keymap in use. They SHALL show in its row of the help layout and in the detail area. That keymap includes the layers of the player. They SHALL show in the key names of the configuration, joined by `, `, in the style of `modal-key`. The keys of a modal entry SHALL come from the keymap of the modal context. The keys of every other entry SHALL come from the keymap of the panes.
 
 #### Scenario: The keys of an entry
 - **GIVEN** the client runs with the built-in keys
@@ -235,7 +270,7 @@ The argument step SHALL show in the same view. Its title SHALL be the name of th
 #### Scenario: Esc returns to the list
 - **GIVEN** the view is open in the palette layout, the filter holds `conn`, and the user opened the argument step of `connect`
 - **WHEN** the user presses Esc
-- **THEN** the title of the modal is `Palette`
+- **THEN** the title of the modal is `Commands`
 - **AND** the filter row holds `> conn`
 - **AND** the row of `connect` is selected
 
@@ -289,7 +324,7 @@ In the argument step with no value selected, `modal-down`, `modal-page-down` and
 - **AND** the top row shows `[beta/bryn]`
 
 ### Requirement: The view keeps its size while the filter changes
-When the entry view opens, it SHALL take the size of the full help layout and its filter row. That size SHALL stay inside the margin of the modal. The view SHALL keep that size while the filter, the layout or the step changes. A resize SHALL compute the size again.
+When the entry view opens, it SHALL take the size of the full help layout, its filter row and its detail area. That size SHALL stay inside the margin of the modal. The view SHALL keep that size while the filter, the layout or the step changes. A resize SHALL compute the size again.
 
 #### Scenario: A filter does not shrink the view
 - **GIVEN** the view is open in the palette layout on a screen of 120 columns and 40 rows

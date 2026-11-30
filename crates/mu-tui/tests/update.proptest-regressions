@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 8e6b2d0dc6d1095968532e28c7df7fa20102c9523ed4544db115140fcea648aa # shrinks to steps = [Reply(0)]
+cc 41e73db74f36d3f1aa01c942c73a9c6a47f8827b6c0683fdc4af975e14e66909 # shrinks to inputs = [Key(Char('0'), Modifiers(0x0))]

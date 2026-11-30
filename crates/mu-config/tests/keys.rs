@@ -198,7 +198,7 @@ fn help_and_quit_bind_in_both_contexts() {
 #[test]
 fn the_palette_on_a_key_of_a_layer() {
     for context in [KeyContext::Panes, KeyContext::Modal] {
-        let keys = BTreeMap::from([("alt+p".to_owned(), "palette".to_owned())]);
+        let keys = BTreeMap::from([("alt+p".to_owned(), "commands".to_owned())]);
         assert!(check_keys(context, &keys).is_ok(), "{context:?}");
     }
 }

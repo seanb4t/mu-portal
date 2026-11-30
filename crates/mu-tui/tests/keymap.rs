@@ -318,3 +318,22 @@ fn the_guide_lists_every_default_key() {
     assert!(same_pairs(&tables[0], &panes), "{:?}", tables[0]);
     assert!(same_pairs(&tables[1], &modal), "{:?}", tables[1]);
 }
+
+#[test]
+fn a_chord_names_each_key_of_the_guide() {
+    for (chord, _) in guide_tables().into_iter().flatten() {
+        let name = chord.name().expect("a key name");
+        assert_eq!(Chord::of_name(name), chord, "{name}");
+    }
+}
+
+#[test]
+fn keys_of_lists_each_chord_of_an_entry() {
+    let names: Vec<String> = Keymap::default()
+        .keys_of(named("send"))
+        .into_iter()
+        .filter_map(Chord::name)
+        .map(|name| name.to_string())
+        .collect();
+    assert_eq!(names, ["enter", "ctrl+m"]);
+}

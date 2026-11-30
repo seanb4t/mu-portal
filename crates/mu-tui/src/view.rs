@@ -136,36 +136,48 @@ pub fn view(model: &mut Model, frame: &mut Frame) {
     draw_modal(model, frame);
 }
 
-/// The open modal, over every other cell. Each cell of the screen first takes the fields of
+/// The open modal over the panes. Each cell outside the modal first takes the style of
 /// `modal-backdrop`. Then the box of the modal is cleared and drawn: a rounded frame in
-/// `modal-frame`, the title in `modal-title`, and the lines in view in `modal`, with one column
-/// of padding on each side. If the lines do not fit, the bottom row of the frame shows the rows
-/// in view. The offset is clamped to the rows of this frame, so a resize leaves no empty row
-/// after the last line. A box too small for a frame, the padding and one cell draws nothing.
+/// `modal-frame` and the title in `modal-title`. Inside one column of padding on each side, the
+/// first row is the filter row, with the cursor of the terminal at the end of the filter. The rows
+/// of the list in view fill the rows below it, in `modal`. The matched characters take
+/// `modal-match` on top of their style, and the selected row takes `modal-selected` on each cell.
+/// Under the list, the detail area holds a rule in `modal-frame`, then the keys and the full
+/// description of the selected entry, wrapped to two rows.
+/// If the rows do not fit, the bottom row of the frame shows the rows in view. The selected row
+/// stays in view after a resize. A box with fewer than 2 rows of the list has no detail area. A
+/// box too small for a frame, the padding, the filter row and one row draws nothing.
 fn draw_modal(model: &mut Model, frame: &mut Frame) {
     let screen = frame.area();
-    let backdrop =
-        crate::theme::patch(model.theme.style(Part::ModalBackdrop), model.caps.truecolor);
+    let truecolor = model.caps.truecolor;
+    let backdrop = crate::theme::patch(model.theme.style(Part::ModalBackdrop), truecolor);
     let (lines, border, title) = (
         model.part(Part::Modal),
         model.part(Part::ModalFrame),
         model.part(Part::ModalTitle),
     );
+    let styles = crate::entry_view::Styles {
+        heading: model.part(Part::ModalHeading),
+        key: model.part(Part::ModalKey),
+        matched: crate::theme::patch(model.theme.style(Part::ModalMatch), truecolor),
+        filter: model.part(Part::ModalFilter),
+    };
+    let selected = crate::theme::patch(model.theme.style(Part::ModalSelected), truecolor);
     let Some(open) = model.modal.as_mut() else {
         return;
     };
     crate::modal::lay_backdrop(frame.buffer_mut(), backdrop);
     let area = open.area(screen);
     let rows = open.rows_in_view(screen);
-    open.clamp(rows);
-    if area.width < 5 || area.height < 3 {
+    open.fit(rows);
+    if area.width < 5 || area.height < 4 {
         return;
     }
-    let count = open.lines.len();
+    let count = open.view.rows().len();
     let mut block = Boxed::bordered()
         .border_type(BorderType::Rounded)
         .border_style(border)
-        .title(Line::styled(open.title.clone(), title));
+        .title(Line::styled(open.title().to_owned(), title));
     if count > rows {
         let last = (open.offset + rows).min(count);
         block = block.title_bottom(
@@ -178,16 +190,75 @@ fn draw_modal(model: &mut Model, frame: &mut Frame) {
         width: inner.width.saturating_sub(2),
         ..inner
     };
+    let filter_row = Rect {
+        height: 1,
+        ..padded
+    };
+    let detail_rows = u16::try_from(open.detail_rows(screen)).unwrap_or(0);
+    let list = Rect {
+        y: padded.y + 1,
+        height: padded.height.saturating_sub(1 + detail_rows),
+        ..padded
+    };
+    let detail = Rect {
+        y: list.bottom(),
+        height: detail_rows,
+        ..padded
+    };
     let shown: Vec<Line<'static>> = open
-        .lines
+        .view
+        .rows()
         .iter()
         .skip(open.offset)
         .take(rows)
-        .cloned()
+        .map(|row| open.view.line(row, &styles))
         .collect();
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);
-    frame.render_widget(Paragraph::new(shown).style(lines), padded);
+    frame.render_widget(
+        Paragraph::new(open.view.filter_line(&styles)).style(lines),
+        filter_row,
+    );
+    frame.render_widget(Paragraph::new(shown).style(lines), list);
+    draw_detail(frame, open.view.detail(&styles), (lines, border), detail);
+    if let Some(at) = open.view.selected()
+        && let Some(place) = at.checked_sub(open.offset).filter(|place| *place < rows)
+    {
+        let row = Rect {
+            y: list.y + u16::try_from(place).unwrap_or(u16::MAX),
+            height: 1,
+            ..list
+        };
+        frame
+            .buffer_mut()
+            .set_style(row.intersection(list), selected);
+    }
+    let typed = u16::try_from(model.caps.profile.width_of(open.view.filter())).unwrap_or(u16::MAX);
+    let column = filter_row.x.saturating_add(2).saturating_add(typed);
+    if column < filter_row.right() {
+        frame.set_cursor_position((column, filter_row.y));
+    }
+}
+
+/// The detail area of the entry view in `area`: a rule in the style `styles.1`, then `text` in
+/// the style `styles.0`, wrapped. An area of fewer than 2 rows draws nothing.
+fn draw_detail(frame: &mut Frame, text: Line<'static>, styles: (Style, Style), area: Rect) {
+    if area.height < 2 {
+        return;
+    }
+    let rule = Line::styled("─".repeat(usize::from(area.width)), styles.1);
+    frame.render_widget(Paragraph::new(rule), Rect { height: 1, ..area });
+    let rows = Rect {
+        y: area.y + 1,
+        height: area.height - 1,
+        ..area
+    };
+    frame.render_widget(
+        Paragraph::new(text)
+            .style(styles.0)
+            .wrap(ratatui::widgets::Wrap { trim: true }),
+        rows,
+    );
 }
 
 /// The alert bar: the newest warning or error, over the top row of the lines of the pane of
