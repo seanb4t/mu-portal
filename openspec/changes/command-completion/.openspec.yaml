@@ -1,0 +1,3 @@
+schema: spec-driven-reviewed
+created: 2026-11-30
+goal: "A command starts with `/`, but the editor gives no help to type it. The user must know the name of each entry and the exact id of each world, block and layout. (#229) Owner: inline ghost text, dim; it shows as you type after `/`, after an idle delay and at least two characters; reuse the palette ranking. \"I chose inline, dim, but let's add the option from #1 if ctrl-space is it, only after a / + at least 1 char\" (option #1: a small menu above the editor; typing still goes to the editor; only Tab, Shift+Tab, Enter and Esc act on the menu)."
