@@ -4547,12 +4547,16 @@ fn the_selected_row() {
     let mut app = two_worlds();
     let buffer = palette_on(&mut app, 80, 24, "");
     let area = modal_area(&app, &buffer);
-    let reversed = |y: u16| {
-        (area.x + 2..area.right() - 2).all(|x| buffer[(x, y)].modifier.contains(Modifier::REVERSED))
-    };
-    let (first, second) = (reversed(area.y + 2), reversed(area.y + 3));
-    let row = support::row_of(&buffer, area.y + 2, area.x + 2..area.right() - 2);
-    assert!(first && !second && row.starts_with("send "), "{row}");
+    let columns = area.x + 2..area.right() - 2;
+    let reversed = |x: u16, y: u16| buffer[(x, y)].modifier.contains(Modifier::REVERSED);
+    let first = columns.clone().all(|x| reversed(x, area.y + 2));
+    let second = columns.clone().any(|x| reversed(x, area.y + 3));
+    let row = support::row_of(&buffer, area.y + 2, columns.clone());
+    let next = support::row_of(&buffer, area.y + 3, columns);
+    assert!(
+        first && !second && row.starts_with("send ") && next.starts_with("send-lines "),
+        "{row} / {next}"
+    );
 }
 
 #[test]

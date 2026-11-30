@@ -3125,7 +3125,7 @@ fn case_does_not_matter() {
 #[test]
 fn no_match() {
     let mut model = model();
-    open_help(&mut model);
+    open_palette(&mut model);
     type_text(&mut model, "zzzz");
     let rows = row_texts(&model);
     let effects = press(&mut model, KeyCode::Enter, Modifiers::NONE);
