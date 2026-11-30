@@ -7,6 +7,7 @@ A command starts with `/`, but the editor gives no help to type it. The player m
 ## What Changes
 
 - A ghost text is a dim suggestion after the cursor that is not part of the text of the editor. The editor shows one while a command is typed. The suggestion is the best match of the word under the cursor: the name of an entry, or a value of its argument. It shows after the word has at least 2 characters and no key came for 250 ms. Each edit hides it until the next pause.
+- An argument hint shows at once and dimmed after a whole entry name with no argument typed yet: the argument as `<world>` or `[world]`, then the description, such as `/focus <world>  give the focus to a world`. For an entry with no argument, it shows the description.
 - Tab accepts the suggestion. It puts the full name or value in place of the word. After a name whose entry takes an argument, it adds one space. In a command, Tab completes at once, also before the ghost text shows. Outside a command, Tab does what it does today.
 - Shift+Tab shows the next match as the ghost text, in rank order, and wraps at the end.
 - Ctrl+Space opens a completion menu: a small framed list on the top edge of the editor. It lists the matches of the word under the cursor. If the text is `/` and at least 1 more character, Ctrl+Space opens it. Typed characters still go to the editor, and the menu filters again after each one. Tab and Shift+Tab move the selection. Enter puts the selected match in the editor and closes the menu. Esc and Ctrl+Space close it. Each other key closes the menu and acts on the editor.
@@ -35,6 +36,8 @@ A command starts with `/`, but the editor gives no help to type it. The player m
 - The delay before the ghost text shows is 250 ms. No layer field changes it.
 - The ghost text needs at least 2 characters in the word under the cursor. The menu needs only the `/` and 1 more character, so `/c` opens it, and so does `/connect ` with no argument yet.
 - If the cursor is not at the end of the text, no ghost text shows.
+- The argument hint needs no pause and no 2 characters. It goes away when the first character of the argument is typed, and it is cut at the right edge of the editor.
+- A name equal to the typed word ranks first, so `/focus` and Tab give `/focus `, not `/focus-1`. The palette ranks this way too.
 - The best match can fail to start with the typed word, such as `focus-next` for `/fn`. Then the ghost text shows ` → focus-next` after the cursor.
 - Enter in the menu does not run the command. It puts the match in the editor, and a second Enter runs it.
 - Tab, Enter in the menu and Shift+Tab then Tab add one space after a name whose entry takes an argument, also an optional one. So `/disc` and Tab give `/disconnect ` with a space.

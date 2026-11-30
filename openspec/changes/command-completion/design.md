@@ -87,6 +87,12 @@ Alternative: reuse `[keys.modal]`. It was refused, because Up would then move th
 
 `draw_editor` in `crates/mu-tui/src/view.rs` draws the editor as today. If a ghost text shows, it then writes it into the cells after the cursor. It uses the cursor row and the style of `completion-ghost`. It cuts the ghost text at the right edge of the editor and does not wrap it. It uses the widths of `width.rs`, as the editor does. The terminal cursor stays on the insertion point.
 
+### D10: The argument hint is drawn from the model, with no timer
+
+The hint depends only on the text and the cursor, so `draw_editor` computes it at each frame and no timer is needed. If `command::word` gives an empty argument and the name is the name of an entry that runs as a command, the view draws the hint. `arg_text` in `crates/mu-tui/src/entry_view.rs` becomes `pub(crate)` and gives the argument part, so the hint and the help show the argument the same way. While the hint shows, no match shows as ghost text. The hint uses the same cells and cut as the ghost text (D7).
+
+`rank_words` puts a text equal to the filter before every other match. Without it, `/focus` ranks `focus-1` first, because the prefix tier keeps the order of the registry.
+
 ### D8: The default keys
 
 `keymap.rs` binds Tab to `complete`, Shift+Tab (`BackTab`) to `complete-next` and Ctrl+Space to `complete-menu` in the panes keymap. The completion keymap binds Tab to `modal-down`, Shift+Tab to `modal-up`, Enter to `modal-run`, Esc and Ctrl+Space to `modal-close`, Backspace to `modal-erase` and Ctrl+C to `quit`. The modal keymap does not change. The key name `ctrl+space` already parses in `crates/mu-config/src/key.rs`.
@@ -128,6 +134,7 @@ A terminal can send Ctrl+Space as the NUL byte. Task 1.1 reads the termina docum
 | The keys table holds the panes context | D6 |
 | The table keys.completion binds the keys of the completion menu | D6 |
 | A bad binding of a completion key makes its layer bad | D6 |
+| A whole name shows its argument and description | D2, D7, D10 |
 | The ghost text has a style | D7, D9 |
 
 ## Reuse
@@ -146,7 +153,7 @@ A terminal can send Ctrl+Space as the NUL byte. Task 1.1 reads the termina docum
 
 ## Invariants
 
-- I1: The ghost text is never part of the text of the editor, so a send never holds it. Enforced: `crates/mu-tui/src/view.rs`. Test: `a_send_never_holds_the_ghost_text` (property test over typed texts and pauses).
+- I1: The ghost text and the argument hint are never part of the text of the editor, so a send never holds them. Enforced: `crates/mu-tui/src/view.rs`. Test: `a_send_never_holds_the_ghost_text` (property test over typed texts and pauses).
 - I2: An old timer message never shows a ghost text. Enforced: `crates/mu-tui/src/update.rs`. Test: `an_old_pause_shows_nothing`.
 - I3: A completion edit changes only the word under the cursor and, after a name, adds at most one space. Enforced: `crates/mu-tui/src/completion.rs`. Test: `a_completion_changes_only_the_word` (property test over commands and cursor places).
 - I4: The completion menu never covers the editor and stays inside the screen. Enforced: `crates/mu-tui/src/modal.rs`. Test: `the_menu_never_covers_the_editor` (property test over screen sizes, also narrower than the menu, and layouts).

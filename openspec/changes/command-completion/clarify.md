@@ -10,7 +10,7 @@ The ask is the `goal` of `.openspec.yaml`, in the requester's words.
 
 ### Q2: When does the ghost text show: only on Tab, or as the player types after `/`?
 
-**Answer:** As the player types after `/`, after an idle delay and at least two characters.
+**Answer:** As the player types after `/`, after an idle delay and at least two characters. Later the owner added an argument hint: after a whole name, the argument and the description show dimmed at once, and an entry with no argument shows its description.
 
 ### Q3: How does a typed word match names and values: the ranking of the palette, or a prefix only?
 

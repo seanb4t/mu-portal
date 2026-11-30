@@ -7,7 +7,7 @@ Defines the completion of a client command in the editor: the ghost text, the en
 ## ADDED Requirements
 
 ### Requirement: Completion offers names and then values
-IF the cursor is in the name of a command, THEN the word under the cursor SHALL be the name. Otherwise it SHALL be the argument. For a name, the matches SHALL be the entries that run as a command. For an argument, they SHALL be the values of the argument of the named entry: the worlds, the block ids of the layout in use, or the layout names. The client SHALL rank names and values as the palette ranks names: first the matches that hold the word, with the prefixes first, then the fuzzy matches.
+IF the cursor is in the name of a command, THEN the word under the cursor SHALL be the name. Otherwise it SHALL be the argument. A name SHALL match the entries that run as a command. An argument SHALL match the values of the argument of the named entry: the worlds, the block ids of the layout in use, or the layout names. The client SHALL rank them as the palette ranks names: a name equal to the word, then the other matches that hold the word with the prefixes first, then the fuzzy matches.
 
 #### Scenario: Names that run as a command
 - **GIVEN** the client runs with the fake world `alpha/aria`
@@ -23,6 +23,11 @@ IF the cursor is in the name of a command, THEN the word under the cursor SHALL 
 - **GIVEN** the layout in use holds the lines `output`, `editor below main` and `editor as scratch right of editor`
 - **WHEN** the user types `/pane-hide scr` and presses Tab
 - **THEN** the editor holds `/pane-hide scratch`
+
+#### Scenario: A whole name ranks first
+- **GIVEN** the client runs with the fake world `alpha/aria`
+- **WHEN** the user types `/focus` and presses Tab
+- **THEN** the editor holds `/focus ` with one trailing space, and not `/focus-1`
 
 #### Scenario: A prefix ranks first
 - **GIVEN** the client runs with the fake world `alpha/aria`
@@ -50,7 +55,7 @@ WHEN no key came for 250 ms in a command, the editor SHALL show the best match a
 - **THEN** the editor row shows `/focus be` and then `ta/bryn`
 
 ### Requirement: The ghost text waits for a pause
-IF the word under the cursor has fewer than 2 characters, THEN the editor SHALL show no ghost text. It SHALL also show none until 250 ms passed since the last key. Each change of the text or of the cursor SHALL hide the ghost text until the next pause. This holds for a key, a paste and an edit in the completion menu.
+IF the word under the cursor has fewer than 2 characters, THEN the editor SHALL show no match as ghost text. It SHALL also show none until 250 ms passed since the last key. Each change of the text or of the cursor SHALL hide the ghost text until the next pause. This holds for a key, a paste and an edit in the completion menu.
 
 #### Scenario: Before the pause
 - **GIVEN** the client runs with the fake world `alpha/aria`
@@ -73,7 +78,7 @@ IF the word under the cursor has fewer than 2 characters, THEN the editor SHALL 
 - **THEN** the editor row shows `/disco` and no more, until the next pause
 
 ### Requirement: No ghost text outside a command
-IF the text is not a command, THEN the editor SHALL show no ghost text. The same SHALL hold with the cursor before the end of the text, or with no match. It SHALL also hold for an argument of text, and for an entry with no argument.
+IF the text is not a command, THEN the editor SHALL show no ghost text. The same SHALL hold with the cursor before the end of the text, or with no match. It SHALL also hold for a word typed as an argument of text, or as an argument of an entry with no argument.
 
 #### Scenario: Text for the game
 - **GIVEN** the world in focus is the fake world `alpha/aria`
@@ -94,6 +99,41 @@ IF the text is not a command, THEN the editor SHALL show no ghost text. The same
 - **GIVEN** the client runs with the fake world `alpha/aria`
 - **WHEN** the user types `x`, presses Ctrl+J, types `/disc` and no key comes for 250 ms
 - **THEN** the editor shows no ghost text
+
+### Requirement: A whole name shows its argument and description
+WHEN the name of a command is the name of an entry that runs as a command, no argument is typed, and the cursor is at the end, the editor SHALL show an argument hint at once, with no pause. The hint SHALL be the argument as `<word>` or `[word]`, two spaces and the description. For an entry with no argument, it SHALL be the description. It SHALL start one column after the name, use the style `completion-ghost`, and stop at the right edge of the editor.
+
+#### Scenario: A required argument
+- **GIVEN** the client runs with the fake world `alpha/aria`
+- **WHEN** the user types `/focus `
+- **THEN** with no pause the editor row shows `/focus <world>  give the focus to a world`
+- **AND** the cells after `/focus ` have the attribute `dim`
+- **AND** the editor holds `/focus `
+
+#### Scenario: An optional argument with no space yet
+- **GIVEN** the client runs with the fake world `alpha/aria`
+- **WHEN** the user types `/connect`
+- **THEN** the editor row shows `/connect [world]  connect a world, the world in focus by default`
+
+#### Scenario: No argument
+- **GIVEN** the client runs with the fake world `alpha/aria`
+- **WHEN** the user types `/quit`
+- **THEN** the editor row shows `/quit  leave the client; a second quit drops the lines not sent yet`
+
+#### Scenario: A typed argument hides the hint
+- **GIVEN** the client runs with the fake worlds `alpha/aria` and `beta/bryn`
+- **WHEN** the user types `/focus b`
+- **THEN** with no pause the editor row shows `/focus b` and no more
+
+#### Scenario: The hint stops at the edge
+- **GIVEN** the client runs on a screen of 30 columns with the fake world `alpha/aria`
+- **WHEN** the user types `/connect`
+- **THEN** the editor row shows `/connect [world]  connect a w`, cut at the last column of the editor
+
+#### Scenario: A hint is not part of the text
+- **GIVEN** the world in focus is the fake world `alpha/aria`
+- **WHEN** the user types `/quit` and the editor shows its hint
+- **THEN** the editor holds `/quit`
 
 ### Requirement: Complete accepts the best match
 WHEN `complete` runs in a command, the client SHALL put the best match in place of the word under the cursor. It SHALL do so at once, with or without a ghost text. The name SHALL have at least 1 character. After a name whose entry takes an argument, it SHALL add one space. For an empty argument, it SHALL take the first value. IF nothing matches, THEN `complete` SHALL leave the text as it is.
