@@ -574,7 +574,8 @@ impl ArgStep {
             self.selected = None;
             return;
         }
-        let ranked = rank(&self.input, self.values.iter().map(String::as_str));
+        let values: Vec<&str> = self.values.iter().map(String::as_str).collect();
+        let ranked = rank_words(&self.input, &values);
         self.rows = if ranked.is_empty() && !self.values.is_empty() {
             vec![Row::NoMatch]
         } else {
@@ -649,31 +650,16 @@ fn ranked_by<'a>(
 }
 
 /// The places of `ids` that match `filter`, with their matched places in `<name>
-/// <description>`, in four tiers: the name holds each word of the filter as a substring, with
-/// the matches from the first place first; the name is a fuzzy match; the text `<name>
-/// <description>` holds each word as a substring; that text is a fuzzy match. An entry is in its first tier only. Inside a tier the score of
-/// the match orders the entries, and the order of `ids` breaks a tie.
+/// <description>`, in four tiers: the two tiers of [`rank_words`] on the name, then the text
+/// `<name> <description>` holds each word as a substring, then that text is a fuzzy match. An
+/// entry is in its first tier only. Inside a tier the score of the match orders the entries, and
+/// the order of `ids` breaks a tie.
 fn rank_entries(filter: &str, ids: &[EntryId]) -> Vec<(usize, Vec<u32>)> {
-    let exact = Pattern::new(
-        filter,
-        CaseMatching::Smart,
-        Normalization::Smart,
-        AtomKind::Substring,
-    );
-    let fuzzy = Pattern::parse(filter, CaseMatching::Smart, Normalization::Smart);
     let names: Vec<&str> = ids.iter().map(|id| id.entry().name).collect();
     let texts: Vec<String> = ids.iter().map(|id| search_text(*id)).collect();
-    let mut by_name = ranked_by(&exact, names.iter().copied());
-    // A substring match from place 0 is a prefix. The sort is stable, so each part keeps the
-    // order of the score.
-    by_name.sort_by_key(|(_, matched)| matched.first() != Some(&0));
-    let mut ranked = by_name;
-    for (pattern, on_names) in [(&fuzzy, true), (&exact, false), (&fuzzy, false)] {
-        let found = if on_names {
-            ranked_by(pattern, names.iter().copied())
-        } else {
-            ranked_by(pattern, texts.iter().map(String::as_str))
-        };
+    let mut ranked = rank_words(filter, &names);
+    for pattern in [exact(filter), fuzzy(filter)] {
+        let found = ranked_by(&pattern, texts.iter().map(String::as_str));
         let taken: Vec<usize> = ranked.iter().map(|(place, _)| *place).collect();
         ranked.extend(
             found
@@ -682,6 +668,56 @@ fn rank_entries(filter: &str, ids: &[EntryId]) -> Vec<(usize, Vec<u32>)> {
         );
     }
     ranked
+}
+
+/// The places of `texts` that match `filter`, with their matched places, in two tiers: the
+/// text holds each word of the filter as a substring, then the text is a fuzzy match. In the
+/// first tier a text equal to the filter comes first, then the matches from the first place,
+/// then the others. A text is in its first tier only. Inside a tier the score of the match
+/// orders the texts, and the order of `texts` breaks a tie. The palette ranks the names of the
+/// entries and the values of an argument with it, and so does completion.
+#[must_use]
+pub fn rank_words(filter: &str, texts: &[&str]) -> Vec<(usize, Vec<u32>)> {
+    let mut ranked = ranked_by(&exact(filter), texts.iter().copied());
+    // The sort is stable, so each part keeps the order of the score.
+    ranked.sort_by_key(|(place, matched)| {
+        (
+            !same_text(filter, texts[*place]),
+            matched.first() != Some(&0),
+        )
+    });
+    let taken: Vec<usize> = ranked.iter().map(|(place, _)| *place).collect();
+    ranked.extend(
+        ranked_by(&fuzzy(filter), texts.iter().copied())
+            .into_iter()
+            .filter(|(place, _)| !taken.contains(place)),
+    );
+    ranked
+}
+
+/// The pattern of the substring tier: each word of `filter` as a substring.
+fn exact(filter: &str) -> Pattern {
+    Pattern::new(
+        filter,
+        CaseMatching::Smart,
+        Normalization::Smart,
+        AtomKind::Substring,
+    )
+}
+
+/// The pattern of the fuzzy tier, parsed as nucleo-matcher parses a filter.
+fn fuzzy(filter: &str) -> Pattern {
+    Pattern::parse(filter, CaseMatching::Smart, Normalization::Smart)
+}
+
+/// Whether `text` is `filter`, with the case of the match: case matters only if the filter
+/// holds an uppercase letter.
+fn same_text(filter: &str, text: &str) -> bool {
+    if filter.chars().any(char::is_uppercase) {
+        filter == text
+    } else {
+        filter == text.to_lowercase()
+    }
 }
 
 /// Whether `id` is a modal entry: one that runs only in a modal.

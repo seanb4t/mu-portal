@@ -433,6 +433,56 @@ fn parse_knows_the_place_of_the_cursor() {
     );
 }
 
+/// The kind, the range and the text of the word under `cursor` in `text`.
+fn command_word(
+    text: &str,
+    cursor: usize,
+) -> (mu_tui::command::WordKind, std::ops::Range<usize>, String) {
+    let word = mu_tui::command::word(text, cursor).expect("a command");
+    (word.kind, word.range, word.text.to_owned())
+}
+
+#[test]
+fn the_command_word_in_the_name() {
+    use mu_tui::command::WordKind;
+    assert_eq!(
+        command_word("/foc beta", 2),
+        (WordKind::Name, 1..4, "foc".to_owned())
+    );
+}
+
+#[test]
+fn the_command_word_in_the_argument() {
+    use mu_tui::command::WordKind;
+    assert_eq!(
+        command_word("/focus  be", 10),
+        (WordKind::Arg, 8..10, "be".to_owned())
+    );
+}
+
+#[test]
+fn the_command_word_of_an_empty_argument() {
+    use mu_tui::command::WordKind;
+    assert_eq!(
+        command_word("/focus ", 7),
+        (WordKind::Arg, 7..7, String::new())
+    );
+}
+
+#[test]
+fn the_command_word_past_the_argument() {
+    use mu_tui::command::WordKind;
+    assert_eq!(
+        command_word("/focus be ", 10),
+        (WordKind::Arg, 7..9, "be".to_owned())
+    );
+}
+
+#[test]
+fn no_command_word_in_game_text() {
+    assert_eq!(mu_tui::command::word("say hi", 6), None);
+}
+
 // The parse of a command and its checks.
 
 /// The editor text, the effects and the last row of the screen after `command` and Enter.
@@ -3283,6 +3333,28 @@ fn quit_from_the_palette() {
     let mut model = model();
     let effects = run_in_palette(&mut model, "quit", "quit");
     assert_eq!(effects, [Effect::Quit]);
+}
+
+#[test]
+fn a_prefix_ranks_first() {
+    let texts = ["a-n", "xan", "anx"];
+    let order: Vec<&str> = mu_tui::entry_view::rank_words("an", &texts)
+        .into_iter()
+        .map(|(place, _)| texts[place])
+        .collect();
+    assert_eq!(order, ["anx", "xan", "a-n"]);
+}
+
+#[test]
+fn the_argument_step_ranks_prefixes_first() {
+    let mut model = support::clocked(Model::new([
+        "a-n/x".to_owned(),
+        "xan/x".to_owned(),
+        "anx/x".to_owned(),
+    ]));
+    run_in_palette(&mut model, "focus", "focus");
+    type_text(&mut model, "an");
+    assert_eq!(row_texts(&model), ["anx/x", "xan/x", "a-n/x"]);
 }
 
 #[test]

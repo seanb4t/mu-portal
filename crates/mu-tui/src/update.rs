@@ -899,7 +899,7 @@ fn world_arg(model: &Model, arg: Option<String>, name: &str) -> Result<String, S
 
 /// Runs the command `parse`. A bad command leaves the editor as it is and adds a hint. A good
 /// command clears the editor before it runs. Any command but `/quit` cancels an armed quit.
-fn run_command(model: &mut Model, text: &str, parse: Parse<'_>) -> Vec<Effect> {
+fn run_command(model: &mut Model, text: &str, parse: &Parse<'_>) -> Vec<Effect> {
     let checked = check_command(model, parse);
     let entry = match checked {
         Ok((entry, _)) => Some(entry),
@@ -931,7 +931,7 @@ fn run_command(model: &mut Model, text: &str, parse: Parse<'_>) -> Vec<Effect> {
 /// # Errors
 ///
 /// The text of a hint that says why the command is bad.
-fn check_command(model: &Model, parse: Parse<'_>) -> Result<(EntryId, Option<String>), String> {
+fn check_command(model: &Model, parse: &Parse<'_>) -> Result<(EntryId, Option<String>), String> {
     // A command of two words, such as `/pane hide`, is the entry `pane-hide`.
     let two_words = parse.arg.and_then(|arg| {
         let (word, rest) = arg.split_once(' ').unwrap_or((arg, ""));
@@ -1328,7 +1328,7 @@ fn enqueue(
 fn submit(model: &mut Model, lines: bool) -> Vec<Effect> {
     let text = model.input();
     if let Some(parse) = command::parse(&text, text.len()) {
-        return run_command(model, &text, parse);
+        return run_command(model, &text, &parse);
     }
     model.quit_arm = None;
     let Some(world) = world_to_send_to(model) else {

@@ -56,7 +56,9 @@ The registry adds three plain entries in `Group::Editor`. They act on the text o
 
 `Action::CompleteNext` ranks the word at once if no matches are held, with no 2-character limit. It moves the shown index by one, wraps after the last match, and shows the ghost text with no wait. It does not call `editor_changed`, so the cycle stays until another key.
 
-Task 1.2 finds whether a selection and an insert in the editor fork are one undo step. If they are, the completion is one edit. If not, the completion uses the single edit that the fork offers, and the test `one_undo_removes_a_completion` holds it.
+A Tab with no binding goes to `TextArea::input` of the fork, which calls `insert_tab`. With the defaults of the fork (a tab length of 4 and no hard tab), Tab inserts spaces up to the next column that is a multiple of 4. The two tests of the old effect compare the text with that effect.
+
+The fork has no edit that replaces a range. `insert_str` after a selection records two history steps: one that deletes the selection and one that inserts the text. So a completion records the count of its steps. A match that starts with the word inserts only its rest, which is one step. Another match deletes the word and inserts the match, which is two steps. `Model` keeps that count until the next change of the editor. While it is set, `undo` and `redo` step that many times, so one undo removes a completion. The test `one_undo_removes_a_completion` holds it.
 
 ### D5: The modal holds an enum of its content
 
@@ -97,7 +99,7 @@ The hint depends only on the text and the cursor, so `draw_editor` computes it a
 
 `keymap.rs` binds Tab to `complete`, Shift+Tab (`BackTab`) to `complete-next` and Ctrl+Space to `complete-menu` in the panes keymap. The completion keymap binds Tab to `modal-down`, Shift+Tab to `modal-up`, Enter to `modal-run`, Esc and Ctrl+Space to `modal-close`, Backspace to `modal-erase` and Ctrl+C to `quit`. The modal keymap does not change. The key name `ctrl+space` already parses in `crates/mu-config/src/key.rs`.
 
-A terminal can send Ctrl+Space as the NUL byte. Task 1.1 reads the termina documentation for the key event of NUL before the keymap depends on it.
+A terminal can send Ctrl+Space as the NUL byte. The parser of termina (`parse_event` in `src/parse.rs`) turns NUL into `KeyCode::Char(' ')` with `Modifiers::CONTROL`. With the kitty keyboard protocol, the terminal sends code point 32 with the Ctrl modifier, and termina gives the same `KeyCode` and `Modifiers`. So `keymap.rs` binds `KeyCode::Char(' ')` with `Modifiers::CONTROL`, which is the key `ctrl+space`, and one binding covers both terminals.
 
 ### D9: The theme part
 
