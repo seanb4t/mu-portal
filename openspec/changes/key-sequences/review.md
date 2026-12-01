@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve
 phase: implementation
-reviewed_at: 2026-12-01T20:01:58+00:00
-head: a12532d65a38b311868d890a118591e5ac7f321c
-round: 3
+reviewed_at: 2026-12-01T20:08:48+00:00
+head: 6dbf63872be1e47fda0b3b3c439551381d208903
+round: 4
 next_id: 19
 lenses:
   spec-lint: not-applicable
@@ -19,9 +19,6 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-16 | verify | blocker | in-change | A default that an earlier layer shadowed comes back when a later layer shadows that layer's binding. Example: global.toml binds "leader f" = "help", and laptop.toml binds "leader f n" = "quit". The server drops "leader f" (it clashes with the later "leader f n"), so the reply holds only "leader f n". with_bindings then removes only the defaults that clash with "leader f n". The defaults "leader f p" and "leader f e" stay bound, so Ctrl+G F P still runs focus-prev. The requirement says the default "leader f p" must not apply, because the later binding "leader f" of global.toml clashes with it. No scenario covers this, and Not covered of design.md does not list it. | specs/client-config/spec.md > Requirement: A key is not both a binding and the start of a sequence — "IF a binding of a later layer clashes in this way with an earlier binding, THEN only the later binding SHALL apply." | Make the client also remove the defaults that clash with each binding the server dropped. For example, the reply could carry the dropped keys, and with_bindings would call unbind_clashes on them before it binds the reply. Then add a client test with the two layers above that checks that Ctrl+G F P does nothing. If the change keeps the present behaviour, list the case in Not covered of design.md and narrow the requirement to match. |  | severity? should-fix 0.82 | wrong-behaviour |
-| R-18 | verify | blocker | in-change | the requirement 'A sequence waits for its next key' is PARTIAL: The code produces each THEN, but the only test of the scenario A sequence of a layer binds two steps where the scenario binds three, and does not assert the empty editor (ver-1). No test runs a middle step of a sequence that starts with a chord. | review > requirement — "A sequence waits for its next key" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
-| R-17 | verify | should-fix | in-change | The scenario A sequence of a layer binds the three-step `ctrl+o w n` and asserts that the editor is empty. Its only test binds the two-step `ctrl+o w` and checks only the focus. So no test runs a middle step of a sequence that starts with a chord, and no test of such a sequence checks that its keys stay out of the editor. A fault in the Wait path after a chord first step passes every test. | specs/key-sequences/spec.md > Scenario: A sequence of a layer — "**GIVEN** `clients/global.toml` holds `[keys]` with `"ctrl+o w n" = "focus-next"`" | Bind `"ctrl+o w n" = "focus-next"` in a_sequence_of_a_layer, send `\\x0fwn`, and after the focus moves assert that the editor of alpha/aria is empty (the editor_holds helper or the rows of the editor). |  |  | false-test |
 
 ## Repeats
 
@@ -38,10 +35,11 @@ None.
 | 1 | plan | pass | cecda50f218134e6a54084e3d0492525869232e2 | 2ca4eac3e66d5b066231e9cd4e9765cadc84633941979a44671ab6b0c98504e5 | 90762b0ef210 | changes-requested | 15 | 0 | 0 | 0 |  |
 | 2 | plan | check | e6936d694dc548d3a4f49645d539cf31638f94a8 | cae947d7f09a0f0d04215687d8885e1ed3959dedf5b6811cfbf06b81c2a7758f | 034962739ab8 | approve | 0 | 0 | 0 | 0 |  |
 | 3 | implementation | pass | a12532d65a38b311868d890a118591e5ac7f321c | fee46e977346af9122bee2edec178c53720c4c363f549135cbb44f0013d83e1d | 034962739ab8 | changes-requested | 3 | 0 | 0 | 15 |  |
+| 4 | implementation | retry | 6dbf63872be1e47fda0b3b3c439551381d208903 | 8557219cbb2f088efc9ee0a0c0710750d40590b579ecf6b474b29301bea032cf | 034962739ab8 | approve | 0 | 0 | 0 | 3 |  |
 
 ## Judge
 
-judge: 4 questions, 0.000 USD
+judge: 0 questions, 0.000 USD
 
 ## Requirements
 
@@ -54,7 +52,7 @@ judge: 4 questions, 0.000 USD
 | The statusline shows the next keys of a waiting sequence | MET | crates/mu-tui/src/statusline.rs:81 — "if !model.waiting.is_empty() {"; crates/mu-tui/src/statusline.rs:83 — "let cut = profile.cut(&text, width, false).0.len();"; crates/mu-tui/src/statusline.rs:136 — "Some(group) if entries.iter().all(\|entry\| entry.entry().group == group) => {"; crates/mu-tui/src/statusline.rs:145 — "format!("{}: {}", words.join(" "), next.join("  "))"; crates/mu-tui/src/keymap.rs:300 — "let ends = steps.len() == place + 1;"; crates/mu-tui/tests/app.rs:6342 — ""leader: f Focus  w Worlds  p Panes  l Layouts  s Scroll  h help  c commands""; crates/mu-tui/tests/app.rs:6352 — ""leader l: n layout-next  l layout-list  p layout-plan  a arrange""; crates/mu-tui/tests/app.rs:6368 — "mu_tui::statusline::row(&app, 200).ends_with("  x more"),"; crates/mu-tui/tests/app.rs:6381 — "assert!(waiting != before && statusline(&app) == before, "{waiting}");" |  | 3 |
 | The keys of an entry show its key sequences | MET | crates/mu-tui/src/entry_view.rs:163 — "chords"; crates/mu-tui/src/entry_view.rs:158 — ".map(\|sequence\| Some(sequence_text(sequence, &leader)));"; crates/mu-tui/src/entry_view.rs:856 — ".unwrap_or_else(\|\| LEADER.to_owned())"; crates/mu-tui/src/entry_view.rs:870 — ".join(" ")"; crates/mu-tui/tests/app.rs:6388 — "assert!(help_has(&app, "ctrl+n, ctrl+g f n"));"; crates/mu-tui/tests/app.rs:6403 — ""ctrl+o l n""; crates/mu-tui/tests/app.rs:6417 — "assert!(help_after(&[("ctrl+g", "none")], "leader l n"));" |  | 3 |
 | The entry leader starts a leader sequence | MET | crates/mu-tui/src/registry.rs:727 — "\|_\| Action::Leader,"; crates/mu-tui/src/update.rs:1449 — "model.waiting = vec![mu_config::Step::Leader];"; crates/mu-tui/src/keymap.rs:694 — "keymap.bind(Self::leader_chord(), EntryId::of("leader"));"; crates/mu-config/src/entries.rs:254 — "plain("leader"),"; crates/mu-cli/tests/client.rs:4310 — "key_gives_focus(TWO_WORLDS, "", b"\\x07fn", "beta/bryn").await;"; crates/mu-cli/tests/client.rs:4361 — "async fn a_removed_leader_starts_no_sequence() {"; crates/mu-tui/tests/app.rs:6178 — "let waits = app.modal().is_none() && app.waiting() == [mu_config::Step::Leader];" |  | 3 |
-| A sequence waits for its next key | PARTIAL | crates/mu-tui/src/keymap.rs:258 — "let found = self.next_step(waiting, exact).or_else(\|\| {"; crates/mu-tui/src/update.rs:665 — "model.waiting.push(step);"; crates/mu-tui/tests/app.rs:6187 — "press_all(&mut app, &[ctrl_g(), shift_f, letter('n')]);"; crates/mu-tui/tests/app.rs:6196 — "update(&mut app, Msg::Clock(3_600_000));"; crates/mu-cli/tests/client.rs:4328 — ""\\"ctrl+o w\\" = \\"focus-next\\""," | The code produces each THEN, but the only test of the scenario A sequence of a layer binds two steps where the scenario binds three, and does not assert the empty editor (ver-1). No test runs a middle step of a sequence that starts with a chord. | 3 |
+| A sequence waits for its next key | MET | crates/mu-tui/src/update.rs:663 — "match model.keymap.next(&model.waiting, &key) {"; crates/mu-tui/src/update.rs:673 — "Next::Stop if !model.waiting.is_empty() => {"; crates/mu-tui/src/keymap.rs:258 — "let found = self.next_step(waiting, exact).or_else(\|\| {"; crates/mu-tui/src/keymap.rs:273 — ".map_or(Next::Wait(step), \|(_, entry)\| Next::Run(*entry))"; crates/mu-cli/tests/client.rs:4326 — "let text = "[keys]\\n\\"ctrl+o w n\\" = \\"focus-next\\"\\n";"; crates/mu-cli/tests/client.rs:4332 — "assert_eq!(editor_rows(&client.rows(), 1), [""]);"; crates/mu-tui/tests/app.rs:6187 — "press_all(&mut app, &[ctrl_g(), shift_f, letter('n')]);"; crates/mu-tui/tests/app.rs:6196 — "update(&mut app, Msg::Clock(3_600_000));"; crates/mu-tui/tests/keymap.rs:527 — "[Next::Wait(step("f")), Next::Wait(step("f"))]" |  | 4 |
 | A key that is not a next key ends the sequence | MET | crates/mu-tui/src/update.rs:673 — "Next::Stop if !model.waiting.is_empty() => {"; crates/mu-tui/tests/app.rs:6209 — "(alert, waiting, aria_input(&app)),"; crates/mu-tui/tests/app.rs:6227 — "(String::new(), true, "[alpha/aria] beta/bryn".to_owned()),"; crates/mu-tui/tests/app.rs:6236 — "press_all(&mut app, &[ctrl_g(), ctrl('c')]);" |  | 3 |
 | Other input ends a waiting sequence | MET | crates/mu-tui/src/update.rs:614 — "model.waiting.clear();"; crates/mu-tui/src/update.rs:915 — "if step.is_some() \|\| matches!(mouse.kind, MouseEventKind::Down(_)) {"; crates/mu-tui/src/config.rs:65 — "self.waiting.clear();"; crates/mu-tui/tests/app.rs:6251 — "(true, "n".to_owned(), "[alpha/aria] beta/bryn".to_owned())"; crates/mu-tui/tests/app.rs:6269 — "left(&mut app, MouseEventKind::Moved, 10, 10);"; crates/mu-tui/tests/app.rs:6285 — "("n".to_owned(), "[alpha/aria] beta/bryn".to_owned())"; crates/mu-tui/tests/app.rs:6261 — "assert_eq!(top(&mut app).replace('*', ""), "alpha/aria [beta/bryn]");" |  | 3 |
 | The default sequences of the panes | MET | crates/mu-tui/src/keymap.rs:571 — "pub const DEFAULT_SEQUENCES: [(&'static str, &'static str); 14] = ["; docs/src/content/docs/guides/client.md:480 — "\| `leader f n` \| `focus-next` \|"; crates/mu-tui/tests/keymap.rs:390 — "assert!(same_pairs(table, &pairs_of(keymap)), "{table:?}");"; crates/mu-tui/tests/app.rs:6324 — "assert!(help_has(&app, "leader"));"; crates/mu-tui/tests/arrange.rs:815 — "assert!(app.arranges());"; crates/mu-tui/tests/app.rs:6331 — "let moved = top(&mut app) == "alpha/aria [beta/bryn]";" |  | 3 |
@@ -93,9 +91,9 @@ judge: 4 questions, 0.000 USD
 | A layer moves the leader | crates/mu-cli/tests/client.rs: a_layer_moves_the_leader | covered | pass | 3 |
 | A removed leader starts no sequence | crates/mu-cli/tests/client.rs: a_removed_leader_starts_no_sequence | covered | pass | 3 |
 | The leader from the palette | crates/mu-tui/tests/app.rs: the_leader_from_the_palette | covered | pass | 3 |
-| A sequence of a layer | crates/mu-cli/tests/client.rs: a_sequence_of_a_layer | partial | pass | 3 |
-| A later step with a modifier | crates/mu-tui/tests/app.rs: a_later_step_with_a_modifier | covered | pass | 3 |
-| No timeout | crates/mu-tui/tests/app.rs: a_sequence_has_no_timeout | covered | pass | 3 |
+| A sequence of a layer | crates/mu-cli/tests/client.rs: a_sequence_of_a_layer | covered | pass | 4 |
+| A later step with a modifier | crates/mu-tui/tests/app.rs: a_later_step_with_a_modifier; crates/mu-tui/tests/keymap.rs: next_falls_back_to_the_plain_key | covered | pass | 4 |
+| No timeout | crates/mu-tui/tests/app.rs: a_sequence_has_no_timeout | covered | pass | 4 |
 | Esc ends the sequence and keeps the alert | crates/mu-tui/tests/app.rs: esc_ends_the_sequence_and_keeps_the_alert | covered | pass | 3 |
 | A wrong key does nothing | crates/mu-tui/tests/app.rs: a_wrong_key_does_nothing | covered | pass | 3 |
 | Ctrl+C ends the sequence and does not quit | crates/mu-tui/tests/app.rs: ctrl_c_ends_the_sequence | covered | pass | 3 |
@@ -168,6 +166,10 @@ None.
 - exit 0: `cargo nextest run -p mu-tui --test arrange --locked -E 'test(=the_leader_starts_arrange_mode)'`
 - exit 0: `cargo nextest run -p mu-tui --test keymap --locked -E 'test(=a_layer_drops_a_clashing_default)'`
 - exit 0: `cargo nextest run -p mu-tui --test keymap --locked -E 'test(=the_guide_lists_every_default_key)'`
+- exit 0: `cargo nextest run -p mu-server --test store --locked -E 'test(=the_reply_names_each_shadowed_key)'`
+- exit 0: `cargo nextest run -p mu-tui --test keymap --locked -E 'test(=a_shadowed_key_drops_its_clashing_defaults)'`
+- exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=a_shadowed_binding_keeps_its_defaults_out)'`
+- exit 0: `cargo nextest run -p mu-tui --test keymap --locked -E 'test(=next_falls_back_to_the_plain_key)'`
 
 ## Dropped
 
@@ -175,21 +177,10 @@ None.
 
 ## Lens notes
 
-- verify: Task 13 (4.3) is open. Its only step is this review, so it is not an open-task finding.
-- verify: verification-runs.txt records 13 runs and 0 failures, and covers each verify command of tasks 1.1 to 4.2.
-- verify: Prior rows R-1, R-5 (none on a sequence), R-6 (clash notice names both keys), R-7 (two names of one sequence), R-8 (four steps) and R-9/R-10 (one clashes_with, one Step) are fixed at head. none_removes_a_sequence, a_clash_in_one_layer, two_names_of_one_sequence_in_one_layer, four_steps_are_a_sequence and the code back this.
-- verify: crates/mu-cli/tests/client.rs: a_sequence_on_the_leader_key would also pass if the default ctrl+g = leader stayed, because a chord that starts a sequence of the layer waits first. The unit test a_layer_drops_a_clashing_default in crates/mu-tui/tests/keymap.rs checks that keys_of(leader) is empty, so the requirement still has a test that can fail.
-- verify: crates/mu-server/src/store.rs lines 372-373: the doc comment of canonical_keys now sits above drop_clashes. So drop_clashes has two doc paragraphs, and canonical_keys has none.
-- verify: The reason for a sequence outside [keys] reads 'only the table keys takes one', while D1 of design.md writes 'only keys takes one'. The tests and the spec ask only for the key and the file, so this note asks for no change.
-- verify: Task 4.3 (the implementation review) is open; it is the review itself, so it is no open-task finding.
-- verify: The rule that the hint is cut at the end of the row is done by profile.cut in statusline::cells; Not covered of design.md lists the long hint, so it has no test and no finding.
-- verify: help_has (crates/mu-tui/tests/app.rs:1675) passes when any help row holds the text, not only the row that the scenario names. The row of focus-next is pinned by the join with ctrl+n in the_help_lists_a_default_sequence, and the mapping of leader l n to layout-next by the_hint_after_a_group, so a wrong row would fail one of them.
-- verify: The scenarios A sequence follows the leader key and A sequence with no leader key name mu client and a server. Their tests run the model in process and feed the layer through apply_config (crates/mu-tui/tests/support/mod.rs:40), the same path as a server reply. The built client reads a help row of focus-next in crates/mu-cli/tests/client.rs:4393.
-- verify: Task 4.3 is open. Its only step is this review, so it gets no open-task finding.
-- verify: Verification runs 7 and 9 (cargo nextest run -p mu-tui --locked, and the sequence and the_keys_of filter of app.rs) exited 0.
-- verify: Task 4.3 is open, and its only step is this review, so it is no open-task finding.
-- verify: The default sequences of Keymap::default match the list of the requirement and the rows of the guide, which the_guide_lists_every_default_key compares in both directions.
-- verify: The Not covered item on the quit that waits for a second press holds: run_entry clears the quit arm for each action other than quit, so the leader key already cancels it before a key is dropped.
+- verify: R-16: the defect is gone. The reply carries shadowed_keys (store.rs drop_clashes, service.rs), apply_config parses them, and Keymap::with_bindings first unbinds each default that clashes with a shadowed key. a_shadowed_binding_keeps_its_defaults_out (client.rs) sends Ctrl+G F P X with global leader f and laptop leader f n, and asserts the editor holds x and alpha/aria keeps the focus. It would fail with the old with_bindings, because the default leader f p would move the focus.
+- verify: R-17: the defect is gone. a_sequence_of_a_layer now binds the three-step ctrl+o w n, sends Ctrl+O W N, waits for [beta/bryn] and asserts with assert_eq! that the editor row is empty.
+- verify: R-18: the requirement A sequence waits for its next key is MET at head.
+- verify: Task 4.3 is open, but its only step is this review, so it raises no open-task finding.
 
 ## Ledger
 
@@ -210,15 +201,15 @@ None.
 | R-13 | 1 | 3 | suggestion | in-change |  | ["path","crates/mu-tui/src/config.rs",60] | resolved | resolved in round 3 from fixed e6936d694dc548d3a4f49645d539cf31638f94a8 | 1 |  | scope? beyond-scope 0.60; severity? should-fix 0.76 | `apply_config` returns early on a reply with an unchanged revision. The client asks again after any change of the store hash. If the wait is cleared before that check, an unchanged reply ends a wait. No scenario or test covers a configuration reply during a wait. |
 | R-14 | 1 | 3 | suggestion | in-change |  | ["artifact",["design.md","D3: The later layer wins a clash"],"`Keymap::with_bindings` removes each default binding that clashes with a binding of the reply before it binds it."] | resolved | resolved in round 3 from fixed e6936d694dc548d3a4f49645d539cf31638f94a8 | 1 |  |  | After `Keymap::with_bindings`, no two bindings of the panes may clash, or `next` has two answers. The domain is any set of reply bindings over the defaults, which is unbounded. Task 3.1 plans only example tests. |
 | R-15 | 1 | 3 | suggestion | in-change |  | ["artifact",["design.md","D7: The help shows a sequence"],"The word `leader` shows as the first chord bound to `leader` in the keymap of the panes, or as `leader` with no such chord."] | resolved | resolved in round 3 from fixed e6936d694dc548d3a4f49645d539cf31638f94a8 | 1 |  | severity? should-fix 0.85 | If a layer binds `leader` only to a wheel step, D7 shows the word as `leader`, because it looks for a chord. The spec shows the first key that runs `leader`, and a wheel name is a key name. No scenario covers this, and Not covered does not list it. |
-| R-16 | 3 | 3 | blocker | in-change | wrong-behaviour | ["artifact",["specs/client-config/spec.md","Requirement: A key is not both a binding and the start of a sequence"],"IF a binding of a later layer clashes in this way with an earlier binding, THEN only the later binding SHALL apply."] | fixed | 27e8b8c1c91299a0f2a7fb949f43742a8f4429c0 | 3 |  | severity? should-fix 0.82 | A default that an earlier layer shadowed comes back when a later layer shadows that layer's binding. Example: global.toml binds "leader f" = "help", and laptop.toml binds "leader f n" = "quit". The server drops "leader f" (it clashes with the later "leader f n"), so the reply holds only "leader f n". with_bindings then removes only the defaults that clash with "leader f n". The defaults "leader f p" and "leader f e" stay bound, so Ctrl+G F P still runs focus-prev. The requirement says the default "leader f p" must not apply, because the later binding "leader f" of global.toml clashes with it. No scenario covers this, and Not covered of design.md does not list it. |
-| R-17 | 3 | 3 | should-fix | in-change | false-test | ["artifact",["specs/key-sequences/spec.md","Scenario: A sequence of a layer"],"**GIVEN** `clients/global.toml` holds `[keys]` with `\\"ctrl+o w n\\" = \\"focus-next\\"`"] | fixed | 27e8b8c1c91299a0f2a7fb949f43742a8f4429c0 | 3 |  |  | The scenario A sequence of a layer binds the three-step `ctrl+o w n` and asserts that the editor is empty. Its only test binds the two-step `ctrl+o w` and checks only the focus. So no test runs a middle step of a sequence that starts with a chord, and no test of such a sequence checks that its keys stay out of the editor. A fault in the Wait path after a chord first step passes every test. |
-| R-18 | 3 | 3 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A sequence waits for its next key"] | fixed | 27e8b8c1c91299a0f2a7fb949f43742a8f4429c0 | 3 |  |  | the requirement 'A sequence waits for its next key' is PARTIAL: The code produces each THEN, but the only test of the scenario A sequence of a layer binds two steps where the scenario binds three, and does not assert the empty editor (ver-1). No test runs a middle step of a sequence that starts with a chord. |
+| R-16 | 3 | 4 | blocker | in-change | wrong-behaviour | ["artifact",["specs/client-config/spec.md","Requirement: A key is not both a binding and the start of a sequence"],"IF a binding of a later layer clashes in this way with an earlier binding, THEN only the later binding SHALL apply."] | resolved | resolved in round 4 from fixed 27e8b8c1c91299a0f2a7fb949f43742a8f4429c0 | 3 |  | severity? should-fix 0.82 | A default that an earlier layer shadowed comes back when a later layer shadows that layer's binding. Example: global.toml binds "leader f" = "help", and laptop.toml binds "leader f n" = "quit". The server drops "leader f" (it clashes with the later "leader f n"), so the reply holds only "leader f n". with_bindings then removes only the defaults that clash with "leader f n". The defaults "leader f p" and "leader f e" stay bound, so Ctrl+G F P still runs focus-prev. The requirement says the default "leader f p" must not apply, because the later binding "leader f" of global.toml clashes with it. No scenario covers this, and Not covered of design.md does not list it. |
+| R-17 | 3 | 4 | should-fix | in-change | false-test | ["artifact",["specs/key-sequences/spec.md","Scenario: A sequence of a layer"],"**GIVEN** `clients/global.toml` holds `[keys]` with `\\"ctrl+o w n\\" = \\"focus-next\\"`"] | resolved | resolved in round 4 from fixed 27e8b8c1c91299a0f2a7fb949f43742a8f4429c0 | 3 |  |  | The scenario A sequence of a layer binds the three-step `ctrl+o w n` and asserts that the editor is empty. Its only test binds the two-step `ctrl+o w` and checks only the focus. So no test runs a middle step of a sequence that starts with a chord, and no test of such a sequence checks that its keys stay out of the editor. A fault in the Wait path after a chord first step passes every test. |
+| R-18 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A sequence waits for its next key"] | resolved | resolved in round 4 from fixed 27e8b8c1c91299a0f2a7fb949f43742a8f4429c0 | 3 |  |  | the requirement 'A sequence waits for its next key' is PARTIAL: The code produces each THEN, but the only test of the scenario A sequence of a layer binds two steps where the scenario binds three, and does not assert the empty editor (ver-1). No test runs a middle step of a sequence that starts with a chord. |
 
 ## Reviewed files
 
 | path | content |
 |---|---|
-| crates/mu-cli/tests/client.rs | aea64982f12fe8025059c289edb764e45c844e64 |
+| crates/mu-cli/tests/client.rs | 33dda27fa3541b47db72efec70e7bba00c1ab26c |
 | crates/mu-cli/tests/config_store.rs | 25ca08c26d788c033cb4773aab1d550a169a2b97 |
 | crates/mu-config/src/entries.rs | 4057a7872870f9a2860087998572312e7260fd75 |
 | crates/mu-config/src/key.rs | 7fa58dd0406f5c807644638ccf192c5cd5801684 |
@@ -226,10 +217,13 @@ None.
 | crates/mu-config/src/lib.rs | 8ea2c511b4c6cbe4f9f0c86b7fad6febf05e7572 |
 | crates/mu-config/tests/keys.proptest-regressions | 688801a68321f4405e93e05216340e83a965f95d |
 | crates/mu-config/tests/keys.rs | 9a0f109ad8c5bcb1edd92852f11c816a07b05459 |
-| crates/mu-server/src/store.rs | bbe5cc0578bf0448bf3cb3b0866148565a5ff20f |
-| crates/mu-tui/src/config.rs | b39884a6500c2b520b58de9e6c16dd5af2cfa2fa |
+| crates/mu-proto/proto/mu/v1/portal.proto | a0ed53f8ac65309cd955dd37f7b548101efb17cc |
+| crates/mu-server/src/service.rs | 70f45e2878e65b758d47f85d67777318b926fa74 |
+| crates/mu-server/src/store.rs | 3234c1dd8ed372c813be15b858c50fc5fd9a0704 |
+| crates/mu-server/tests/store.rs | 66ece0598c9ffbfc950dcfbedda5d031f7d61ef4 |
+| crates/mu-tui/src/config.rs | 5b50586b0f8b398979fe0812901f2086ff03f15f |
 | crates/mu-tui/src/entry_view.rs | 1529450baac5ef05b93cc6a5d8b9a14ea7110721 |
-| crates/mu-tui/src/keymap.rs | 35ab05858082c564b8d87baf237d11f0dbb6895f |
+| crates/mu-tui/src/keymap.rs | be4fd8f2afc70f034a1bb753e6352826fd78c9a2 |
 | crates/mu-tui/src/lib.rs | 71a138f890335facff8de95d95cefedc79e3fca4 |
 | crates/mu-tui/src/model.rs | 683f1e81685674ca8738c56e49e5f90492220cdb |
 | crates/mu-tui/src/registry.rs | 7ca5fbee1f2bc125c367861edd1d010ebe4251ae |
@@ -237,7 +231,7 @@ None.
 | crates/mu-tui/src/update.rs | 497352fce6c2407401023eb9390ddd1a6b1e1641 |
 | crates/mu-tui/tests/app.rs | 8693d9a8839efb3d81933b12a85b38e6f14554a5 |
 | crates/mu-tui/tests/arrange.rs | e241e8e1076a2b9844d16bf18c56758d27fc79b1 |
-| crates/mu-tui/tests/keymap.rs | fa0cb370c0d9200bb0ee9d31965ddca6e3196e4a |
+| crates/mu-tui/tests/keymap.rs | e6ecf96622cd74980c59dd4d3a53b314c092b8e2 |
 | crates/mu-tui/tests/snapshots/app__the_look_of_a_small_help_modal.snap | e38299b2cdb764cd332f43e9c7eaff4b400d242d |
 | crates/mu-tui/tests/snapshots/app__the_look_of_the_help_modal.snap | d2d10b2618d568ef45208c02f0710da825a6a6e4 |
 | crates/mu-tui/tests/snapshots/app__the_look_of_the_page.snap | 58e01a0fe3351a89ec54f1c305bfa51e77e7cb3d |
@@ -246,7 +240,7 @@ None.
 | docs/src/content/docs/guides/client.md | 78474eb63d6a8820818e099cff441ca8f2464340 |
 | openspec/changes/key-sequences/.openspec.yaml | 08d6635f321ebdfff7d5e612a0e1ccf6c1b50e77 |
 | openspec/changes/key-sequences/clarify.md | aa23ffd67d760ddc58bdf5fde839d6a0719d7b1c |
-| openspec/changes/key-sequences/design.md | 4aa27addd3ca0f4d71675eb165343685adeb7e7b |
+| openspec/changes/key-sequences/design.md | afd7392c2a7526dfb98d8a3b303548d3f3a7342c |
 | openspec/changes/key-sequences/proposal.md | 9b3ea0fcd5fecddd227cc096660cbc8d7dc70290 |
 | openspec/changes/key-sequences/specs/client-config/spec.md | 8e44637014b91ce22afd7322e430c06f729579fb |
 | openspec/changes/key-sequences/specs/client-statusline/spec.md | 5669562ab86c4cc828c07e46dffd74b383e7d0df |
