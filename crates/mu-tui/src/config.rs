@@ -70,7 +70,10 @@ impl Model {
                 Ok(sequence) => shadowed.push(sequence),
                 Err(error) => self.notice(
                     Level::Error,
-                    &format!("the server sent the bad shadowed key {key}: {error}"),
+                    &format!(
+                        "the server sent the bad shadowed key {key}: {}",
+                        error.reason
+                    ),
                 ),
             }
         }

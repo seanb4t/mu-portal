@@ -273,7 +273,7 @@ You can change the layout while the client runs. The screen shows each change at
 | `/layout save <name>` | Saves the layout on the screen under a new name |
 | `/layout list` | Shows the name of each layout |
 
-Two entries have no command of two words. `pane-next` shows the next block of a stack, and `layout-next` uses the next layout in the order of the names. Neither has a default key, so bind them in `[keys]`.
+Two entries have no command of two words. `pane-next` shows the next block of a stack, and `layout-next` uses the next layout in the order of the names. Neither has a default single key. The sequences `leader p n` and `leader l n` run them, and `[keys]` can bind other keys to them.
 
 The mouse changes sizes:
 

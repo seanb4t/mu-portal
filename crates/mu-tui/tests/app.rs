@@ -6204,11 +6204,8 @@ fn esc_ends_the_sequence_and_keeps_the_alert() {
     an_error(&mut app);
     press_all(&mut app, &[ctrl_g(), key(KeyCode::Escape)]);
     let (alert, waiting) = (app.shows_an_alert(), app.waiting().is_empty());
-    press_all(&mut app, &[letter('n')]);
-    assert_eq!(
-        (alert, waiting, aria_input(&app)),
-        (true, true, "n".to_owned())
-    );
+    press_all(&mut app, &[key(KeyCode::Escape)]);
+    assert_eq!((alert, waiting, app.shows_an_alert()), (true, true, false));
 }
 
 #[test]
@@ -6234,7 +6231,11 @@ fn a_wrong_key_does_nothing() {
 fn ctrl_c_ends_the_sequence() {
     let mut app = two_worlds();
     press_all(&mut app, &[ctrl_g(), ctrl('c')]);
-    assert_eq!(app.waiting(), []);
+    let (waiting, modal) = (app.waiting().is_empty(), app.modal().is_none());
+    assert_eq!(
+        (waiting, modal, press(&mut app, ctrl('c'))),
+        (true, true, vec![Effect::Quit])
+    );
 }
 
 #[test]
@@ -6415,4 +6416,28 @@ fn a_sequence_with_a_wheel_leader() {
 #[test]
 fn a_sequence_with_no_leader_key() {
     assert!(help_after(&[("ctrl+g", "none")], "leader l n"));
+}
+
+#[test]
+fn a_sequence_cancels_the_second_quit() {
+    let mut app = three_lines_sent();
+    support::bind_keys(
+        &mut app,
+        &[(mu_config::KeyContext::Panes, &[("ctrl+o w", "focus-next")])],
+    );
+    press(&mut app, ctrl('c'));
+    // The `x` is not a next key, so it ends the wait.
+    press_all(&mut app, &[ctrl('o'), letter('x')]);
+    assert_eq!(press(&mut app, ctrl('c')), []);
+}
+
+#[test]
+fn a_sequence_that_completes_nothing_types_nothing() {
+    let mut app = two_worlds();
+    support::bind_keys(
+        &mut app,
+        &[(mu_config::KeyContext::Panes, &[("leader x", "complete")])],
+    );
+    press_all(&mut app, &[ctrl_g(), letter('x')]);
+    assert_eq!(aria_input(&app), "");
 }

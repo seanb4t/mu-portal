@@ -86,5 +86,5 @@ A binding of the client is one chord. Each printable key goes to the editor, so 
   - `registry.rs`: the entry `leader`. `entry_view.rs`: the keys of a sequence. `config.rs`: the sequences of the reply.
   - The change `world-reload` (#246) edits `update.rs`, `model.rs` and `view.rs`. The edits here stay in the key handling and do not touch the world list or the focus.
 - `crates/mu-cli/src/config_verb.rs` needs no edit. It writes each key as a quoted TOML string under `[keys]`, such as `"leader l n" = "layout-next"`.
-- No proto change. A binding already carries its key as text.
+- A binding already carries its key as text. The reply gets one new field, `shadowed_keys`, in `crates/mu-proto/proto/mu/v1/portal.proto`, filled in `crates/mu-server/src/service.rs`, so that the client can drop the defaults of a replaced key (design D3).
 - `docs/src/content/docs/guides/client.md`: the part on key sequences and the default rows. `world-reload` also edits this file, in another part.

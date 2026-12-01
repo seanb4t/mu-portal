@@ -1,5 +1,5 @@
-//! The keymap: a table from a key with its modifiers, or a step of the mouse wheel, to an entry
-//! of the [registry](crate::registry).
+//! The keymap: a table from a key with its modifiers, a step of the mouse wheel or a key sequence,
+//! to an entry of the [registry](crate::registry).
 
 use mu_config::{Binding, Key, KeyContext, KeyName, KeySequence, Modifiers as Held, Step};
 use termina::event::{KeyCode, KeyEvent, Modifiers};
@@ -250,13 +250,14 @@ impl Keymap {
 
     /// What `key` does after the steps `waiting`. With no waiting step, only a key whose exact
     /// chord is the first step of a sequence gives [`Next::Wait`]. A later step tries the exact
-    /// chord, then the same key with no modifier, as [`Keymap::get`] does.
+    /// chord, then the same key with no modifier. Ctrl+C has no such fallback, so it ends a wait
+    /// and does not run the sequence of `c`.
     #[must_use]
     pub fn next(&self, waiting: &[Step], key: &KeyEvent) -> Next {
         let exact = Chord::of_key(key);
         let plain = Chord::plain(exact.code);
         let found = self.next_step(waiting, exact).or_else(|| {
-            (!waiting.is_empty())
+            (!waiting.is_empty() && exact != Chord::ctrl('c'))
                 .then(|| self.next_step(waiting, plain))
                 .flatten()
         });
@@ -505,10 +506,10 @@ impl Keymap {
 
     /// The default keymap of `context` with each binding in place of the default of its key. Each
     /// key of `shadowed`, a key that a later layer replaced, first removes each default that
-    /// clashes with it. A binding then removes each default that clashes with it. In the panes, a modal and
-    /// arrange mode, a key bound to [`Binding::None`] runs `ignore`, so it does not fall back to
-    /// the key with no modifier. In the completion menu it removes the default binding. The menu
-    /// looks a key up with no fallback, so the key then acts as a key with no binding. A wheel
+    /// clashes with it. A binding then removes each default that clashes with it. In the panes, a
+    /// modal and arrange mode, a key bound to [`Binding::None`] runs `ignore`, so it does not fall
+    /// back to the key with no modifier. In the completion menu it removes the default binding. The
+    /// menu looks a key up with no fallback, so the key then acts as a key with no binding. A wheel
     /// step or a key sequence bound to [`Binding::None`] loses its binding, so it does nothing.
     #[must_use]
     pub fn with_bindings(
@@ -610,24 +611,25 @@ impl Keymap {
 }
 
 impl Default for Keymap {
-    /// Ctrl+C quits, Ctrl+N and Ctrl+P move the focus, and Alt+1 to Alt+9 give it to the world
-    /// at that place. F1 opens the help, and Ctrl+Shift+P the list of commands. Alt+E gives the
-    /// input focus to the next editor, and Alt+L starts arrange mode. Ctrl+G starts a leader sequence, and
-    /// [`Keymap::DEFAULT_SEQUENCES`] lists the sequences after it. Alt+Home and Alt+End scroll the pane to its ends. The page keys
-    /// scroll one page, and each step of the mouse wheel scrolls three rows.
+    /// Ctrl+C quits, Ctrl+N and Ctrl+P move the focus, and Alt+1 to Alt+9 give it to the world at
+    /// that place. F1 opens the help, and Ctrl+Shift+P the list of commands. Alt+E gives the input
+    /// focus to the next editor, and Alt+L starts arrange mode. Ctrl+G starts a leader sequence,
+    /// and [`Keymap::DEFAULT_SEQUENCES`] lists the sequences after it. Alt+Home and Alt+End scroll
+    /// the pane to its ends. The page keys scroll one page, and each step of the mouse wheel
+    /// scrolls three rows.
     ///
-    /// Enter and Ctrl+M send the text of the pose editor as one command. Alt+Enter and
-    /// Ctrl+Enter send each line as its own command. Shift+Enter and Ctrl+J insert a line
-    /// break. Alt+R joins the lines with the line break of the world.
+    /// Enter and Ctrl+M send the text of the pose editor as one command. Alt+Enter and Ctrl+Enter
+    /// send each line as its own command. Shift+Enter and Ctrl+J insert a line break. Alt+R joins
+    /// the lines with the line break of the world.
     ///
     /// Up on the first line and Down on the last line walk the input history.
     ///
-    /// In a command, Tab completes the word under the cursor, Shift+Tab shows the next match,
-    /// and Ctrl+Space opens the completion menu.
+    /// In a command, Tab completes the word under the cursor, Shift+Tab shows the next match, and
+    /// Ctrl+Space opens the completion menu.
     ///
     /// The editing keys follow readline: Ctrl+U deletes to the start of the line. Ctrl+R does
-    /// nothing, so the redo of the text area does not take it. Ctrl+Z is undo, and Ctrl+Shift+Z
-    /// is redo.
+    /// nothing, so the redo of the text area does not take it. Ctrl+Z is undo, and Ctrl+Shift+Z is
+    /// redo.
     fn default() -> Self {
         let mut keymap = Self::empty();
         keymap.bind(Chord::ctrl('c'), EntryId::of("quit"));

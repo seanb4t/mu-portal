@@ -5,7 +5,7 @@
 See proposal.md for the reason and the scope. The client already has these parts:
 
 - `KeyName::parse` in `crates/mu-config/src/key.rs` reads one key name. `check_keys` in `crates/mu-config/src/layer.rs` checks each binding of one table and gives `(KeyName, Binding)` pairs.
-- A binding travels from the server to the client as two strings, `key` and `entry`, in `Binding` of `crates/mu-proto/proto/mu/v1/portal.proto`. So a sequence needs no proto change.
+- A binding travels from the server to the client as two strings, `key` and `entry`, in `Binding` of `crates/mu-proto/proto/mu/v1/portal.proto`. So a sequence needs no new field of its own. D3 adds the field `shadowed_keys` for the clash rule across layers.
 - The server store, `crates/mu-server/src/store.rs`, checks each layer with `canonical_keys`, then merges the layers by path. `merge_layers` gives the place of the layer that set each path.
 - `Keymap` in `crates/mu-tui/src/keymap.rs` maps a `Chord` or a `Wheel` step to an `EntryId`. `with_bindings` puts the bindings of the reply over the defaults.
 - `on_input_key` in `crates/mu-tui/src/update.rs` sends a key to arrange mode, the completion menu, the modal keymap or the keymap of the panes.

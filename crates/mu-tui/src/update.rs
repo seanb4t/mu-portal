@@ -663,15 +663,17 @@ fn on_input_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
         match model.keymap.next(&model.waiting, &key) {
             Next::Wait(step) => {
                 model.waiting.push(step);
+                disarm_quit_key(model);
                 return Vec::new();
             }
             Next::Run(entry) => {
                 model.waiting.clear();
-                return run_key_entry(model, entry, key);
+                return run_key_entry(model, entry, None);
             }
             // A key that is not a next key ends the wait and does nothing else.
             Next::Stop if !model.waiting.is_empty() => {
                 model.waiting.clear();
+                disarm_quit_key(model);
                 return Vec::new();
             }
             Next::Stop => {}
@@ -683,11 +685,9 @@ fn on_input_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
         model.keymap.get(&key)
     };
     if let Some(entry) = entry {
-        return run_key_entry(model, entry, key);
+        return run_key_entry(model, entry, Some(key));
     }
-    if model.quit_arm == Some(QuitArm::Key) {
-        model.quit_arm = None;
-    }
+    disarm_quit_key(model);
     match model.modal.as_mut() {
         None => {
             let before = snapshot(model);
@@ -706,20 +706,30 @@ fn on_input_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
     Vec::new()
 }
 
-/// Runs `entry`, which `key` or the last key of a sequence runs. In the panes, an entry that
-/// edits runs between a snapshot of the editor and the check of the edit.
-fn run_key_entry(model: &mut Model, entry: EntryId, key: KeyEvent) -> Vec<Effect> {
+/// Ends a quit that waits for a second press of its key.
+fn disarm_quit_key(model: &mut Model) {
+    if model.quit_arm == Some(QuitArm::Key) {
+        model.quit_arm = None;
+    }
+}
+
+/// Runs `entry`, which the single key `key` runs, or the last key of a sequence with `None`. In
+/// the panes, each entry outside `UNTRACKED` runs between a snapshot of the editor and the check
+/// of the edit. If `complete` completes nothing, a single key goes to the editor, and the key of
+/// a sequence does not.
+fn run_key_entry(model: &mut Model, entry: EntryId, key: Option<KeyEvent>) -> Vec<Effect> {
     let name = entry.entry().name;
     if model.modal.is_some() || UNTRACKED.contains(&name) {
         return run_entry(model, entry, None);
     }
     if name == "complete" {
-        if model.quit_arm == Some(QuitArm::Key) {
-            model.quit_arm = None;
-        }
+        disarm_quit_key(model);
         if crate::completion::complete(model) {
             return Vec::new();
         }
+        let Some(key) = key else {
+            return Vec::new();
+        };
         let before = snapshot(model);
         model.pose().textarea().input(input_key(key));
         return edited_since(model, &before);

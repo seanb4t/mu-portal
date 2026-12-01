@@ -4404,7 +4404,8 @@ async fn a_shadowed_binding_keeps_its_defaults_out() {
             "[keys]\n\"leader f n\" = \"ignore\"\n",
         );
     let (_session, mut client) = attached_with(TWO_WORLDS, &config, Answers::Default).await;
-    // The default `leader f p` runs focus-prev. The `x` shows that the client read the keys.
+    // With no shadowed `leader f`, the default `leader f p` runs focus-prev. Here `p` ends the
+    // wait and does nothing. The `x` shows that the client read the keys.
     client.send(b"\x07fpx");
     editor_holds(&client, "x").await;
     assert!(

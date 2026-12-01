@@ -612,7 +612,7 @@ After the first key of a sequence, the client waits for the next key. The wait h
 leader: f Focus  w Worlds  p Panes  l Layouts  s Scroll  h help  c commands
 ```
 
-A key that is not a next key ends the wait. The client then drops that key, so it does nothing else. Esc and Ctrl+C also end the wait and do nothing else. A press of a mouse button, a step of the mouse wheel and a paste also end the wait, and then act as they do with no wait. A move of the mouse and output from a world do not end the wait. A later key of a sequence with a modifier held, such as Shift+F, runs as the same key with no modifier if no sequence names it.
+A key that is not a next key ends the wait. The client then drops that key, so it does nothing else. Esc and Ctrl+C also end the wait and do nothing else. A press of a mouse button, a step of the mouse wheel and a paste also end the wait. Then they act as they do with no wait. A move of the mouse and output from a world do not end the wait. A later key of a sequence with a modifier held, such as Shift+F, runs as the same key with no modifier if no sequence names it.
 
 The help lists each sequence of an entry after its single keys, such as `ctrl+n, ctrl+g f n`. The help shows the word `leader` as the key that runs `leader`.
 
@@ -630,7 +630,7 @@ A key cannot both run an entry and start a sequence. If one layer binds a key an
 `"none"` on a key sequence removes the sequence. The help and the statusline then no longer list it.
 
 :::caution
-If you bind a printable key in `[keys]`, alone or as the first key of a sequence, the key no longer types its character in the editor. Start a sequence with a key that has a modifier, or with `leader`.
+If you bind a printable key in `[keys]`, the key no longer types its character in the editor. This holds for a key alone and for the first key of a sequence. Start a sequence with a key that has a modifier, or with `leader`.
 :::
 
 ### Kept keys
