@@ -4087,3 +4087,135 @@ async fn a_layer_sets_a_new_part() {
     })
     .await;
 }
+
+// Completion of a command on the built binary.
+
+/// The key that a terminal with no kitty keyboard protocol sends for Ctrl+Space.
+const CTRL_SPACE: &[u8] = b"\x00";
+
+/// Waits until the editor row starts with `text`. A hint or a ghost text can follow it.
+async fn editor_starts(client: &PtyClient, text: &str) {
+    client
+        .wait_rows("the editor", |rows| {
+            editor_rows(rows, 1)
+                .first()
+                .is_some_and(|row| row.starts_with(text))
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn tab_completes_a_world() {
+    let (mut session, mut client) = attached().await;
+    client.send(b"/disconnect be\t\r");
+    session
+        .kind("beta/bryn", EventKind::EVENT_KIND_DISCONNECTED, 0)
+        .await;
+    assert!(connected(&session, "alpha/aria").await);
+}
+
+#[tokio::test]
+async fn tab_completes_before_the_pause() {
+    // The Tab and the Enter come in one write, with no pause after the `c`.
+    let (mut session, mut client) = attached().await;
+    client.send(b"/disc\t\r");
+    session
+        .kind("alpha/aria", EventKind::EVENT_KIND_DISCONNECTED, 0)
+        .await;
+}
+
+#[tokio::test]
+async fn tab_adds_a_space_after_a_name_with_an_argument() {
+    let (mut session, mut client) = attached().await;
+    client.send(b"/disc\tbeta/bryn\r");
+    session
+        .kind("beta/bryn", EventKind::EVENT_KIND_DISCONNECTED, 0)
+        .await;
+}
+
+#[tokio::test]
+async fn tab_with_no_match_keeps_the_text() {
+    let (mut session, mut client) = attached().await;
+    // The `x` after the Tab shows that the Tab added no spaces.
+    client.send(b"/zzz\tx");
+    editor_holds(&client, "/zzzx").await;
+    // Ctrl+U clears the editor. The first player event is then the known line.
+    client.send(b"\x15hello\r");
+    let event = session
+        .until("the player event", |event| {
+            event.kind == EventKind::EVENT_KIND_INPUT
+        })
+        .await;
+    assert_eq!(event.text, "hello");
+}
+
+#[tokio::test]
+async fn enter_in_the_menu_accepts_and_does_not_run() {
+    let (mut session, mut client) = attached().await;
+    client.send(b"/disc");
+    editor_holds(&client, "/disc").await;
+    client.send(CTRL_SPACE);
+    client
+        .wait_rows("the menu", |rows| {
+            rows.iter()
+                .any(|row| row.contains("disconnect") && row.contains('│'))
+        })
+        .await;
+    client.send(b"\r");
+    editor_starts(&client, "/disconnect").await;
+    assert!(connected(&session, "alpha/aria").await);
+    // The accepted text ends with a space, so the argument follows it.
+    client.send(b"beta/bryn\r");
+    session
+        .kind("beta/bryn", EventKind::EVENT_KIND_DISCONNECTED, 0)
+        .await;
+    assert!(connected(&session, "alpha/aria").await);
+}
+
+#[tokio::test]
+async fn complete_is_not_a_command() {
+    let (_session, mut client) = attached().await;
+    client.send(b"/complete\r");
+    client
+        .wait_rows("the warning", |rows| {
+            rows.iter()
+                .any(|row| support::is_warning(row) && row.contains("not a command"))
+        })
+        .await;
+    editor_starts(&client, "/complete").await;
+}
+
+#[tokio::test]
+async fn complete_takes_another_key() {
+    let (mut session, mut client, _config) = with_layer(
+        TWO_WORLDS,
+        "[keys]\n\"alt+/\" = \"complete\"\n\"tab\" = \"none\"\n",
+    )
+    .await;
+    client.send(b"/disc\x1b/beta/bryn\r");
+    session
+        .kind("beta/bryn", EventKind::EVENT_KIND_DISCONNECTED, 0)
+        .await;
+}
+
+#[tokio::test]
+async fn a_rebound_key_of_the_menu() {
+    // Down moves the selection only through the layer. With no binding it closes the menu, and
+    // the Enter after it would disconnect the world in focus.
+    let (mut session, mut client, _config) =
+        with_layer(TWO_WORLDS, "[keys.completion]\n\"down\" = \"modal-down\"\n").await;
+    client.send(b"/disconnect ");
+    editor_starts(&client, "/disconnect").await;
+    client.send(CTRL_SPACE);
+    client
+        .wait_rows("the menu", |rows| {
+            rows.iter()
+                .any(|row| row.contains("beta/bryn") && row.contains('│'))
+        })
+        .await;
+    client.send(b"\x1b[B\r\r");
+    session
+        .kind("beta/bryn", EventKind::EVENT_KIND_DISCONNECTED, 0)
+        .await;
+    assert!(connected(&session, "alpha/aria").await);
+}
