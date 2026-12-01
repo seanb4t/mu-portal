@@ -7,7 +7,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::entries::{ARRANGE_TABLE, COMPLETION_TABLE, EntryName, KeyContext, MODAL_TABLE};
-use crate::key::KeyName;
+use crate::key::KeySequence;
 use crate::label::{FieldError, LABEL_DEFAULT, Label, Segment};
 use crate::layout::DEFAULT_LAYOUT;
 use crate::theme::{Theme, ThemeTable};
@@ -373,23 +373,39 @@ impl std::error::Error for KeyError {}
 ///
 /// # Errors
 ///
-/// A [`KeyError`] for the first bad key name, unknown entry, entry that needs an argument, entry
-/// that does not run in `context`, or two names of one key.
+/// A [`KeyError`] for the first bad key, unknown entry, entry that needs an argument, entry
+/// that does not run in `context`, two names of one key, key sequence outside `[keys]`, key
+/// sequence that runs `leader`, or key that both runs an entry and starts a sequence.
 pub fn check_keys(
     context: KeyContext,
     keys: &BTreeMap<String, String>,
-) -> Result<Vec<(KeyName, Binding)>, KeyError> {
-    let mut bindings: Vec<(KeyName, Binding)> = Vec::new();
+) -> Result<Vec<(KeySequence, Binding)>, KeyError> {
+    let mut bindings: Vec<(KeySequence, Binding)> = Vec::new();
     let mut names: Vec<&str> = Vec::new();
     for (key, value) in keys {
         let error = |reason: String| KeyError {
             key: key.clone(),
             reason,
         };
-        let name = KeyName::parse(key).map_err(|parse| error(parse.reason))?;
-        if let Some(place) = bindings.iter().position(|(each, _)| *each == name) {
+        let sequence = KeySequence::parse(key).map_err(|parse| error(parse.reason))?;
+        let is_sequence = sequence.single().is_none();
+        if is_sequence && context != KeyContext::Panes {
+            return Err(error(format!(
+                "{key} is a key sequence, and only the table keys takes one"
+            )));
+        }
+        if let Some(place) = bindings.iter().position(|(each, _)| *each == sequence) {
             return Err(error(format!(
                 "{} and {key} name the same key",
+                names[place]
+            )));
+        }
+        if let Some(place) = bindings
+            .iter()
+            .position(|(each, _)| each.clashes_with(&sequence))
+        {
+            return Err(error(format!(
+                "{} and {key} clash: a key cannot run an entry and start a sequence",
                 names[place]
             )));
         }
@@ -402,6 +418,11 @@ pub fn check_keys(
                 return Err(error(format!(
                     "{value} needs an argument, so a key cannot run it"
                 )));
+            }
+            if is_sequence && entry.name == LEADER_ENTRY {
+                return Err(error(
+                    "a sequence cannot run leader: bind leader to one key".to_owned(),
+                ));
             }
             if !entry.contexts.has(context) {
                 return Err(error(match context {
@@ -424,8 +445,38 @@ pub fn check_keys(
             }
             Binding::Entry(entry.name)
         };
-        bindings.push((name, binding));
+        bindings.push((sequence, binding));
         names.push(key);
     }
     Ok(bindings)
+}
+
+/// The name of the entry that starts a leader sequence.
+pub const LEADER_ENTRY: &str = "leader";
+
+/// Drops each key of the merged table `table` that clashes with a key of a later layer, and
+/// gives the dropped keys. `place_of` gives the place of the layer that set a key, later layers
+/// at higher places. A key that does not read as a key is left alone, because each layer passed
+/// [`check_keys`].
+pub fn drop_shadowed(
+    table: &mut BTreeMap<String, String>,
+    place_of: impl Fn(&str) -> usize,
+) -> Vec<String> {
+    let keys: Vec<(String, KeySequence)> = table
+        .keys()
+        .filter_map(|key| Some((key.clone(), KeySequence::parse(key).ok()?)))
+        .collect();
+    let dropped: Vec<String> = keys
+        .iter()
+        .filter(|(key, sequence)| {
+            keys.iter().any(|(other, other_sequence)| {
+                sequence.clashes_with(other_sequence) && place_of(other) > place_of(key)
+            })
+        })
+        .map(|(key, _)| key.clone())
+        .collect();
+    for key in &dropped {
+        table.remove(key);
+    }
+    dropped
 }

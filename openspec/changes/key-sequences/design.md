@@ -133,7 +133,7 @@ The part "Default keys" of `docs/src/content/docs/guides/client.md` gets the row
 
 ## Not covered
 
-- The key report of each real terminal for Ctrl+G. The tests feed termina events. Ctrl+G is the byte 0x07 in a legacy terminal, and termina reads it as Ctrl+G. No real terminal runs in the tests.
+- The key report of each real terminal for Ctrl+G. The tests feed termina events, and no real terminal runs in the tests. Read in termina 0.4.0, `src/parse.rs`: a legacy terminal sends Ctrl+G as the byte 0x07, and the arm `b'\x01'..=b'\x1A'` reads it as `Char('g')` with Ctrl. With the kitty keyboard protocol, the report `CSI 103;5u` gives the same chord.
 - A layout with no statusline shows no hint. The sequence still works.
 - A long hint is cut at the end of the row. No scenario covers a hint wider than the row.
 - A sequence whose first step is a plain printable key, such as `"g x"`. A layer can bind it, and the key then no longer types its character. Task 4.2 adds a warning about a bound printable key to the part on `[keys]` of the guide.
