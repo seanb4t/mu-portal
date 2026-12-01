@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve
 phase: implementation
-reviewed_at: 2026-12-01T01:53:36+00:00
-head: 6c777ce89859da1ec55dd30f02fc4a3dbe77a2a3
-round: 9
+reviewed_at: 2026-12-01T01:57:43+00:00
+head: 7dbd7f4ac6c24e4904332544d4a4bea78da18bbe
+round: 10
 next_id: 39
 lenses:
   spec-lint: not-applicable
@@ -19,9 +19,6 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-38 | verify | blocker | in-change | the requirement 'The ghost text waits for a pause' is PARTIAL: The code holds each scenario, and three scenarios are asserted. The only test of 'A paste hides the ghost text' passes with the paste neither changing the generation nor asking for a new pause, because the moved cursor hides the held ghost anyway (ver-1). | review > requirement — "The ghost text waits for a pause" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
-| R-36 | verify | should-fix | in-change | a_paste_hides_the_ghost_text passes with the call to edited removed from on_paste. After the paste the cursor is past the held word, so Completion::held hides the ghost anyway. The test reads no Wait effect of the paste and sends no old pause, so it cannot see the generation that I7 names it for, nor the ghost text coming back after the next pause. The paste helper of tests/editor.rs also accepts an empty effect list. | crates/mu-tui/tests/app.rs:5280 — "update(&mut app, Msg::Terminal(TermEvent::Paste("o".to_owned())));" | Read the effects of the paste: assert an Effect::Wait for Timer::Ghost with a new generation, that Msg::Ghost of the old generation leaves the row `/disco`, and that Msg::Ghost of the new one shows `/disconnect`. |  |  | false-test |
-| R-37 | verify | should-fix | in-change | covered row 'A key hides the ghost text' has no verification run | review > not-run — "A key hides the ghost text" | run the covering test and record it in verification-runs.txt |  |  | unmet-requirement |
 
 ## Repeats
 
@@ -52,10 +49,11 @@ None.
 | 7 | implementation | retry | c7af23220d4754707a5b654511c4a7bee7cd42a2 | 2e742f992051c90b87f3be3fbfdfe501f9b22ecd9d21f0d8a3ed7cb3c690b47b | 075b68050560 | approve | 0 | 0 | 0 | 2 |  |
 | 8 | implementation | pass | 0be2bc2ebc94f31f06c25dd60dfa3f9545b52bd7 | 1e79a359f50359059a654da48643fb847f93486d072a23f0752b63789b61c151 | 221d351ff806 | changes-requested | 4 | 0 | 0 | 0 |  |
 | 9 | implementation | pass | 6c777ce89859da1ec55dd30f02fc4a3dbe77a2a3 | 1ec5eb3ef7e10dbd0a1daf58ebafbd482afeb517a22fdfeaa8a4e38632cecd20 | b7971618e477 | changes-requested | 3 | 0 | 0 | 4 |  |
+| 10 | implementation | retry | 7dbd7f4ac6c24e4904332544d4a4bea78da18bbe | 1ec5eb3ef7e10dbd0a1daf58ebafbd482afeb517a22fdfeaa8a4e38632cecd20 | b7971618e477 | approve | 0 | 0 | 0 | 3 |  |
 
 ## Judge
 
-judge: 2 questions, 0.000 USD
+judge: 0 questions, 0.000 USD
 
 ## Requirements
 
@@ -75,7 +73,7 @@ judge: 2 questions, 0.000 USD
 | The ghost text has a style | MET | crates/mu-config/src/theme.rs:464 — "(Part::CompletionGhost, style("#5c6370", false, false)),"; crates/mu-tui/src/view.rs:639 — "let style = model.part(Part::CompletionGhost);"; crates/mu-tui/src/editor.rs:102 — "buffer.set_stringn(x, cursor.y, cut, room, style);"; crates/mu-cli/src/config_verb.rs:163 — "for part in Part::ALL {"; crates/mu-cli/tests/config_store.rs:1453 — "let line = "theme.completion-ghost.fg = \\"#5c6370\\" # default";"; crates/mu-config/tests/theme.rs:151 — "Part::CompletionGhost,"; crates/mu-tui/tests/app.rs:5329 — "assert_eq!(looks(&cells[5..]), vec![(Color::Red, Modifier::empty()); 6]);" |  | 9 |
 | Completion offers names and then values | MET | crates/mu-tui/src/completion.rs:116 — "!entry.edits && entry.runs_in(mu_config::KeyContext::Panes)"; crates/mu-tui/src/completion.rs:143 — "rank_words(word.text, &refs)"; crates/mu-tui/src/entry_view.rs:685 — "!same_text(filter, texts[*place]),"; crates/mu-tui/tests/app.rs:5575 — "assert_eq!((menu_rows(&app), shown), (Some(Vec::new()), true));"; crates/mu-tui/tests/app.rs:5105 — "assert_eq!(app.input(), "/pane-hide scratch");"; crates/mu-tui/tests/app.rs:5875 — "assert_eq!(app.input(), "/focus ");"; crates/mu-tui/tests/update.rs:3353 — "assert_eq!(order, ["anx", "xan", "a-n"]);" |  | 9 |
 | The ghost text shows the best match | MET | crates/mu-tui/src/completion.rs:47 — ".map_or_else(\|\| format!(" \\u{2192} {text}"), str::to_owned);"; crates/mu-tui/src/view.rs:639 — "let style = model.part(Part::CompletionGhost);"; crates/mu-tui/src/editor.rs:102 — "buffer.set_stringn(x, cursor.y, cut, room, style);"; crates/mu-tui/tests/app.rs:5301 — "("/disconnect", vec![ghost_fg(); 6], 5, "/disc".to_owned())"; crates/mu-tui/tests/app.rs:5309 — "assert_eq!(editor_row(&mut app), "/fon \\u{2192} focus-next");"; crates/mu-tui/tests/app.rs:5316 — "assert_eq!(editor_row(&mut app), "/focus beta/bryn");" |  | 9 |
-| The ghost text waits for a pause | PARTIAL | crates/mu-tui/src/completion.rs:192 — "if model.completion.generation != generation {"; crates/mu-tui/src/update.rs:594 — "edited(model)"; crates/mu-tui/tests/app.rs:5063 — "assert_eq!(after, std::time::Duration::from_millis(250));"; crates/mu-tui/tests/app.rs:5222 — "assert_eq!(editor_row(&mut app), "/d");"; crates/mu-tui/tests/app.rs:5281 — "assert_eq!(editor_row(&mut app), "/disco");" | The code holds each scenario, and three scenarios are asserted. The only test of 'A paste hides the ghost text' passes with the paste neither changing the generation nor asking for a new pause, because the moved cursor hides the held ghost anyway (ver-1). | 9 |
+| The ghost text waits for a pause | MET | crates/mu-tui/src/update.rs:594 — "edited(model)"; crates/mu-tui/src/update.rs:825 — "model.completion.generation += 1;"; crates/mu-tui/src/update.rs:755 — "after: crate::completion::GHOST_DELAY,"; crates/mu-tui/src/completion.rs:192 — "if model.completion.generation != generation {"; crates/mu-tui/src/completion.rs:19 — "const GHOST_WORD: usize = 2;"; crates/mu-tui/src/update.rs:659 — "return edited_since(model, &before);"; crates/mu-tui/tests/app.rs:5063 — "assert_eq!(after, std::time::Duration::from_millis(250));"; crates/mu-tui/tests/app.rs:5214 — "assert_eq!(editor_row(&mut app), "/disc");"; crates/mu-tui/tests/app.rs:5220 — "assert_eq!(type_for_ghost(&mut app, "/d"), None);"; crates/mu-tui/tests/app.rs:5296 — "("/disco", "/disconnect")"; crates/mu-tui/tests/app.rs:5230 — "assert_eq!(editor_row(&mut app), "/disco");"; crates/mu-tui/tests/app.rs:5239 — "assert_eq!(editor_row(&mut app), "/disc");" |  | 10 |
 | No ghost text outside a command | MET | crates/mu-tui/src/completion.rs:161 — "let [line] = area.lines() else {"; crates/mu-tui/src/completion.rs:177 — "if cursor != text.len() {"; crates/mu-tui/src/completion.rs:186 — "matches_at_end(model, GHOST_WORD).is_some_and(\|found\| !found.texts.is_empty())"; crates/mu-tui/tests/app.rs:5247 — "assert_eq!(editor_row(&mut app), "look");"; crates/mu-tui/tests/app.rs:5256 — "assert_eq!(editor_row(&mut app), "/disc");"; crates/mu-tui/tests/app.rs:5264 — "assert_eq!(editor_row(&mut app), "/quit no");"; crates/mu-tui/tests/app.rs:5273 — "assert_eq!(support::block_rows(&mut app, &id), ["x", "/disc"]);" |  | 9 |
 | A whole name shows its argument and description | MET | crates/mu-tui/src/completion.rs:423 — "format!("{}  {}", crate::entry_view::arg_text(id), entry.description),"; crates/mu-tui/src/view.rs:659 — "let (after_name, hint) = crate::completion::hint(&text, cursor)?;"; crates/mu-tui/tests/app.rs:5417 — ""/focus <world>  give the focus to a world","; crates/mu-tui/tests/app.rs:5448 — "assert_eq!(editor_row(&mut app), "/focus b");"; crates/mu-tui/tests/app.rs:5459 — "assert_eq!(row, "/connect [world]  connect a wo");"; crates/mu-tui/tests/app.rs:5467 — "assert_eq!(app.input(), "/quit");" |  | 9 |
 | Complete accepts the best match | MET | crates/mu-tui/src/completion.rs:219 — "pub(crate) fn complete(model: &mut Model) -> bool {"; crates/mu-tui/src/completion.rs:102 — "&& EntryId::named(text).is_some_and(\|id\| id.entry().arg.is_some());"; crates/mu-tui/tests/app.rs:5121 — "assert_eq!(app.input(), "/disconnect ");"; crates/mu-tui/tests/app.rs:5113 — "assert_eq!(app.input(), "/focus-next");"; crates/mu-tui/tests/app.rs:5170 — "assert_eq!(undone, ["/fon", "/disc"]);"; crates/mu-tui/tests/app.rs:5129 — "assert_eq!(app.input(), "/focus alpha/aria");"; crates/mu-cli/tests/client.rs:4149 — "assert_eq!(event.text, "hello");" |  | 9 |
@@ -125,10 +123,10 @@ judge: 2 questions, 0.000 USD
 | The rest of a name | crates/mu-tui/tests/app.rs: the_ghost_text_shows_the_rest_of_a_name | covered | pass | 9 |
 | A match that is not a prefix | crates/mu-tui/tests/app.rs: the_ghost_text_names_a_match_that_is_not_a_prefix | covered | pass | 9 |
 | The rest of a value | crates/mu-tui/tests/app.rs: the_ghost_text_shows_the_rest_of_a_value | covered | pass | 9 |
-| Before the pause | crates/mu-tui/tests/app.rs: no_ghost_text_before_the_pause | covered | pass | 9 |
-| One character | crates/mu-tui/tests/app.rs: no_ghost_text_for_one_character | covered | pass | 9 |
-| A paste hides the ghost text | crates/mu-tui/tests/app.rs: a_paste_hides_the_ghost_text | partial | pass | 9 |
-| A key hides the ghost text | crates/mu-tui/tests/app.rs: a_key_hides_the_ghost_text; crates/mu-tui/tests/app.rs: an_old_pause_shows_nothing | covered | not-run | 9 |
+| Before the pause | crates/mu-tui/tests/app.rs: no_ghost_text_before_the_pause | covered | pass | 10 |
+| One character | crates/mu-tui/tests/app.rs: no_ghost_text_for_one_character | covered | pass | 10 |
+| A paste hides the ghost text | crates/mu-tui/tests/app.rs: a_paste_hides_the_ghost_text | covered | pass | 10 |
+| A key hides the ghost text | crates/mu-tui/tests/app.rs: a_key_hides_the_ghost_text, an_old_pause_shows_nothing | covered | pass | 10 |
 | Text for the game | crates/mu-tui/tests/app.rs: no_ghost_text_for_game_text | covered | pass | 9 |
 | The cursor inside the text | crates/mu-tui/tests/app.rs: no_ghost_text_with_the_cursor_inside | covered | pass | 9 |
 | An entry with no argument | crates/mu-tui/tests/app.rs: no_ghost_text_for_an_entry_with_no_argument | covered | pass | 9 |
@@ -165,7 +163,7 @@ judge: 2 questions, 0.000 USD
 
 ### Not run
 
-- A key hides the ghost text: no verification run names an_old_pause_shows_nothing
+None.
 
 ## Verification runs
 
@@ -279,6 +277,8 @@ judge: 2 questions, 0.000 USD
 - exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=typed_text_does_not_reach_the_editor)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=a_pause_after_shift_tab_keeps_the_cycle)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=the_menu_shows_its_whole_title)'`
+- exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=a_prefix_ranks_first)'`
+- exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=an_old_pause_shows_nothing)'`
 
 ## Dropped
 
@@ -286,26 +286,10 @@ None.
 
 ## Lens notes
 
-- verify: Task 7.2 (run the client by hand in Rex and record Ctrl+Space in the pull request) is still open in apply.json. Row R-22 of prior.json holds it with the disposition accepted, and no new evidence exists, so no open-task finding is raised again.
-- verify: unlisted-edge: a printable key bound to "none" in [keys.completion], such as "x" = "none". with_bindings only removes a default binding (keymap.rs:323), so on_menu_key sends the character to the editor and the menu stays open, where the requirement text says a none key closes the menu; the qualifier 'as a key with no binding does' makes the code consistent, so no finding.
-- verify: The clause of 'The table keys.completion binds the keys of the completion menu' that a key bound to "none" closes the menu and goes to the panes keymap has no scenario and no test at head; the code path is keymap.rs:323 (unbind) and update.rs:688 (get_exact, no fallback).
-- verify: The merge of [keys.completion] across two layers has no test of its own; it runs through merge_paths over KeyContext::ALL in crates/mu-server/src/store.rs, as [keys.modal] does, and the_source_of_a_modal_key covers that path for the modal table.
-- verify: Batch 2 grades only its seven requirements. Task 7.2 is still open in apply.json; its prior row R-22 is accepted (closed), and this batch raises no open-task finding for it.
-- verify: Prior rows R-32 and R-33 (fixed) are gone at head: the delta spec now counts the title of the completion menu as one of its lines, which Menu::size does, and the_menu_never_covers_the_editor now asserts that the box stays inside the screen and draws a second layout with the focus on the right editor.
-- verify: The requirement 'The completion menu has its own key context' states that a paste closes the menu and goes to the editor. on_paste in crates/mu-tui/src/update.rs does so, but no scenario names it and no test drives a paste into an open menu.
-- verify: the_menu_shows_its_whole_title asserts only the width of 11 columns. The title `command` and the row `quit` of the scenario are not asserted there, though a width of 11 holds only with the 7 columns of the title counted.
-- verify: a_short_menu_shows_the_rows_in_view compares the frame text with the row count of the model, not the literal 8; the_menu_shows_at_most_8_rows pins 8 rows for the same text `/la`.
-- verify: unlisted-edge: a resize that leaves fewer than 3 rows above the editor while the completion menu is open makes draw_menu draw nothing, but the menu stays open and its key context still takes Tab, Enter and Backspace. No scenario covers it and design.md Not covered does not list it.
-- verify: Task 7.2 is still open in apply.json. Its prior row R-22 is accepted, so this batch raises no open-task finding for it.
-- verify: The 'no other field' clause of the requirement is pinned by the built-in theme test in crates/mu-config/tests/theme.rs, which compares the whole Style of Part::CompletionGhost.
-- verify: Task 7.2 is still open, but its row R-22 is accepted, so no open-task finding is raised again.
-- verify: The fixed rows R-34 and R-35 are gone: both scenarios now ask for the style of completion-ghost, and the tests assert its foreground.
-- verify: The fixed rows R-32 and R-33 belong to requirements of another batch and are not checked here.
-- verify: unlisted-edge: a value with an uppercase letter, such as a world `Alpha/aria`, matches a lowercase word `al` by smart case, but Completion::ghost strips the prefix with case, so the ghost text shows the arrow form and not the rest.
-- verify: unlisted-edge: a mouse wheel step while the completion menu is open runs the wheel binding of [keys.modal] (on_mouse reads model.modal_keymap.wheel), so it moves the menu selection, though D6 says only Tab, Shift+Tab, Enter, Esc and Ctrl+Space act on the menu (crates/mu-tui/src/update.rs:853). No scenario covers the wheel in the menu, and it sends nothing. It belongs to the requirement of the completion key context, graded in another batch.
-- verify: The scenario 'A send key in the menu sends nothing' types /disc, and its test types /disconnect, a whole command that a send would run. The code path is the same, and the test is the stronger case.
-- verify: Task 7.2 (the run by hand in Rex) is open in apply.json. Prior row R-22 records it as accepted, so this batch raises no open-task finding for it.
-- verify: Prior row R-32 (Menu::size counts the title) is a row of the modal-size requirement of another batch. The client-overlay delta now says the title of the completion menu counts as one of its lines, and the_menu_shows_its_whole_title pins 11 columns.
+- verify: R-36: a_paste_hides_the_ghost_text now requires the paste to return exactly one Effect::Wait of Timer::Ghost, checks that the old pause shows nothing, and checks that the new pause shows /disconnect. It fails if on_paste drops edited or if forget_ghost stops adding to the generation. The defect is gone.
+- verify: R-37: verification-runs.txt line 57 records a_key_hides_the_ghost_text with exit 0. The defect is gone.
+- verify: R-38: every scenario of 'The ghost text waits for a pause' holds at head and is asserted by a passing run, so the requirement is MET.
+- verify: a_key_hides_the_ghost_text by itself would still pass if the key did not hide the ghost text, because Completion::held fails once the cursor moves past the word. an_old_pause_shows_nothing covers the key path: it fails if a typed key leaves the generation unchanged. no_ghost_text_before_the_pause covers the 250 ms wait that a key asks for.
 
 ## Ledger
 
@@ -346,9 +330,9 @@ None.
 | R-33 | 8 | 9 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/app.rs",5645] | resolved | resolved in round 9 from fixed 7ee0e2fa24fba0aab3b4e0e941119ed69b65ba60 | 8 |  |  | The I4 property test asserts only that the menu box does not intersect the editor. It never asserts the second half of I4, that the box stays inside the screen, and it draws only the default layout, though design.md names it as the test over layouts too. A menu_area that lets the box pass the right edge on widths between 11 and 19 passes it. |
 | R-34 | 8 | 9 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The ghost text shows the best match"] | resolved | resolved in round 9 from fixed 7ee0e2fa24fba0aab3b4e0e941119ed69b65ba60 | 8 |  |  | the requirement 'The ghost text shows the best match' is PARTIAL: The scenario 'The rest of a name' asks that the cells of onnect have the attribute dim. At head the ghost text takes completion-ghost, whose built-in style is fg #5c6370 with no dim, and the test asserts that foreground. The two other scenarios hold and are asserted. The spec scenario contradicts 'The ghost text has a style' and D9; fix its THEN to the foreground of completion-ghost. |
 | R-35 | 8 | 9 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A whole name shows its argument and description"] | resolved | resolved in round 9 from fixed 7ee0e2fa24fba0aab3b4e0e941119ed69b65ba60 | 8 |  |  | the requirement 'A whole name shows its argument and description' is PARTIAL: The scenario 'A required argument' asks that the cells after /focus have the attribute dim. At head the hint takes completion-ghost, fg #5c6370 with no dim, and the test asserts that foreground. The five other scenarios hold and are asserted. Fix the THEN of the scenario to the foreground of completion-ghost, as 'The ghost text has a style' states. |
-| R-36 | 9 | 9 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/app.rs",5280] | fixed | 05904804f5e6c39af1c1f4d8aee46bb60e1f73d1 | 9 |  |  | a_paste_hides_the_ghost_text passes with the call to edited removed from on_paste. After the paste the cursor is past the held word, so Completion::held hides the ghost anyway. The test reads no Wait effect of the paste and sends no old pause, so it cannot see the generation that I7 names it for, nor the ghost text coming back after the next pause. The paste helper of tests/editor.rs also accepts an empty effect list. |
-| R-37 | 9 | 9 | should-fix | in-change | unmet-requirement | ["artifact",["review","not-run"],"A key hides the ghost text"] | fixed | 05904804f5e6c39af1c1f4d8aee46bb60e1f73d1 | 9 |  |  | covered row 'A key hides the ghost text' has no verification run |
-| R-38 | 9 | 9 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The ghost text waits for a pause"] | fixed | 05904804f5e6c39af1c1f4d8aee46bb60e1f73d1 | 9 |  |  | the requirement 'The ghost text waits for a pause' is PARTIAL: The code holds each scenario, and three scenarios are asserted. The only test of 'A paste hides the ghost text' passes with the paste neither changing the generation nor asking for a new pause, because the moved cursor hides the held ghost anyway (ver-1). |
+| R-36 | 9 | 10 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/app.rs",5280] | resolved | resolved in round 10 from fixed 05904804f5e6c39af1c1f4d8aee46bb60e1f73d1 | 9 |  |  | a_paste_hides_the_ghost_text passes with the call to edited removed from on_paste. After the paste the cursor is past the held word, so Completion::held hides the ghost anyway. The test reads no Wait effect of the paste and sends no old pause, so it cannot see the generation that I7 names it for, nor the ghost text coming back after the next pause. The paste helper of tests/editor.rs also accepts an empty effect list. |
+| R-37 | 9 | 10 | should-fix | in-change | unmet-requirement | ["artifact",["review","not-run"],"A key hides the ghost text"] | resolved | resolved in round 10 from fixed 05904804f5e6c39af1c1f4d8aee46bb60e1f73d1 | 9 |  |  | covered row 'A key hides the ghost text' has no verification run |
+| R-38 | 9 | 10 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The ghost text waits for a pause"] | resolved | resolved in round 10 from fixed 05904804f5e6c39af1c1f4d8aee46bb60e1f73d1 | 9 |  |  | the requirement 'The ghost text waits for a pause' is PARTIAL: The code holds each scenario, and three scenarios are asserted. The only test of 'A paste hides the ghost text' passes with the paste neither changing the generation nor asking for a new pause, because the moved cursor hides the held ghost anyway (ver-1). |
 
 ## Reviewed files
 
@@ -379,7 +363,7 @@ None.
 | crates/mu-tui/src/update.rs | 5e3909cb0e44200db705a72ab37e6fd5aedf7745 |
 | crates/mu-tui/src/view.rs | 45b23857e4ecbb25f82bfcd39eda9cfd29941f9c |
 | crates/mu-tui/tests/app.proptest-regressions | c95be2277cc28b71b266cabc8bb42348e46c311f |
-| crates/mu-tui/tests/app.rs | 21c4261a4ea2f57388060f7d519247cedb8540db |
+| crates/mu-tui/tests/app.rs | 789b7c6a728c868cabbf8c1d9227d2fc8dfa3412 |
 | crates/mu-tui/tests/editor.proptest-regressions | ad6773ce65eab7605a9aa7a54f442633183bded7 |
 | crates/mu-tui/tests/editor.rs | 1391e41c1b97f18cdca42d4a6b263bee532556ee |
 | crates/mu-tui/tests/keymap.rs | 2070d46fcf2012a1bc6cac71c643f03adc0ac611 |
