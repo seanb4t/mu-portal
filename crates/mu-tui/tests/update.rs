@@ -2937,11 +2937,11 @@ fn up_at_the_first_entry() {
 
 #[test]
 fn a_modal_that_fits_does_not_scroll() {
-    let mut model = help_at(200, 100);
+    let mut model = help_at(200, 150);
     for code in [KeyCode::Down, KeyCode::PageDown, KeyCode::End] {
         press(&mut model, code, Modifiers::NONE);
     }
-    let buffer = draw_at(&mut model, 200, 100);
+    let buffer = draw_at(&mut model, 200, 150);
     let area = model.modal().unwrap().area(buffer.area);
     let bottom = support::row_of(&buffer, area.bottom() - 1, area.x..area.right());
     assert!(offset(&model) == 0 && !bottom.contains('/'), "{bottom}");
@@ -3027,7 +3027,8 @@ fn the_groups_are_in_order() {
     assert_eq!(
         headings,
         [
-            "Editor", "History", "Scroll", "Focus", "Worlds", "Panes", "Layouts", "Modal", "Client"
+            "Editor", "History", "Scroll", "Focus", "Worlds", "Panes", "Layouts", "Arrange",
+            "Modal", "Client"
         ]
     );
 }

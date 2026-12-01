@@ -81,11 +81,15 @@ pub enum Key {
     Delete,
     /// A function key from F1 to F12.
     F(u8),
+    /// A step of the mouse wheel up, away from the user. It takes no modifier.
+    WheelUp,
+    /// A step of the mouse wheel down, toward the user. It takes no modifier.
+    WheelDown,
 }
 
 /// The names of the special keys, and of the characters that have a name. The canonical name of
 /// a key is the first name here that gives it.
-const NAMED: [(&str, Key); 17] = [
+const NAMED: [(&str, Key); 19] = [
     ("enter", Key::Enter),
     ("tab", Key::Tab),
     ("backspace", Key::Backspace),
@@ -103,6 +107,8 @@ const NAMED: [(&str, Key); 17] = [
     ("pagedown", Key::PageDown),
     ("insert", Key::Insert),
     ("delete", Key::Delete),
+    ("wheel-up", Key::WheelUp),
+    ("wheel-down", Key::WheelDown),
 ];
 
 /// A key with its modifiers, as a key name writes it.
@@ -136,6 +142,7 @@ impl KeyName {
     /// character or `+`, the name `plus`, the name `period`, or the name of a special key. `.`
     /// and `period` are one key. `shift` goes only with a lowercase character or a special key,
     /// because the terminal reports Shift and another character as the shifted character.
+    /// `wheel-up` and `wheel-down` take no modifier.
     ///
     /// # Errors
     ///
@@ -162,6 +169,12 @@ impl KeyName {
             *flag = true;
         }
         let key = key_of(key).map_err(error)?;
+        if matches!(key, Key::WheelUp | Key::WheelDown) && modifiers != Modifiers::default() {
+            return Err(error(format!(
+                "the wheel takes no modifier: bind {} alone",
+                Self::key_name(key)
+            )));
+        }
         if modifiers.shift
             && let Key::Char(c) = key
             && !c.is_lowercase()

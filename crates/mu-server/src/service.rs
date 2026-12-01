@@ -155,6 +155,7 @@ pub fn client_config(
             .into_iter()
             .map(binding)
             .collect(),
+        arrange_bindings: config.arrange_bindings.into_iter().map(binding).collect(),
         sources: config.sources.into_iter().collect(),
         notices: config.notices.iter().map(notice).collect(),
         layout_name: config.layout_name,

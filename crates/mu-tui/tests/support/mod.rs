@@ -3,13 +3,42 @@
 #![allow(dead_code, reason = "each test binary uses a part of this module")]
 
 use mu_client::ClientEvent;
+use mu_config::KeyContext;
 use mu_config::layout::BlockId;
-use mu_proto::{Event, EventKind, Source, World};
+use mu_proto::{Binding, Event, EventKind, GetClientConfigResponse, Source, World};
 use mu_tui::{Effect, Model, Msg, Reply, Timer, update, view};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use termina::Event as TermEvent;
 use termina::event::{KeyCode, KeyEvent, Modifiers};
+
+/// Gives `model` the key bindings of `tables` through a reply of the server. Each table is a
+/// key context and its pairs of a key name and an entry, as a client layer writes them.
+pub fn bind_keys(model: &mut Model, tables: &[(KeyContext, &[(&str, &str)])]) {
+    let mut reply = GetClientConfigResponse {
+        revision: format!("{tables:?}"),
+        echo: "dim".to_owned(),
+        theme: builtin_theme(),
+        ..Default::default()
+    };
+    for (context, pairs) in tables {
+        let bound = pairs
+            .iter()
+            .map(|(key, entry)| Binding {
+                key: (*key).to_owned(),
+                entry: (*entry).to_owned(),
+                ..Default::default()
+            })
+            .collect();
+        match context {
+            KeyContext::Panes => reply.bindings = bound,
+            KeyContext::Modal => reply.modal_bindings = bound,
+            KeyContext::Completion => reply.completion_bindings = bound,
+            KeyContext::Arrange => reply.arrange_bindings = bound,
+        }
+    }
+    model.apply_config(reply);
+}
 
 /// The lines of the layout `sidebar` of the scenarios.
 pub fn sidebar_lines() -> &'static [&'static str] {

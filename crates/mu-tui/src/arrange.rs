@@ -5,11 +5,11 @@ use mu_config::layout::{
     Area, BLOCKS, Block, BlockId, BlockKind, Change, LINES_MAX, Layout, Place, Placed, REWRITTEN,
     Side, Solved, Step,
 };
-use termina::event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind};
+use termina::event::{KeyEvent, MouseButton, MouseEvent, MouseEventKind};
 
 use crate::model::{Level, Model};
 use crate::registry::EntryId;
-use crate::update::Effect;
+use crate::update::{ArrangeAct, Effect};
 
 /// The keys of the mode, which the last row shows.
 pub const KEYS: &str =
@@ -274,15 +274,29 @@ impl Model {
         }
     }
 
-    /// A plain letter: it picks a block, or names the second block.
-    fn arrange_letter(&mut self, typed: char) {
+    /// The key name of the first key of the entry that picks slot `slot`, if a key has it.
+    pub(crate) fn pick_key(&self, slot: usize) -> Option<String> {
+        let entry = EntryId::named(&format!("arrange-pick-{slot}"))?;
+        self.arrange_keymap
+            .keys_of(entry)
+            .into_iter()
+            .find_map(crate::keymap::Chord::name)
+            .map(|name| name.to_string())
+    }
+
+    /// Picks the block of slot `slot`, from 1, or names it as the second block. In the list of
+    /// `arrange-add`, the slots after the blocks of the screen are the new blocks.
+    fn arrange_pick(&mut self, slot: u8) {
         let blocks = shown(self.layout());
         let new_blocks = addable(self.layout());
+        let key = self
+            .pick_key(usize::from(slot))
+            .unwrap_or_else(|| format!("slot {slot}"));
         let Some(mode) = &mut self.arrange else {
             return;
         };
         mode.message = None;
-        let index = usize::from(u8::try_from(typed).unwrap_or(b'a').saturating_sub(b'a'));
+        let index = usize::from(slot.saturating_sub(1));
         if mode.adding {
             mode.adding = false;
             match index
@@ -290,12 +304,12 @@ impl Model {
                 .and_then(|at| new_blocks.get(at))
             {
                 Some((kind, id)) => mode.picked = Some(Pick::New(*kind, id.clone())),
-                None => mode.message = Some(format!("{typed} is no block of the list")),
+                None => mode.message = Some(format!("{key} is no block of the list")),
             }
             return;
         }
         let Some(block) = blocks.get(index) else {
-            mode.message = Some(format!("{typed} is no block of the screen"));
+            mode.message = Some(format!("{key} is no block of the screen"));
             return;
         };
         if mode.picked.is_none() {
@@ -338,20 +352,32 @@ impl Model {
         self.save_shown()
     }
 
-    /// A key in arrange mode. No key reaches the editor. The keymap gives only the key of the
-    /// entry `undo`.
+    /// A key in arrange mode. The arrange keymap gives its entry, and no key reaches the editor.
     pub(crate) fn arrange_key(&mut self, key: KeyEvent) -> Vec<Effect> {
-        let plain = key.modifiers.is_empty() || key.modifiers == Modifiers::SHIFT;
+        match self.arrange_keymap.get(&key) {
+            Some(entry) => self.arrange_entry(entry),
+            None => Vec::new(),
+        }
+    }
+
+    /// Runs `entry` in arrange mode. `undo` undoes the last change of the mode, and not the text
+    /// of the editor.
+    pub(crate) fn arrange_entry(&mut self, entry: EntryId) -> Vec<Effect> {
+        if entry == EntryId::of("undo") {
+            return self.arrange_act(ArrangeAct::Undo);
+        }
+        crate::update::run_entry(self, entry, None)
+    }
+
+    /// Runs one step of arrange mode.
+    pub(crate) fn arrange_act(&mut self, step: ArrangeAct) -> Vec<Effect> {
         let (picked, second) = self.arrange.as_ref().map_or((None, None), |mode| {
             (mode.picked.clone(), mode.second.clone())
         });
-        match key.code {
-            // A plain letter always picks a block, even if a layer binds it to an entry.
-            KeyCode::Char(typed) if key.modifiers.is_empty() && typed.is_ascii_lowercase() => {
-                self.arrange_letter(typed);
-            }
-            KeyCode::Enter if plain => return self.arrange_save(),
-            KeyCode::Escape if plain => {
+        match step {
+            ArrangeAct::Pick(slot) => self.arrange_pick(slot),
+            ArrangeAct::Save => return self.arrange_save(),
+            ArrangeAct::Cancel => {
                 let Some(mode) = &mut self.arrange else {
                     return Vec::new();
                 };
@@ -366,13 +392,7 @@ impl Model {
                     self.show_layout(before);
                 }
             }
-            KeyCode::Up | KeyCode::Down | KeyCode::Left | KeyCode::Right if plain => {
-                let side = match key.code {
-                    KeyCode::Up => Side::Above,
-                    KeyCode::Down => Side::Below,
-                    KeyCode::Left => Side::Left,
-                    _ => Side::Right,
-                };
+            ArrangeAct::Place(side) => {
                 if let (Some(pick), Some(second)) = (picked, second) {
                     let place = Place::Beside {
                         side,
@@ -383,21 +403,21 @@ impl Model {
                     }
                 }
             }
-            KeyCode::Char('=') => {
+            ArrangeAct::Stack => {
                 if let (Some(pick), Some(second)) = (picked, second)
                     && let Some(change) = self.arrange_step(&pick, Place::With(second))
                 {
                     self.arrange_change(change);
                 }
             }
-            KeyCode::Char('>') => self.arrange_size(1),
-            KeyCode::Char('<') => self.arrange_size(-1),
-            KeyCode::Char('-') => {
+            ArrangeAct::Grow => self.arrange_size(1),
+            ArrangeAct::Shrink => self.arrange_size(-1),
+            ArrangeAct::Hide => {
                 if let Some(Pick::Shown(id)) = picked {
                     self.arrange_change(Change::Hide(id));
                 }
             }
-            KeyCode::Char('+') => {
+            ArrangeAct::Add => {
                 if let Some(mode) = &mut self.arrange
                     && mode.picked.is_none()
                 {
@@ -405,19 +425,17 @@ impl Model {
                     mode.message = None;
                 }
             }
-            _ => {
-                if self.keymap.get(&key) == Some(EntryId::of("undo")) {
-                    let last = self.arrange.as_mut().and_then(|mode| {
-                        let (layout, rewritten) = mode.undo.pop()?;
-                        mode.rewritten = rewritten;
-                        // The pick can name a block that the older layout does not hold.
-                        mode.picked = None;
-                        mode.second = None;
-                        Some(layout)
-                    });
-                    if let Some(last) = last {
-                        self.show_layout(last);
-                    }
+            ArrangeAct::Undo => {
+                let last = self.arrange.as_mut().and_then(|mode| {
+                    let (layout, rewritten) = mode.undo.pop()?;
+                    mode.rewritten = rewritten;
+                    // The pick can name a block that the older layout does not hold.
+                    mode.picked = None;
+                    mode.second = None;
+                    Some(layout)
+                });
+                if let Some(last) = last {
+                    self.show_layout(last);
                 }
             }
         }

@@ -195,6 +195,9 @@ message GetClientConfigResponse {
   // Each key of the completion context, by its canonical name, and the entry that it runs, or
   // `none`.
   repeated Binding completion_bindings = 15;
+  // Each key of the arrange context, by its canonical name, and the entry that it runs, or
+  // `none`.
+  repeated Binding arrange_bindings = 16;
 }
 
 // One layout with its lines.

@@ -206,14 +206,93 @@ fn the_palette_on_a_key_of_a_layer() {
 #[test]
 fn an_unknown_key_context() {
     let keys = BTreeMap::from([(
-        "arrange".to_owned(),
+        "editor".to_owned(),
         KeyValue::Table(BTreeMap::from([("q".to_owned(), "quit".to_owned())])),
     )]);
-    let error = key_tables(&keys).expect_err("arrange");
+    let error = key_tables(&keys).expect_err("editor");
     assert_eq!(
         (error.key.as_str(), error.reason.contains("no key context")),
-        ("arrange", true)
+        ("editor", true)
     );
+}
+
+#[test]
+fn every_context_runs_quit() {
+    let keys = BTreeMap::from([("ctrl+c".to_owned(), "quit".to_owned())]);
+    for context in KeyContext::ALL {
+        assert!(check_keys(context, &keys).is_ok(), "{context:?}");
+    }
+}
+
+#[test]
+fn undo_binds_in_the_panes_and_arrange_mode() {
+    let undo = BTreeMap::from([("u".to_owned(), "undo".to_owned())]);
+    let help = BTreeMap::from([("f1".to_owned(), "help".to_owned())]);
+    let taken: Vec<(KeyContext, bool)> = KeyContext::ALL
+        .into_iter()
+        .map(|context| (context, check_keys(context, &undo).is_ok()))
+        .collect();
+    assert_eq!(
+        taken,
+        [
+            (KeyContext::Panes, true),
+            (KeyContext::Modal, false),
+            (KeyContext::Completion, false),
+            (KeyContext::Arrange, true),
+        ]
+    );
+    assert!(check_keys(KeyContext::Arrange, &help).is_err());
+}
+
+#[test]
+fn the_arrange_table_is_apart_from_the_bindings() {
+    let keys = BTreeMap::from([
+        (
+            "alt+n".to_owned(),
+            KeyValue::Binding("focus-next".to_owned()),
+        ),
+        (
+            "arrange".to_owned(),
+            KeyValue::Table(BTreeMap::from([(
+                "s".to_owned(),
+                "arrange-save".to_owned(),
+            )])),
+        ),
+    ]);
+    let tables = key_tables(&keys).expect("good");
+    assert_eq!(
+        (
+            tables.panes.len(),
+            tables.arrange.get("s").map(String::as_str)
+        ),
+        (1, Some("arrange-save"))
+    );
+    assert_eq!(tables.to_keys(), keys);
+}
+
+#[test]
+fn an_entry_of_the_panes_in_the_arrange_table() {
+    let reason = reason_in(KeyContext::Arrange, "ctrl+n", "focus-next");
+    assert!(
+        reason.starts_with("focus-next does not run in arrange mode"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn an_arrange_entry_in_the_other_tables() {
+    let panes = reason("alt+s", "arrange-save");
+    assert!(
+        panes.starts_with("arrange-save runs only in arrange mode, so bind it in keys.arrange"),
+        "{panes}"
+    );
+    for context in [KeyContext::Modal, KeyContext::Completion] {
+        let reason = reason_in(context, "q", "arrange-cancel");
+        assert!(
+            reason.starts_with("arrange-cancel does not run"),
+            "{reason}"
+        );
+    }
 }
 
 #[test]
@@ -239,8 +318,9 @@ fn the_modal_table_is_apart_from_the_bindings() {
     assert_eq!(tables.to_keys(), keys);
 }
 
-/// A key of a key name, as the name writes it, and whether Shift can go with it.
-fn key_part() -> impl Strategy<Value = (String, bool)> {
+/// A key of a key name, as the name writes it, whether Shift can go with it, and whether any
+/// modifier can go with it.
+fn key_part() -> impl Strategy<Value = (String, bool, bool)> {
     let special = [
         "enter",
         "tab",
@@ -257,7 +337,7 @@ fn key_part() -> impl Strategy<Value = (String, bool)> {
         "insert",
         "delete",
     ];
-    prop_oneof![
+    let keys = prop_oneof![
         proptest::sample::select(special.to_vec()).prop_map(|name| (name.to_owned(), true)),
         Just(("space".to_owned(), false)),
         Just(("plus".to_owned(), false)),
@@ -275,6 +355,11 @@ fn key_part() -> impl Strategy<Value = (String, bool)> {
                 !c.is_control() && !c.is_uppercase() && *c != '+'
             })
             .prop_map(|c| (c.to_string(), c.is_lowercase())),
+    ];
+    prop_oneof![
+        8 => keys.prop_map(|(name, shift_ok)| (name, shift_ok, true)),
+        1 => proptest::sample::select(vec!["wheel-up", "wheel-down"])
+            .prop_map(|name| (name.to_owned(), false, false)),
     ]
 }
 
@@ -283,9 +368,10 @@ proptest! {
     fn key_names_read_back(
         (modifiers, turned) in proptest::sample::subsequence(vec!["ctrl", "alt", "shift", "super"], 0..=4)
             .prop_flat_map(|modifiers| (Just(modifiers.clone()), Just(modifiers).prop_shuffle())),
-        (key, shift_ok) in key_part(),
+        (key, shift_ok, modifiers_ok) in key_part(),
     ) {
         prop_assume!(shift_ok || !modifiers.contains(&"shift"));
+        prop_assume!(modifiers_ok || modifiers.is_empty());
         let name = modifiers.iter().copied().chain([key.as_str()]).collect::<Vec<_>>().join("+");
         let parsed = KeyName::parse(&name).map_err(|error| TestCaseError::fail(error.to_string()))?;
         let written = parsed.to_string();
@@ -299,4 +385,17 @@ proptest! {
 #[test]
 fn shift_goes_with_a_lowercase_letter_beyond_ascii() {
     assert!(KeyName::parse("shift+\u{e9}").is_ok());
+}
+
+#[test]
+fn a_wheel_name_takes_no_modifier() {
+    for wheel in ["wheel-up", "wheel-down"] {
+        assert!(KeyName::parse(wheel).is_ok(), "{wheel}");
+        for modifier in ["ctrl", "alt", "shift", "super"] {
+            let name = format!("{modifier}+{wheel}");
+            let error = KeyName::parse(&name).expect_err(&name);
+            assert_eq!(error.name, name);
+            assert!(error.reason.contains("no modifier"), "{}", error.reason);
+        }
+    }
 }

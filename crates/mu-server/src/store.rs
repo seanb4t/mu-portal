@@ -105,6 +105,9 @@ pub struct ClientConfig {
     /// Each key of the completion context, by its canonical name, and the entry that it runs, or
     /// `none`.
     pub completion_bindings: Vec<(String, String)>,
+    /// Each key of the arrange context, by its canonical name, and the entry that it runs, or
+    /// `none`.
+    pub arrange_bindings: Vec<(String, String)>,
     /// The name of the layout of the screen.
     pub layout_name: String,
     /// The lines of that layout.
@@ -630,6 +633,7 @@ impl ClientPart {
             bindings: keys.panes.into_iter().collect(),
             modal_bindings: keys.modal.into_iter().collect(),
             completion_bindings: keys.completion.into_iter().collect(),
+            arrange_bindings: keys.arrange.into_iter().collect(),
             layout_name: chosen.name,
             layout: chosen.lines,
             world_layouts: chosen.worlds,

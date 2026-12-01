@@ -177,6 +177,7 @@ pub fn render(reply: &proto::GetClientConfigResponse) -> String {
         (KeyContext::Panes, &reply.bindings),
         (KeyContext::Modal, &reply.modal_bindings),
         (KeyContext::Completion, &reply.completion_bindings),
+        (KeyContext::Arrange, &reply.arrange_bindings),
     ] {
         if !bindings.is_empty() {
             let _ = writeln!(text, "\n[{}]", context.table());

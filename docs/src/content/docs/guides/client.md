@@ -404,7 +404,7 @@ A key that `[keys.completion]` does not bind closes the menu and then acts as it
 
 ### Default keys
 
-These are the keys of the client before any layer changes them. Up on the first line of the editor and Down on its last line walk the history. Each step of the mouse wheel scrolls the pane three rows. No table binds the wheel or the keys of arrange mode.
+These are the keys of the client before any layer changes them. Up on the first line of the editor and Down on its last line walk the history. A table also lists each step of the mouse wheel that its context binds, as `wheel-up` and `wheel-down`. In the panes, each step scrolls the pane three rows.
 
 The keys of the panes, which `[keys]` changes:
 
@@ -447,8 +447,10 @@ The keys of the panes, which `[keys]` changes:
 | `alt+9` | `focus-9` |
 | `alt+e` | `editor-next` |
 | `alt+l` | `arrange` |
+| `wheel-up` | `scroll-up` |
+| `wheel-down` | `scroll-down` |
 
-The keys of a modal, which `[keys.modal]` changes. Each step of the mouse wheel moves the selection one row:
+The keys of a modal, which `[keys.modal]` changes:
 
 | Key | Entry |
 |---|---|
@@ -464,6 +466,8 @@ The keys of a modal, which `[keys.modal]` changes. Each step of the mouse wheel 
 | `f1` | `help` |
 | `ctrl+shift+p` | `commands` |
 | `ctrl+c` | `quit` |
+| `wheel-up` | `modal-up` |
+| `wheel-down` | `modal-down` |
 
 The keys of the completion menu, which `[keys.completion]` changes:
 
@@ -475,6 +479,52 @@ The keys of the completion menu, which `[keys.completion]` changes:
 | `esc` | `modal-close` |
 | `ctrl+space` | `modal-close` |
 | `backspace` | `modal-erase` |
+| `ctrl+c` | `quit` |
+| `wheel-up` | `modal-up` |
+| `wheel-down` | `modal-down` |
+
+The keys of arrange mode, which `[keys.arrange]` changes. No step of the mouse wheel has a binding:
+
+| Key | Entry |
+|---|---|
+| `enter` | `arrange-save` |
+| `esc` | `arrange-cancel` |
+| `a` | `arrange-pick-1` |
+| `b` | `arrange-pick-2` |
+| `c` | `arrange-pick-3` |
+| `d` | `arrange-pick-4` |
+| `e` | `arrange-pick-5` |
+| `f` | `arrange-pick-6` |
+| `g` | `arrange-pick-7` |
+| `h` | `arrange-pick-8` |
+| `i` | `arrange-pick-9` |
+| `j` | `arrange-pick-10` |
+| `k` | `arrange-pick-11` |
+| `l` | `arrange-pick-12` |
+| `m` | `arrange-pick-13` |
+| `n` | `arrange-pick-14` |
+| `o` | `arrange-pick-15` |
+| `p` | `arrange-pick-16` |
+| `q` | `arrange-pick-17` |
+| `r` | `arrange-pick-18` |
+| `s` | `arrange-pick-19` |
+| `t` | `arrange-pick-20` |
+| `u` | `arrange-pick-21` |
+| `v` | `arrange-pick-22` |
+| `w` | `arrange-pick-23` |
+| `x` | `arrange-pick-24` |
+| `y` | `arrange-pick-25` |
+| `z` | `arrange-pick-26` |
+| `up` | `arrange-above` |
+| `down` | `arrange-below` |
+| `left` | `arrange-left` |
+| `right` | `arrange-right` |
+| `=` | `arrange-stack` |
+| `>` | `arrange-grow` |
+| `<` | `arrange-shrink` |
+| `-` | `arrange-hide` |
+| `plus` | `arrange-add` |
+| `ctrl+z` | `undo` |
 | `ctrl+c` | `quit` |
 
 ### Key names

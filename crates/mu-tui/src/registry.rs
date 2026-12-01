@@ -1,11 +1,12 @@
 //! The registry: one table of the entries that the player can run. A key of the keymap and a
 //! client command both choose an entry, and [`update`](crate::update) builds its [`Action`].
 
+use mu_config::layout::Side;
 use mu_config::{Contexts, EntryName, KeyContext};
 
 use crate::modal::ModalMove;
 use crate::model::Model;
-use crate::update::Action;
+use crate::update::{Action, ArrangeAct};
 
 /// The kind of value that an argument takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,8 +59,10 @@ pub enum Group {
     Worlds,
     /// The blocks on the screen.
     Panes,
-    /// The layouts and arrange mode.
+    /// The layouts, and the start of arrange mode.
     Layouts,
+    /// The keys of arrange mode.
+    Arrange,
     /// The keys of an open modal.
     Modal,
     /// The client itself.
@@ -68,7 +71,7 @@ pub enum Group {
 
 impl Group {
     /// Every group, in the order of the headings.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Editor,
         Self::History,
         Self::Scroll,
@@ -76,6 +79,7 @@ impl Group {
         Self::Worlds,
         Self::Panes,
         Self::Layouts,
+        Self::Arrange,
         Self::Modal,
         Self::Client,
     ];
@@ -91,6 +95,7 @@ impl Group {
             Self::Worlds => "Worlds",
             Self::Panes => "Panes",
             Self::Layouts => "Layouts",
+            Self::Arrange => "Arrange",
             Self::Modal => "Modal",
             Self::Client => "Client",
         }
@@ -120,7 +125,7 @@ impl Entry {
     /// The key contexts in which the entry runs, from the entry table of `mu-config`.
     #[must_use]
     pub fn contexts(&self) -> Contexts {
-        EntryName::named(self.name).map_or(Contexts::Panes, |entry| entry.contexts)
+        EntryName::named(self.name).map_or(Contexts::PANES, |entry| entry.contexts)
     }
 
     /// Whether the entry runs in `context`.
@@ -194,6 +199,23 @@ macro_rules! focus_place {
             concat!("give the focus to world ", $n, " of the top row"),
             false,
             |_| Action::FocusIndex($n),
+        )
+    };
+}
+
+/// The entry that picks the block of slot `$n` in arrange mode.
+macro_rules! arrange_pick {
+    ($n:literal) => {
+        plain(
+            Group::Arrange,
+            concat!("arrange-pick-", $n),
+            concat!(
+                "pick block ",
+                $n,
+                " of the screen, or name it as the second block"
+            ),
+            false,
+            |_| Action::ArrangeStep(ArrangeAct::Pick($n)),
         )
     };
 }
@@ -530,6 +552,109 @@ pub static ENTRIES: &[Entry] = &[
         "arrange the blocks of the screen with keys or the mouse",
         false,
         |_| Action::Arrange,
+    ),
+    plain(
+        Group::Arrange,
+        "arrange-save",
+        "leave arrange mode and save the layout",
+        false,
+        |_| Action::ArrangeStep(ArrangeAct::Save),
+    ),
+    plain(
+        Group::Arrange,
+        "arrange-cancel",
+        "drop the pick, or leave arrange mode and restore the layout",
+        false,
+        |_| Action::ArrangeStep(ArrangeAct::Cancel),
+    ),
+    arrange_pick!(1),
+    arrange_pick!(2),
+    arrange_pick!(3),
+    arrange_pick!(4),
+    arrange_pick!(5),
+    arrange_pick!(6),
+    arrange_pick!(7),
+    arrange_pick!(8),
+    arrange_pick!(9),
+    arrange_pick!(10),
+    arrange_pick!(11),
+    arrange_pick!(12),
+    arrange_pick!(13),
+    arrange_pick!(14),
+    arrange_pick!(15),
+    arrange_pick!(16),
+    arrange_pick!(17),
+    arrange_pick!(18),
+    arrange_pick!(19),
+    arrange_pick!(20),
+    arrange_pick!(21),
+    arrange_pick!(22),
+    arrange_pick!(23),
+    arrange_pick!(24),
+    arrange_pick!(25),
+    arrange_pick!(26),
+    plain(
+        Group::Arrange,
+        "arrange-above",
+        "place the pick above the second block",
+        false,
+        |_| Action::ArrangeStep(ArrangeAct::Place(Side::Above)),
+    ),
+    plain(
+        Group::Arrange,
+        "arrange-below",
+        "place the pick below the second block",
+        false,
+        |_| Action::ArrangeStep(ArrangeAct::Place(Side::Below)),
+    ),
+    plain(
+        Group::Arrange,
+        "arrange-left",
+        "place the pick left of the second block",
+        false,
+        |_| Action::ArrangeStep(ArrangeAct::Place(Side::Left)),
+    ),
+    plain(
+        Group::Arrange,
+        "arrange-right",
+        "place the pick right of the second block",
+        false,
+        |_| Action::ArrangeStep(ArrangeAct::Place(Side::Right)),
+    ),
+    plain(
+        Group::Arrange,
+        "arrange-stack",
+        "stack the pick with the second block",
+        false,
+        |_| Action::ArrangeStep(ArrangeAct::Stack),
+    ),
+    plain(
+        Group::Arrange,
+        "arrange-grow",
+        "make the pick larger by one step",
+        false,
+        |_| Action::ArrangeStep(ArrangeAct::Grow),
+    ),
+    plain(
+        Group::Arrange,
+        "arrange-shrink",
+        "make the pick smaller by one step",
+        false,
+        |_| Action::ArrangeStep(ArrangeAct::Shrink),
+    ),
+    plain(
+        Group::Arrange,
+        "arrange-hide",
+        "hide the pick",
+        false,
+        |_| Action::ArrangeStep(ArrangeAct::Hide),
+    ),
+    plain(
+        Group::Arrange,
+        "arrange-add",
+        "list the blocks that the layout can take, to pick one",
+        false,
+        |_| Action::ArrangeStep(ArrangeAct::Add),
     ),
     plain(
         Group::Modal,
