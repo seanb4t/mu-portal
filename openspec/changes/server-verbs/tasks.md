@@ -4,9 +4,9 @@ Test names are in `crates/mu-cli/tests/server_control.rs` unless a task names an
 
 ## 0. Build information
 
-- [ ] 0.1 Read the current documentation of `vergen-gitcl`: its features, its rerun triggers and its values without git. Make sure that D9 agrees with it, and correct design.md if not. Verify with `openspec validate server-verbs --strict`. Covers: none
-- [ ] 0.2 Add `vergen-gitcl` to `Cargo.toml` and the crate allowlist, and add the build script. Make sure that the license and boundary checks pass. Verify with `mise run check`. Covers: none
-- [ ] 0.3 Change the version line and add `version --verbose`. Update the version tests in `crates/mu-cli/tests/cli.rs`, and add `version_verbose_labels` there and the unit tests `dirty_build_line` and `build_without_git` in `crates/mu-cli/src`. `build_without_git` feeds no value, an empty value and each placeholder of the pinned `vergen`, for the line and for each verbose field. `version_verbose_labels` asserts that `by` is `ci` exactly when `CI` was set at the compile. The build script asks cargo to run again when `CI` changes. Make sure that they pass. Verify with `cargo nextest run -p mu-cli --locked`. Covers: Version output; Verbose version output
+- [x] 0.1 Read the current documentation of `vergen-gitcl`: its features, its rerun triggers and its values without git. Make sure that D9 agrees with it, and correct design.md if not. Verify with `openspec validate server-verbs --strict`. Covers: none
+- [x] 0.2 Add `vergen-gitcl` to `Cargo.toml` and the crate allowlist, and add the build script. Make sure that the license and boundary checks pass. Verify with `mise run check`. Covers: none
+- [x] 0.3 Change the version line and add `version --verbose`. Update the version tests in `crates/mu-cli/tests/cli.rs`, and add `version_verbose_labels` there and the unit tests `dirty_build_line` and `build_without_git` in `crates/mu-cli/src`. `build_without_git` feeds no value, an empty value and each placeholder of the pinned `vergen`, for the line and for each verbose field. `version_verbose_labels` asserts that `by` is `ci` exactly when `CI` was set at the compile. The build script asks cargo to run again when `CI` changes. Make sure that they pass. Verify with `cargo nextest run -p mu-cli --locked`. Covers: Version output; Verbose version output
 
 ## 1. API and server
 

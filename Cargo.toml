@@ -86,6 +86,7 @@ unicode-segmentation = "1.13.3"
 unicode-width = "0.2.3"
 url = "2.5.9"
 uuid = { version = "1.29.2", features = ["v4"] }
+vergen-gitcl = { version = "10.1.0", features = ["build", "cargo", "rustc"] }
 vt100 = "0.18.1"
 vte = "0.15.0"
 walkdir = "2.5.0"

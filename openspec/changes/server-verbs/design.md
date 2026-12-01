@@ -50,7 +50,7 @@ At the stop, the server records each world as up or down, before it disconnects 
 
 ### D9: `vergen-gitcl` records the build
 
-A build script of `mu-cli` emits the commit id, the dirty mark, the commit date, the build time, the profile, the target and the compiler as compile-time variables, and one more for `ci` or `local`. `built` was the other choice. It hands over a generated file to include, and its documentation says that the git values are empty on CI. A script of our own breaks the rule to reuse a library. `vergen` honors `SOURCE_DATE_EPOCH`.
+A build script of `mu-cli` emits the commit id, the dirty mark, the commit date, the build time, the profile, the target and the compiler as compile-time variables, and one more for `ci` or `local`. `built` was the other choice. It hands over a generated file to include, and its documentation says that the git values are empty on CI. A script of our own breaks the rule to reuse a library. `vergen` honors `SOURCE_DATE_EPOCH`. It gives a value that it cannot read as `VERGEN_UNAVAILABLE`, or as `VERGEN_IDEMPOTENT_OUTPUT`, and `mu` shows both as `unknown`. The profile comes from the `PROFILE` variable of cargo. The build script runs again only for a new commit, a change of itself, or a change of `CI` or `SOURCE_DATE_EPOCH`.
 
 ### D10: The size and time of the binary file tell two builds apart
 

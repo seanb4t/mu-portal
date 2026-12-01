@@ -1,6 +1,7 @@
 //! Command grammar of the `mu` binary.
 
 pub mod bootstrap;
+pub mod build_info;
 pub mod client;
 pub mod config;
 pub mod config_file;
@@ -17,7 +18,7 @@ pub mod world;
 use std::io::Write;
 use std::process::ExitCode;
 
-use clap::{CommandFactory, Parser, Subcommand};
+use clap::{Args, CommandFactory, Parser, Subcommand};
 
 pub use client::ClientArgs;
 pub use server::ServerArgs;
@@ -63,7 +64,7 @@ fn print_to(out: &mut impl Write, verb: &str, text: &str) -> ExitCode {
 #[derive(Debug, Parser)]
 #[command(
     name = "mu",
-    version,
+    version = build_info::version_line(),
     disable_help_subcommand = true,
     args_conflicts_with_subcommands = true
 )]
@@ -89,9 +90,17 @@ pub enum Verb {
     /// Run the server
     Server(ServerArgs),
     /// Print the name and the version
-    Version,
+    Version(VersionArgs),
     /// List and show the configured worlds
     World(world::WorldArgs),
+}
+
+/// Arguments of `mu version`.
+#[derive(Debug, Args)]
+pub struct VersionArgs {
+    /// Show the commit, the times and the compiler of the build
+    #[arg(long)]
+    verbose: bool,
 }
 
 /// Names of the verbs, read from the command definition.
@@ -112,7 +121,8 @@ pub fn run(cli: Cli) -> ExitCode {
         Some(Verb::Layout(args)) => layout_verb::run(&args),
         Some(Verb::Server(args)) => server::run(&args),
         Some(Verb::World(args)) => world::run(&args),
-        Some(Verb::Version) => print("version", &Cli::command().render_long_version()),
+        Some(Verb::Version(args)) if args.verbose => print("version", &build_info::verbose()),
+        Some(Verb::Version(_)) => print("version", &Cli::command().render_long_version()),
     }
 }
 

@@ -9,8 +9,6 @@ use support::{mu, stderr, stdout};
 
 mod support;
 
-const VERSION_LINE: &str = concat!("mu ", env!("CARGO_PKG_VERSION"), "\n");
-
 /// The verbs in the commands section of a help text, each with its description.
 fn listed_verbs(help: &str) -> BTreeMap<String, String> {
     help.lines()
@@ -80,7 +78,10 @@ fn no_verb_equals_client() {
 #[test]
 fn version_verb() {
     let output = mu(&["version"]);
-    assert_eq!(stdout(&output), VERSION_LINE);
+    let line = stdout(&output);
+    let start = concat!("mu ", env!("CARGO_PKG_VERSION"), " (");
+    assert!(line.starts_with(start) && line.ends_with(")\n"), "{line:?}");
+    assert_eq!(line.lines().count(), 1);
     assert_eq!(output.status.code(), Some(0));
 }
 
@@ -89,6 +90,37 @@ fn version_flag_matches_verb() {
     let flag = mu(&["--version"]);
     assert_eq!(flag.stdout, mu(&["version"]).stdout);
     assert_eq!(flag.status.code(), Some(0));
+}
+
+#[test]
+fn version_verbose_labels() {
+    let output = mu(&["version", "--verbose"]);
+    let text = stdout(&output);
+    assert_eq!(output.status.code(), Some(0));
+    let facts: BTreeMap<&str, &str> = text
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split_once(':'))
+        .map(|(label, value)| (label, value.trim()))
+        .collect();
+    assert_eq!(
+        facts.keys().copied().collect::<Vec<_>>(),
+        [
+            "built",
+            "by",
+            "commit",
+            "commit date",
+            "profile",
+            "rustc",
+            "target"
+        ]
+    );
+    let by = if option_env!("CI").is_some() {
+        "ci"
+    } else {
+        "local"
+    };
+    assert_eq!(facts["by"], by);
 }
 
 #[test]
