@@ -39,7 +39,7 @@ To end the sessions of those worlds, add `--force`.
 ## What a restart does
 
 1. The server runs its own command in a check mode. The check reads the configuration and opens no socket and no world.
-2. If the check fails, or takes 4 seconds, the server keeps running. `restart` prints the reason.
+2. If the check fails, or takes 4 seconds, the server keeps running. `restart` prints the reason. The check also fails if the configuration directory is gone.
 3. The server stops its worlds.
 4. The server runs its command again, in the same process.
 
@@ -47,11 +47,13 @@ A restart keeps the process id, the flags, the environment, the working director
 
 After a restart, each world that was live connects again. A world that was disconnected stays disconnected, even with `autoconnect`. A new world follows its `autoconnect`.
 
+So a restart does not apply a changed `autoconnect` to a world that the server already has. For that change, run `stop` and then `start`.
+
 A restart loses these things:
 
 - the sessions with the games, which start again with a new login
 - the lines that the server recorded, because it keeps them in memory
-- the text in the panes of each attached client
+- the game text in the panes of each attached client
 - the lines that wait in a client to be sent, which go back to the editor
 
 A restart keeps the old environment. If you changed a variable, such as a password that a world reads with `env:`, run `stop` and then `start`.
@@ -69,7 +71,7 @@ config:  /home/you/.config/mu
 worlds:  2 connected of 5
 ```
 
-If the binary of the server and your binary differ in size or modification time, the line `build` says `different`. If the command name of the server leads to your `mu`, restart the server to run it. A copy of the same binary with another time also counts as different.
+If the binary of the server and your binary differ in size or modification time, the line `build` says `different`. If one of the files cannot be read, it says `unknown`. If the command name of the server leads to your `mu`, restart the server to run it. A copy of the same binary with another time also counts as different.
 
 | Exit status | Meaning |
 |---|---|
@@ -79,7 +81,7 @@ If the binary of the server and your binary differ in size or modification time,
 
 ## The build of mu
 
-`mu version` prints the name, the version, the short commit id and the commit date. `-dirty` follows the id of a build with uncommitted changes. A build without git shows `unknown`.
+`mu version` prints the name, the version, the short commit id and the commit date. `-dirty` follows the id of a build with uncommitted changes to tracked files. A build without git shows `unknown`.
 
 `mu version --verbose` adds one line for each of these:
 
@@ -88,4 +90,4 @@ If the binary of the server and your binary differ in size or modification time,
 - `ci` or `local`, which says whether `CI` was set at the build
 - the profile, the target and the compiler
 
-Cargo records these facts again only for a new commit or a change of the build script. So after uncommitted changes, the build time and the `-dirty` mark can be old. The line `build` of `status` does not have this limit.
+Cargo does not record these facts again at each build. So the commit id, the build time and the `-dirty` mark can be old. The line `build` of `status` does not have this limit.

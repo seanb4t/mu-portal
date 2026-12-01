@@ -88,7 +88,7 @@ Each of these fields has a default and a range:
 
 If no file sets one of these fields, `mu world show` names the source `default` for it.
 
-A world with `autoconnect = true` connects at the start of the server. Any other world waits for a client to ask it to connect.
+A world with `autoconnect = true` connects at the start of the server. After `mu server restart`, each world is up or down as it was before. Any other world waits for a client to ask it to connect.
 
 The connection is plain TCP. The login line goes to the game with no encryption, so a host on the network path can read the password. A wrong `host` or `port` sends the line to another service. A world with `tls = true` cannot connect yet. Use a password for the game that you use nowhere else.
 
@@ -245,4 +245,4 @@ If a file has an error, `mu world` and `mu server` print the file, the field and
 
 ## A change while the server runs
 
-The server reads the worlds and `server.toml` once, at its start. A change to one of these files applies at the next start of the server, for example with `mu server restart`. The command `mu config reload` applies only the files in `clients/`. It prints one line for each changed world file and for a changed `server.toml`. The line says that the change applies at the restart of the server.
+The server reads the worlds and `server.toml` once, at its start. A change to one of these files applies at the next start of the server, for example with `mu server restart`. A restart does not apply a changed `autoconnect`, as [The server process](/guides/server/) tells. The command `mu config reload` applies only the files in `clients/`. It prints one line for each changed world file and for a changed `server.toml`. The line says that the change applies at the restart of the server.

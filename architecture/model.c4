@@ -58,6 +58,10 @@ model {
       description 'Shows the configuration of one client, and asks the server to read its directory again. It never starts a server.'
     }
 
+    serverVerbs = client 'mu server verbs' {
+      description 'Starts a server, asks it to stop or restart, and shows what it is.'
+    }
+
     devices = client 'Other paired devices' {
       description 'Later clients, for example a phone or a tablet. Each one is paired with the server.'
     }
@@ -89,6 +93,7 @@ model {
     terminal.loop -> server.api 'commands, event stream and configuration watch'
     configVerb -> server.api 'GetClientConfig and ReloadConfig'
     layoutVerb -> server.api 'ListLayouts, DescribeLayout, UseLayout and EditLayout'
+    serverVerbs -> server.api 'GetServerStatus, ListWorlds, StopServer and RestartServer'
     devices -> server.api 'commands and event stream'
   }
 
@@ -96,6 +101,7 @@ model {
   player -> mu.devices 'plays on'
   player -> mu.configVerb 'shows and reloads the configuration'
   player -> mu.layoutVerb 'shows, chooses and changes the layouts'
+  player -> mu.serverVerbs 'starts, stops and restarts the server'
   mu.server.sessions -> games 'telnet'
   mu.server -> collector 'OTLP traces and metrics, when an endpoint is set'
 

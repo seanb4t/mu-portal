@@ -92,7 +92,7 @@ impl std::fmt::Debug for Control {
     }
 }
 
-/// The one slot of the accepted request. A drop gives it back.
+/// The one slot of the accepted request. A drop before `accept` gives it back.
 struct Claim<'a> {
     control: &'a Control,
     kept: bool,

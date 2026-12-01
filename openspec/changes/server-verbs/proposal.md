@@ -34,7 +34,7 @@ None.
 - `crates/mu-proto`: new calls in `PortalService`.
 - `crates/mu-server`: the calls, and a stop that the API can start.
 - `crates/mu-cli`: the verbs, the check mode, the exec, the worlds to connect after it, and a build script for the build information.
-- `docs`: a new guide for the server.
+- `docs`: a new guide for the server, links from the client, configuration and telemetry guides, and the architecture model.
 - One new build dependency: `vergen-gitcl`. A build reads git through the `git` command.
 
 ## Choices the owner will notice
@@ -51,6 +51,7 @@ None.
 - `restart` runs the command name of the running server, so an upgrade at the same path or link takes effect.
 - A SIGTERM or SIGINT that arrives during a restart stops the server, and it does not start again.
 - The check before a restart has 4 seconds. A slower one refuses the restart.
+- A restart is also refused if the configuration directory of the running server is gone.
 - A server that `start` or the client starts runs the command name of that `mu`, not its resolved file.
 - `start`, `stop` and `restart` wait at most the `connect_wait` of the server URL for each step. The default is 5 seconds.
 - The version line is `mu <version> (<short commit> <commit date>)`. `-dirty` follows the commit of a build with uncommitted changes. Without git it is `mu <version> (unknown)`.

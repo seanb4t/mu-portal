@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::Subcommand;
-use mu_client::{ClientError, PortalClient};
+use mu_client::PortalClient;
 use mu_config::{STORE, filter};
 use mu_proto as proto;
 use mu_server::{ServeError, serve::lock};
@@ -133,11 +133,13 @@ fn start(bootstrap: &BootstrapArgs, config: Option<&Path>) -> Result<ExitCode, S
                 ExitCode::SUCCESS,
             ));
         }
-        let mut child = start_server(&target.socket, &log, config)
-            .map_err(|error| format!("{}: {error}", log.display()))?;
+        let mut child = start_server(&target.socket, &log, config)?;
+        let mut seen = None;
         let started = until(target.wait, async || {
-            if let Ok(Some(status)) = probe(&target, &PortalClient::unix(&target.socket)).await {
-                return Some(Ok(status));
+            match probe(&target, &PortalClient::unix(&target.socket)).await {
+                Ok(Some(status)) => return Some(Ok(status)),
+                Ok(None) => {}
+                Err(error) => seen = Some(error),
             }
             // A child that exited serves nothing, so the wait ends.
             match child.try_wait() {
@@ -147,7 +149,11 @@ fn start(bootstrap: &BootstrapArgs, config: Option<&Path>) -> Result<ExitCode, S
             }
         })
         .await
-        .unwrap_or_else(|| Err(no_answer(&target.url, target.wait)))
+        .unwrap_or_else(|| {
+            let late = no_answer(&target.url, target.wait);
+            let last = seen.map_or_else(String::new, |error| format!("; {error}"));
+            Err(format!("{late}; process {} still runs{last}", child.id()))
+        })
         .map_err(|error| format!("{error}; read {}", log.display()))?;
         Ok(say(
             &format!("started (process {}) on {socket}\n", started.process_id),
@@ -162,10 +168,6 @@ fn refused(live: &[String]) -> String {
         "these worlds are not disconnected: {}. Use --force to end their sessions",
         live.join(", ")
     )
-}
-
-fn call_failed(url: &str) -> impl Fn(ClientError) -> String + '_ {
-    move |error| format!("{url}: {error}")
 }
 
 /// Whether the server released `socket`: the file is gone and the lock is free.
@@ -241,19 +243,21 @@ fn restart(bootstrap: &BootstrapArgs, force: bool) -> Result<ExitCode, String> {
             ));
         }
         drop(client);
+        let mut seen = "no server answers".to_owned();
         let new = until(target.wait, async || {
-            let client = PortalClient::unix(&target.socket);
-            Box::pin(client.server_status())
-                .await
-                .map_err(call_failed(&target.url))
-                .ok()
-                .filter(|status| status.instance_id != old.instance_id)
+            match probe(&target, &PortalClient::unix(&target.socket)).await {
+                Ok(Some(status)) if status.instance_id != old.instance_id => return Some(status),
+                Ok(Some(_)) => "the old run still answers".clone_into(&mut seen),
+                Ok(None) => "no server answers".clone_into(&mut seen),
+                Err(error) => seen = error,
+            }
+            None
         })
         .await
         .ok_or_else(|| {
             format!(
-                "{}. Read the log of the server",
-                no_answer(&target.url, target.wait)
+                "the new run did not answer within {}: {seen}. Read the log of the server",
+                shown(target.wait)
             )
         })?;
         Ok(say(
@@ -277,8 +281,15 @@ impl Running {
     /// line of this binary, and `mark` its size and modification time.
     fn lines(&self, mine: &str, mark: (u64, i64)) -> String {
         let one_line = |text: &str| filter(text, &STORE);
-        let same = (self.server.binary_size, self.server.binary_modified_ns) == mark;
-        let build = if same { "same" } else { "different" };
+        let theirs = (self.server.binary_size, self.server.binary_modified_ns);
+        // A mark of zeros is a file that could not be read.
+        let build = if theirs == (0, 0) || mark == (0, 0) {
+            "unknown"
+        } else if theirs == mark {
+            "same"
+        } else {
+            "different"
+        };
         let config = self.config_dir.as_deref().unwrap_or("none");
         let mut text = format!(
             "running (process {}) on {}\n",
@@ -333,6 +344,19 @@ fn status(bootstrap: &BootstrapArgs) -> Result<ExitCode, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unreadable_mark_is_unknown() {
+        let running = Running {
+            server: proto::GetServerStatusResponse::default(),
+            socket: PathBuf::from("/tmp/s.sock"),
+            config_dir: None,
+            connected: 0,
+            worlds: 0,
+        };
+        let text = running.lines("mine", (0, 0));
+        assert!(text.contains("build:   unknown"), "{text}");
+    }
 
     #[test]
     fn status_filters_control_characters() {

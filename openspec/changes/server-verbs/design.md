@@ -42,7 +42,7 @@ A request takes the one slot before its check starts. A refusal gives the slot b
 
 ### D6: The check mode is a hidden flag
 
-Before it accepts a restart, the server runs `argv[0]` with its arguments and the hidden flag `--check`, as a child process. One function of `server.rs` holds the load steps of the start: the snapshot, `server.toml`, the store, the fake worlds and the socket directory. Both the start and `--check` call it, and `--check` then exits. It takes no lock. The server captures the stderr of the child and returns it in the reply as the reason. It ends a child after 4 seconds, which is below the default `connect_wait`. Running the check inside the old process was the other choice. It cannot find a new binary that rejects the files.
+Before it accepts a restart, the server runs `argv[0]` with its arguments and the hidden flag `--check`, as a child process. One function of `server.rs` holds the load steps of the start: the snapshot, `server.toml`, the store, the fake worlds and the socket directory. Both the start and `--check` call it, and `--check` then exits. It takes no lock. The server fails the check itself if the configuration directory that was there at its start is gone, because a first start takes a missing directory as no worlds. The server captures the stderr of the child and returns it in the reply as the reason. It ends a child after 4 seconds, which is below the default `connect_wait`. Running the check inside the old process was the other choice. It cannot find a new binary that rejects the files.
 
 ### D7: The world states travel in one environment variable
 
@@ -112,6 +112,7 @@ At its start, the server reads the size and the modification time of its binary 
 
 ## Not covered
 
+- A configuration directory that is still there and holds fewer files than at the start, such as an unmounted volume that leaves an empty directory.
 - A signal between the last read of the flag and the exec. The window is a few instructions.
 - Another server that takes the socket between the release of the lock and the new run. The new run fails with `already serves`.
 - A `connect_wait` below 4 seconds with a slow check. The CLI can report no answer while the restart goes on.

@@ -51,12 +51,16 @@ WHEN a server answers, `mu server status` SHALL write its process id and socket 
 - **AND** the exit status is 1
 
 ### Requirement: Status says if the server runs this build
-`mu server status` SHALL write `same` when the binary file of the server at its start and the binary file of `mu` have the same size and modification time, and `different` if not.
+`mu server status` SHALL write `same` when the binary file of the server at its start and the binary file of `mu` have the same size and modification time, `different` if not, and `unknown` if either file could not be read.
 
 #### Scenario: The same binary
 - **GIVEN** a server and `mu` run from the same file
 - **WHEN** the user runs `mu server status`
 - **THEN** stdout holds a line that contains `build` and `same`
+
+#### Scenario: A file that cannot be read
+- **WHEN** `status` renders with no size and time for a binary
+- **THEN** the line `build` holds `unknown`
 
 #### Scenario: A newer binary
 - **GIVEN** a server runs from a copy of `mu`, and the user then runs a copy with a later modification time
@@ -184,7 +188,7 @@ IF SIGTERM or SIGINT arrives after a restart is accepted and before the server r
 - **THEN** the server exits with status 0 and does not run again
 
 ### Requirement: A restart checks before it drops anything
-BEFORE it stops anything, the server SHALL run its command name with its arguments in a check mode that reads the configuration and opens no socket and no world. IF the check fails or takes 4 seconds, THEN the server SHALL keep running unchanged, and `mu server restart` SHALL write the reason to stderr and exit 1.
+BEFORE it stops anything, the server SHALL run its command name with its arguments in a check mode that reads the configuration and opens no socket and no world. The check SHALL fail if a configuration directory that the server read at its start is gone. IF the check fails or takes 4 seconds, THEN the server SHALL keep running unchanged, and `mu server restart` SHALL write the reason to stderr and exit 1.
 
 #### Scenario: A bad world file refuses the restart
 - **GIVEN** a server serves `<dir>`, and the user then writes a bad value to a world file of `<dir>`
@@ -201,6 +205,12 @@ BEFORE it stops anything, the server SHALL run its command name with its argumen
 - **GIVEN** a server runs from the link `<dir>/mu`, and the user then points the link at a program that does not exit
 - **WHEN** the user runs `mu server restart --server "unix://<dir>/s.sock?connect_wait=20"`
 - **THEN** the exit status is 1, and the server keeps serving
+
+#### Scenario: The configuration directory is gone
+- **GIVEN** a server read the directory `<dir>/conf`, and the user then moved it away
+- **WHEN** the user runs `mu server restart --force`
+- **THEN** stderr says that the directory is gone, and the exit status is 1
+- **AND** the server instance id does not change
 
 #### Scenario: A restart after a refused one
 - **GIVEN** a restart was refused for a bad world file, and the user then repaired the file

@@ -3,6 +3,7 @@
 use std::fs::{self, File};
 use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::os::unix::net::UnixListener as StdUnixListener;
+use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 use std::time::{Duration, UNIX_EPOCH};
@@ -504,6 +505,43 @@ async fn bad_world_file_refuses_restart() {
     fs::write(&character, "").unwrap();
     exits(&verb(server.socket(), "restart", &[]).await, 0);
     assert_ne!(instance(server.socket()).await.0, before);
+}
+
+#[tokio::test]
+async fn missing_config_directory_refuses_restart() {
+    let conf = ConfigDir::tcp_world(closed_port().await, "");
+    let server = serve(&conf).await;
+    let (before, _) = instance(server.socket()).await;
+    let moved = conf.path().with_extension("moved");
+    fs::rename(conf.path(), &moved).unwrap();
+    let output = verb(server.socket(), "restart", &["--force"]).await;
+    fs::rename(&moved, conf.path()).unwrap();
+    exits(&output, 1);
+    let text = stderr(&output);
+    assert!(text.contains("is gone"), "{text}");
+    assert_eq!(instance(server.socket()).await.0, before);
+}
+
+#[tokio::test]
+async fn start_names_a_program_it_cannot_run() {
+    let dir = private_tempdir();
+    let url = url(&dir.path().join("run/s.sock"));
+    let mut command = std::process::Command::new(MU);
+    command
+        .arg0("/nowhere/mu")
+        .args(["server", "start", "--server", &url])
+        .stdin(Stdio::null());
+    apply_test_env(&mut command);
+    let output = wait_until(
+        BOUND,
+        "exit of mu",
+        tokio::process::Command::from(command).output(),
+    )
+    .await
+    .unwrap();
+    exits(&output, 1);
+    let text = stderr(&output);
+    assert!(text.contains("cannot run /nowhere/mu"), "{text}");
 }
 
 #[tokio::test]

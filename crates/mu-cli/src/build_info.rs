@@ -42,7 +42,8 @@ impl Build<'_> {
         recorded(self.dirty) == Some("true")
     }
 
-    /// `<version> (<commit>[-dirty] <date>)`, or `<version> (unknown)` with no commit.
+    /// `<version> (<commit>[-dirty] <date>)`, without the date if none is recorded, or
+    /// `<version> (unknown)` with no commit.
     fn line(&self, version: &str) -> String {
         let Some(commit) = recorded(self.commit) else {
             return format!("{version} (unknown)");

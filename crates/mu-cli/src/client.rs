@@ -125,8 +125,7 @@ pub fn run(args: &ClientArgs) -> ExitCode {
         let list = async {
             match listener(&socket).await {
                 Ok(Found::Nothing) => {
-                    start_server(&socket, &log, None)
-                        .map_err(|error| format!("{}: {error}", log.display()))?;
+                    start_server(&socket, &log, None)?;
                     started.set(true);
                     answers(&client, &last_error).await;
                     Ok(())
@@ -201,12 +200,22 @@ async fn in_one_wait<A, B, C>(
 /// `log`. It runs the command name of this process, so a later restart follows a link that an
 /// upgrade changed. Without `config`, the server finds its directory from the environment that
 /// it inherits.
-pub(crate) fn start_server(socket: &Path, log: &Path, config: Option<&Path>) -> io::Result<Child> {
-    let log: File = OpenOptions::new().create(true).append(true).open(log)?;
+pub(crate) fn start_server(
+    socket: &Path,
+    log: &Path,
+    config: Option<&Path>,
+) -> Result<Child, String> {
+    let log_failed = |error: io::Error| format!("{}: {error}", log.display());
+    let file: File = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log)
+        .map_err(log_failed)?;
     let program = std::env::args_os()
         .next()
-        .map_or_else(std::env::current_exe, |name| Ok(name.into()))?;
-    let mut command = Command::new(program);
+        .map_or_else(std::env::current_exe, |name| Ok(name.into()))
+        .map_err(|error| format!("the path of mu: {error}"))?;
+    let mut command = Command::new(&program);
     command.arg("server").arg("--socket").arg(socket);
     if let Some(config) = config {
         command.arg("--config").arg(config);
@@ -214,9 +223,10 @@ pub(crate) fn start_server(socket: &Path, log: &Path, config: Option<&Path>) -> 
     command
         .process_group(0)
         .stdin(Stdio::null())
-        .stdout(log.try_clone()?)
-        .stderr(log)
+        .stdout(file.try_clone().map_err(log_failed)?)
+        .stderr(file)
         .spawn()
+        .map_err(|error| format!("cannot run {}: {error}", program.display()))
 }
 
 /// Tries `ListWorlds` with the backoff of the resume until it succeeds, and keeps the last

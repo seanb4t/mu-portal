@@ -108,6 +108,8 @@ pub fn run(args: &ServerArgs) -> ExitCode {
     // The runtime lives until after the shutdown of the telemetry, so a signal during that
     // shutdown still counts.
     let served = loaded.and_then(|loaded| serve_worlds(loaded, identity));
+    // The reason of a failed start reaches the log before the telemetry stops.
+    let failed = served.as_ref().err().map(|error| fail(error));
     if let Some(providers) = providers {
         providers.shutdown(STOP_BOUND);
     }
@@ -116,7 +118,7 @@ pub fn run(args: &ServerArgs) -> ExitCode {
             Next::Exit => ExitCode::SUCCESS,
             Next::RunAgain(record) => run_again(&record),
         },
-        Err(error) => fail(&error),
+        Err(_) => failed.unwrap_or(ExitCode::FAILURE),
     }
 }
 
@@ -152,6 +154,8 @@ struct Loaded {
     worlds: Vec<WorldSetup>,
     store: Store,
     config_dir: Option<String>,
+    /// The configuration directory, if it was there at this start.
+    found_dir: Option<PathBuf>,
     socket: PathBuf,
 }
 
@@ -162,8 +166,8 @@ fn load(
     args: &ServerArgs,
     telemetry: impl FnOnce(Option<&Export>) -> Result<(), String>,
 ) -> Result<Loaded, String> {
-    // `server.toml` and the variables decide the export before the socket opens. The HTTP
-    // exporters are built here, outside the runtime of the engine.
+    // `server.toml` and the variables decide the export before the socket opens. `telemetry`
+    // runs here, outside the runtime of the engine, where it can build the HTTP exporters.
     // The snapshot comes first, so the check of `server.toml` and each later reload compare the
     // same bytes.
     let dir = args.config.dir_from_env();
@@ -287,6 +291,7 @@ fn load_worlds(
         worlds,
         store: config_store,
         config_dir: dir.map(shown_dir),
+        found_dir: dir.filter(|dir| dir.is_dir()).map(Path::to_path_buf),
         socket,
     })
 }
@@ -330,7 +335,7 @@ fn serve_worlds(loaded: Loaded, identity: Identity) -> Result<Served, String> {
             // A sender that is gone also means stop.
             let _ = stop.wait_for(|signalled| *signalled).await;
         };
-        let control = Control::new(identity, preflight());
+        let control = Control::new(identity, preflight(loaded.found_dir));
         mu_server::serve(
             &loaded.socket,
             loaded.worlds,
@@ -356,11 +361,19 @@ fn command_line() -> (OsString, Vec<OsString>) {
     (program, args.collect())
 }
 
-/// The check of a restart: the command of this server, run with [`CHECK_FLAG`]. Its stderr is
-/// the reason of a failure.
-fn preflight() -> Preflight {
-    Box::new(|| {
-        Box::pin(async {
+/// The check of a restart: the command of this server, run with [`CHECK_FLAG`]. Its status and
+/// stderr are the reason of a failure. The check also fails if `found_dir`, the configuration
+/// directory of the start, is gone: the new run would start with no worlds.
+fn preflight(found_dir: Option<PathBuf>) -> Preflight {
+    Box::new(move || {
+        let found_dir = found_dir.clone();
+        Box::pin(async move {
+            if let Some(dir) = found_dir.filter(|dir| !dir.is_dir()) {
+                return Err(format!(
+                    "{}: the configuration directory of the running server is gone",
+                    dir.display()
+                ));
+            }
             let (program, args) = command_line();
             let name = program.to_string_lossy().into_owned();
             let output = tokio::process::Command::new(program)
@@ -378,11 +391,7 @@ fn preflight() -> Preflight {
                 return Ok(());
             }
             let reason = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-            Err(if reason.is_empty() {
-                format!("{name} ended with {}", output.status)
-            } else {
-                reason
-            })
+            Err(format!("{name} ended with {}: {reason}", output.status))
         })
     })
 }
