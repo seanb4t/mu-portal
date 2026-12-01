@@ -5869,7 +5869,8 @@ fn the_completion_table_binds_the_wheel_of_the_menu() {
     draw(&mut app);
     type_text(&mut app, "/la");
     ctrl_space(&mut app);
-    // The defaults of the modal and of the menu both move the selection to the second row.
+    // With no binding, the default of the modal or of the menu moves the selection to the second
+    // row.
     wheel(&mut app, MouseEventKind::ScrollDown);
     assert_eq!(menu_selected(&app), Some(0));
 }

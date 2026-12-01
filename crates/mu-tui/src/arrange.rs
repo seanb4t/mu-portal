@@ -141,7 +141,7 @@ const PLACES: [&str; 4] = [
     "arrange-right",
 ];
 
-/// The blocks of the screen in the order of their letters.
+/// The blocks of the screen in the order of their pick slots.
 pub(crate) fn shown(layout: &Layout) -> Vec<Block> {
     layout.tree().blocks().cloned().collect()
 }

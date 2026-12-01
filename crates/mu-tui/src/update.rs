@@ -635,14 +635,14 @@ fn on_paste(model: &mut Model, text: &str) -> Vec<Effect> {
     }
 }
 
-/// Arrange mode takes a key first. Else the keymap of an open modal applies, or the keymap of the
-/// panes with no modal. A key that the keymap does not bind cancels a quit that waits for a second
-/// press. With no modal, the pose editor then takes that key. With a modal, a printable character
-/// with no modifier or with only Shift goes to the filter, and any other key does nothing.
 /// The entries of the panes that keep the ghost text and the undo steps of completion
 /// themselves, so a key or a wheel step runs them with no snapshot of the editor.
 const UNTRACKED: [&str; 3] = ["complete-next", "undo", "redo"];
 
+/// Arrange mode takes a key first. Else the keymap of an open modal applies, or the keymap of the
+/// panes with no modal. A key that the keymap does not bind cancels a quit that waits for a second
+/// press. With no modal, the pose editor then takes that key. With a modal, a printable character
+/// with no modifier or with only Shift goes to the filter, and any other key does nothing.
 fn on_input_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
     if model.arrange.is_some() {
         return model.arrange_key(key);
@@ -872,8 +872,10 @@ fn fit_modal(model: &mut Model) {
 /// input focus. Any other drag of the left button selects in the pane of the press, and its
 /// release copies the selection. A press on no position clears the selection.
 ///
-/// An open modal takes each report first: a step of the wheel moves it, and any other report
-/// does nothing, so no rule lights and no pane takes a press.
+/// An open modal takes each report first: a step of the wheel runs its entry in the keymap of the
+/// completion menu or of the modal, and any other report does nothing, so no rule lights and no
+/// pane takes a press. In arrange mode, a step of the wheel runs its entry in the arrange keymap
+/// and records no cell, and each other report goes to the mode.
 fn on_mouse(model: &mut Model, mouse: MouseEvent) -> Vec<Effect> {
     let step = match mouse.kind {
         MouseEventKind::ScrollUp => Some(Wheel::Up),

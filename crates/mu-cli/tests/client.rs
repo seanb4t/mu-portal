@@ -3998,7 +3998,7 @@ async fn a_rebound_save_key() {
     )
     .await;
     client.send(b"\x1bl");
-    // `s` no longer picks slot 19, so the last row names the pick keys `marks`.
+    // With `s` bound to save, slot 19 has no key, so the last row names the pick keys `marks`.
     wait_row(&client, 24, "the keys of arrange mode", |row| {
         row.contains("marks pick")
     })
@@ -4037,7 +4037,7 @@ async fn a_removed_arrange_key() {
     })
     .await;
     // Esc does nothing, so the mode is still on and `a` picks the tabs. Esc goes as the CSI
-    // form of the kitty keyboard protocol, so that it and `a` cannot arrive as Alt+A.
+    // form of the kitty keyboard protocol, so that it and `a` cannot arrive as Alt+a.
     client.send(b"\x1b[27u");
     client.send(b"a");
     wait_row(&client, 24, "the pick of the tabs", |row| {
