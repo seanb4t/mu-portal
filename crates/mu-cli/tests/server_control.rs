@@ -1,0 +1,794 @@
+//! The scenarios of the server verbs, run on the built binary.
+
+use std::fs::{self, File};
+use std::os::unix::fs::{PermissionsExt as _, symlink};
+use std::os::unix::net::UnixListener as StdUnixListener;
+use std::path::{Path, PathBuf};
+use std::process::{Output, Stdio};
+use std::time::{Duration, UNIX_EPOCH};
+
+use mu_client::PortalClient;
+use mu_proto::WorldState;
+use rustix::process::Signal;
+use tokio::net::{TcpListener, UnixListener};
+use tokio::sync::watch;
+
+use support::process::{
+    BOUND, Reaper, SERVING, ServerBuilder, ServerProcess, TWO_WORLDS, private_tempdir, served,
+    wait_until,
+};
+use support::{ConfigDir, apply_test_env, mode, stderr, stdout};
+
+mod support;
+
+const MU: &str = env!("CARGO_BIN_EXE_mu");
+
+/// The URL of `socket`, with a wait that a loaded machine can meet.
+fn url(socket: &Path) -> String {
+    format!("unix://{}?connect_wait=20", socket.display())
+}
+
+/// Runs the binary at `program` with `args` and `env` to its exit.
+async fn run(program: &Path, args: &[&str], env: &[(&str, &Path)]) -> Output {
+    let mut command = std::process::Command::new(program);
+    command.args(args).stdin(Stdio::null());
+    apply_test_env(&mut command);
+    command.envs(env.iter().copied());
+    let mut command = tokio::process::Command::from(command);
+    command.kill_on_drop(true);
+    wait_until(BOUND, format!("exit of mu {args:?}"), command.output())
+        .await
+        .unwrap()
+}
+
+/// Runs `mu server <verb> <flags> --server <socket>`.
+async fn verb(socket: &Path, verb: &str, flags: &[&str]) -> Output {
+    verb_of(Path::new(MU), socket, verb, flags).await
+}
+
+async fn verb_of(program: &Path, socket: &Path, verb: &str, flags: &[&str]) -> Output {
+    let url = url(socket);
+    let mut args = vec!["server", verb];
+    args.extend_from_slice(flags);
+    args.extend_from_slice(&["--server", &url]);
+    run(program, &args, &[]).await
+}
+
+fn code(output: &Output) -> i32 {
+    output.status.code().expect("an exit status")
+}
+
+/// The exit status is `expected`, with both streams in the message of a failure.
+#[track_caller]
+fn exits(output: &Output, expected: i32) {
+    assert_eq!(
+        code(output),
+        expected,
+        "stdout: {}\nstderr: {}",
+        stdout(output),
+        stderr(output)
+    );
+}
+
+/// Waits until `done` is true. It asks again after each other task ran.
+async fn eventually(what: &str, mut done: impl AsyncFnMut() -> bool) {
+    wait_until(BOUND, what, async {
+        while !done().await {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+}
+
+async fn state_of(socket: &Path, world: &str) -> Option<WorldState> {
+    let worlds = PortalClient::unix(socket).list_worlds().await.ok()?;
+    worlds
+        .into_iter()
+        .find(|entry| entry.id == world)
+        .and_then(|entry| entry.state.as_known())
+}
+
+async fn reaches(socket: &Path, world: &str, state: WorldState) {
+    eventually(&format!("{world} in {state:?}"), async || {
+        state_of(socket, world).await == Some(state)
+    })
+    .await;
+}
+
+/// The instance id and the process id of the server on `socket`.
+async fn instance(socket: &Path) -> (String, u32) {
+    let status = wait_until(
+        BOUND,
+        "status of the server",
+        PortalClient::unix(socket).server_status(),
+    )
+    .await
+    .unwrap();
+    (status.instance_id, status.process_id)
+}
+
+/// A game that accepts each connection and keeps it open.
+struct Game {
+    port: u16,
+    accepted: watch::Receiver<usize>,
+}
+
+impl Game {
+    async fn start() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (count, accepted) = watch::channel(0);
+        tokio::spawn(async move {
+            let mut open = Vec::new();
+            while let Ok((stream, _)) = listener.accept().await {
+                open.push(stream);
+                count.send_modify(|count| *count += 1);
+            }
+        });
+        Self { port, accepted }
+    }
+
+    async fn accepts(&mut self, count: usize) {
+        wait_until(
+            BOUND,
+            format!("{count} connections of the game"),
+            self.accepted.wait_for(|accepted| *accepted >= count),
+        )
+        .await
+        .unwrap();
+    }
+}
+
+/// A port that nothing listens on.
+async fn closed_port() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    listener.local_addr().unwrap().port()
+}
+
+/// A server with the configuration `conf`.
+async fn serve(conf: &ConfigDir) -> ServerProcess {
+    ServerBuilder::new()
+        .arg("--config")
+        .arg(conf.path())
+        .start()
+        .await
+}
+
+/// A server with the connected fake world `alpha/aria`.
+async fn serve_one_world() -> ServerProcess {
+    let server = ServerBuilder::new()
+        .fake_worlds(&["alpha/aria"])
+        .start()
+        .await;
+    reaches(
+        server.socket(),
+        "alpha/aria",
+        WorldState::WORLD_STATE_CONNECTED,
+    )
+    .await;
+    server
+}
+
+/// A copy of `mu` at `<dir>/<name>`, last modified `hour` hours after the epoch.
+fn copy_of_mu(dir: &Path, name: &str, hour: u64) -> PathBuf {
+    let copy = dir.join(name);
+    fs::copy(MU, &copy).unwrap();
+    File::options()
+        .write(true)
+        .open(&copy)
+        .unwrap()
+        .set_modified(UNIX_EPOCH + Duration::from_secs(hour * 3600))
+        .unwrap();
+    copy
+}
+
+/// A shell script at `<dir>/<name>` with the body `body`.
+fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
+    let path = dir.join(name);
+    fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    path
+}
+
+/// Points the link at `link` to `target`.
+fn point(link: &Path, target: &Path) {
+    let _ = fs::remove_file(link);
+    symlink(target, link).unwrap();
+}
+
+/// A server that runs from the link `<dir>/mu` to the built binary.
+async fn serve_from_link() -> (ServerProcess, PathBuf) {
+    let builder = ServerBuilder::new();
+    let link = builder.dir().join("mu");
+    point(&link, Path::new(MU));
+    (builder.program(&link).start().await, link)
+}
+
+#[tokio::test]
+async fn no_verb_serves_in_foreground() {
+    let server = ServerBuilder::new().start().await;
+    let output = verb(server.socket(), "status", &[]).await;
+    exits(&output, 0);
+}
+
+#[tokio::test]
+async fn server_flag_names_server() {
+    let server = ServerBuilder::new().start().await;
+    let output = verb(server.socket(), "status", &[]).await;
+    exits(&output, 0);
+    assert!(stdout(&output).contains(&server.socket().display().to_string()));
+}
+
+#[tokio::test]
+async fn socket_variable_does_not_count() {
+    let server = ServerBuilder::new().start().await;
+    let runtime = private_tempdir();
+    let output = run(
+        Path::new(MU),
+        &["server", "status"],
+        &[
+            ("XDG_RUNTIME_DIR", runtime.path()),
+            ("MU_SOCKET", server.socket()),
+        ],
+    )
+    .await;
+    exits(&output, 3);
+}
+
+#[tokio::test]
+async fn flag_before_verb() {
+    let dir = private_tempdir();
+    let socket = dir.path().join("s.sock");
+    let socket_text = socket.display().to_string();
+    let output = run(
+        Path::new(MU),
+        &["server", "--socket", &socket_text, "stop"],
+        &[],
+    )
+    .await;
+    exits(&output, 2);
+    assert!(!socket.exists());
+}
+
+#[tokio::test]
+async fn status_of_running_server() {
+    let conf = ConfigDir::empty();
+    let server = ServerBuilder::new()
+        .fake_worlds(TWO_WORLDS)
+        .arg("--config")
+        .arg(conf.path())
+        .start()
+        .await;
+    for world in TWO_WORLDS {
+        reaches(server.socket(), world, WorldState::WORLD_STATE_CONNECTED).await;
+    }
+    let (_, process) = instance(server.socket()).await;
+    let output = verb(server.socket(), "status", &[]).await;
+    exits(&output, 0);
+    let text = stdout(&output);
+    let version = stdout(&run(Path::new(MU), &["version"], &[]).await);
+    let version = version.trim().strip_prefix("mu ").unwrap();
+    assert_eq!(text.matches(version).count(), 2, "{text}");
+    let canonical = fs::canonicalize(conf.path()).unwrap();
+    for part in [
+        format!("running (process {process})"),
+        server.socket().display().to_string(),
+        canonical.display().to_string(),
+        "2 connected of 2".to_owned(),
+    ] {
+        assert!(text.contains(&part), "{part} in {text}");
+    }
+}
+
+#[tokio::test]
+async fn status_with_no_server() {
+    let dir = private_tempdir();
+    let socket = dir.path().join("s.sock");
+    let output = verb(&socket, "status", &[]).await;
+    exits(&output, 3);
+    let text = stdout(&output);
+    assert!(text.contains("not running"), "{text}");
+    assert!(text.contains(&socket.display().to_string()), "{text}");
+}
+
+#[tokio::test]
+async fn status_with_stale_socket() {
+    let dir = private_tempdir();
+    let socket = dir.path().join("s.sock");
+    drop(StdUnixListener::bind(&socket).unwrap());
+    assert!(socket.exists());
+    exits(&verb(&socket, "status", &[]).await, 3);
+}
+
+#[tokio::test]
+async fn status_with_silent_listener() {
+    let dir = private_tempdir();
+    let socket = dir.path().join("s.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    tokio::spawn(async move {
+        let mut open = Vec::new();
+        while let Ok((stream, _)) = listener.accept().await {
+            open.push(stream);
+        }
+    });
+    let url = format!("unix://{}?connect_wait=0.2", socket.display());
+    let output = run(Path::new(MU), &["server", "status", "--server", &url], &[]).await;
+    exits(&output, 1);
+    assert!(stderr(&output).contains(&socket.display().to_string()));
+}
+
+#[tokio::test]
+async fn status_same_build() {
+    let server = ServerBuilder::new().start().await;
+    let output = verb(server.socket(), "status", &[]).await;
+    exits(&output, 0);
+    assert!(
+        stdout(&output).contains("build:   same"),
+        "{}",
+        stdout(&output)
+    );
+}
+
+#[tokio::test]
+async fn status_different_build() {
+    let builder = ServerBuilder::new();
+    let old = copy_of_mu(builder.dir(), "mu-old", 1);
+    let new = copy_of_mu(builder.dir(), "mu-new", 2);
+    let server = builder.program(&old).start().await;
+    let output = verb_of(&new, server.socket(), "status", &[]).await;
+    exits(&output, 0);
+    assert!(
+        stdout(&output).contains("build:   different"),
+        "{}",
+        stdout(&output)
+    );
+}
+
+#[tokio::test]
+async fn start_with_no_server() {
+    let dir = private_tempdir();
+    let socket = dir.path().join("run/s.sock");
+    let log = dir.path().join("run/server.log");
+    let _reaper = Reaper(log.clone());
+    let output = verb(&socket, "start", &[]).await;
+    exits(&output, 0);
+    let (_, process) = instance(&socket).await;
+    assert!(
+        stdout(&output).contains(&format!("process {process}")),
+        "{}",
+        stdout(&output)
+    );
+    assert!(log.exists());
+    assert_eq!(mode(&dir.path().join("run")), 0o700);
+}
+
+#[tokio::test]
+async fn start_with_config_directory() {
+    let conf = ConfigDir::tcp_world(closed_port().await, "");
+    let dir = private_tempdir();
+    let socket = dir.path().join("run/s.sock");
+    let _reaper = Reaper(dir.path().join("run/server.log"));
+    let conf_text = conf.path().display().to_string();
+    exits(&verb(&socket, "start", &["--config", &conf_text]).await, 0);
+    assert!(state_of(&socket, "alpha/aria").await.is_some());
+}
+
+#[tokio::test]
+async fn start_of_bad_server() {
+    let conf = ConfigDir::tcp_world(1, "nonsense = 1\n");
+    let dir = private_tempdir();
+    let socket = dir.path().join("run/s.sock");
+    let conf_text = conf.path().display().to_string();
+    let output = verb(&socket, "start", &["--config", &conf_text]).await;
+    exits(&output, 1);
+    let log = dir.path().join("run/server.log");
+    assert!(
+        stderr(&output).contains(&log.display().to_string()),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[tokio::test]
+async fn start_when_running() {
+    let server = ServerBuilder::new().start().await;
+    let (_, process) = instance(server.socket()).await;
+    let output = verb(server.socket(), "start", &[]).await;
+    exits(&output, 0);
+    let text = stdout(&output);
+    assert!(text.contains("already running"), "{text}");
+    assert!(text.contains(&format!("process {process}")), "{text}");
+    assert!(!text.contains("--config"), "{text}");
+}
+
+#[tokio::test]
+async fn start_flag_not_applied() {
+    let server = ServerBuilder::new().start().await;
+    let output = verb(server.socket(), "start", &["--config", "/nowhere"]).await;
+    exits(&output, 0);
+    let text = stdout(&output);
+    assert!(text.contains("--config was not applied"), "{text}");
+}
+
+#[tokio::test]
+async fn stop_running_server() {
+    let mut server = ServerBuilder::new().start().await;
+    let (_, process) = instance(server.socket()).await;
+    let output = verb(server.socket(), "stop", &[]).await;
+    exits(&output, 0);
+    assert!(stdout(&output).contains(&format!("process {process}")));
+    assert!(server.wait_exit().await.success());
+    assert!(!server.socket().exists());
+}
+
+#[tokio::test]
+async fn stop_with_no_server() {
+    let dir = private_tempdir();
+    let output = verb(&dir.path().join("s.sock"), "stop", &[]).await;
+    exits(&output, 0);
+    assert!(stdout(&output).contains("no server"));
+}
+
+#[tokio::test]
+async fn stop_with_connected_world() {
+    let server = serve_one_world().await;
+    let output = verb(server.socket(), "stop", &[]).await;
+    exits(&output, 1);
+    let text = stderr(&output);
+    assert!(
+        text.contains("alpha/aria") && text.contains("--force"),
+        "{text}"
+    );
+    assert_eq!(
+        state_of(server.socket(), "alpha/aria").await,
+        Some(WorldState::WORLD_STATE_CONNECTED)
+    );
+}
+
+#[tokio::test]
+async fn stop_with_waiting_world() {
+    let conf = ConfigDir::tcp_world(closed_port().await, "autoconnect = true\n");
+    let server = serve(&conf).await;
+    reaches(
+        server.socket(),
+        "alpha/aria",
+        WorldState::WORLD_STATE_RECONNECTING,
+    )
+    .await;
+    let output = verb(server.socket(), "stop", &[]).await;
+    exits(&output, 1);
+    assert!(stderr(&output).contains("alpha/aria"));
+}
+
+#[tokio::test]
+async fn stop_with_force() {
+    let server = serve_one_world().await;
+    exits(&verb(server.socket(), "stop", &["--force"]).await, 0);
+    assert!(!server.socket().exists());
+}
+
+#[tokio::test]
+async fn check_opens_nothing() {
+    let mut game = Game::start().await;
+    let conf = ConfigDir::tcp_world(game.port, "autoconnect = true\n");
+    let server = serve(&conf).await;
+    game.accepts(1).await;
+    let (before, _) = instance(server.socket()).await;
+    let socket = server.socket().display().to_string();
+    let conf_text = conf.path().display().to_string();
+    let output = run(
+        Path::new(MU),
+        &[
+            "server", "--socket", &socket, "--config", &conf_text, "--check",
+        ],
+        &[],
+    )
+    .await;
+    exits(&output, 0);
+    assert_eq!(*game.accepted.borrow(), 1);
+    assert_eq!(instance(server.socket()).await.0, before);
+}
+
+#[tokio::test]
+async fn bad_world_file_refuses_restart() {
+    let conf = ConfigDir::tcp_world(closed_port().await, "");
+    let server = serve(&conf).await;
+    let (before, _) = instance(server.socket()).await;
+    let character = conf.path().join("characters/alpha/aria.toml");
+    fs::write(&character, "nonsense = 1\n").unwrap();
+    let output = verb(server.socket(), "restart", &["--force"]).await;
+    exits(&output, 1);
+    assert!(stderr(&output).contains("aria.toml"), "{}", stderr(&output));
+    assert_eq!(instance(server.socket()).await.0, before);
+
+    fs::write(&character, "").unwrap();
+    exits(&verb(server.socket(), "restart", &[]).await, 0);
+    assert_ne!(instance(server.socket()).await.0, before);
+}
+
+#[tokio::test]
+async fn restart_reason_filters_control_characters() {
+    let conf = ConfigDir::tcp_world(closed_port().await, "");
+    let server = serve(&conf).await;
+    let character = conf.path().join("characters/alpha/aria.toml");
+    fs::write(&character, "\"non\\u001b[2Jsense\" = 1\n").unwrap();
+    let output = verb(server.socket(), "restart", &[]).await;
+    exits(&output, 1);
+    assert!(stderr(&output).contains("aria.toml"), "{}", stderr(&output));
+    assert!(!output.stderr.contains(&0x1b), "{:?}", stderr(&output));
+}
+
+/// A restart of a server whose command is replaced by a script with `body` is refused, and
+/// the server keeps serving.
+async fn refused_by_script(body: &str) -> String {
+    let (server, link) = serve_from_link().await;
+    let (before, _) = instance(server.socket()).await;
+    point(&link, &script(link.parent().unwrap(), "other", body));
+    let output = verb(server.socket(), "restart", &[]).await;
+    exits(&output, 1);
+    assert_eq!(instance(server.socket()).await.0, before);
+    stderr(&output)
+}
+
+#[tokio::test]
+async fn bad_program_refuses_restart() {
+    let text = refused_by_script("echo broken >&2\nexit 1").await;
+    assert!(text.contains("broken"), "{text}");
+}
+
+#[tokio::test]
+async fn hung_check_is_refused() {
+    // The read of a pipe that no process writes to does not end.
+    let text = refused_by_script("mkfifo \"$0.pipe\"\nread line < \"$0.pipe\"").await;
+    assert!(text.contains("4 seconds"), "{text}");
+}
+
+#[tokio::test]
+async fn restart_keeps_process_and_flags() {
+    let server = serve_one_world().await;
+    let (before, process) = instance(server.socket()).await;
+    let output = verb(server.socket(), "restart", &["--force"]).await;
+    exits(&output, 0);
+    let (after, new_process) = instance(server.socket()).await;
+    assert_ne!(after, before);
+    assert_eq!(new_process, process);
+    reaches(
+        server.socket(),
+        "alpha/aria",
+        WorldState::WORLD_STATE_CONNECTED,
+    )
+    .await;
+    eventually("a second serving line", async || {
+        server
+            .stderr()
+            .iter()
+            .filter(|line| line.starts_with(SERVING))
+            .count()
+            == 2
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn restart_reads_configuration() {
+    let conf = ConfigDir::empty();
+    let server = serve(&conf).await;
+    let conf = conf.with_base();
+    exits(&verb(server.socket(), "restart", &[]).await, 0);
+    assert!(state_of(server.socket(), "alpha/aria").await.is_some());
+    drop(conf);
+}
+
+#[tokio::test]
+async fn restart_with_connected_world() {
+    let server = serve_one_world().await;
+    let (before, _) = instance(server.socket()).await;
+    let output = verb(server.socket(), "restart", &[]).await;
+    exits(&output, 1);
+    let text = stderr(&output);
+    assert!(
+        text.contains("alpha/aria") && text.contains("--force"),
+        "{text}"
+    );
+    assert_eq!(instance(server.socket()).await.0, before);
+}
+
+#[tokio::test]
+async fn restart_with_no_server() {
+    let dir = private_tempdir();
+    let socket = dir.path().join("s.sock");
+    let output = verb(&socket, "restart", &[]).await;
+    exits(&output, 1);
+    assert!(stderr(&output).contains("mu server start"));
+    assert!(!socket.exists());
+}
+
+#[tokio::test]
+async fn restart_follows_the_link_of_a_started_server() {
+    let dir = private_tempdir();
+    let socket = dir.path().join("run/s.sock");
+    let _reaper = Reaper(dir.path().join("run/server.log"));
+    let link = dir.path().join("mu");
+    point(&link, &copy_of_mu(dir.path(), "mu-old", 1));
+    exits(&verb_of(&link, &socket, "start", &[]).await, 0);
+
+    let new = copy_of_mu(dir.path(), "mu-new", 2);
+    point(&link, &new);
+    exits(&verb_of(&link, &socket, "restart", &[]).await, 0);
+    let output = verb_of(&new, &socket, "status", &[]).await;
+    assert!(
+        stdout(&output).contains("build:   same"),
+        "{}",
+        stdout(&output)
+    );
+}
+
+/// A server whose stop takes seconds, because its telemetry goes to a collector that never
+/// answers, from the link `<dir>/mu`. The restart is accepted, and the server has released
+/// its socket.
+async fn restarting() -> (ServerProcess, PathBuf, TcpListener) {
+    let collector = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", collector.local_addr().unwrap());
+    let builder = ServerBuilder::new();
+    let link = builder.dir().join("mu");
+    point(&link, Path::new(MU));
+    let server = builder
+        .program(&link)
+        .env("OTEL_EXPORTER_OTLP_ENDPOINT", Some(endpoint))
+        .start()
+        .await;
+    let reply = PortalClient::unix(server.socket())
+        .restart_server(false)
+        .await
+        .unwrap();
+    assert_eq!(reply.check_failure, None);
+    eventually("the release of the socket", async || {
+        !server.socket().exists()
+    })
+    .await;
+    (server, link, collector)
+}
+
+/// The count of serving lines once the stderr of the server closed.
+async fn serving_lines(server: &ServerProcess) -> usize {
+    wait_until(BOUND, "end of stderr", server.wait_stderr(|_| false)).await;
+    server
+        .stderr()
+        .iter()
+        .filter_map(|line| served(line))
+        .count()
+}
+
+#[tokio::test]
+async fn signal_during_restart_exits() {
+    let (mut server, _link, _collector) = restarting().await;
+    server.signal(Signal::TERM);
+    assert!(server.wait_exit().await.success());
+    assert_eq!(serving_lines(&server).await, 1);
+    assert!(!server.socket().exists());
+}
+
+#[tokio::test]
+async fn missing_binary_after_check_exits() {
+    let (mut server, link, _collector) = restarting().await;
+    fs::remove_file(&link).unwrap();
+    assert_eq!(server.wait_exit().await.code(), Some(1));
+    assert_eq!(serving_lines(&server).await, 1);
+    let name = link.display().to_string();
+    assert!(
+        server.stderr().iter().any(|line| line.contains(&name)),
+        "{:?}",
+        server.stderr()
+    );
+}
+
+#[tokio::test]
+async fn hand_connected_world_comes_back() {
+    let mut game = Game::start().await;
+    let conf = ConfigDir::tcp_world(game.port, "");
+    let server = serve(&conf).await;
+    PortalClient::unix(server.socket())
+        .connect("alpha/aria")
+        .await
+        .unwrap();
+    game.accepts(1).await;
+    exits(&verb(server.socket(), "restart", &["--force"]).await, 0);
+    game.accepts(2).await;
+}
+
+#[tokio::test]
+async fn disconnected_world_stays_down() {
+    let mut game = Game::start().await;
+    let conf = ConfigDir::tcp_world(game.port, "autoconnect = true\n");
+    let server = serve(&conf).await;
+    game.accepts(1).await;
+    PortalClient::unix(server.socket())
+        .disconnect("alpha/aria")
+        .await
+        .unwrap();
+    reaches(
+        server.socket(),
+        "alpha/aria",
+        WorldState::WORLD_STATE_DISCONNECTED,
+    )
+    .await;
+    exits(&verb(server.socket(), "restart", &[]).await, 0);
+    // The server connects its worlds before it serves.
+    assert_eq!(
+        state_of(server.socket(), "alpha/aria").await,
+        Some(WorldState::WORLD_STATE_DISCONNECTED)
+    );
+}
+
+#[tokio::test]
+async fn new_world_follows_autoconnect() {
+    let mut game = Game::start().await;
+    let conf = ConfigDir::empty();
+    let server = serve(&conf).await;
+    let conf = conf
+        .file(
+            "games/alpha.toml",
+            &format!(
+                "extends = \"tinymux\"\nhost = \"127.0.0.1\"\nport = {}\n",
+                game.port
+            ),
+        )
+        .file("characters/alpha/aria.toml", "autoconnect = true\n");
+    exits(&verb(server.socket(), "restart", &[]).await, 0);
+    game.accepts(1).await;
+    drop(conf);
+}
+
+#[tokio::test]
+async fn removed_world_is_ignored() {
+    let mut game = Game::start().await;
+    let conf = ConfigDir::tcp_world(game.port, "autoconnect = true\n");
+    let server = serve(&conf).await;
+    game.accepts(1).await;
+    fs::remove_file(conf.path().join("characters/alpha/aria.toml")).unwrap();
+    exits(&verb(server.socket(), "restart", &["--force"]).await, 0);
+    let worlds = PortalClient::unix(server.socket()).list_worlds().await;
+    assert_eq!(worlds.map(|worlds| worlds.len()), Ok(0));
+}
+
+#[tokio::test]
+async fn waiting_world_comes_back() {
+    let conf = ConfigDir::tcp_world(closed_port().await, "");
+    let server = serve(&conf).await;
+    PortalClient::unix(server.socket())
+        .connect("alpha/aria")
+        .await
+        .unwrap();
+    reaches(
+        server.socket(),
+        "alpha/aria",
+        WorldState::WORLD_STATE_RECONNECTING,
+    )
+    .await;
+    exits(&verb(server.socket(), "restart", &["--force"]).await, 0);
+    assert_ne!(
+        state_of(server.socket(), "alpha/aria").await,
+        Some(WorldState::WORLD_STATE_DISCONNECTED)
+    );
+}
+
+#[tokio::test]
+async fn bad_restart_record_warns() {
+    let mut game = Game::start().await;
+    let conf = ConfigDir::tcp_world(game.port, "autoconnect = true\n");
+    let server = ServerBuilder::new()
+        .arg("--config")
+        .arg(conf.path())
+        .env("MU_RESTART_WORLDS", Some("alpha/aria=sideways"))
+        .start()
+        .await;
+    game.accepts(1).await;
+    assert!(
+        server
+            .stderr()
+            .iter()
+            .any(|line| line.contains("MU_RESTART_WORLDS")),
+        "{:?}",
+        server.stderr()
+    );
+}

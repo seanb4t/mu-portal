@@ -1,6 +1,8 @@
 //! What the build script recorded about this build.
 
 use std::fmt::Write as _;
+use std::fs;
+use std::os::unix::fs::MetadataExt as _;
 use std::sync::LazyLock;
 
 /// The values that `vergen` gives for a fact that it cannot record.
@@ -92,6 +94,21 @@ pub fn version_line() -> &'static str {
 #[must_use]
 pub fn verbose() -> String {
     format!("mu {}\n{}", env!("CARGO_PKG_VERSION"), THIS.details())
+}
+
+/// The size of the binary file of this process in bytes, and its modification time in
+/// nanoseconds since the Unix epoch. Both are 0 if the file cannot be read.
+#[must_use]
+pub fn binary_mark() -> (u64, i64) {
+    std::env::current_exe()
+        .and_then(fs::metadata)
+        .map_or((0, 0), |file| {
+            let modified = file
+                .mtime()
+                .saturating_mul(1_000_000_000)
+                .saturating_add(file.mtime_nsec());
+            (file.size(), modified)
+        })
 }
 
 #[cfg(test)]

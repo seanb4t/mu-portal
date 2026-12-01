@@ -115,6 +115,7 @@ pub struct ServerBuilder {
     dir: Arc<TempDir>,
     socket_flag: Option<PathBuf>,
     current_dir: Option<PathBuf>,
+    program: PathBuf,
     args: Vec<OsString>,
     env: Vec<(OsString, Option<OsString>)>,
 }
@@ -129,6 +130,7 @@ impl ServerBuilder {
             dir,
             socket_flag,
             current_dir: None,
+            program: env!("CARGO_BIN_EXE_mu").into(),
             args: Vec::new(),
             env: super::test_env(),
         }
@@ -150,6 +152,12 @@ impl ServerBuilder {
     /// Runs the server in `dir`.
     pub fn current_dir(mut self, dir: &Path) -> Self {
         self.current_dir = Some(dir.to_owned());
+        self
+    }
+
+    /// Runs the binary at `program`, which is also the command name of the server.
+    pub fn program(mut self, program: &Path) -> Self {
+        program.clone_into(&mut self.program);
         self
     }
 
@@ -186,7 +194,7 @@ impl ServerBuilder {
     }
 
     fn command(&self) -> tokio::process::Command {
-        let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_mu"));
+        let mut command = tokio::process::Command::new(&self.program);
         command.arg("server");
         if let Some(socket) = &self.socket_flag {
             command.arg("--socket").arg(socket);

@@ -12,8 +12,9 @@ use mu_core::journal::DEFAULT_CAPACITY;
 use mu_core::{MemoryJournal, Portal, WorldSetup};
 use thiserror::Error;
 use tokio::net::UnixListener;
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
 
+use crate::control::{Control, Ending, Kind, records};
 use crate::service::PortalApi;
 use crate::store::Store;
 
@@ -90,7 +91,8 @@ fn clear(socket: &Path) -> Result<(), ServeError> {
 
 /// Runs steps 3 to 7 of the server: lock, clear, bind with mode 0600, write the line on
 /// stderr, build the `Portal`, connect each world, and serve until `shutdown` resolves. The
-/// configuration calls of the API read `store`.
+/// configuration calls of the API read `store`. It serves until `shutdown` resolves or the API
+/// accepts a stop or a restart through `control`, and returns which ending that is.
 /// Then it stops each world, ends each stream and removes the socket file. `ListWorlds`
 /// returns `config_dir`.
 ///
@@ -106,8 +108,9 @@ pub async fn serve(
     worlds: Vec<WorldSetup>,
     store: Arc<Store>,
     config_dir: Option<String>,
+    control: Arc<Control>,
     shutdown: impl Future<Output = ()> + Send + 'static,
-) -> Result<(), ServeError> {
+) -> Result<Ending, ServeError> {
     let _lock = lock(socket)?;
     clear(socket)?;
     let listener = UnixListener::bind(socket).map_err(at(socket))?;
@@ -133,21 +136,42 @@ pub async fn serve(
         stop_receiver,
         store,
         config_dir,
+        Arc::clone(&control),
     );
+    let (ending_sender, ending) = oneshot::channel();
     let served = axum::serve(listener, api.router())
         .with_graceful_shutdown(async move {
-            shutdown.await;
+            let accepted = tokio::select! {
+                biased;
+                () = shutdown => None,
+                kind = control.accepted() => Some(kind),
+            };
+            // The states of the worlds before the stop.
+            let ending = match accepted {
+                Some(Kind::Restart) => {
+                    let worlds: Vec<_> = portal
+                        .worlds()
+                        .into_iter()
+                        .map(|(id, status)| (id, status.state))
+                        .collect();
+                    Ending::Restart(records(&worlds))
+                }
+                Some(Kind::Stop) | None => Ending::Exit,
+            };
             // The worlds stop first, and none can connect again, so each open stream gets
             // the disconnect events before it ends.
             portal.stop().await;
             // Then each open stream ends, so the graceful shutdown does not wait for it.
             stopping.send_replace(true);
+            // The receiver lives until the server is done.
+            let _ = ending_sender.send(ending);
         })
         .await;
 
     let removed = fs::remove_file(socket).map_err(at(socket));
     served.map_err(at(socket))?;
-    removed
+    removed?;
+    Ok(ending.await.unwrap_or(Ending::Exit))
 }
 
 /// Resolves on the first SIGTERM or SIGINT.

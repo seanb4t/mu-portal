@@ -9,8 +9,10 @@ pub mod config_verb;
 pub mod env_path;
 pub mod layout_verb;
 pub mod remote;
+pub mod restart;
 pub mod server;
 pub mod server_config;
+pub mod server_control;
 pub mod socket;
 pub mod telemetry;
 pub mod world;
@@ -88,6 +90,7 @@ pub enum Verb {
     /// List, show, choose and change the layouts of a running server
     Layout(layout_verb::LayoutArgs),
     /// Run the server
+    #[command(args_conflicts_with_subcommands = true)]
     Server(ServerArgs),
     /// Print the name and the version
     Version(VersionArgs),

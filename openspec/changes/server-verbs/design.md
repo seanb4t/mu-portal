@@ -94,6 +94,7 @@ At its start, the server reads the size and the modification time of its binary 
 - The start and the check share one load function of `crates/mu-cli/src/server.rs`.
 - The codec of the restart record is tested with `proptest`, as in `crates/mu-cli/src/telemetry/tests.rs`.
 - The URL rules come from `crates/mu-cli/src/bootstrap.rs`.
+- The one slot, the force rule and the check bound are in `crates/mu-server/src/control.rs` (new).
 - The stop path extends `crates/mu-server/src/serve.rs`, and the calls extend `crates/mu-server/src/service.rs` and `crates/mu-proto/proto/mu/v1/portal.proto`.
 - The tests (`crates/mu-cli/tests/server_control.rs` (new)) use `crates/mu-cli/tests/support/process.rs`.
 - The guide (`docs/src/content/docs/guides/server.md` (new)) follows `docs/src/content/docs/guides/telemetry.md`.
@@ -103,11 +104,11 @@ At its start, the server reads the size and the modification time of its binary 
 
 ## Invariants
 
-- I1: A restart stops nothing before its check passed. Enforced: `crates/mu-server/src/service.rs`. Test: `bad_world_file_refuses_restart`.
-- I2: Without `force`, no stop or restart request ends a server with a world that is not disconnected. Enforced: `crates/mu-server/src/service.rs`. Test: `stop_with_connected_world`.
+- I1: A restart stops nothing before its check passed. Enforced: `crates/mu-server/src/control.rs` (new). Test: `bad_world_file_refuses_restart`.
+- I2: Without `force`, no stop or restart request ends a server with a world that is not disconnected. Enforced: `crates/mu-server/src/control.rs` (new). Test: `stop_with_connected_world`.
 - I3: A signal wins over a restart until the exec. Enforced: `crates/mu-cli/src/server.rs`. Test: `signal_during_restart_exits`.
 - I4: No text from the server reaches the terminal with a control character other than a line break or a tab, and a status value holds neither. Enforced: `crates/mu-cli/src/server_control.rs` (new). Test: `restart_reason_filters_control_characters`.
-- I5: A server accepts at most one stop or restart. Enforced: `crates/mu-server/src/service.rs`. Test: `second_request_is_refused`.
+- I5: A server accepts at most one stop or restart. Enforced: `crates/mu-server/src/control.rs` (new). Test: `second_request_is_refused`.
 
 ## Not covered
 
