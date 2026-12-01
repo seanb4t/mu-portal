@@ -67,7 +67,7 @@ In `with_bindings`, a sequence of two or more steps bound to `Binding::None` rem
 
 With no waiting steps, a key whose chord starts a sequence gives `Wait`. A later step tries the exact chord, then the chord with no modifier, as `Keymap::get` does.
 
-`Keymap::keys_of` gives a `Vec<KeyText>` for the help, and `Keymap::hint(waiting)` gives each next step with its entry, or with the entries under it. The hint reads the group of each entry from the registry. `Keymap::sequences()` gives each sequence and its entry, for the guide test.
+`Keymap::keys_of` keeps its chords, and `Keymap::sequences_of` gives the sequences of an entry for the help. `Keymap::hint(waiting)` gives each next step with its entry, or with the entries under it. The statusline reads the group of each entry from the registry. `Keymap::sequences()` gives each sequence and its entry, for the guide test.
 
 Alternative: a trie of chords. It was refused, because the table is small, and a list keeps the order of the binds for the hint and the guide.
 
@@ -89,7 +89,7 @@ With an empty `waiting`, a key whose chord starts a sequence pushes its first st
 
 ### D7: The help shows a sequence
 
-`EntryView::new` in `crates/mu-tui/src/entry_view.rs` joins the key texts of `keys_of`. A chord shows as today. A sequence shows its steps, joined by one space, after the chords and before the wheel steps. The word `leader` shows as the first chord bound to `leader` in the keymap of the panes. With no such chord, it shows as the first wheel step bound to `leader`, such as `wheel-up`. With neither, it shows as `leader`.
+`EntryView::new` in `crates/mu-tui/src/entry_view.rs` joins the chords of `keys_of`, the sequences of `sequences_of` and the wheel steps of `wheel_of`. A chord shows as today. A sequence shows its steps, joined by one space, after the chords and before the wheel steps. The word `leader` shows as the first chord bound to `leader` in the keymap of the panes. With no such chord, it shows as the first wheel step bound to `leader`, such as `wheel-up`. With neither, it shows as `leader`.
 
 ### D8: The guide
 

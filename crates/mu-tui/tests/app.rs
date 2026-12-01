@@ -6234,7 +6234,7 @@ fn a_wrong_key_does_nothing() {
 fn ctrl_c_ends_the_sequence() {
     let mut app = two_worlds();
     press_all(&mut app, &[ctrl_g(), ctrl('c')]);
-    assert!(app.waiting().is_empty());
+    assert_eq!(app.waiting(), []);
 }
 
 #[test]
@@ -6292,7 +6292,7 @@ fn a_wheel_step_ends_the_sequence() {
     draw(&mut app);
     press_all(&mut app, &[ctrl_g(), letter('f')]);
     wheel(&mut app, MouseEventKind::ScrollUp);
-    assert!(app.waiting().is_empty());
+    assert_eq!(app.waiting(), []);
 }
 
 #[test]
@@ -6304,7 +6304,7 @@ fn a_new_configuration_ends_the_sequence() {
         &mut app,
         &[(mu_config::KeyContext::Panes, &[("alt+x", "quit")])],
     );
-    assert!(app.waiting().is_empty());
+    assert_eq!(app.waiting(), []);
 }
 
 #[test]

@@ -4302,3 +4302,95 @@ async fn a_rebound_key_of_the_menu() {
         .await;
     assert!(connected(&session, "alpha/aria").await);
 }
+
+// Key sequences. Ctrl+G is the byte 0x07 and Ctrl+O the byte 0x0f.
+
+#[tokio::test]
+async fn the_default_leader_focuses_the_next_world() {
+    key_gives_focus(TWO_WORLDS, "", b"\x07fn", "beta/bryn").await;
+}
+
+#[tokio::test]
+async fn a_layer_moves_the_leader() {
+    key_gives_focus(
+        TWO_WORLDS,
+        "\"ctrl+o\" = \"leader\"\n\"ctrl+g\" = \"none\"",
+        b"\x0ffn",
+        "beta/bryn",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_sequence_of_a_layer() {
+    key_gives_focus(
+        TWO_WORLDS,
+        "\"ctrl+o w\" = \"focus-next\"",
+        b"\x0fw",
+        "beta/bryn",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_sequence_on_the_leader_key() {
+    key_gives_focus(
+        TWO_WORLDS,
+        "\"ctrl+g x\" = \"focus-next\"",
+        b"\x07x",
+        "beta/bryn",
+    )
+    .await;
+}
+
+/// Sends `keys` to a client with `[keys]` holding `bindings`, and waits until the editor holds
+/// `text`. Asserts that `alpha/aria` keeps the focus.
+async fn keys_type(bindings: &str, keys: &[u8], text: &str) {
+    let (_session, mut client, _config) =
+        with_layer(TWO_WORLDS, &format!("[keys]\n{bindings}\n")).await;
+    client.send(keys);
+    editor_holds(&client, text).await;
+    assert!(
+        client.rows()[0].contains("[alpha/aria]"),
+        "{:?}",
+        client.rows()
+    );
+}
+
+#[tokio::test]
+async fn a_removed_leader_starts_no_sequence() {
+    keys_type("\"ctrl+g\" = \"none\"", b"\x07fn", "fn").await;
+}
+
+#[tokio::test]
+async fn none_removes_a_default_sequence() {
+    // The `n` ends the wait and does nothing, and the `x` shows that the client read it.
+    keys_type("\"leader f n\" = \"none\"", b"\x07fnx", "x").await;
+}
+
+#[tokio::test]
+async fn a_layer_replaces_a_clashing_default() {
+    let text = "[keys]\n\"leader f\" = \"focus-prev\"\n";
+    let (_session, mut client, _config) = with_layer(THREE_WORLDS, text).await;
+    client.send(b"\x07f");
+    client
+        .wait_top("the focus", |top| top.contains("[gamma/gil]"))
+        .await;
+    client.send(F1);
+    client.send(b"focus-next");
+    client
+        .wait_rows("the help", |rows| {
+            rows.iter().any(|row| row.contains("focus-next "))
+        })
+        .await;
+    let row = client
+        .rows()
+        .iter()
+        .find(|row| row.contains("focus-next "))
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        row.contains("ctrl+n") && !row.contains("ctrl+g f n"),
+        "{row}"
+    );
+}
