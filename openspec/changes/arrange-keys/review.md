@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve
 phase: implementation
-reviewed_at: 2026-12-01T17:24:20+00:00
-head: 79ee1b15c37ef35d5ef0b24ff9c9624dc97e3dc8
-round: 5
+reviewed_at: 2026-12-01T17:28:51+00:00
+head: c76bcf3c3fefaf9be9fd48a9886785226b624619
+round: 6
 next_id: 20
 lenses:
   spec-lint: not-applicable
@@ -19,7 +19,6 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-19 | verify | blocker | deviates-design | The help and the detail area show a bound wheel step as `wheel up` or `wheel down`, but this change makes `wheel-up` and `wheel-down` the key names of the configuration. The requirement says the keys show in the key names of the configuration, so the row of scroll-up shows a name that a layer cannot bind, and the guide table names the same binding `wheel-up`. No scenario covers a wheel step in the help, and Not covered does not list it. | specs/entry-view/spec.md > Requirement: The keys of an entry come from the keymaps in use — "The keys SHALL show in the row of the help layout and in the detail area, in the key names of the configuration, joined "; scope basis: design.md > D7: The help shows the keys of an arrange entry — "The wheel steps show as `wheel up` and `wheel down`, as today." | Show a wheel step in the entry view by its key name (`wheel-up`, `wheel-down`), for example by taking the name from the mu-config key name, change a_wheel_bind_is_a_key to read `wheel-up`, and change the last sentence of D7. If the owner keeps `wheel up`, state the exception in the requirement instead. |  | scope? in-change 0.84; severity? should-fix 0.65 | wrong-behaviour |
 
 ## Repeats
 
@@ -40,10 +39,11 @@ None.
 | 3 | implementation | pass | 7fae7951dbcb2bb33e2d344843a31dbfb99af28c | 95a19e0837bade3b47e8dae65d89d0b2ecac89324b36a2a9343ef6267db94b6c | 78cb1fd93bd6 | changes-requested | 4 | 0 | 0 | 13 |  |
 | 4 | implementation | retry | 794800f454ecb511b658b1b2986142f76043dd46 | 95a19e0837bade3b47e8dae65d89d0b2ecac89324b36a2a9343ef6267db94b6c | 78cb1fd93bd6 | approve | 0 | 0 | 0 | 4 |  |
 | 5 | implementation | pass | 79ee1b15c37ef35d5ef0b24ff9c9624dc97e3dc8 | b5eb9873912740ee820f08f07a0553943d4f7c727cfdda444497d187e8d33567 | 9d517c06a829 | changes-requested | 1 | 0 | 0 | 0 |  |
+| 6 | implementation | retry | c76bcf3c3fefaf9be9fd48a9886785226b624619 | a37f42f9ec5b60d797836cef882b9af35105ec78659cf08e6eb316b3a9806e41 | 9d517c06a829 | approve | 0 | 0 | 0 | 1 |  |
 
 ## Judge
 
-judge: 2 questions, 0.000 USD
+judge: 0 questions, 0.000 USD
 
 ## Requirements
 
@@ -195,20 +195,10 @@ None.
 
 ## Lens notes
 
-- verify: each_group_holds_an_entry is unchanged by the diff and checks the registry that help_rows renders, not the rendered rows after F1. help_rows pushes a heading for every group even when it is empty, so the ten headings of the_groups_are_in_order alone would not prove an entry under each; the registry assertion closes that.
-- verify: The tests of this requirement ran in the workspace run of mise run check (cargo nextest run --workspace --locked), which exited 0.
-- verify: The sentence 'A wheel step with a modifier held SHALL run the binding of the step' has no scenario. on_mouse reads no modifier of a wheel report (crates/mu-tui/src/update.rs 880-884), and Not covered of design.md lists the case, so no finding.
-- verify: The guide scenarios hold through I1: the_guide_lists_every_default_key compares each of the four guide tables with Keymap::default, modal, completion and arrange, and Keymap::arrange binds ctrl+z to undo, a to arrange-pick-1 and no wheel step (crates/mu-tui/src/keymap.rs 293-300).
-- verify: Prior row R-10 stays closed: a_wheel_name_takes_no_modifier now refuses ctrl, alt, shift and super with both wheel names (crates/mu-config/tests/keys.rs 391-401).
-- verify: The fix of R-15 and R-17 holds: the_completion_table_binds_the_wheel_of_the_menu now binds wheel-down = none in KeyContext::Completion through apply_config and asserts that row 0 stays selected. A menu that read modal_keymap or the default Keymap::completion() would select row 1, as the_wheel_moves_the_completion_menu shows.
-- verify: on_mouse returns before it records hover or reaches press_left while a modal is open, so a move lights no rule and a press neither closes the modal nor moves the focus.
-- verify: The tests the_keys_of_a_layer and a_removed_key_does_not_show of crates/mu-cli/tests/client.rs match no filter of the named verification runs; they passed in run 16, mise run check, whose test task runs cargo nextest run --workspace --locked.
-- verify: the_help_lists_the_keys_of_arrange_mode fails while arrange entries read the modal or the panes keymap: neither binds arrange-save, and its description holds no `enter`.
-- verify: All 16 tasks of apply.json are done, and the 17 verification runs exited 0. Runs 10 and 11 cover crates/mu-tui/tests/arrange.rs, run 6 and run 8 cover the keymap tests.
-- verify: the_last_row_follows_a_rebind reaches `marks pick` because `s = arrange-save` takes the key of arrange-pick-19, not through its `f2` binding, which only adds a second key to slot 2. The assertion still checks the THEN of the scenario and the a-z/marks switch of D4.
-- verify: keys_row in crates/mu-tui/src/arrange.rs names the first key of each entry, and leaves out undo and quit, as D4 states. The spec sentence that the last row names each key of the mode by its key name is read as the naming style, so no finding.
-- verify: unlisted-edge: a stack pane whose blocks have marks of more than one character, such as `F2` and `CTRL+A`, shows them joined with no separator, because marks() collects the uppercase key names into one string. No scenario and no line of Not covered names it, and no stated scenario gives a wrong result on it.
-- verify: prior rows R-1, R-5, R-6, R-7, R-8, R-11, R-16 and R-18 that touch this batch stay closed: the code at head undoes through ArrangeAct::Undo, routes the wheel through arrange_keymap, and the tests of the fallback, the null mark, the pick row and the scrolled-back wheel exist and assert their THEN.
+- verify: R-19 is gone at head: EntryView::new in crates/mu-tui/src/entry_view.rs:154-158 names a wheel step by Wheel::name, which gives wheel-up and wheel-down (crates/mu-tui/src/keymap.rs:164-168). The row of the help layout (row_line, line 516) and the detail area (keys_text, line 495) read the same columns.keys, so both show the key names of the configuration.
+- verify: The test a_wheel_bind_is_a_key (crates/mu-tui/tests/update.rs:3545) asserts that the row of scroll-up holds wheel-up. A row with the old text wheel up fails it. The run cargo nextest run -p mu-tui --locked -E 'test(/wheel/)' covers it and exited 0.
+- verify: The retry requirements line says none, so this envelope grades no requirement and writes no matrix row. The merge keeps the earlier grades.
+- verify: All 16 tasks of apply.json are done, so no open-task finding.
 
 ## Ledger
 
@@ -232,7 +222,7 @@ None.
 | R-16 | 3 | 4 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/arrange.rs",697] | resolved | resolved in round 4 from fixed 53b88a09dd9889a10acf5be54f1e88316dad6a4b | 3 |  |  | The only test of the scenario The wheel does nothing in arrange mode never scrolls the output back and never compares its rows. It passes if the wheel in arrange mode falls through to wheel() of the panes and scrolls the output, because that path returns no effect and leaves the layout alone. |
 | R-17 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A modal takes the mouse while it is open"] | resolved | resolved in round 4 from fixed 53b88a09dd9889a10acf5be54f1e88316dad6a4b | 3 |  |  | the requirement 'A modal takes the mouse while it is open' is PARTIAL: Four scenarios hold and are asserted. The scenario The completion table binds the wheel of the menu holds in the code, but its only test binds [keys.modal] and asserts row 2, so no test asserts that [keys.completion] wheel-down = none keeps the first row selected (ver-1). |
 | R-18 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The default keys of arrange mode"] | resolved | resolved in round 4 from fixed 53b88a09dd9889a10acf5be54f1e88316dad6a4b | 3 |  |  | the requirement 'The default keys of arrange mode' is PARTIAL: The code holds both scenarios, and the guide test pins the default keys and the absence of a wheel step. But the only test of the scenario The wheel does nothing in arrange mode does not assert its THEN, that the scrolled-back output shows the same rows (ver-1). |
-| R-19 | 5 | 5 | blocker | deviates-design | wrong-behaviour | ["artifact",["specs/entry-view/spec.md","Requirement: The keys of an entry come from the keymaps in use"],"The keys SHALL show in the row of the help layout and in the detail area, in the key names of the configuration, joined by `, `"] | fixed | 4c5632b55e28bd748d2e577ac0c59cc0bfa52443 | 5 |  | scope? in-change 0.84; severity? should-fix 0.65 | The help and the detail area show a bound wheel step as `wheel up` or `wheel down`, but this change makes `wheel-up` and `wheel-down` the key names of the configuration. The requirement says the keys show in the key names of the configuration, so the row of scroll-up shows a name that a layer cannot bind, and the guide table names the same binding `wheel-up`. No scenario covers a wheel step in the help, and Not covered does not list it. |
+| R-19 | 5 | 6 | blocker | deviates-design | wrong-behaviour | ["artifact",["specs/entry-view/spec.md","Requirement: The keys of an entry come from the keymaps in use"],"The keys SHALL show in the row of the help layout and in the detail area, in the key names of the configuration, joined by `, `"] | resolved | resolved in round 6 from fixed 4c5632b55e28bd748d2e577ac0c59cc0bfa52443 | 5 |  | scope? in-change 0.84; severity? should-fix 0.65 | The help and the detail area show a bound wheel step as `wheel up` or `wheel down`, but this change makes `wheel-up` and `wheel-down` the key names of the configuration. The requirement says the keys show in the key names of the configuration, so the row of scroll-up shows a name that a layer cannot bind, and the guide table names the same binding `wheel-up`. No scenario covers a wheel step in the help, and Not covered does not list it. |
 
 ## Reviewed files
 
@@ -252,7 +242,7 @@ None.
 | crates/mu-tui/src/arrange.rs | 87efb3ad5b83e524b4cddd1052083d0e5db2bde5 |
 | crates/mu-tui/src/config.rs | b145cf29c44b606a3d4164fcd4ce1844acf94f65 |
 | crates/mu-tui/src/entry_view.rs | e5c359b97c2990ca4ef739f52a3939a940ac9ca9 |
-| crates/mu-tui/src/keymap.rs | 93f34bf554aa30f0ff9598426650dac82eddf70f |
+| crates/mu-tui/src/keymap.rs | 00ccffa816509f8ef5fcd256c9db475c773865de |
 | crates/mu-tui/src/model.rs | c1ba3e0f080f6f8017f6856242e9ac0f0c9d09bf |
 | crates/mu-tui/src/registry.rs | da1db3afce3848c1cb1e2351ef0abb298162cc96 |
 | crates/mu-tui/src/update.rs | 5fc9eb94cda70bc054b820901c114884411d05a5 |
@@ -263,14 +253,14 @@ None.
 | crates/mu-tui/tests/snapshots/app__the_look_of_a_small_help_modal.snap | a16eb9db75e75ed728ee8be53b9c0d70f01160ab |
 | crates/mu-tui/tests/snapshots/app__the_look_of_the_help_modal.snap | 5b0e50cc3e7eaeed98eef76f790f6d9cbbfe8b0a |
 | crates/mu-tui/tests/support/mod.rs | 33cdca2438b3c9c4a466f53bef86744485897c98 |
-| crates/mu-tui/tests/update.rs | 230a9895f8957e89d57d54864f87d7142353dea5 |
+| crates/mu-tui/tests/update.rs | fe3f51d34e3aeff6958f07ea915a40288b567a28 |
 | docs/src/content/docs/architecture/terminal-client.mdx | 309ac10229c438e3e25dfd35f4d77f3c6aabf4ae |
 | docs/src/content/docs/contributing/tui-style.md | ac14a7006af3f7de8b4c19758bc93ae99959f5af |
 | docs/src/content/docs/guides/client.md | 45e57541ff4e567049843917758a619165aaf9e1 |
 | docs/src/content/docs/guides/layouts.md | c67995d53494bcf6f646a7ac50596a6d2bb7035a |
 | openspec/changes/arrange-keys/.openspec.yaml | 0277cd06c405d35c241008d7cc20fd962fa4be1b |
 | openspec/changes/arrange-keys/clarify.md | d7dc4d25a676553277d50f61f502169893139f89 |
-| openspec/changes/arrange-keys/design.md | 71604f5af32c8a498d990912809823013ba9141d |
+| openspec/changes/arrange-keys/design.md | d8fc04dc4c1ccc2ef6e84eacd36c8b06e0297592 |
 | openspec/changes/arrange-keys/proposal.md | bb39815e6765118837be753f75d2a5f6d213441b |
 | openspec/changes/arrange-keys/specs/client-commands/spec.md | 87b464460d74c57b497cd28ebeeadf76339d1383 |
 | openspec/changes/arrange-keys/specs/client-config/spec.md | 1d87a43314c84dffe2e85bfd58a34d0987ca1c2b |
