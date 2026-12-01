@@ -82,13 +82,14 @@ enum State {
 /// The text of an entry that is not a regular file.
 const NOT_REGULAR: &str = "not a regular file, so the server does not read it";
 
-/// The client part of the store: each entry under `clients/` and what it holds, with the store
-/// hash of them all.
+/// The client part of the store: each entry under `clients/` and what it holds, and the notice
+/// of each bad world file of the last reload, with the store hash of them all.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClientPart {
     store_hash: String,
     entries: BTreeMap<String, SnapEntry>,
     states: BTreeMap<String, State>,
+    world_notices: Vec<Notice>,
 }
 
 /// The configuration of one client.
@@ -401,19 +402,40 @@ impl ClientPart {
             .iter()
             .map(|(path, entry)| (path.clone(), state(path, entry)))
             .collect();
-        let store_hash = digest(&framed(
-            entries
-                .iter()
-                .map(|(path, entry)| (path.as_str(), Content::of(entry))),
-        ));
-        Self {
-            store_hash,
+        let mut part = Self {
+            store_hash: String::new(),
             entries,
             states,
-        }
+            world_notices: Vec::new(),
+        };
+        part.rehash();
+        part
     }
 
-    /// The hash of every entry under `clients/`.
+    /// The same part with `notices` for the bad world files, which each client gets.
+    fn with_world_notices(mut self, notices: Vec<Notice>) -> Self {
+        self.world_notices = notices;
+        self.rehash();
+        self
+    }
+
+    /// The input of a hash that [`Self::world_notices`] give. No path of a world file is under
+    /// `clients/`, so it takes the place of no client entry.
+    fn noticed(&self) -> impl Iterator<Item = (&str, Content<'_>)> {
+        self.world_notices
+            .iter()
+            .map(|notice| (notice.path.as_str(), Content::Read(notice.text.as_bytes())))
+    }
+
+    fn rehash(&mut self) {
+        let entries = self
+            .entries
+            .iter()
+            .map(|(path, entry)| (path.as_str(), Content::of(entry)));
+        self.store_hash = digest(&framed(entries.chain(self.noticed())));
+    }
+
+    /// The hash of every entry under `clients/` and of every notice of a world file.
     #[must_use]
     pub fn store_hash(&self) -> &str {
         &self.store_hash
@@ -561,7 +583,7 @@ impl ClientPart {
                     .map(|(place, name)| path_in(place.dir, name)),
             )
             .collect();
-        let mut notices = Vec::new();
+        let mut notices = self.world_notices.clone();
         let mut good: Vec<(&str, &ClientLayer)> = Vec::new();
         for path in layer_dirs().chain(files.iter().map(String::as_str)) {
             match self.states.get(path) {
@@ -604,7 +626,9 @@ impl ClientPart {
                 .chain(layout_files.iter().map(String::as_str))
                 .collect::<BTreeSet<&str>>()
                 .into_iter()
-                .filter_map(|path| Some((path, Content::of(self.entries.get(path)?)))),
+                .filter_map(|path| Some((path, Content::of(self.entries.get(path)?))))
+                // A client takes a reply only with a new revision.
+                .chain(self.noticed()),
         ));
         let theme = Theme::from_table(&merged.theme.take().unwrap_or_default()).unwrap_or_else(
             |(path, error)| {
@@ -869,7 +893,7 @@ impl Store {
     /// of the engine do not change: [`Store::apply`] changes them.
     pub async fn reload(&self) -> Reloaded {
         let _one = self.reload.lock().await;
-        self.reload_locked().await.0
+        self.reload_locked(false).await.0
     }
 
     /// Reads the directory again as [`Store::reload`] does, and makes each change of the worlds
@@ -882,7 +906,7 @@ impl Store {
         let store = Arc::clone(self);
         let task = tokio::spawn(async move {
             let mut applied = store.reload.lock().await;
-            let (mut reloaded, snapshot) = store.reload_locked().await;
+            let (mut reloaded, snapshot) = store.reload_locked(true).await;
             let Some(snapshot) = snapshot else {
                 return reloaded;
             };
@@ -946,8 +970,9 @@ impl Store {
     }
 
     /// The reload, for a caller that holds the lock of the reloads. It also gives the snapshot,
-    /// if it read the directory.
-    async fn reload_locked(&self) -> (Reloaded, Option<DirSnapshot>) {
+    /// if it read the directory. With `worlds`, the client part takes the notices of the bad
+    /// world files of this read, and else it keeps the ones that it has.
+    async fn reload_locked(&self, worlds: bool) -> (Reloaded, Option<DirSnapshot>) {
         let root = self.root.clone();
         let taken = tokio::task::spawn_blocking(move || match root {
             Some(root) if matches!(root.try_exists(), Ok(false)) => {
@@ -963,7 +988,7 @@ impl Store {
         })
         .await;
         let (reloaded, snapshot) = match taken {
-            Ok(Ok(snapshot)) => (self.reload_from(&snapshot), Some(snapshot)),
+            Ok(Ok(snapshot)) => (self.reload_from(&snapshot, worlds), Some(snapshot)),
             Ok(Err(notice)) => (Reloaded::failed(notice), None),
             Err(error) => {
                 tracing::error!("the reload failed: {error}");
@@ -978,16 +1003,21 @@ impl Store {
     }
 
     /// The reload of `snapshot`.
-    fn reload_from(&self, snapshot: &DirSnapshot) -> Reloaded {
+    fn reload_from(&self, snapshot: &DirSnapshot, worlds: bool) -> Reloaded {
         let mut notices: Vec<Notice> = WorldLoad::of(snapshot)
             .errors()
             .iter()
             .map(|error| Notice::whole(error.path(), &error.to_string()))
             .collect();
+        let world_notices = if worlds {
+            notices.clone()
+        } else {
+            self.client().world_notices.clone()
+        };
         if let Err(error) = (self.server_check)(snapshot.server_file()) {
             notices.push(Notice::whole(mu_core::world::SERVER_FILE, &error));
         }
-        let part = ClientPart::new(snapshot);
+        let part = ClientPart::new(snapshot).with_world_notices(world_notices);
         notices.extend(part.notices());
         self.client.send_if_modified(|current| {
             if current.store_hash == part.store_hash {
@@ -1181,7 +1211,7 @@ impl Store {
         let done = tokio::task::spawn_blocking(move || work(&root, &part))
             .await
             .map_err(|error| WriteError::Failed(error.to_string()));
-        let (reloaded, _) = self.reload_locked().await;
+        let (reloaded, _) = self.reload_locked(false).await;
         let done = done??;
         if reloaded.read {
             Ok(done)

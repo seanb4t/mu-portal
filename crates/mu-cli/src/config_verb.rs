@@ -88,12 +88,36 @@ fn reload(bootstrap: &BootstrapArgs) -> Result<ExitCode, String> {
     for notice in &reply.notices {
         crate::warn(VERB, &notice.text);
     }
-    let printed = crate::print(VERB, &restart_lines(&reply.restart));
+    let mut lines = world_lines(&reply.worlds);
+    lines.push_str(&restart_lines(&reply.restart));
+    let printed = crate::print(VERB, &lines);
     if reply.notices.is_empty() {
         Ok(printed)
     } else {
         Ok(ExitCode::from(1))
     }
+}
+
+/// One line for each world that a reload changed, with each control character written as
+/// U+FFFD.
+fn world_lines(worlds: &[proto::WorldChange]) -> String {
+    worlds.iter().fold(String::new(), |mut text, change| {
+        let what = match change.kind.as_known() {
+            Some(proto::WorldChangeKind::WORLD_CHANGE_KIND_ADDED) => "added",
+            Some(proto::WorldChangeKind::WORLD_CHANGE_KIND_CHANGED) => {
+                "changed, applies at the next connect"
+            }
+            Some(proto::WorldChangeKind::WORLD_CHANGE_KIND_REMOVED) => "removed",
+            Some(proto::WorldChangeKind::WORLD_CHANGE_KIND_REMOVED_AFTER_DISCONNECT) => {
+                "removed, stays until it disconnects"
+            }
+            Some(proto::WorldChangeKind::WORLD_CHANGE_KIND_UNSPECIFIED) | None => {
+                "changed in a way that this mu does not know"
+            }
+        };
+        let _ = writeln!(text, "{}: {what}", filter(&change.world, &STORE));
+        text
+    })
 }
 
 /// One line for each path of `restart`, with each control character written as U+FFFD.

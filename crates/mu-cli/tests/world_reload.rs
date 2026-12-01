@@ -5,7 +5,7 @@ use std::fs;
 use mu_fake_server::{Listening, Script, ScriptedGame};
 use mu_proto::{EventKind, WorldState};
 use support::process::{BOUND, PW, ServerBuilder, ServerProcess, Session, server_url, wait_until};
-use support::{ConfigDir, mu_async, reload, stderr};
+use support::{ConfigDir, mu_async, reload, stderr, stdout};
 
 mod support;
 
@@ -220,6 +220,154 @@ async fn the_watch_tells_each_change_of_the_list() {
     assert!(
         start < added && added < left && left < line_break,
         "{start} {added} {left} {line_break}"
+    );
+    drop(dir);
+}
+
+/// The lines of stdout of a reload on `server`, in the order of the lines.
+async fn reload_lines(server: &ServerProcess) -> Vec<String> {
+    stdout(&reload(server.socket()).await)
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[tokio::test]
+async fn each_kind_of_change_prints_once() {
+    let dir = ConfigDir::base().file("characters/alpha/ann.toml", "");
+    let server = serving(&dir).start().await;
+    let dir = dir
+        .file("characters/alpha/aria.toml", "columns = 72\n")
+        .file("characters/alpha/amy.toml", "");
+    remove(&dir, "characters/alpha/ann.toml");
+    let first = reload_lines(&server).await;
+    let second = reload_lines(&server).await;
+    assert_eq!(
+        (first, second),
+        (
+            vec![
+                "alpha/amy: added".to_owned(),
+                "alpha/ann: removed".to_owned(),
+                "alpha/aria: changed, applies at the next connect".to_owned(),
+            ],
+            Vec::<String>::new()
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_connected_removal_prints_that_it_stays() {
+    let (_game, listening) = game().await;
+    // Nothing listens on the port of a dropped listener, so that world waits to reconnect.
+    let closed = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    let dir = ConfigDir::tcp_world(listening.addr().port(), "autoconnect = true\n")
+        .file("games/beta.toml", &game_file(closed))
+        .file("characters/beta/bryn.toml", "autoconnect = true\n");
+    let mut session = Session::start(serving(&dir)).await;
+    session
+        .kind("alpha/aria", EventKind::EVENT_KIND_CONNECTED, 0)
+        .await;
+    session
+        .kind("beta/bryn", EventKind::EVENT_KIND_DISCONNECTED, 0)
+        .await;
+    remove(&dir, "characters/alpha/aria.toml");
+    remove(&dir, "characters/beta/bryn.toml");
+    assert_eq!(
+        reload_lines(&session.server).await,
+        [
+            "alpha/aria: removed, stays until it disconnects",
+            "beta/bryn: removed",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_comment_is_no_change() {
+    let dir = ConfigDir::base();
+    let server = serving(&dir).start().await;
+    let dir = dir.file("characters/alpha/aria.toml", "# a note\n");
+    assert_eq!(reload_lines(&server).await, Vec::<String>::new());
+    drop(dir);
+}
+
+#[tokio::test]
+async fn a_moved_value_is_no_change() {
+    let dir = ConfigDir::base().file("characters/alpha/aria.toml", "columns = 72\n");
+    let server = serving(&dir).start().await;
+    let dir = dir
+        .file(
+            "games/alpha.toml",
+            &format!("{}columns = 72\n", support::BASE_GAME),
+        )
+        .file("characters/alpha/aria.toml", "");
+    assert_eq!(reload_lines(&server).await, Vec::<String>::new());
+    drop(dir);
+}
+
+/// The revision of the configuration of a client, and whether a notice names the bad port of
+/// `alpha/aria`.
+async fn noticed(server: &ServerProcess) -> (String, bool) {
+    let reply = server
+        .client()
+        .client_config("tui", "linux", "laptop")
+        .await
+        .unwrap();
+    let names = reply.notices.iter().any(|notice| {
+        notice.text.contains("characters/alpha/aria.toml") && notice.text.contains("port")
+    });
+    (reply.revision, names)
+}
+
+#[tokio::test]
+async fn a_later_client_gets_the_world_notice() {
+    let dir = ConfigDir::base();
+    let server = serving(&dir).start().await;
+    let dir = dir.file("characters/alpha/aria.toml", "port = 0\n");
+    reload(server.socket()).await;
+    let after_reload = noticed(&server).await.1;
+    // A write reads the directory again, and keeps the notices of the worlds.
+    server
+        .client()
+        .use_layout("laptop", "default", None)
+        .await
+        .unwrap();
+    assert_eq!((after_reload, noticed(&server).await.1), (true, true));
+    drop(dir);
+}
+
+#[tokio::test]
+async fn an_attached_client_gets_the_world_notice() {
+    let dir = ConfigDir::base();
+    let server = serving(&dir).start().await;
+    let mut watch = server.client().watch_config().await.unwrap();
+    let mut hash = async || {
+        wait_until(BOUND, "message of the watch", watch.next())
+            .await
+            .unwrap()
+            .expect("an open watch")
+            .store_hash
+    };
+    let start = (hash().await, noticed(&server).await);
+
+    let dir = dir.file("characters/alpha/aria.toml", "port = 0\n");
+    reload(server.socket()).await;
+    let bad = (hash().await, noticed(&server).await);
+
+    let dir = dir.file("characters/alpha/aria.toml", "");
+    reload(server.socket()).await;
+    let good = (hash().await, noticed(&server).await);
+
+    assert!(
+        bad.0 != start.0
+            && bad.1.0 != start.1.0
+            && bad.1.1
+            && good.0 != bad.0
+            && good.1.0 != bad.1.0
+            && !good.1.1,
+        "{start:?} {bad:?} {good:?}"
     );
     drop(dir);
 }
