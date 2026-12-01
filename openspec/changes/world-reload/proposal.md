@@ -2,7 +2,7 @@
 
 ## Why
 
-A change to a world applies only when the server restarts, and a restart drops every live session (#174). You cannot add, edit or remove one world while other worlds play. GitHub issue #246 tracks this change.
+GitHub issue #246 tracks this change. A change to a world applies only when the server restarts, and a restart drops every live session (#174). You cannot add, edit or remove one world while other worlds play.
 
 ## What Changes
 
