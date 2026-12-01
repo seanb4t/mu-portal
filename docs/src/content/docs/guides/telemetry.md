@@ -91,7 +91,7 @@ The server does not support these features. Some of them can have an effect thro
 - Client certificates, and the certificate variables of one signal.
 - Headers, the timeout variables, compression, samplers, the batch variables, `OTEL_TRACES_EXPORTER` and `OTEL_METRICS_EXPORTER`.
 - The OTLP logs signal. The log lines stay on stderr, at the level `WARN`.
-- A reload of `server.toml` while the server runs. To apply a change, stop the server and start it again.
+- A reload of `server.toml` while the server runs. To apply a change, run `mu server restart`.
 
 The OpenTelemetry library can ignore the value of a variable at the start, for example `OTEL_EXPORTER_OTLP_COMPRESSION=gzip`. For the compression and the temporality, the server then writes a warning to stderr that names the variable and the value. The library ignores a bad value of another variable that it reads itself, for example `OTEL_BSP_MAX_QUEUE_SIZE`, and writes no line.
 

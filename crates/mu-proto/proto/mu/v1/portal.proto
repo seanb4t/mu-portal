@@ -5,6 +5,15 @@ package mu.v1;
 // The API of the mu server: commands to worlds and one event stream for
 // all worlds.
 service PortalService {
+  // Returns what the server process is.
+  rpc GetServerStatus(GetServerStatusRequest) returns (GetServerStatusResponse);
+
+  // Stops the server, as a signal does.
+  rpc StopServer(StopServerRequest) returns (StopServerResponse);
+
+  // Checks the command of the server, then stops the server and runs the command again.
+  rpc RestartServer(RestartServerRequest) returns (RestartServerResponse);
+
   // Streams a Hello, the recorded events from `from_seq`, then each new event.
   rpc Subscribe(SubscribeRequest) returns (stream SubscribeResponse);
 
@@ -357,4 +366,39 @@ message ReloadConfigResponse {
   // The path of each world file and of `server.toml` that differs from the snapshot of the
   // start of the server. The change applies at the next start.
   repeated string restart = 2;
+}
+
+message GetServerStatusRequest {}
+
+message GetServerStatusResponse {
+  uint32 process_id = 1;
+  // A random id of each start of the server, as in `Hello`.
+  string instance_id = 2;
+  // The version line of the server, as `mu version` shows it after the name.
+  string version = 3;
+  // The size and the modification time of the binary file at the start of the server, in
+  // bytes and in nanoseconds since the Unix epoch.
+  uint64 binary_size = 4;
+  int64 binary_modified_ns = 5;
+}
+
+// Without `force`, a server with a world that is not disconnected refuses the request.
+message StopServerRequest {
+  bool force = 1;
+}
+
+message StopServerResponse {
+  // The worlds that are not disconnected. The server refused the request if it names one.
+  repeated string live_worlds = 1;
+}
+
+message RestartServerRequest {
+  bool force = 1;
+}
+
+message RestartServerResponse {
+  // As in `StopServerResponse`.
+  repeated string live_worlds = 1;
+  // Why the check of the command failed. The server refused the request if it has a value.
+  optional string check_failure = 2;
 }

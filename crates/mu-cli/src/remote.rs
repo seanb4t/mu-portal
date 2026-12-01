@@ -19,13 +19,24 @@ pub fn call<T, F: Future<Output = Result<T, mu_client::ClientError>>>(
     server: &Server,
     call: impl FnOnce(PortalClient) -> F,
 ) -> Result<T, String> {
+    run(server, async |client| {
+        answered(&server.url, server.wait, call(client)).await
+    })
+}
+
+/// As [`call`], for a verb that makes more than one call and bounds each one itself.
+///
+/// # Errors
+///
+/// The text of the error of the directory check, of the runtime, or of `work`.
+pub fn run<T>(
+    server: &Server,
+    work: impl AsyncFnOnce(PortalClient) -> Result<T, String>,
+) -> Result<T, String> {
     let dir = socket_dir(&server.socket);
     if fs::symlink_metadata(dir).is_ok() {
         checked_dir(dir, current_uid()).map_err(|error| error.to_string())?;
     }
     let runtime = tokio::runtime::Runtime::new().map_err(|error| error.to_string())?;
-    runtime.block_on(async {
-        let client = PortalClient::unix(&server.socket);
-        answered(&server.url, server.wait, call(client)).await
-    })
+    runtime.block_on(async { work(PortalClient::unix(&server.socket)).await })
 }

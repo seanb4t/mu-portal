@@ -5,7 +5,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, IsTerminal as _};
 use std::os::unix::process::CommandExt as _;
 use std::path::Path;
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{Child, Command, ExitCode, Stdio};
 use std::time::Duration;
 
 use clap::Args;
@@ -65,7 +65,7 @@ pub(crate) async fn answered<T>(
 }
 
 /// What answered on the socket before the first list.
-enum Found {
+pub(crate) enum Found {
     /// Nothing listens: the socket path has no file, or the connection is refused.
     Nothing,
     /// A connection opened, so a server listens.
@@ -74,7 +74,7 @@ enum Found {
 
 /// Whether anything listens on `socket`, or the error of a connection that neither opened nor
 /// found that nothing listens.
-async fn listener(socket: &Path) -> io::Result<Found> {
+pub(crate) async fn listener(socket: &Path) -> io::Result<Found> {
     match UnixStream::connect(socket).await {
         Ok(_) => Ok(Found::Listener),
         Err(error)
@@ -125,8 +125,7 @@ pub fn run(args: &ClientArgs) -> ExitCode {
         let list = async {
             match listener(&socket).await {
                 Ok(Found::Nothing) => {
-                    start_server(&socket, &log)
-                        .map_err(|error| format!("{}: {error}", log.display()))?;
+                    start_server(&socket, &log, None)?;
                     started.set(true);
                     answers(&client, &last_error).await;
                     Ok(())
@@ -198,18 +197,36 @@ async fn in_one_wait<A, B, C>(
 }
 
 /// Starts `mu server` for `socket` in its own process group, with stdout and stderr appended to
-/// `log`. The server finds its directory from the environment that it inherits.
-fn start_server(socket: &Path, log: &Path) -> io::Result<()> {
-    let log: File = OpenOptions::new().create(true).append(true).open(log)?;
-    let mut command = Command::new(std::env::current_exe()?);
+/// `log`. It runs the command name of this process, so a later restart follows a link that an
+/// upgrade changed. Without `config`, the server finds its directory from the environment that
+/// it inherits.
+pub(crate) fn start_server(
+    socket: &Path,
+    log: &Path,
+    config: Option<&Path>,
+) -> Result<Child, String> {
+    let log_failed = |error: io::Error| format!("{}: {error}", log.display());
+    let file: File = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log)
+        .map_err(log_failed)?;
+    let program = std::env::args_os()
+        .next()
+        .map_or_else(std::env::current_exe, |name| Ok(name.into()))
+        .map_err(|error| format!("the path of mu: {error}"))?;
+    let mut command = Command::new(&program);
     command.arg("server").arg("--socket").arg(socket);
+    if let Some(config) = config {
+        command.arg("--config").arg(config);
+    }
     command
         .process_group(0)
         .stdin(Stdio::null())
-        .stdout(log.try_clone()?)
-        .stderr(log)
-        .spawn()?;
-    Ok(())
+        .stdout(file.try_clone().map_err(log_failed)?)
+        .stderr(file)
+        .spawn()
+        .map_err(|error| format!("cannot run {}: {error}", program.display()))
 }
 
 /// Tries `ListWorlds` with the backoff of the resume until it succeeds, and keeps the last

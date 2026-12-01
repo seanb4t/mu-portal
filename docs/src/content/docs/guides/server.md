@@ -1,0 +1,93 @@
+---
+title: The server process
+description: Start, stop, restart and check mu server, and tell which build runs.
+sidebar:
+  order: 6
+---
+
+This guide shows how to start, stop and restart `mu server`, and how to see which build runs.
+
+`mu server` with no verb serves in the foreground, until SIGINT or SIGTERM stops it.
+
+## The verbs
+
+| Verb | What it does |
+|---|---|
+| `mu server start` | Starts a server in the background and waits until it answers |
+| `mu server stop` | Stops the running server and waits until it released its socket |
+| `mu server restart` | Checks the command of the server, then runs it again |
+| `mu server status` | Shows whether a server runs, and what it is |
+
+Each verb takes the server URL as `mu client` does: `--server`, then `MU_SERVER`, then the default socket. `MU_SOCKET` and `--socket` name the socket of a server in the foreground, and the verbs do not read them. A server flag before a verb, such as `mu server --socket s.sock stop`, is a usage error.
+
+Each step of a verb waits at most the `connect_wait` time of the URL. The default is 5 seconds.
+
+## Start
+
+`start` takes `--config` and gives it to the new server. The new server writes its output to `server.log` next to the socket. If the new server does not answer, `start` names that file.
+
+If a server already runs, `start` says so and exits with status 0. It does not apply a `--config` flag to that server, and the message says so.
+
+## Stop and restart live worlds
+
+A live world is in any state but disconnected: connected, connecting or waiting to reconnect. If a world is live, `stop` and `restart` change nothing, name each live world and exit with status 1.
+
+To end the sessions of those worlds, add `--force`.
+
+`stop` with no server exits with status 0. `restart` with no server exits with status 1 and starts nothing.
+
+## What a restart does
+
+1. The server runs its own command in a check mode. The check reads the configuration and opens no socket and no world.
+2. If the check fails, or takes 4 seconds, the server keeps running. `restart` prints the reason. The check also fails if the configuration directory is gone.
+3. The server stops its worlds.
+4. The server runs its command again, in the same process.
+
+A restart keeps the process id, the flags, the environment, the working directory and the log. It runs the same command name, so an upgrade at that path or link takes effect.
+
+After a restart, each world that was live connects again. A world that was disconnected stays disconnected, even with `autoconnect`. A new world follows its `autoconnect`.
+
+So a restart does not apply a changed `autoconnect` to a world that the server already has. For that change, run `stop` and then `start`.
+
+A restart loses these things:
+
+- the sessions with the games, which start again with a new login
+- the lines that the server recorded, because it keeps them in memory
+- the game text in the panes of each attached client
+- the lines that wait in a client to be sent, which go back to the editor
+
+A restart keeps the old environment. If you changed a variable, such as a password that a world reads with `env:`, run `stop` and then `start`.
+
+If SIGINT or SIGTERM arrives during a restart, the server stops and does not run again.
+
+## Status
+
+```text
+running (process 4121) on /run/user/1000/mu/server.sock
+version: <version> (<commit> <date>)
+this mu: <version> (<commit> <date>)
+build:   same
+config:  /home/you/.config/mu
+worlds:  2 connected of 5
+```
+
+If the binary of the server and your binary differ in size or modification time, the line `build` says `different`. If one of the files cannot be read, it says `unknown`. If the command name of the server leads to your `mu`, restart the server to run it. A copy of the same binary with another time also counts as different.
+
+| Exit status | Meaning |
+|---|---|
+| 0 | A server runs |
+| 3 | No server runs |
+| 1 | Something else is wrong, such as a server that does not answer |
+
+## The build of mu
+
+`mu version` prints the name, the version, the short commit id and the commit date. `-dirty` follows the id of a build with uncommitted changes to tracked files. A build without git shows `unknown`.
+
+`mu version --verbose` adds one line for each of these:
+
+- the commit and the commit date
+- the build time
+- `ci` or `local`, which says whether `CI` was set at the build
+- the profile, the target and the compiler
+
+Cargo does not record these facts again at each build. So the commit id, the build time and the `-dirty` mark can be old. The line `build` of `status` does not have this limit.

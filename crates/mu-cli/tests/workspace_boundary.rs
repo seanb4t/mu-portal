@@ -173,6 +173,7 @@ const ALLOWED_CRATES: &[(&str, &[&str])] = &[
             "tracing-subscriber",
             "unicode-width",
             "url",
+            "vergen-gitcl",
             "vt100",
         ],
     ),

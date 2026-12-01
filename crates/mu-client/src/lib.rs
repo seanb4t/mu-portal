@@ -104,6 +104,45 @@ impl PortalClient {
         Ok(self.list().await?.worlds)
     }
 
+    /// What the server process is.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] if the call fails.
+    pub async fn server_status(&self) -> Result<proto::GetServerStatusResponse, ClientError> {
+        let request = proto::GetServerStatusRequest::default();
+        Ok(self.inner.get_server_status(request).await?.into_owned())
+    }
+
+    /// Asks the server to stop. The reply names the worlds that made it refuse.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] if the call fails.
+    pub async fn stop_server(&self, force: bool) -> Result<proto::StopServerResponse, ClientError> {
+        let request = proto::StopServerRequest {
+            force,
+            ..Default::default()
+        };
+        Ok(self.inner.stop_server(request).await?.into_owned())
+    }
+
+    /// Asks the server to restart. The reply names why the server refused.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] if the call fails.
+    pub async fn restart_server(
+        &self,
+        force: bool,
+    ) -> Result<proto::RestartServerResponse, ClientError> {
+        let request = proto::RestartServerRequest {
+            force,
+            ..Default::default()
+        };
+        Ok(self.inner.restart_server(request).await?.into_owned())
+    }
+
     /// The configuration directory that the server read its worlds from, or `None` for a
     /// server with no directory.
     ///

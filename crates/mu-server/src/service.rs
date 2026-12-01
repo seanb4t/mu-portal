@@ -14,6 +14,7 @@ use proto::PortalServiceExt as _;
 use tokio::sync::watch;
 use tracing::{Instrument as _, Span};
 
+use crate::control::{Answer, Busy, Control, up_worlds};
 use crate::convert;
 use mu_config::{DeviceName, Kind, NameError, Os};
 
@@ -28,12 +29,13 @@ pub struct PortalApi {
     stopping: watch::Receiver<bool>,
     store: Arc<Store>,
     config_dir: Option<String>,
+    control: Arc<Control>,
 }
 
 impl PortalApi {
     /// The API over `portal` and the configuration `store`. Each stream ends when `stopping`
     /// turns true. `ListWorlds` returns `config_dir` as the configuration directory of the
-    /// server.
+    /// server. The calls of the server process go to `control`.
     #[must_use]
     pub fn new(
         portal: Portal,
@@ -41,6 +43,7 @@ impl PortalApi {
         stopping: watch::Receiver<bool>,
         store: Arc<Store>,
         config_dir: Option<String>,
+        control: Arc<Control>,
     ) -> Self {
         Self {
             portal,
@@ -48,7 +51,19 @@ impl PortalApi {
             stopping,
             store,
             config_dir,
+            control,
         }
+    }
+
+    /// The worlds that are not disconnected.
+    fn up(&self) -> std::collections::BTreeSet<WorldId> {
+        let worlds: Vec<_> = self
+            .portal
+            .worlds()
+            .into_iter()
+            .map(|(id, status)| (id, status.state))
+            .collect();
+        up_worlds(&worlds)
     }
 
     /// The axum router of the API.
@@ -232,6 +247,20 @@ pub fn watch_stream(
     ))
 }
 
+/// The status of a stop or restart while another one holds the slot.
+fn busy(Busy: Busy) -> ConnectError {
+    ConnectError::failed_precondition("the server is already stopping or restarting")
+}
+
+/// The worlds and the check failure of a reply: both empty for an accepted request.
+fn refused(answer: Answer) -> (Vec<String>, Option<String>) {
+    match answer {
+        Answer::Accepted => (Vec::new(), None),
+        Answer::Live(worlds) => (worlds.iter().map(ToString::to_string).collect(), None),
+        Answer::CheckFailed(reason) => (Vec::new(), Some(reason)),
+    }
+}
+
 /// The span of one call of `method`. The caller records `mu.world` and the status where they
 /// apply. A failed call also records the name of its Connect error code, never its message.
 fn call_span(method: &'static str) -> Span {
@@ -332,6 +361,65 @@ fn world(text: &str) -> Result<WorldId, ConnectError> {
     reason = "connectrpc generates `impl Encodable` returns; the concrete messages implement it"
 )]
 impl proto::PortalService for PortalApi {
+    fn get_server_status(
+        &self,
+        _ctx: RequestContext,
+        _request: ServiceRequest<'_, proto::GetServerStatusRequest>,
+    ) -> Ready<ServiceResult<proto::GetServerStatusResponse>> {
+        let span = call_span("GetServerStatus");
+        let _entered = span.enter();
+        let identity = self.control.identity();
+        ready(Response::ok(proto::GetServerStatusResponse {
+            process_id: std::process::id(),
+            instance_id: self.instance_id.clone(),
+            version: identity.version.clone(),
+            binary_size: identity.binary_size,
+            binary_modified_ns: identity.binary_modified_ns,
+            ..Default::default()
+        }))
+    }
+
+    async fn stop_server(
+        &self,
+        _ctx: RequestContext,
+        request: ServiceRequest<'_, proto::StopServerRequest>,
+    ) -> ServiceResult<proto::StopServerResponse> {
+        traced("StopServer", async {
+            let answer = self
+                .control
+                .stop(request.force, || self.up())
+                .map_err(busy)?;
+            let (live_worlds, _) = refused(answer);
+            Response::ok(proto::StopServerResponse {
+                live_worlds,
+                ..Default::default()
+            })
+        })
+        .await
+    }
+
+    async fn restart_server(
+        &self,
+        _ctx: RequestContext,
+        request: ServiceRequest<'_, proto::RestartServerRequest>,
+    ) -> ServiceResult<proto::RestartServerResponse> {
+        let force = request.force;
+        traced("RestartServer", async {
+            let answer = self
+                .control
+                .restart(force, || self.up())
+                .await
+                .map_err(busy)?;
+            let (live_worlds, check_failure) = refused(answer);
+            Response::ok(proto::RestartServerResponse {
+                live_worlds,
+                check_failure,
+                ..Default::default()
+            })
+        })
+        .await
+    }
+
     fn subscribe(
         &self,
         _ctx: RequestContext,
