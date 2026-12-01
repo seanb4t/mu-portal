@@ -632,9 +632,14 @@ async fn a_removed_disconnected_world_is_unknown() {
     let portal = portal(vec![aria], Vec::new());
     let retired = portal.retire(&id("alpha/aria")).await;
     assert_eq!(
-        (retired, portal.connect(&id("alpha/aria")).await),
+        (
+            retired,
+            portal.worlds(),
+            portal.connect(&id("alpha/aria")).await
+        ),
         (
             Ok(Retired::Left),
+            vec![],
             Err(PortalError::UnknownWorld(id("alpha/aria")))
         )
     );
