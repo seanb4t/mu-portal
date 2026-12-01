@@ -30,6 +30,8 @@ None.
 - `client-config`: the table `[keys.arrange]` and its bad bindings, the wheel key names, and the list of tables that `[keys]` holds.
 - `layout-editing`: arrange mode gets its own key context, its default keys, and marks and a last row that come from the keymap. The rule that a plain letter always picks a block goes away, because `[keys]` no longer applies in the mode.
 - `client-overlay`: a wheel step in an open modal or in the completion menu runs the wheel binding of its context.
+- `client-commands`: the group `Arrange`, between `Layouts` and `Modal`.
+- `entry-view`: ten headings in the help, the keys of an arrange entry from the arrange keymap, and no arrange entry in the palette.
 
 ## Choices the owner will notice
 
@@ -43,7 +45,7 @@ None.
 - `[keys.arrange]` binds only the arrange entries, `undo` and `quit`. F1 and Ctrl+Shift+P do nothing in arrange mode, as today.
 - `wheel-up` and `wheel-down` take no modifier. `ctrl+wheel-up` is a bad key name. A wheel step with a modifier held runs the binding of the plain step, as today.
 - `none` on a wheel name makes that step do nothing.
-- A plain letter bound in `[keys]`, such as `a = "undo"`, no longer matters in arrange mode. The scenario that tested it is replaced.
+- A plain letter bound in `[keys]`, such as `a = "undo"`, no longer matters in arrange mode. The scenario that tests it stays, because the letter still picks.
 - `[keys.arrange]` is no longer an example of a bad table. The guide and the spec use `[keys.editor]` instead.
 - Untested: horizontal wheel steps. No terminal test covers them, and they stay unbound.
 
@@ -71,4 +73,4 @@ None.
   - `config.rs`, `entry_view.rs` and `view.rs`: the arrange keymap from the reply, in the help and in the marks.
 - `crates/mu-proto/proto/mu/v1/portal.proto`: the field `arrange_bindings` in the reply of the client configuration.
 - `crates/mu-server/src/store.rs` and `service.rs`: the arrange bindings in the reply. `crates/mu-cli/src/config_verb.rs`: the table in `mu config show`. The change `server-verbs` (#212) edits these files in parallel. These hunks only add lines.
-- `docs/src/content/docs/guides/client.md` and `docs/src/content/docs/guides/layouts.md`: the arrange table, the wheel names and the defaults. The test `the_guide_lists_every_default_key` holds the guide and the keymaps in step.
+- `docs/src/content/docs/guides/client.md` and `docs/src/content/docs/guides/layouts.md`: the arrange table, the wheel names and the defaults. `docs/src/content/docs/architecture/terminal-client.mdx` and `docs/src/content/docs/contributing/tui-style.md`: the arrange context. The test `the_guide_lists_every_default_key` holds the guide and the keymaps in step.

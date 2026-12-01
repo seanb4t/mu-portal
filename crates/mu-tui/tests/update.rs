@@ -3092,9 +3092,12 @@ fn the_palette_lists_no_modal_entry() {
     open_help(&mut model);
     let help = row_texts(&model);
     assert!(
-        !palette.iter().any(|row| row.starts_with("modal-"))
+        !palette
+            .iter()
+            .any(|row| row.starts_with("modal-") || row.starts_with("arrange-"))
             && closed
-            && help.iter().any(|row| row.starts_with("modal-run")),
+            && help.iter().any(|row| row.starts_with("modal-run"))
+            && help.iter().any(|row| row.starts_with("arrange-save")),
         "{palette:?}"
     );
 }
