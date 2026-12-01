@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve
 phase: implementation
-reviewed_at: 2026-12-01T01:19:23+00:00
-head: 30e52180d5cf26ab92de23b150663f22124aff49
-round: 6
+reviewed_at: 2026-12-01T01:24:23+00:00
+head: c7af23220d4754707a5b654511c4a7bee7cd42a2
+round: 7
 next_id: 32
 lenses:
   spec-lint: not-applicable
@@ -19,8 +19,6 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-30 | verify | blocker | in-change | complete-next does not advance the generation, so a ghost pause that a key asked for before Shift+Tab still matches when it ends. show_ghost then ranks again and sets shown to 0, so the ghost text jumps back to the best match and the cycle ends with no key. Example: with alpha/aria and beta/bryn, type /focus ar, press Shift+Tab within 250 ms (ghost shows beta/bryn), and after the pause the ghost shows alpha/aria again, which Tab then accepts. D3 gives Completion a flag for a running cycle, and the struct has none. | specs/command-completion/spec.md > Requirement: Complete-next cycles the ghost text — "`complete` and `complete-next` SHALL keep the cycle. `complete` SHALL then accept the match that the ghost text shows. E" | Make complete-next end a pending pause: add 1 to the generation in show_next (keeping the held matches and the shown index), or keep a cycle flag as D3 says and have show_ghost do nothing while it is set. Add a test that types /focus ar, takes the Wait generation, presses Shift+Tab, sends Msg::Ghost(generation), and asserts the editor row still shows beta/bryn. |  |  | wrong-behaviour |
-| R-31 | verify | should-fix | in-change | an_edit_in_the_menu_hides_the_ghost_text cannot fail for the reason it names. Ctrl+Space already hides the ghost text in open_menu (forget_ghost), so the menu opens with no held matches. The typed `o` then finds no ghost text to hide, and the test passes even if menu_edited no longer calls edited. It is the only test of I7 for an edit in the menu. | crates/mu-tui/tests/app.rs:5781 — "type_and_pause(&mut app, "/disc");" | Make the ghost text show while the menu is open before the edit: open the menu, type one character, send Msg::Ghost of the generation that edit asked for, assert the ghost text shows, then type a second character and assert the editor row holds only the text. |  |  | false-test |
 
 ## Repeats
 
@@ -48,10 +46,11 @@ None.
 | 4 | implementation | pass | 29bedc830b86eef05eeceff64df5bd54c86176ae | 210211dab787ad91d30dc64511e096ae8b4c422ab485ef7d3744d94cde0b4bec | f0dcffe3d5d7 | changes-requested | 9 | 0 | 0 | 15 |  |
 | 5 | implementation | retry | e10b14f9f9d095475729e55bc3b7c046307f3fdd | a1ec9e4db8f59ee866250e40429c3dd24552aaa4d0aa46c71d76cece03687f94 | f0dcffe3d5d7 | approve | 0 | 0 | 0 | 7 |  |
 | 6 | implementation | pass | 30e52180d5cf26ab92de23b150663f22124aff49 | 2e742f992051c90b87f3be3fbfdfe501f9b22ecd9d21f0d8a3ed7cb3c690b47b | 075b68050560 | changes-requested | 2 | 0 | 0 | 0 |  |
+| 7 | implementation | retry | c7af23220d4754707a5b654511c4a7bee7cd42a2 | 2e742f992051c90b87f3be3fbfdfe501f9b22ecd9d21f0d8a3ed7cb3c690b47b | 075b68050560 | approve | 0 | 0 | 0 | 2 |  |
 
 ## Judge
 
-judge: 5 questions, 0.000 USD
+judge: 0 questions, 0.000 USD
 
 ## Requirements
 
@@ -272,6 +271,7 @@ None.
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=typed_text_does_not_reach_the_editor)'`
 - exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=an_entry_of_the_panes_does_nothing)'`
 - exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=typed_text_does_not_reach_the_editor)'`
+- exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=a_pause_after_shift_tab_keeps_the_cycle)'`
 
 ## Dropped
 
@@ -279,25 +279,10 @@ None.
 
 ## Lens notes
 
-- verify: Task 7.2 (the hand run in Rex) is still open in apply.json. prior.json holds it as R-22 with the disposition accepted, and no new evidence exists, so this batch raises no open-task finding for it.
-- verify: The sentence of 'The table keys.completion binds the keys of the completion menu' that a key bound to "none" closes the menu has no scenario and no test. Keymap::with_bindings (crates/mu-tui/src/keymap.rs:323) unbinds the key, and on_menu_key (crates/mu-tui/src/update.rs:687) then treats it as a key with no binding.
-- verify: unlisted-edge: a printable key bound to "none" in [keys.completion], such as "q" = "none", goes to the editor and keeps the menu open, as a printable key with no binding does. The requirement text says a "none" key closes the menu, but also says 'as a key with no binding does', so no scenario gives a wrong result.
-- verify: Task 7.2 (the manual run of Ctrl+Space in Rex) is still open in apply.json. Prior row R-22 is accepted, and no new evidence was found, so this batch raises no open-task finding.
-- verify: The property test the_menu_never_covers_the_editor asserts only that the menu does not overlap the editor. It does not assert the second half of I4, that the menu stays inside the screen; only the_menu_on_a_narrow_screen pins that, at one width.
-- verify: The requirement 'The completion menu has its own key context' says a paste closes the menu and goes to the editor. on_paste in crates/mu-tui/src/update.rs does so, but no test sends a paste with the menu open. No scenario names it.
-- verify: Menu::size counts the width of the title, so a title wider than every row (such as `command` over short names) widens the menu past its longest row plus 4. The requirement names only the lines; the title is not graded as a line here.
-- verify: unlisted-edge: anchor_in in crates/mu-tui/src/view.rs puts the left edge at the column of the editor pane, not of the drawn `/`. With an editor text scrolled sideways, the `/` is not in view and the menu still starts at the editor column. design.md Not covered does not list it.
-- verify: The test a_layer_sets_the_ghost_text uses fg red where the scenario names green, and it applies a hand-built GetClientConfigResponse in place of clients/global.toml with the fake world. The layer path for a theme part is shared by every part through Part::named and Theme::from_table, so the THEN still holds.
-- verify: The requirement says the built-in style has no other field than dim. crates/mu-config/tests/theme.rs compares the whole built-in Style of completion-ghost with Style { dim: Some(true), ..Style::default() }, which holds that part.
-- verify: Task 7.2 is still open in apply.json. Row R-22 of prior.json is accepted, and this batch has no new evidence on it, so it raises no finding.
-- verify: Task 7.2 (the manual Ctrl+Space check in Rex) is still open in apply.json. Prior row R-22 accepted it and nothing new has turned up, so this batch raises no finding for it.
-- verify: The hint shows for a whole name with no space too (/connect), where command::word gives a name word and not an empty argument as D10 words it. The spec scenario 'An optional argument with no space yet' asks for this, so it is no defect.
-- verify: a_paste_hides_the_ghost_text and a_key_hides_the_ghost_text would pass even if the paste or key did not reset the completion state, because Completion::held already drops matches once the cursor leaves the end of the word. The THEN of each scenario still holds and is asserted.
-- verify: I6 holds: completion.rs imports rank_words and builds no Pattern.
-- verify: Task 7.2 (the manual run in Rex) is still open in apply.json. Its row R-22 of prior.json is accepted, and no new evidence came, so this batch raises no open-task finding for it.
-- verify: complete_is_not_a_command checks that the editor row starts with `/complete`, where the scenario says the editor holds `/complete`. The realistic fault, a cleared editor, still fails it.
-- verify: a_send_key_in_the_menu_sends_nothing types `/disconnect` in place of the `/disc` of the scenario, so a send would show as an Effect::Disconnect. It asserts that no effect comes, which covers the no-player-event and still-connected THEN steps at the model level.
-- verify: D6 says modal-erase deletes the grapheme before the cursor; update.rs calls delete_char. The spec asks for the character, and the words of completion are ids and names, so no finding.
+- verify: R-30 is gone at head: show_next in crates/mu-tui/src/completion.rs:203 adds 1 to the generation, so a ghost pause asked for before Shift+Tab is stale and show_ghost returns at line 192 without resetting shown. a_pause_after_shift_tab_keeps_the_cycle (crates/mu-tui/tests/app.rs:5352) sends that stale Msg::Ghost between Shift+Tab and Tab and compares the result with the run without the pause. It fails if the pause resets the cycle to the best match, because /la has several layout- matches. Verification run 109 passed.
+- verify: R-31 is gone at head: an_edit_in_the_menu_hides_the_ghost_text (crates/mu-tui/tests/app.rs:5797) now types o in the open menu through type_and_pause, which expects an Effect::Wait of Timer::Ghost (app.rs:5075). Only menu_edited calling edited (update.rs:716) asks for that wait, so the test fails if that call is removed. It then asserts that the ghost text shows (/disconnect) and that typing n hides it (/discon).
+- verify: The second assertion of an_edit_in_the_menu_hides_the_ghost_text, the hide after n, would also hold through the cursor check of Completion::held (completion.rs:55) alone. The first half of the test is what pins I7 for an edit in the menu.
+- verify: D3 lists a flag for whether a cycle runs in Completion, and the struct at crates/mu-tui/src/completion.rs:23 has none. The cycle is the held matches plus shown. This predates the fixes and is not in their lines, so this retry raises no finding for it.
 
 ## Ledger
 
@@ -332,8 +317,8 @@ None.
 | R-27 | 4 | 5 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/app.rs",5341] | resolved | resolved in round 5 from fixed 79223ae7ab9549ff2bb41d34b6872157df0c1576 | 4 |  |  | The I1 property test passes with a leaked ghost rest: a leak such as `/disc` to `/disconnect` makes a known command, which runs with no Effect::Send and clears the editor, so both assertions hold. Only a leaked ` → ` match, which leaves an unknown command, can fail it. |
 | R-28 | 4 | 5 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/app.rs",5201] | resolved | resolved in round 5 from fixed 79223ae7ab9549ff2bb41d34b6872157df0c1576 | 4 |  |  | The I3 property test checks only that the text before the word stays and that no line break appears. It never checks the second half of I3, at most one added space, so a completion that adds two spaces or more text after the match passes. |
 | R-29 | 4 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"Completion offers names and then values"] | resolved | resolved in round 5 from fixed 79223ae7ab9549ff2bb41d34b6872157df0c1576 | 4 |  |  | the requirement 'Completion offers names and then values' is PARTIAL: The code produces each THEN, but the scenario 'A whole name ranks first' has only a unit test of rank_words on a made-up list. No test types `/focus`, presses Tab and asserts the editor holds `/focus ` and not `/focus-1`. |
-| R-30 | 6 | 6 | blocker | in-change | wrong-behaviour | ["artifact",["specs/command-completion/spec.md","Requirement: Complete-next cycles the ghost text"],"`complete` and `complete-next` SHALL keep the cycle. `complete` SHALL then accept the match that the ghost text shows. Each other key SHALL end the cycle."] | fixed | 0e9e7479c5ba5994e698517ef5e5c7ffe5b5943a | 6 |  |  | complete-next does not advance the generation, so a ghost pause that a key asked for before Shift+Tab still matches when it ends. show_ghost then ranks again and sets shown to 0, so the ghost text jumps back to the best match and the cycle ends with no key. Example: with alpha/aria and beta/bryn, type /focus ar, press Shift+Tab within 250 ms (ghost shows beta/bryn), and after the pause the ghost shows alpha/aria again, which Tab then accepts. D3 gives Completion a flag for a running cycle, and the struct has none. |
-| R-31 | 6 | 6 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/app.rs",5781] | fixed | 0e9e7479c5ba5994e698517ef5e5c7ffe5b5943a | 6 |  |  | an_edit_in_the_menu_hides_the_ghost_text cannot fail for the reason it names. Ctrl+Space already hides the ghost text in open_menu (forget_ghost), so the menu opens with no held matches. The typed `o` then finds no ghost text to hide, and the test passes even if menu_edited no longer calls edited. It is the only test of I7 for an edit in the menu. |
+| R-30 | 6 | 7 | blocker | in-change | wrong-behaviour | ["artifact",["specs/command-completion/spec.md","Requirement: Complete-next cycles the ghost text"],"`complete` and `complete-next` SHALL keep the cycle. `complete` SHALL then accept the match that the ghost text shows. Each other key SHALL end the cycle."] | resolved | resolved in round 7 from fixed 0e9e7479c5ba5994e698517ef5e5c7ffe5b5943a | 6 |  |  | complete-next does not advance the generation, so a ghost pause that a key asked for before Shift+Tab still matches when it ends. show_ghost then ranks again and sets shown to 0, so the ghost text jumps back to the best match and the cycle ends with no key. Example: with alpha/aria and beta/bryn, type /focus ar, press Shift+Tab within 250 ms (ghost shows beta/bryn), and after the pause the ghost shows alpha/aria again, which Tab then accepts. D3 gives Completion a flag for a running cycle, and the struct has none. |
+| R-31 | 6 | 7 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/app.rs",5781] | resolved | resolved in round 7 from fixed 0e9e7479c5ba5994e698517ef5e5c7ffe5b5943a | 6 |  |  | an_edit_in_the_menu_hides_the_ghost_text cannot fail for the reason it names. Ctrl+Space already hides the ghost text in open_menu (forget_ghost), so the menu opens with no held matches. The typed `o` then finds no ghost text to hide, and the test passes even if menu_edited no longer calls edited. It is the only test of I7 for an edit in the menu. |
 
 ## Reviewed files
 
@@ -351,7 +336,7 @@ None.
 | crates/mu-server/src/service.rs | 6e792e072d894803922ef2d2687bc3e76d7656ce |
 | crates/mu-server/src/store.rs | 881f502e503ece6f2e1362c05864c06de0783c0a |
 | crates/mu-tui/src/command.rs | bf673c871f2f57cbaa03f132e71ac77f7479c030 |
-| crates/mu-tui/src/completion.rs | dc7c01fa733fab31b5352d25d97656f7807137c1 |
+| crates/mu-tui/src/completion.rs | 95fee820a5d7030044c73187f2b49b7917928050 |
 | crates/mu-tui/src/config.rs | a45a855af18b3a55f24e2b414d3faa58983b1f87 |
 | crates/mu-tui/src/editor.rs | a7ec413ed03bec23623d1aee2e15b679d25195fe |
 | crates/mu-tui/src/entry_view.rs | 40a2df570335eecb2639297dd96a56fd56e7e86b |
@@ -364,7 +349,7 @@ None.
 | crates/mu-tui/src/update.rs | 5e3909cb0e44200db705a72ab37e6fd5aedf7745 |
 | crates/mu-tui/src/view.rs | 45b23857e4ecbb25f82bfcd39eda9cfd29941f9c |
 | crates/mu-tui/tests/app.proptest-regressions | c95be2277cc28b71b266cabc8bb42348e46c311f |
-| crates/mu-tui/tests/app.rs | 791e096049117514203c4be8a19c7b5d5e3a2572 |
+| crates/mu-tui/tests/app.rs | 482191e9fedc44e8170f94cbef5b516ac529f5fe |
 | crates/mu-tui/tests/editor.proptest-regressions | ad6773ce65eab7605a9aa7a54f442633183bded7 |
 | crates/mu-tui/tests/editor.rs | 1391e41c1b97f18cdca42d4a6b263bee532556ee |
 | crates/mu-tui/tests/keymap.rs | 2070d46fcf2012a1bc6cac71c643f03adc0ac611 |
