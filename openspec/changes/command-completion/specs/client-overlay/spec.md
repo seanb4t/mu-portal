@@ -23,7 +23,7 @@ The client SHALL show at most one modal. It SHALL draw the modal after every pan
 - **THEN** a modal shows, and no cell outside it has the attribute `dim`
 
 ### Requirement: The content of a modal gives its size
-The width of a modal SHALL be its longest line, plus 2 columns of frame and 1 column of padding on each side. Its height SHALL be its lines, plus 2 rows of frame. The lines of the entry view SHALL be its filter row and the rows of its full help layout. The entry view SHALL leave 2 columns left and right, and 1 row above and below. If it does not fit, it SHALL take the largest size inside that margin. The client SHALL center it.
+The width of a modal SHALL be its longest line, plus 2 columns of frame and 1 column of padding on each side. The title of the completion menu SHALL count as one of its lines. Its height SHALL be its lines, plus 2 rows of frame. The lines of the entry view SHALL be its filter row and the rows of its full help layout. The entry view SHALL leave 2 columns left and right, and 1 row above and below. If it does not fit, it SHALL take the largest size inside that margin. The client SHALL center it.
 
 #### Scenario: A modal in the center
 - **GIVEN** the client runs on a screen of 120 columns and 40 rows
@@ -40,6 +40,11 @@ The width of a modal SHALL be its longest line, plus 2 columns of frame and 1 co
 - **GIVEN** the help modal is open on a screen of 80 columns and 24 rows
 - **WHEN** the screen becomes 50 columns and 14 rows
 - **THEN** the frame of the modal ends at least 2 columns before the right edge and at least 1 row before the bottom edge
+
+#### Scenario: A menu narrower than its title
+- **GIVEN** the client runs with the fake world `alpha/aria`, and the editor holds `/qui`
+- **WHEN** the user presses Ctrl+Space
+- **THEN** the menu lists `quit` under the title `command`, and the menu is 11 columns wide
 
 ### Requirement: A modal has its own key context
 While the entry view is open, each key SHALL go to the modal context, and not to the keymap of the panes. A key that the context binds SHALL run its entry. An unbound printable character with no modifier or only Shift, and a paste, SHALL go to the filter. Every other unbound key SHALL do nothing. The editor SHALL keep its text, and no key SHALL send a text to a world.

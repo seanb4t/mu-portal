@@ -5636,14 +5636,37 @@ fn the_completion_menu_has_no_backdrop() {
 
 proptest! {
     #[test]
-    fn the_menu_never_covers_the_editor(width in 10u16..120, height in 6u16..40) {
+    fn the_menu_never_covers_the_editor(
+        width in 10u16..120,
+        height in 6u16..40,
+        right in any::<bool>(),
+    ) {
         let mut app = app(&["alpha/aria"]);
+        if right {
+            app.apply_config(config_with(TWO_EDITORS, &[], "{world}", &[], &[]));
+        }
         let mut terminal = sized(&mut app, width, height);
+        if right {
+            press(&mut app, alt(KeyCode::Char('e')));
+        }
         type_text(&mut app, "/la");
         ctrl_space(&mut app);
         let (area, editor) = menu_and_editor(&mut app, &mut terminal);
+        let screen = Rect::new(0, 0, width, height);
         prop_assert!(area.intersection(editor).is_empty(), "{:?} {:?}", area, editor);
+        prop_assert_eq!(area.intersection(screen), area);
     }
+}
+
+#[test]
+fn the_menu_shows_its_whole_title() {
+    let mut app = app(&["alpha/aria"]);
+    draw(&mut app);
+    type_text(&mut app, "/qui");
+    ctrl_space(&mut app);
+    let buffer = draw(&mut app);
+    let area = app.modal().expect("a modal").area(buffer.area);
+    assert_eq!(area.width, 11);
 }
 
 #[test]

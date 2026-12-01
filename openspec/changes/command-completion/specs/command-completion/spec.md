@@ -40,7 +40,7 @@ WHEN no key came for 250 ms in a command, the editor SHALL show the best match a
 #### Scenario: The rest of a name
 - **GIVEN** the client runs with the fake world `alpha/aria`, on a screen of 80 columns and 24 rows
 - **WHEN** the user types `/disc` and no key comes for 250 ms
-- **THEN** the editor row shows `/disc` and then `onnect`, and the cells of `onnect` have the attribute `dim`
+- **THEN** the editor row shows `/disc` and then `onnect`, and the cells of `onnect` have the style of `completion-ghost`
 - **AND** the editor holds `/disc`
 - **AND** the terminal cursor is on the cell after `/disc`
 
@@ -107,7 +107,7 @@ WHEN the name of a command is the name of an entry that runs as a command, no ar
 - **GIVEN** the client runs with the fake world `alpha/aria`
 - **WHEN** the user types `/focus `
 - **THEN** with no pause the editor row shows `/focus <world>  give the focus to a world`
-- **AND** the cells after `/focus ` have the attribute `dim`
+- **AND** the cells after `/focus ` have the style of `completion-ghost`
 - **AND** the editor holds `/focus `
 
 #### Scenario: An optional argument with no space yet
