@@ -26,15 +26,15 @@ The API has these calls for the configuration:
 | Call | What it does |
 |---|---|
 | `GetClientConfig` | Takes a kind, an OS and a device name. It returns the merged keys and echo, the layout in use, the layout of each world entry, the tab label and the statusline, the revision, the layer that set each field, and a notice for each bad layer of that client |
-| `WatchConfig` | A stream. It sends the store hash first. After each reload that changes `clients/`, it sends the new store hash |
-| `ReloadConfig` | Reads the directory again. It applies the client layers, and lists the bad files and the changed files that apply only at the restart |
+| `WatchConfig` | A stream. It sends the store hash and the number of changes of the list of the worlds first. It sends a new message after each change of either |
+| `ReloadConfig` | Reads the directory again. It applies the client layers and the worlds. It lists the bad files, the changed worlds and a changed `server.toml`, which applies only at the restart |
 | `ListLayouts` | Returns each layout with its lines: the built-in ones and the good layout files |
 | `DescribeLayout` | Takes a layout name, a width and a height. It returns the rectangle and the data source of each block |
 | `SaveLayout` | Writes a layout file. With a device name, the layer of that device then names the layout. With a key too, the entry of that world or game names it |
 | `EditLayout` | Applies one change to a layout, and saves the result |
 | `UseLayout` | Sets the layout of a device, or the layout of one world or one game on that device |
 
-The revision is a hash of the layer files of one client. Only a change to a layer of that client changes it. So the revision stays the same across a restart of the server. The store hash is a hash of every file under `clients/`. The server keeps no state about a client. Each client compares the store hash with the hash of its configuration. If the two differ, the client calls `GetClientConfig`.
+The revision is a hash of the layer files of one client and of the notices of the bad world files. Only a change to a layer of that client or to those notices changes it. So the revision of a client with good files stays the same across a restart of the server. The store hash is a hash of every file under `clients/` and of the same notices. The server keeps no state about a client. Each client compares the store hash with the hash of its configuration. If the two differ, the client calls `GetClientConfig`.
 
 ## The start of a client
 
@@ -44,7 +44,9 @@ Before the screen opens, `mu client` lists the worlds, opens `WatchConfig`, wait
 
 ## A reload
 
-`mu config reload` asks the server to read its directory again. The store applies the new client layers and sends a new store hash on `WatchConfig`. Each attached client then calls `GetClientConfig`. If the revision is new, the client replaces its keymaps, its echo setting, its layouts, its tab label and its statusline without a restart. A change to a world or to `server.toml` applies only at the restart of the server.
+`mu config reload` asks the server to read its directory again. The store applies the new client layers and sends a new store hash on `WatchConfig`. Each attached client then calls `GetClientConfig`. If the revision is new, the client replaces its keymaps, its echo setting, its layouts, its tab label and its statusline without a restart.
+
+The store also holds the worlds that the engine has from the directory. It compares them with the worlds of the files, and the engine adds, changes or retires each world that differs. A session takes new settings at its next connect. If the list of the worlds changed, the number on `WatchConfig` is new, and each client calls `ListWorlds` again. A change to `server.toml` applies only at the restart of the server.
 
 <LikeC4View viewId="configReload" />
 

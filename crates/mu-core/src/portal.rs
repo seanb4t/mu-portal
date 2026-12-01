@@ -1,6 +1,5 @@
 //! The `Portal`: the handle of the engine that the API holds.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -13,9 +12,10 @@ use crate::event::Seq;
 use crate::framer::{LineFramer, NewFramer};
 use crate::id::WorldId;
 use crate::journal::{Journal, Subscription};
+use crate::registry::{Entry, Router};
 use crate::script::{Handler, Hook};
 use crate::secret::{Secret, SecretSource};
-use crate::session::{self, Reply, Request, Router, SessionParts, WorldState, WorldStatus};
+use crate::session::{self, Reply, Request, SessionParts, Settings, WorldState, WorldStatus};
 use crate::transport::Transport;
 use crate::world::{LineBreak, ResolvedWorld};
 
@@ -100,21 +100,46 @@ impl WorldSetup {
         self.handlers.push(handler);
         self
     }
+
+    /// The id of the world, and the settings that its session takes at a start and at a
+    /// replace.
+    fn into_settings(self) -> (WorldId, Settings) {
+        let settings = Settings {
+            login: self.world.login,
+            secret: self.secret,
+            transport: self.transport,
+            framer: self.framer,
+            login_moment: self.login_moment,
+            keepalive: self.world.keepalive,
+            line_break: self.world.line_break,
+            reconnect: self.world.reconnect,
+            hooks: self.hooks,
+            rules: self.world.rules,
+            handlers: self.handlers,
+        };
+        (self.world.id, settings)
+    }
+}
+
+/// What a retire did with a world.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Retired {
+    /// The world left the list.
+    Left,
+    /// The world is connected. It leaves the list when its connection ends.
+    Stays,
 }
 
 /// The engine: one session task for each world, one journal and the server handlers.
 #[derive(Clone)]
 pub struct Portal {
     router: Router,
-    states: Arc<BTreeMap<WorldId, watch::Receiver<WorldStatus>>>,
     journal: Arc<dyn Journal>,
     stopped: Arc<AtomicBool>,
     /// The last event that the server handlers handled. None with no server handlers.
     handled: Option<watch::Receiver<Seq>>,
     /// The worlds that connect at the start, in the order of the ids.
     at_start: Arc<Vec<WorldId>>,
-    /// The line break of each world that has one.
-    line_breaks: Arc<BTreeMap<WorldId, LineBreak>>,
 }
 
 impl Portal {
@@ -127,83 +152,160 @@ impl Portal {
         worlds: Vec<WorldSetup>,
         server_handlers: Vec<Arc<dyn Handler>>,
     ) -> Self {
-        let mut senders = BTreeMap::new();
-        let mut receivers = Vec::new();
-        let mut states = BTreeMap::new();
         let mut at_start: Vec<WorldId> = worlds
             .iter()
             .filter(|setup| setup.world.autoconnect)
             .map(|setup| setup.world.id.clone())
             .collect();
         at_start.sort();
-        let line_breaks = worlds
-            .iter()
-            .filter_map(|setup| Some((setup.world.id.clone(), setup.world.line_break.clone()?)))
-            .collect();
-        for setup in worlds {
-            let (sender, requests) = mpsc::unbounded_channel();
-            let (state, state_receiver) = watch::channel(WorldStatus::of(WorldState::Disconnected));
-            senders.insert(setup.world.id.clone(), sender);
-            states.insert(setup.world.id.clone(), state_receiver);
-            receivers.push((setup, requests, state));
+        let mut portal = Self {
+            router: Router::default(),
+            journal,
+            stopped: Arc::new(AtomicBool::new(false)),
+            handled: None,
+            at_start: Arc::new(at_start),
+        };
+        {
+            // No session reads the registry before it holds each world.
+            let mut entries = portal.router.write();
+            for setup in worlds {
+                let (world, settings) = setup.into_settings();
+                let entry = portal.spawn(world.clone(), settings);
+                entries.insert(world, entry);
+            }
         }
-        let router: Router = Arc::new(senders);
-        let stopped = Arc::new(AtomicBool::new(false));
-        for (setup, requests, state) in receivers {
-            tokio::spawn(session::run(SessionParts {
-                world: setup.world.id,
-                login: setup.world.login,
-                secret: setup.secret,
-                transport: setup.transport,
-                framer: setup.framer,
-                login_moment: setup.login_moment,
-                keepalive: setup.world.keepalive,
-                line_break: setup.world.line_break,
-                reconnect: setup.world.reconnect,
-                hooks: setup.hooks,
-                rules: setup.world.rules,
-                handlers: setup.handlers,
-                journal: Arc::clone(&journal),
-                router: Arc::clone(&router),
-                state,
-                requests,
-                stopped: Arc::clone(&stopped),
-            }));
-        }
-        let handled = if server_handlers.is_empty() {
-            None
-        } else {
+        if !server_handlers.is_empty() {
             // The subscription starts here, so the handlers see each event after the start.
-            let last = journal.last();
+            let last = portal.journal.last();
             let next = last.next();
-            journal.subscribe(next).ok().map(|subscription| {
+            portal.handled = portal.journal.subscribe(next).ok().map(|subscription| {
                 let (progress, handled) = watch::channel(last);
                 tokio::spawn(run_server_handlers(
-                    Arc::clone(&journal),
+                    Arc::clone(&portal.journal),
                     subscription,
                     next,
-                    Arc::clone(&router),
+                    Arc::clone(&portal.router),
                     server_handlers,
                     progress,
                 ));
                 handled
-            })
-        };
-        Self {
-            router,
-            states: Arc::new(states),
-            journal,
-            stopped,
-            handled,
-            at_start: Arc::new(at_start),
-            line_breaks: Arc::new(line_breaks),
+            });
+        }
+        portal
+    }
+
+    /// Starts the session of `world`, and gives its entry of the registry.
+    fn spawn(&self, world: WorldId, settings: Settings) -> Entry {
+        let (requests, queue) = mpsc::unbounded_channel();
+        let (state, status) = watch::channel(WorldStatus::of(WorldState::Disconnected));
+        let (published, line_break) = watch::channel(settings.line_break.clone());
+        tokio::spawn(session::run(
+            SessionParts {
+                world,
+                journal: Arc::clone(&self.journal),
+                router: Arc::clone(&self.router),
+                state,
+                line_break: published,
+                requests: queue,
+                stopped: Arc::clone(&self.stopped),
+            },
+            settings,
+        ));
+        Entry {
+            requests,
+            status,
+            line_break,
+            retired: false,
         }
     }
 
-    /// The line break of `world`, or none for a world that has none or does not exist.
+    /// Adds the world of `setup`. A new world with `autoconnect` connects, as the server. A
+    /// world that is already listed takes the setup as [`Portal::replace`] does.
+    ///
+    /// Must run inside a tokio runtime.
+    ///
+    /// # Errors
+    ///
+    /// The error of a connect that the new world refuses, as [`Portal::connect_as_server`]
+    /// gives it. The world is listed all the same.
+    pub async fn add(&self, setup: WorldSetup) -> Result<(), PortalError> {
+        let autoconnect = setup.world.autoconnect;
+        let (world, settings) = setup.into_settings();
+        {
+            let mut entries = self.router.write();
+            if let Some(entry) = entries.get_mut(&world) {
+                entry.take(settings);
+                return Ok(());
+            }
+            let entry = self.spawn(world.clone(), settings);
+            entries.insert(world.clone(), entry);
+        }
+        self.router.changed();
+        if autoconnect {
+            self.connect_as_server(&world).await?;
+        }
+        Ok(())
+    }
+
+    /// Gives the world of `setup` its new settings. An open connection keeps the old ones, and
+    /// the next connect takes the new ones. A retire of the world ends.
+    ///
+    /// # Errors
+    ///
+    /// [`PortalError::UnknownWorld`] for a world that is not listed.
+    pub fn replace(&self, setup: WorldSetup) -> Result<(), PortalError> {
+        let (world, settings) = setup.into_settings();
+        let mut entries = self.router.write();
+        let entry = entries
+            .get_mut(&world)
+            .ok_or_else(|| PortalError::UnknownWorld(world.clone()))?;
+        entry.take(settings);
+        Ok(())
+    }
+
+    /// Retires `world`: a world that is not logged in leaves the list at once and stops its
+    /// connect or its wait. A logged-in one stays until its connection ends, does not reconnect,
+    /// and then leaves.
+    ///
+    /// # Errors
+    ///
+    /// [`PortalError::UnknownWorld`] for a world that is not listed, or
+    /// [`PortalError::Stopped`].
+    pub async fn retire(&self, world: &WorldId) -> Result<Retired, PortalError> {
+        let (reply, answer) = oneshot::channel();
+        {
+            let mut entries = self.router.write();
+            let entry = entries
+                .get_mut(world)
+                .ok_or_else(|| PortalError::UnknownWorld(world.clone()))?;
+            entry
+                .requests
+                .send(Request::Retire(reply))
+                .map_err(|_| PortalError::Stopped)?;
+            entry.retired = true;
+        }
+        // A session that left before it read the request drops the reply.
+        Ok(match answer.await {
+            Ok(true) => Retired::Stays,
+            Ok(false) | Err(_) => Retired::Left,
+        })
+    }
+
+    /// The number of changes of the list of the worlds since the start: an added world, a
+    /// removed one and a new line break of a session.
     #[must_use]
-    pub fn line_break(&self, world: &WorldId) -> Option<&LineBreak> {
-        self.line_breaks.get(world)
+    pub fn list_changes(&self) -> watch::Receiver<u64> {
+        self.router.changes()
+    }
+
+    /// The line break that the session of `world` uses, or none for a world that has none or
+    /// is not listed.
+    #[must_use]
+    pub fn line_break(&self, world: &WorldId) -> Option<LineBreak> {
+        self.router
+            .read()
+            .get(world)
+            .and_then(|entry| entry.line_break.borrow().clone())
     }
 
     /// The journal of the server.
@@ -215,9 +317,10 @@ impl Portal {
     /// Each world with its status, in the order of the ids.
     #[must_use]
     pub fn worlds(&self) -> Vec<(WorldId, WorldStatus)> {
-        self.states
+        self.router
+            .read()
             .iter()
-            .map(|(id, state)| (id.clone(), *state.borrow()))
+            .map(|(id, entry)| (id.clone(), *entry.status.borrow()))
             .collect()
     }
 
@@ -227,9 +330,10 @@ impl Portal {
     ///
     /// [`PortalError::UnknownWorld`] for a world that does not exist.
     pub fn state(&self, world: &WorldId) -> Result<watch::Receiver<WorldStatus>, PortalError> {
-        self.states
+        self.router
+            .read()
             .get(world)
-            .cloned()
+            .map(|entry| entry.status.clone())
             .ok_or_else(|| PortalError::UnknownWorld(world.clone()))
     }
 
@@ -262,13 +366,19 @@ impl Portal {
         world: &WorldId,
         make: impl FnOnce(oneshot::Sender<Reply>) -> Request,
     ) -> Reply {
-        let sender = self
-            .router
-            .get(world)
-            .ok_or_else(|| PortalError::UnknownWorld(world.clone()))?;
+        let unknown = || PortalError::UnknownWorld(world.clone());
+        let sender = self.router.sender(world).ok_or_else(unknown)?;
+        // A session that left drops each request that waits.
+        let ended = || {
+            if self.router.sender(world).is_some() {
+                PortalError::Stopped
+            } else {
+                unknown()
+            }
+        };
         let (reply, answer) = oneshot::channel();
-        sender.send(make(reply)).map_err(|_| PortalError::Stopped)?;
-        answer.await.map_err(|_| PortalError::Stopped)?
+        sender.send(make(reply)).map_err(|_| ended())?;
+        answer.await.map_err(|_| ended())?
     }
 
     /// Sends one line of the player to `world`. No number means a hook gagged the line.
@@ -322,23 +432,33 @@ impl Portal {
         .await;
     }
 
-    /// Connects each world with `autoconnect`, as the server, in the order of the ids. A
-    /// connect that the world refuses goes to the log at `WARN`, and the next world still
-    /// connects. A connect that fails later records a disconnect event in its session.
+    /// Connects each world with `autoconnect`, as the server, in the order of the ids.
     pub async fn connect_at_start(&self) {
         for world in self.at_start.iter() {
-            let connected = self
-                .ask(world, |reply| {
-                    let command = Command::Connect {
-                        world: world.clone(),
-                    };
-                    Request::command(Envelope::system(command), Some(reply))
-                })
-                .await;
-            if let Err(error) = connected {
-                tracing::warn!(mu.world = %world, "the connect at the start failed: {error}");
-            }
+            // The log holds a refusal.
+            let _ = self.connect_as_server(world).await;
         }
+    }
+
+    /// Connects `world`, as the server. A connect that the world refuses goes to the log at
+    /// `WARN`. A connect that fails later records a disconnect event in its session.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of the connect, as the log has it.
+    pub async fn connect_as_server(&self, world: &WorldId) -> Result<(), PortalError> {
+        let connected = self
+            .ask(world, |reply| {
+                let command = Command::Connect {
+                    world: world.clone(),
+                };
+                Request::command(Envelope::system(command), Some(reply))
+            })
+            .await;
+        if let Err(error) = &connected {
+            tracing::warn!(mu.world = %world, "the connect by the server failed: {error}");
+        }
+        connected.map(|_| ())
     }
 
     /// Waits until the engine has no work left: the server handlers handled each event, each
@@ -360,7 +480,11 @@ impl Portal {
                     .map_err(|_| PortalError::Stopped)?;
             }
             for result in self.to_every_world(|_, reply| Request::Frame(reply)).await {
-                result?;
+                match result {
+                    // The world left while the frame waited.
+                    Ok(_) | Err(PortalError::UnknownWorld(_)) => {}
+                    Err(error) => return Err(error),
+                }
             }
             if self.journal.last() == mark {
                 return Ok(());
@@ -373,8 +497,9 @@ impl Portal {
         &self,
         make: fn(WorldId, oneshot::Sender<Reply>) -> Request,
     ) -> Vec<Reply> {
-        let mut results = Vec::with_capacity(self.router.len());
-        for world in self.router.keys() {
+        let worlds: Vec<WorldId> = self.router.read().keys().cloned().collect();
+        let mut results = Vec::with_capacity(worlds.len());
+        for world in &worlds {
             results.push(self.ask(world, |reply| make(world.clone(), reply)).await);
         }
         results

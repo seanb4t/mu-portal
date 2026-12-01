@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use crate::id::{PART_RULE, WorldId, is_part};
 
+use super::ResolvedWorld;
 use super::error::ConfigError;
 use super::layer::{Layer, LayerFile, LayerKey, LayerOrigin, LayerSource, Trust};
 use super::parse::{LAYER_HIDDEN, parse};
@@ -92,6 +93,12 @@ fn layer(path: &str, entry: &SnapEntry, key: LayerKey) -> Result<Layer, ConfigEr
     })
 }
 
+/// The file of the layer that each world takes.
+const GLOBAL_FILE: &str = "global.toml";
+
+/// The directory of the character files.
+const CHARACTERS_DIR: &str = "characters";
+
 /// The file of the server at the top of the directory. It holds no layer.
 pub const SERVER_FILE: &str = "server.toml";
 
@@ -110,7 +117,7 @@ fn key_of(path: &str) -> Result<LayerKey, ConfigError> {
         }
     };
     match parts.as_slice() {
-        [file] if *file == "global.toml" => Ok(LayerKey::Global),
+        [file] if *file == GLOBAL_FILE => Ok(LayerKey::Global),
         [file] if file.eq_ignore_ascii_case(OLD_CLIENT_FILE) => Err(ConfigError::new(
             path,
             "the client configuration moved: move its content to clients/global.toml, \
@@ -118,7 +125,7 @@ fn key_of(path: &str) -> Result<LayerKey, ConfigError> {
         )),
         [directory, file] if *directory == "types" => Ok(LayerKey::Type(stem(file)?)),
         [directory, file] if *directory == "games" => Ok(LayerKey::Game(stem(file)?)),
-        [directory, game, file] if *directory == "characters" => {
+        [directory, game, file] if *directory == CHARACTERS_DIR => {
             let character = stem(file)?;
             let id: WorldId = format!("{game}/{character}")
                 .parse()
@@ -142,65 +149,121 @@ impl LayerSource for ReadLayers {
     }
 }
 
-/// Every error of the world files of `snapshot`, at most one for each path, in the order of the
-/// paths. It reports each entry that cannot be read, each stray file and each name outside the
-/// id rule, and parses each world file once. It resolves the shared files without a character
-/// and drops each one that fails, so a later shared file gets its own check. Then it resolves
-/// each character on its own with the good shared files. A character of a bad game gives no
-/// error of its own, so a bad game of two worlds gives one error.
-#[must_use]
-pub fn world_errors(snapshot: &DirSnapshot) -> Vec<ConfigError> {
-    let mut errors: BTreeMap<String, ConfigError> = BTreeMap::new();
-    let mut add = |error: ConfigError| {
-        errors.entry(error.path().to_owned()).or_insert(error);
-    };
-    let mut layers = Vec::new();
-    let mut bad_games = BTreeSet::new();
-    for (path, entry) in snapshot.world_entries() {
-        let read = match entry {
-            SnapEntry::Error { text, .. } => Err(ConfigError::new(path, text.clone())),
-            _ => key_of(path).and_then(|key| layer(path, entry, key)),
+/// The worlds of a snapshot, each resolved on its own, so a bad file holds back only the worlds
+/// that take values from it.
+#[derive(Debug)]
+pub struct WorldLoad<'a> {
+    snapshot: &'a DirSnapshot,
+    worlds: Vec<ResolvedWorld>,
+    errors: Vec<ConfigError>,
+    bad_global: bool,
+}
+
+impl<'a> WorldLoad<'a> {
+    /// Loads the worlds of `snapshot`. It reports each entry that cannot be read, each stray file
+    /// and each name outside the id rule, and parses each world file once. It resolves the shared
+    /// files without a character, drops each one that fails, and resolves the next one. Then it
+    /// resolves each character on its own with the good shared files. A character of a bad game
+    /// gives no error of its own. A bad `global.toml` gives no world.
+    #[must_use]
+    pub fn of(snapshot: &'a DirSnapshot) -> Self {
+        let mut errors: BTreeMap<String, ConfigError> = BTreeMap::new();
+        let mut add = |error: ConfigError| {
+            errors.entry(error.path().to_owned()).or_insert(error);
         };
-        match read {
-            Ok(layer) => layers.push(layer),
-            Err(error) => {
-                if let Some(game) = path
-                    .strip_prefix("games/")
-                    .and_then(|file| file.strip_suffix(".toml"))
-                {
-                    bad_games.insert(game.to_owned());
+        let mut layers = Vec::new();
+        let mut bad_games = BTreeSet::new();
+        for (path, entry) in snapshot.world_entries() {
+            let read = match entry {
+                SnapEntry::Error { text, .. } => Err(ConfigError::new(path, text.clone())),
+                _ => key_of(path).and_then(|key| layer(path, entry, key)),
+            };
+            match read {
+                Ok(layer) => layers.push(layer),
+                Err(error) => {
+                    if let Some(game) = path
+                        .strip_prefix("games/")
+                        .and_then(|file| file.strip_suffix(".toml"))
+                    {
+                        bad_games.insert(game.to_owned());
+                    }
+                    add(error);
                 }
-                add(error);
             }
         }
-    }
-    let (characters, mut shared): (Vec<Layer>, Vec<Layer>) = layers
-        .into_iter()
-        .partition(|layer| matches!(layer.key, LayerKey::Character(_)));
-    while let Err(error) = resolve(&[&ReadLayers(shared.clone())]) {
-        let Some(place) = shared
-            .iter()
-            .position(|layer| layer.origin.to_string() == error.path())
-        else {
+        let (characters, mut shared): (Vec<Layer>, Vec<Layer>) = layers
+            .into_iter()
+            .partition(|layer| matches!(layer.key, LayerKey::Character(_)));
+        while let Err(error) = resolve(&[&ReadLayers(shared.clone())]) {
+            let Some(place) = shared
+                .iter()
+                .position(|layer| layer.origin.to_string() == error.path())
+            else {
+                add(error);
+                break;
+            };
+            if let LayerKey::Game(game) = &shared.remove(place).key {
+                bad_games.insert(game.clone());
+            }
             add(error);
-            break;
-        };
-        if let LayerKey::Game(game) = &shared.remove(place).key {
-            bad_games.insert(game.clone());
         }
-        add(error);
+        let mut worlds = Vec::new();
+        for character in characters {
+            if let LayerKey::Character(id) = &character.key
+                && bad_games.contains(id.game())
+            {
+                continue;
+            }
+            let mut set = shared.clone();
+            set.push(character);
+            match resolve(&[&ReadLayers(set)]) {
+                Ok(resolved) => worlds.extend(resolved),
+                Err(error) => add(error),
+            }
+        }
+        let bad_global = errors.contains_key(GLOBAL_FILE);
+        if bad_global {
+            worlds.clear();
+        }
+        worlds.sort_by(|a, b| a.id.cmp(&b.id));
+        Self {
+            snapshot,
+            worlds,
+            errors: errors.into_values().collect(),
+            bad_global,
+        }
     }
-    for character in characters {
-        if let LayerKey::Character(id) = &character.key
-            && bad_games.contains(id.game())
+
+    /// The good worlds, in the order of their ids.
+    #[must_use]
+    pub fn worlds(&self) -> &[ResolvedWorld] {
+        &self.worlds
+    }
+
+    /// Every error of the world files, at most one for each path, in the order of the paths.
+    #[must_use]
+    pub fn errors(&self) -> &[ConfigError] {
+        &self.errors
+    }
+
+    /// Whether a world with the id `id` stays as it is, because [`WorldLoad::worlds`] does not
+    /// hold it and the directory does not show that it is gone: `global.toml` is bad, its
+    /// character file is there, or a directory above that file cannot be read.
+    #[must_use]
+    pub fn keeps(&self, id: &WorldId) -> bool {
+        if self
+            .worlds
+            .binary_search_by(|world| world.id.cmp(id))
+            .is_ok()
         {
-            continue;
+            return false;
         }
-        let mut set = shared.clone();
-        set.push(character);
-        if let Err(error) = resolve(&[&ReadLayers(set)]) {
-            add(error);
-        }
+        let game = format!("{CHARACTERS_DIR}/{}", id.game());
+        let file = format!("{game}/{}.toml", id.character());
+        self.bad_global
+            || self.snapshot.get(&file).is_some()
+            || [CHARACTERS_DIR, &game]
+                .iter()
+                .any(|above| matches!(self.snapshot.get(above), Some(SnapEntry::Error { .. })))
     }
-    errors.into_values().collect()
 }

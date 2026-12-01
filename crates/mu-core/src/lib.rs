@@ -10,6 +10,7 @@ pub mod framer;
 pub mod id;
 pub mod journal;
 pub mod portal;
+mod registry;
 pub mod rules;
 pub mod script;
 pub mod secret;
@@ -28,7 +29,7 @@ pub use event::{Event, EventKind, NewEvent, Seq, Source};
 pub use framer::{Charset, Framer, Inbound, LineFramer, NewFramer, TelnetFramer, TelnetSettings};
 pub use id::{BadWorldId, WorldId};
 pub use journal::{Journal, Lagged, MemoryJournal, Subscription};
-pub use portal::{Portal, WorldSetup};
+pub use portal::{Portal, Retired, WorldSetup};
 pub use script::{DEPTH_LIMIT, Handler, Hook, HookAction, RATE_PER_SECOND};
 pub use secret::{
     EnvSecretStore, Secret, SecretError, SecretRef, SecretSource, SecretStore, load_password,

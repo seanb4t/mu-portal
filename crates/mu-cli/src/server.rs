@@ -15,7 +15,7 @@ use mu_core::{
     TcpTransport, TelnetFramer, TelnetSettings, WorldId, WorldSetup, load_password,
 };
 use mu_fake_server::FakeTransport;
-use mu_server::{Control, Ending, Identity, Opened, Preflight, ServerCheck, Store};
+use mu_server::{Control, Ending, Identity, NewWorld, Opened, Preflight, ServerCheck, Store};
 use tokio::runtime::Runtime;
 use tokio::sync::watch;
 use tracing_subscriber::util::SubscriberInitExt as _;
@@ -153,6 +153,8 @@ fn start_telemetry(export: Option<&Export>) -> Result<Providers, String> {
 struct Loaded {
     worlds: Vec<WorldSetup>,
     store: Store,
+    /// The setup of a configured world that a reload adds or changes.
+    new_world: NewWorld,
     config_dir: Option<String>,
     /// The configuration directory, if it was there at this start.
     found_dir: Option<PathBuf>,
@@ -234,7 +236,7 @@ fn load_worlds(
             .map_err(|error| error.to_string())
     });
     let Opened {
-        store: config_store,
+        store: mut config_store,
         worlds: mut configured,
         global_rules,
         ..
@@ -263,6 +265,7 @@ fn load_worlds(
         }
     };
     let store: Arc<dyn SecretStore + Send + Sync> = Arc::new(EnvSecretStore::new());
+    config_store.reserve(args.fake_worlds.iter().map(|fake| fake.id.clone()));
     configured.iter_mut().for_each(as_before);
     let mut worlds: Vec<WorldSetup> = configured
         .into_iter()
@@ -290,6 +293,7 @@ fn load_worlds(
     Ok(Loaded {
         worlds,
         store: config_store,
+        new_world: Box::new(move |world| configured_setup(world, &store)),
         config_dir: dir.map(shown_dir),
         found_dir: dir.filter(|dir| dir.is_dir()).map(Path::to_path_buf),
         socket,
@@ -340,6 +344,7 @@ fn serve_worlds(loaded: Loaded, identity: Identity) -> Result<Served, String> {
             &loaded.socket,
             loaded.worlds,
             Arc::new(loaded.store),
+            loaded.new_world,
             loaded.config_dir,
             Arc::new(control),
             shutdown,

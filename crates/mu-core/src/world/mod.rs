@@ -23,7 +23,7 @@ mod resolve;
 mod snapshot;
 
 pub use builtin::{BUILT_IN_TYPES, built_in_layers, parse_quirks};
-pub use dir::{SERVER_FILE, TomlDirSource, world_errors};
+pub use dir::{SERVER_FILE, TomlDirSource, WorldLoad};
 pub use error::{ConfigError, FieldError};
 pub use layer::{
     KeepaliveFields, Layer, LayerFields, LayerKey, LayerOrigin, LayerSource, LoginFields,
@@ -459,6 +459,51 @@ impl ResolvedWorld {
             scripts: Vec::new(),
             sources: BTreeMap::new(),
         }
+    }
+
+    /// Whether `other` has the same values. The files that give a value do not count: neither
+    /// the source of a field, nor the layer of a rule or a script.
+    #[must_use]
+    pub fn same_values(&self, other: &Self) -> bool {
+        fn tables(entries: &[Entry]) -> impl Iterator<Item = (&str, &toml::Table)> {
+            entries
+                .iter()
+                .map(|entry| (entry.id.as_str(), &entry.table))
+        }
+        // Each field is named, so a new one cannot be left out.
+        let Self {
+            id,
+            host,
+            port,
+            tls,
+            autoconnect,
+            charset,
+            columns,
+            rows,
+            line_break,
+            login,
+            keepalive_mode,
+            keepalive,
+            reconnect,
+            rules,
+            scripts,
+            sources: _,
+        } = self;
+        *id == other.id
+            && *host == other.host
+            && *port == other.port
+            && *tls == other.tls
+            && *autoconnect == other.autoconnect
+            && *charset == other.charset
+            && *columns == other.columns
+            && *rows == other.rows
+            && *line_break == other.line_break
+            && *login == other.login
+            && *keepalive_mode == other.keepalive_mode
+            && *keepalive == other.keepalive
+            && *reconnect == other.reconnect
+            && tables(rules.entries()).eq(tables(other.rules.entries()))
+            && tables(scripts).eq(tables(&other.scripts))
     }
 
     /// A world that logs in with the default template and its character part as the name.

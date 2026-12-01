@@ -1,10 +1,15 @@
 //! The resolver of the configuration, with layers that the tests build.
 
 use std::collections::BTreeSet;
+use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::Path;
 
+use mu_core::id::WorldId;
 use mu_core::world::{
-    BUILT_IN_TYPES, ConfigError, FIELD_PATHS, Layer, LayerFields, LayerKey, LayerOrigin,
-    LayerSource, LineBreak, LoginFields, Trust, built_in_layers, parse_quirks, resolve,
+    BUILT_IN_TYPES, ConfigError, DirSnapshot, FIELD_PATHS, Layer, LayerFields, LayerKey,
+    LayerOrigin, LayerSource, LineBreak, LoginFields, Trust, WorldLoad, built_in_layers,
+    parse_quirks, resolve,
 };
 
 /// A source that gives fixed layers.
@@ -242,4 +247,165 @@ fn keepalive_of_a_built_in_type_resolves() {
         (keepalive.command(), keepalive.period().as_secs()),
         ("IDLE", 60)
     );
+}
+
+fn write(root: &Path, path: &str, text: &str) {
+    let path = root.join(path);
+    fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
+    fs::write(path, text).expect("write");
+}
+
+/// A directory with the game `alpha` and its character `aria`.
+fn alpha_dir() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("dir");
+    write(
+        dir.path(),
+        "games/alpha.toml",
+        "extends = \"tinymux\"\nhost = \"mux.example.org\"\nport = 4201\n",
+    );
+    write(dir.path(), "characters/alpha/aria.toml", "");
+    dir
+}
+
+fn id(text: &str) -> WorldId {
+    text.parse().expect("an id")
+}
+
+fn snapshot(root: &Path) -> DirSnapshot {
+    DirSnapshot::take(root).expect("the snapshot")
+}
+
+/// The snapshot of `root` while `locked` has the mode 000.
+fn snapshot_with_locked(root: &Path, locked: &str) -> DirSnapshot {
+    let locked = root.join(locked);
+    let mode = fs::metadata(&locked).expect("metadata").permissions();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).expect("chmod");
+    let readable = if locked.is_dir() {
+        fs::read_dir(&locked).is_ok()
+    } else {
+        fs::read(&locked).is_ok()
+    };
+    let snapshot = DirSnapshot::take(root);
+    fs::set_permissions(&locked, mode).expect("chmod back");
+    assert!(
+        !readable,
+        "the mode 000 does not keep this user out: run the tests as a user that is not root"
+    );
+    snapshot.expect("the snapshot")
+}
+
+fn loaded(load: &WorldLoad<'_>) -> Vec<String> {
+    load.worlds()
+        .iter()
+        .map(|world| world.id.to_string())
+        .collect()
+}
+
+fn paths<'a>(load: &'a WorldLoad<'_>) -> Vec<&'a str> {
+    load.errors().iter().map(ConfigError::path).collect()
+}
+
+#[test]
+fn a_bad_character_keeps_its_id() {
+    let dir = alpha_dir();
+    write(dir.path(), "characters/alpha/aria.toml", "port = 0\n");
+    write(dir.path(), "characters/alpha/ann.toml", "");
+    let snapshot = snapshot(dir.path());
+    let load = WorldLoad::of(&snapshot);
+    assert_eq!(
+        (loaded(&load), load.keeps(&id("alpha/aria")), paths(&load)),
+        (
+            vec!["alpha/ann".to_owned()],
+            true,
+            vec!["characters/alpha/aria.toml"]
+        )
+    );
+}
+
+#[test]
+fn a_removed_game_keeps_its_worlds() {
+    let dir = alpha_dir();
+    fs::remove_file(dir.path().join("games/alpha.toml")).expect("remove");
+    let snapshot = snapshot(dir.path());
+    let load = WorldLoad::of(&snapshot);
+    assert_eq!(
+        (loaded(&load), load.keeps(&id("alpha/aria")), paths(&load)),
+        (vec![], true, vec!["characters/alpha/aria.toml"])
+    );
+}
+
+#[test]
+fn a_bad_global_keeps_each_world() {
+    let dir = alpha_dir();
+    write(dir.path(), "global.toml", "port = 0\n");
+    write(dir.path(), "characters/alpha/amy.toml", "");
+    let snapshot = snapshot(dir.path());
+    let load = WorldLoad::of(&snapshot);
+    assert_eq!(
+        (
+            loaded(&load),
+            load.keeps(&id("alpha/aria")),
+            // A world with no character file stays too: it can take values from the file.
+            load.keeps(&id("beta/bryn")),
+            paths(&load)
+        ),
+        (vec![], true, true, vec!["global.toml"])
+    );
+}
+
+#[test]
+fn an_unreadable_directory_removes_no_world() {
+    let dir = alpha_dir();
+    let snapshot = snapshot_with_locked(dir.path(), "characters/alpha");
+    let load = WorldLoad::of(&snapshot);
+    assert_eq!(
+        (load.keeps(&id("alpha/aria")), paths(&load)),
+        (true, vec!["characters/alpha"])
+    );
+}
+
+#[test]
+fn an_unreadable_characters_directory_keeps_each_world() {
+    let dir = alpha_dir();
+    let snapshot = snapshot_with_locked(dir.path(), "characters");
+    let load = WorldLoad::of(&snapshot);
+    assert_eq!(
+        (load.keeps(&id("alpha/aria")), load.keeps(&id("beta/bryn"))),
+        (true, true)
+    );
+}
+
+#[test]
+fn an_unreadable_character_file_keeps_its_world() {
+    let dir = alpha_dir();
+    let snapshot = snapshot_with_locked(dir.path(), "characters/alpha/aria.toml");
+    let load = WorldLoad::of(&snapshot);
+    assert_eq!(
+        (loaded(&load), load.keeps(&id("alpha/aria"))),
+        (vec![], true)
+    );
+}
+
+#[test]
+fn a_prefix_sibling_does_not_keep_a_removed_world() {
+    let dir = alpha_dir();
+    fs::remove_file(dir.path().join("characters/alpha/aria.toml")).expect("remove");
+    fs::create_dir(dir.path().join("characters/al")).expect("mkdir");
+    let snapshot = snapshot_with_locked(dir.path(), "characters/al");
+    let load = WorldLoad::of(&snapshot);
+    assert!(!load.keeps(&id("alpha/aria")));
+}
+
+#[test]
+fn a_bad_login_prints_no_secret() {
+    let dir = alpha_dir();
+    write(
+        dir.path(),
+        "characters/alpha/aria.toml",
+        "[login]\nname = \"Aria\"\nsecret = \"hunter2\"\n",
+    );
+    let snapshot = snapshot(dir.path());
+    let load = WorldLoad::of(&snapshot);
+    let text: Vec<String> = load.errors().iter().map(ToString::to_string).collect();
+    assert!(text.len() == 1 && !text[0].contains("hunter2"), "{text:?}");
 }

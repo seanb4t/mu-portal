@@ -55,11 +55,12 @@ views {
 
   dynamic view configReload {
     title 'A reload of the configuration'
-    description 'mu config reload makes the server read its directory again, and each attached client gets its new keymap.'
+    description 'mu config reload makes the server read its directory again. The engine changes its worlds, and each attached client gets its new keymap and the new list.'
     player -> mu.configVerb 'runs mu config reload'
     mu.configVerb -> mu.server.api 'ReloadConfig'
     mu.server.api -> mu.server.store 'reads and checks the directory again'
-    mu.configVerb <- mu.server.api 'the bad files, and the files that apply at the restart'
+    mu.server.store -> mu.server.sessions 'adds, changes or retires each world'
+    mu.configVerb <- mu.server.api 'the bad files, the changed worlds, and server.toml for the restart'
     mu.server.store -> mu.server.api 'a new store hash'
     mu.terminal.loop <- mu.server.api 'the new store hash on WatchConfig'
     mu.terminal.loop -> mu.server.api 'GetClientConfig'
@@ -67,6 +68,7 @@ views {
     mu.terminal.loop -> mu.terminal.update 'applies the reply'
     mu.terminal.update -> mu.terminal.keymap 'replaces the keymap'
     mu.terminal.update -> mu.terminal.state 'replaces the echo and adds each new notice'
+    mu.terminal.loop -> mu.server.api 'ListWorlds, after a new number of changes of the list'
     mu.terminal.loop -> mu.terminal.render 'draws a frame'
   }
 

@@ -18,7 +18,9 @@ use crate::control::{Answer, Busy, Control, up_worlds};
 use crate::convert;
 use mu_config::{DeviceName, Kind, NameError, Os};
 
-use crate::store::{ClientPart, NamedLayout, Notice, Reloaded, Store, WriteError};
+use crate::store::{
+    ClientPart, NamedLayout, NewWorld, Notice, Reloaded, Store, WorldChange, WriteError,
+};
 use mu_config::layout::{BlockId, Change, Layout, LineRef, Step, describe};
 use proto::__buffa::oneof::edit_layout_request::Change as EditChange;
 
@@ -28,20 +30,23 @@ pub struct PortalApi {
     instance_id: String,
     stopping: watch::Receiver<bool>,
     store: Arc<Store>,
+    new_world: Arc<NewWorld>,
     config_dir: Option<String>,
     control: Arc<Control>,
 }
 
 impl PortalApi {
     /// The API over `portal` and the configuration `store`. Each stream ends when `stopping`
-    /// turns true. `ListWorlds` returns `config_dir` as the configuration directory of the
-    /// server. The calls of the server process go to `control`.
+    /// turns true. A reload makes the setup of a world with `new_world`. `ListWorlds` returns
+    /// `config_dir` as the configuration directory of the server. The calls of the server
+    /// process go to `control`.
     #[must_use]
     pub fn new(
         portal: Portal,
         instance_id: String,
         stopping: watch::Receiver<bool>,
         store: Arc<Store>,
+        new_world: NewWorld,
         config_dir: Option<String>,
         control: Arc<Control>,
     ) -> Self {
@@ -50,6 +55,7 @@ impl PortalApi {
             instance_id,
             stopping,
             store,
+            new_world: Arc::new(new_world),
             config_dir,
             control,
         }
@@ -216,34 +222,56 @@ pub fn reloaded(reloaded: &Reloaded) -> proto::ReloadConfigResponse {
     proto::ReloadConfigResponse {
         notices: reloaded.notices.iter().map(notice).collect(),
         restart: reloaded.restart.clone(),
+        worlds: reloaded
+            .worlds
+            .iter()
+            .map(|(world, change)| world_change(world, *change))
+            .collect(),
         ..Default::default()
     }
 }
 
-/// The stream of one watcher: the current store hash, then each new one. `stopping` ends it
-/// with no error, and so does the end of the store.
+fn world_change(world: &WorldId, change: WorldChange) -> proto::WorldChange {
+    let kind = match change {
+        WorldChange::Added => proto::WorldChangeKind::WORLD_CHANGE_KIND_ADDED,
+        WorldChange::Changed => proto::WorldChangeKind::WORLD_CHANGE_KIND_CHANGED,
+        WorldChange::Removed => proto::WorldChangeKind::WORLD_CHANGE_KIND_REMOVED,
+        WorldChange::RemovedAfterDisconnect => {
+            proto::WorldChangeKind::WORLD_CHANGE_KIND_REMOVED_AFTER_DISCONNECT
+        }
+    };
+    proto::WorldChange {
+        world: world.to_string(),
+        kind: kind.into(),
+        ..Default::default()
+    }
+}
+
+/// The stream of one watcher: the current store hash and the count of the changes of the list of
+/// the worlds, then a message for each new one of either. `stopping` ends it with no error, and
+/// so does the end of the store.
 pub fn watch_stream(
     mut parts: watch::Receiver<Arc<ClientPart>>,
+    lists: watch::Receiver<u64>,
     stopping: watch::Receiver<bool>,
 ) -> ServiceStream<proto::WatchConfigResponse> {
     parts.mark_changed();
     Box::pin(futures::stream::unfold(
-        (parts, stopping),
-        |(mut parts, mut stopping)| async move {
-            let store_hash = tokio::select! {
+        (parts, lists, stopping),
+        |(mut parts, mut lists, mut stopping)| async move {
+            tokio::select! {
                 biased;
                 // A dropped sender also means stop.
                 _ = stopping.wait_for(|stop| *stop) => return None,
-                changed = parts.changed() => {
-                    changed.ok()?;
-                    parts.borrow_and_update().store_hash().to_owned()
-                }
-            };
+                changed = parts.changed() => changed.ok()?,
+                changed = lists.changed() => changed.ok()?,
+            }
             let message = proto::WatchConfigResponse {
-                store_hash,
+                store_hash: parts.borrow_and_update().store_hash().to_owned(),
+                list_changes: *lists.borrow_and_update(),
                 ..Default::default()
             };
-            Some((Ok(message), (parts, stopping)))
+            Some((Ok(message), (parts, lists, stopping)))
         },
     ))
 }
@@ -460,7 +488,7 @@ impl proto::PortalService for PortalApi {
             .portal
             .worlds()
             .into_iter()
-            .map(|(id, status)| convert::world(&id, status, self.portal.line_break(&id)))
+            .map(|(id, status)| convert::world(&id, status, self.portal.line_break(&id).as_ref()))
             .collect();
         ready(Response::ok(proto::ListWorldsResponse {
             worlds,
@@ -532,6 +560,7 @@ impl proto::PortalService for PortalApi {
         let _entered = span.enter();
         ready(Response::stream_ok(watch_stream(
             self.store.watch(),
+            self.portal.list_changes(),
             self.stopping.clone(),
         )))
     }
@@ -673,7 +702,9 @@ impl proto::PortalService for PortalApi {
         _request: ServiceRequest<'_, proto::ReloadConfigRequest>,
     ) -> ServiceResult<proto::ReloadConfigResponse> {
         traced("ReloadConfig", async {
-            Response::ok(reloaded(&self.store.reload().await))
+            let new_world = Arc::clone(&self.new_world);
+            let done = self.store.apply(self.portal.clone(), new_world).await;
+            Response::ok(reloaded(&done))
         })
         .await
     }

@@ -16,7 +16,7 @@ use tokio::sync::{oneshot, watch};
 
 use crate::control::{Control, Ending, Kind, records};
 use crate::service::PortalApi;
-use crate::store::Store;
+use crate::store::{NewWorld, Store};
 
 /// The start of the line that the server writes to stderr when it serves. The line goes on
 /// with the socket path and `(process <id>)`.
@@ -91,8 +91,9 @@ fn clear(socket: &Path) -> Result<(), ServeError> {
 
 /// Runs steps 3 to 7 of the server: lock, clear, bind with mode 0600, write the line on
 /// stderr, build the `Portal` and connect each world. The configuration calls of the API read
-/// `store`. It serves until `shutdown` resolves or the API
-/// accepts a stop or a restart through `control`, and returns which ending that is.
+/// `store`, and a reload makes the setup of a world with `new_world`. It serves until `shutdown`
+/// resolves or the API accepts a stop or a restart through `control`, and returns which ending
+/// that is.
 /// Then it stops each world, ends each stream and removes the socket file. `ListWorlds`
 /// returns `config_dir`.
 ///
@@ -107,6 +108,7 @@ pub async fn serve(
     socket: &Path,
     worlds: Vec<WorldSetup>,
     store: Arc<Store>,
+    new_world: NewWorld,
     config_dir: Option<String>,
     control: Arc<Control>,
     shutdown: impl Future<Output = ()> + Send + 'static,
@@ -135,6 +137,7 @@ pub async fn serve(
         uuid::Uuid::new_v4().to_string(),
         stop_receiver,
         store,
+        new_world,
         config_dir,
         Arc::clone(&control),
     );
