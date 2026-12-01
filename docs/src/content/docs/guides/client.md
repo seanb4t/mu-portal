@@ -56,7 +56,7 @@ The client configuration is in the directory `clients/` in the configuration dir
 | `clients/os/<os>.toml` | Each client on one OS: `macos` or `linux` |
 | `clients/devices/<device>.toml` | Each client with that device name |
 
-The layers merge in this order, from first to last: the defaults, the global layer, the kind, the OS and the device. A field takes its value from the last layer that sets it. The tables `[keys]`, `[keys.modal]` and `[keys.completion]` merge key by key. So a later layer replaces the binding of each key that it names, and keeps the other bindings.
+The layers merge in this order, from first to last: the defaults, the global layer, the kind, the OS and the device. A field takes its value from the last layer that sets it. The tables `[keys]`, `[keys.modal]`, `[keys.completion]` and `[keys.arrange]` merge key by key. So a later layer replaces the binding of each key that it names, and keeps the other bindings.
 
 ```toml
 # clients/global.toml
@@ -86,6 +86,7 @@ A layer holds only these fields:
 | `[keys]` | A table from a key name to the name of an entry, or to `none` |
 | `[keys.modal]` | The same kind of table, for the keys of a modal |
 | `[keys.completion]` | The same kind of table, for the keys of the completion menu |
+| `[keys.arrange]` | The same kind of table, for the keys of arrange mode |
 
 The guide [The layout of the client](/guides/layouts/) describes `layout` and `[world-layouts]`.
 
@@ -402,6 +403,34 @@ The completion menu is the list of matches that Ctrl+Space opens above the edito
 
 A key that `[keys.completion]` does not bind closes the menu and then acts as it does with no menu. A printable character is different: it goes to the editor, and the menu stays open. The value `none` removes the binding of a key, so the key closes the menu. A key that `[keys]` binds to `send` or `send-lines` only closes the menu, so no key in the menu sends a line.
 
+### The keys of arrange mode
+
+Arrange mode is the mode that Alt+L starts, to move the blocks of the screen. The guide [The layout of the client](/guides/layouts/) describes it. While the mode is on, the keys of `[keys]` do not apply. The table `[keys.arrange]` binds the keys of the mode instead. It uses the same key names and the value `none`, and it merges key by key, as `[keys]` does. It binds only the arrange entries, `undo` and `quit`.
+
+```toml
+# clients/global.toml
+[keys.arrange]
+"s" = "arrange-save"
+"q" = "arrange-cancel"
+```
+
+These are the arrange entries:
+
+| Entry | Result |
+|---|---|
+| `arrange-save` | Saves the layout and leaves the mode |
+| `arrange-cancel` | Drops the pick. With no pick, it restores the layout and leaves the mode |
+| `arrange-pick-1` to `arrange-pick-26` | Picks the block of that slot, or names it as the second block |
+| `arrange-above`, `arrange-below`, `arrange-left`, `arrange-right` | Places the pick on that side of the second block |
+| `arrange-stack` | Puts the pick in the pane of the second block, as a stack |
+| `arrange-grow`, `arrange-shrink` | Makes the pick larger or smaller by one step |
+| `arrange-hide` | Hides the pick |
+| `arrange-add` | Lists the blocks that the layout can take. A pick key of the list picks one |
+
+The slots of the pick entries follow the blocks in the order of the screen. Each block shows the first key of its pick entry as its mark, in uppercase, such as `A` or `F2`. A block whose pick entry has no key shows no mark, but a drag can still move it. The last row of the mode names the keys of the arrange keymap. In the mode, `undo` takes back the last change of the mode, and not the text of the editor.
+
+A key with modifiers and no binding runs the binding of the same key with no modifiers, so Ctrl+A picks as `a` does. Bind the key to `none` to stop that. The arrange entries do not run as commands, and `[keys]` cannot bind them. If you bind a letter to another entry, that letter no longer picks its block, and the last row names the pick keys `marks`.
+
 ### Default keys
 
 These are the keys of the client before any layer changes them. Up on the first line of the editor and Down on its last line walk the history. A table also lists each step of the mouse wheel that its context binds, as `wheel-up` and `wheel-down`. In the panes, each step scrolls the pane three rows.
@@ -535,6 +564,7 @@ The key is one of these:
 
 - One character, such as `n` or `1`. A letter is lowercase. To name a capital letter, use `shift` and the lowercase letter, such as `shift+n`.
 - `plus` for the `+` key, and `space` for the space bar. The names `.` and `period` are the same key.
+- `wheel-up` and `wheel-down` for a step of the mouse wheel. A wheel name takes no modifier, so `ctrl+wheel-up` is a bad key name. A step with a modifier held runs the binding of the step. The value `none` makes a step do nothing.
 - The name of a special key. These are the special keys:
 
   | Group | Names |
@@ -567,7 +597,7 @@ These layers are bad:
 - A file that is not TOML. The notice names the file and the line.
 - An unknown field or table, such as `[server]`, or a value of the wrong type. The notice names the file and the field.
 - An `echo` value that is not `show`, `dim` or `hide`.
-- A layer with a bad binding. The notice names the file and the binding. These bindings are bad: a bad key name, an unknown entry, and an entry that needs a world. A modal entry in `[keys]` is bad, and so is an entry other than a modal entry, `help`, `commands` and `quit` in `[keys.modal]`. An entry other than `modal-up`, `modal-down`, `modal-run`, `modal-close`, `modal-erase` and `quit` in `[keys.completion]` is bad. A table in `[keys]` other than `modal` and `completion`, such as `[keys.arrange]`, is also bad. Two names of the same key in one layer are also bad, such as `ctrl+shift+z` and `shift+ctrl+z`.
+- A layer with a bad binding. The notice names the file and the binding. These bindings are bad: a bad key name, an unknown entry, and an entry that needs a world. A modal entry in `[keys]` is bad, and so is an entry other than a modal entry, `help`, `commands` and `quit` in `[keys.modal]`. An entry other than `modal-up`, `modal-down`, `modal-run`, `modal-close`, `modal-erase` and `quit` in `[keys.completion]` is bad. An arrange entry in `[keys]`, `[keys.modal]` or `[keys.completion]` is bad, and so is an entry other than an arrange entry, `undo` and `quit` in `[keys.arrange]`. A table in `[keys]` other than `modal`, `completion` and `arrange`, such as `[keys.editor]`, is also bad. Two names of the same key in one layer are also bad, such as `ctrl+shift+z` and `shift+ctrl+z`.
 - A file under `clients/` that is not one of the layer files, such as `clients/extra.toml` or `clients/os/windows.toml`.
 
 ## See the configuration of a client
