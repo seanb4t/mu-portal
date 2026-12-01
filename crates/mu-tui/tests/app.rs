@@ -5276,9 +5276,25 @@ fn no_ghost_text_on_several_lines() {
 #[test]
 fn a_paste_hides_the_ghost_text() {
     let mut app = app(&["alpha/aria"]);
-    type_and_pause(&mut app, "/disc");
-    update(&mut app, Msg::Terminal(TermEvent::Paste("o".to_owned())));
-    assert_eq!(editor_row(&mut app), "/disco");
+    let old = type_for_ghost(&mut app, "/disc").expect("a pause");
+    update(&mut app, Msg::Ghost(old));
+    let effects = update(&mut app, Msg::Terminal(TermEvent::Paste("o".to_owned())));
+    let new = match effects.as_slice() {
+        [
+            Effect::Wait {
+                then: mu_tui::Timer::Ghost(new),
+                ..
+            },
+        ] => *new,
+        other => panic!("{other:?}"),
+    };
+    update(&mut app, Msg::Ghost(old));
+    let hidden = editor_row(&mut app);
+    update(&mut app, Msg::Ghost(new));
+    assert_eq!(
+        (hidden.as_str(), editor_row(&mut app).as_str()),
+        ("/disco", "/disconnect")
+    );
 }
 
 /// The built-in foreground color of `completion-ghost`, as the model of a test draws it.
