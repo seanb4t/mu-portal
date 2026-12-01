@@ -1,17 +1,17 @@
 ## ADDED Requirements
 
 ### Requirement: A key of the keys table can be a key sequence
-A key of `[keys]` SHALL be a key name or a key sequence. A sequence SHALL be two to four steps with one space between them. Each step SHALL be a key name. The first step can also be the word `leader`. A sequence SHALL bind its entry as a key name does, and `"none"` SHALL remove the default sequence of that name. The canonical name of a sequence SHALL be the canonical name of each step, joined by one space.
+A key of `[keys]` SHALL be a key name or a key sequence. A sequence SHALL be two to four steps with one space between them. Each step SHALL be a key name. The first step can also be the word `leader`. A sequence SHALL bind its entry as a key name does. `"none"` SHALL remove the sequence of that name, so that it shows in no list of keys. The canonical name of a sequence SHALL be the canonical name of each step, joined by one space.
 
 #### Scenario: A sequence in a layer
 - **GIVEN** `clients/devices/laptop.toml` holds `[keys]` with `"leader x n" = "layout-next"`, and a server serves that directory on `<dir>/s.sock`
 - **WHEN** the user runs `mu config show --server unix://<dir>/s.sock --device laptop`
-- **THEN** stdout holds `keys."leader x n"` with the value `layout-next` and the source `clients/devices/laptop.toml`
+- **THEN** stdout holds the line `"leader x n" = "layout-next" # clients/devices/laptop.toml`
 
 #### Scenario: The canonical name of a sequence
 - **GIVEN** `clients/global.toml` holds `[keys]` with `"shift+ctrl+o w" = "focus-next"`, and a server serves that directory on `<dir>/s.sock`
 - **WHEN** the user runs `mu config show --server unix://<dir>/s.sock --device laptop`
-- **THEN** stdout holds `keys."ctrl+shift+o w"`
+- **THEN** stdout holds `"ctrl+shift+o w" = "focus-next"`
 
 #### Scenario: None removes a default sequence
 - **GIVEN** `clients/global.toml` holds `[keys]` with `"leader f n" = "none"`, and a server serves that directory with the fake worlds `alpha/aria` and `beta/bryn`
@@ -31,6 +31,17 @@ A key sequence SHALL make its layer bad in each case that makes a key name bad, 
 - **GIVEN** `clients/global.toml` holds `[keys]` with `"ctrl+o a b c d" = "quit"`, and a server serves that directory on `<dir>/s.sock`
 - **WHEN** the user runs `mu config show --server unix://<dir>/s.sock --device laptop`
 - **THEN** stderr contains `clients/global.toml` and `ctrl+o a b c d`
+
+#### Scenario: Two names of one sequence
+- **GIVEN** `clients/global.toml` holds `[keys]` with `"ctrl+shift+o w" = "quit"` and `"shift+ctrl+o w" = "help"`, and a server serves that directory on `<dir>/s.sock`
+- **WHEN** the user runs `mu config show --server unix://<dir>/s.sock --device laptop`
+- **THEN** stderr contains `clients/global.toml`, `ctrl+shift+o w` and `shift+ctrl+o w`
+
+#### Scenario: Four steps are a sequence
+- **GIVEN** `clients/global.toml` holds `[keys]` with `"ctrl+o a b c" = "quit"`, and a server serves that directory on `<dir>/s.sock`
+- **WHEN** the user runs `mu config show --server unix://<dir>/s.sock --device laptop`
+- **THEN** stdout holds `"ctrl+o a b c" = "quit"`
+- **AND** stderr is empty
 
 #### Scenario: The leader after the first step
 - **GIVEN** `clients/global.toml` holds `[keys]` with `"ctrl+o leader" = "quit"`, and a server serves that directory on `<dir>/s.sock`
@@ -68,12 +79,12 @@ IF one layer binds a key, and also a sequence whose first steps are that key, TH
 #### Scenario: A clash in one layer
 - **GIVEN** `clients/global.toml` holds `[keys]` with `"ctrl+o" = "quit"` and `"ctrl+o w" = "focus-next"`, and a server serves that directory on `<dir>/s.sock`
 - **WHEN** the user runs `mu config show --server unix://<dir>/s.sock --device laptop`
-- **THEN** stderr contains `clients/global.toml`, `ctrl+o` and `ctrl+o w`
+- **THEN** stderr contains `clients/global.toml` and `ctrl+o and ctrl+o w clash`
 
 #### Scenario: A later layer replaces a clashing sequence
 - **GIVEN** `clients/global.toml` holds `[keys]` with `"ctrl+o w" = "focus-next"`, and `clients/devices/laptop.toml` holds `[keys]` with `"ctrl+o" = "focus-prev"`, and a server serves that directory on `<dir>/s.sock`
 - **WHEN** the user runs `mu config show --server unix://<dir>/s.sock --device laptop`
-- **THEN** stdout holds `keys.ctrl+o` with the source `clients/devices/laptop.toml`
+- **THEN** stdout holds the line `"ctrl+o" = "focus-prev" # clients/devices/laptop.toml`
 - **AND** stdout holds no `ctrl+o w`
 
 #### Scenario: A layer replaces a clashing default

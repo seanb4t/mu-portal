@@ -20,7 +20,7 @@ A binding of the client is one chord. Each printable key goes to the editor, so 
 - While a sequence waits, the statusline shows the keys so far and each next key. A next key that ends the sequence shows the name of its entry. A next key that goes on shows the group of the entries under it, from the registry.
 - A key cannot be both a whole binding and the first steps of a sequence. Two such bindings in one layer make the layer bad. Across layers and the defaults, the later binding wins, and the earlier one that clashes with it goes.
 - The help and the detail area show a sequence by its key names, with the leader as its first key, such as `ctrl+g l n`.
-- `mu config show` prints a sequence under its canonical name, such as `keys."leader l n"`.
+- `mu config show` prints a sequence under its canonical name in `[keys]`, such as `"leader l n" = "layout-next"`.
 - The part "Default keys" of the client guide lists `ctrl+g` and each default sequence. The test that compares the guide with the default keymaps covers them.
 
 ## Capabilities
@@ -38,7 +38,7 @@ A binding of the client is one chord. Each printable key goes to the editor, so 
 ## Choices the owner will notice
 
 - Keys: Ctrl+G runs `leader`. The fourteen default sequences of the list above. Ctrl+G reached the editor before and did nothing there.
-- The second step of a default sequence is a group letter: `f` Focus, `w` Worlds, `p` Panes, `l` Layouts and `s` Scroll. `h` and `c` end at once for `help` and `commands`. `quit` has no sequence.
+- The second step of a default sequence is a group letter: `f` Focus, `w` Worlds, `p` Panes, `l` Layouts and `s` Scroll. `h` and `c` end at once for `help` and `commands`. `quit` has no sequence. `layout-here` has none either, because with no argument it removes the layout of the world.
 - Limit: a sequence has at most four steps.
 - Only `[keys]` takes a sequence. `[keys.modal]`, `[keys.completion]` and `[keys.arrange]` refuse one, and their keys stay single chords.
 - These keys make a layer bad:
@@ -50,8 +50,9 @@ A binding of the client is one chord. Each printable key goes to the editor, so 
 - `esc` can never be a later step. So Esc always ends a pending sequence.
 - A key that is not a next key ends the sequence and does nothing else, with no notice. That includes Ctrl+C: a first Ctrl+C after the leader ends the sequence and does not quit.
 - A later step matches as a single chord does: the exact chord first, then the same key with no modifier. So Ctrl+G Ctrl+F N runs `focus-next`.
-- A click, a wheel step or a paste ends a pending sequence, then acts as usual. Output from a world does not end it.
+- A click, a wheel step or a paste ends a pending sequence, then acts as usual. A mouse move, output from a world and a configuration reply with no new revision do not end it.
 - The hint replaces the whole statusline row while a sequence waits, in the style of the statusline. If the layout holds no statusline, no hint shows, and the sequence still works.
+- `"none"` on a sequence removes that sequence, so it leaves the help and the hint. `"none"` on a single key binds `ignore`, as today. A `"none"` binding clashes as any binding does.
 - A layer that binds a sequence on the leader key itself, such as `"ctrl+g x"`, removes the default `ctrl+g = leader`. Then the leader sequences have no key until a layer binds `leader` again. The help then shows them as `leader f n`.
 - `leader` also runs from the palette and as `/leader`. Both start a wait for the next key, so the statusline acts as a menu of the leader keys.
 - Untested: the key reports of each terminal for Ctrl+G. Termina reads it as the chord Ctrl+G in the tests, and no real terminal is in the tests.
@@ -84,6 +85,6 @@ A binding of the client is one chord. Each printable key goes to the editor, so 
   - `model.rs`: the pending steps. `update.rs`: the wait for a next key and its end, in the key handling only. `statusline.rs`: the hint. `view.rs` already draws the row of `statusline::cells`, so it needs no edit.
   - `registry.rs`: the entry `leader`. `entry_view.rs`: the keys of a sequence. `config.rs`: the sequences of the reply.
   - The change `world-reload` (#246) edits `update.rs`, `model.rs` and `view.rs`. The edits here stay in the key handling and do not touch the world list or the focus.
-- `crates/mu-cli/src/config_verb.rs` needs no edit. It quotes a key with a space, so `mu config show` prints `keys."leader l n"`.
+- `crates/mu-cli/src/config_verb.rs` needs no edit. It writes each key as a quoted TOML string under `[keys]`, such as `"leader l n" = "layout-next"`.
 - No proto change. A binding already carries its key as text.
 - `docs/src/content/docs/guides/client.md`: the part on key sequences and the default rows. `world-reload` also edits this file, in another part.

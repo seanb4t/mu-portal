@@ -69,12 +69,23 @@ WHILE a sequence waits, a key that is not one of its next steps SHALL end the wa
 - **AND** a second Ctrl+C quits it
 
 ### Requirement: Other input ends a waiting sequence
-WHILE a sequence waits, a click, a wheel step or a paste SHALL end the wait. It SHALL then act as it does with no wait. A new client configuration SHALL also end the wait. Output from a world SHALL NOT end it.
+WHILE a sequence waits, a press of a mouse button, a wheel step or a paste SHALL end the wait. It SHALL then act as it does with no wait. A client configuration with a new revision SHALL also end the wait. A mouse move, a release of a button and output from a world SHALL NOT end it.
 
 #### Scenario: A paste ends the sequence
 - **GIVEN** the client runs with the built-in keys
 - **WHEN** the user presses Ctrl+G, pastes `hi`, and types `n`
 - **THEN** the editor holds `hin`
+
+#### Scenario: A mouse move does not end the sequence
+- **GIVEN** the client runs with the built-in keys and the fake worlds `alpha/aria` and `beta/bryn`
+- **WHEN** the user presses Ctrl+G and F, moves the mouse with no button, and presses N
+- **THEN** the top row shows `[beta/bryn]`
+
+#### Scenario: A click ends the sequence
+- **GIVEN** the client runs with the built-in keys and the fake worlds `alpha/aria` and `beta/bryn`
+- **WHEN** the user presses Ctrl+G and F, clicks the output pane, and types `n`
+- **THEN** the editor holds `n`
+- **AND** the top row shows `[alpha/aria]`
 
 #### Scenario: Output does not end the sequence
 - **GIVEN** the client runs with the built-in keys and the fake worlds `alpha/aria` and `beta/bryn`
