@@ -21,7 +21,7 @@
 
 ## 4. Terminal client
 
-- [ ] 4.1 Add the tests `a_client_sees_a_new_world` and `a_client_loses_a_removed_world` in `crates/mu-cli/tests/world_edit.rs`. Each one drives `mu client` on a real server and runs the verb. Make sure that the top row follows the add and the remove with no restart. Verify with `cargo nextest run -p mu-cli --test world_edit --locked`. Covers: An attached client follows an add and a remove
+- [x] 4.1 Add the tests `a_client_sees_a_new_world` and `a_client_loses_a_removed_world` in `crates/mu-cli/tests/world_edit.rs`. Each one drives `mu client` on a real server and runs the verb. Make sure that the top row follows the add and the remove with no restart. Verify with `cargo nextest run -p mu-cli --test world_edit --locked`. Covers: An attached client follows an add and a remove
 
 ## 5. Documentation and checks
 

@@ -8,8 +8,8 @@ use std::process::Output;
 use mu_fake_server::{Script, ScriptedGame};
 use mu_proto::{EventKind, WorldState};
 use support::process::{
-    BOUND, PW, Reaper, ServerBuilder, ServerProcess, Session, private_tempdir, server_url,
-    wait_until,
+    BOUND, PW, PtyClient, Reaper, ServerBuilder, ServerProcess, Session, private_tempdir,
+    server_url, wait_until,
 };
 use support::{ConfigDir, mu_async, mu_with, reload, stderr, stdout};
 
@@ -644,4 +644,44 @@ async fn an_open_socket_directory_is_refused() {
     exits_naming(&output, 1, &[socket_dir.to_str().unwrap(), "755"]);
     assert_eq!(stdout(&output), "");
     assert!(exists(dir.path(), "characters/alpha/aria.toml"));
+}
+
+#[tokio::test]
+async fn a_client_sees_a_new_world() {
+    let dir = ConfigDir::base();
+    let server = serving(dir.path()).start().await;
+    let client = PtyClient::start(server.socket(), server.dir().path());
+    client
+        .wait_top("alpha/aria", |top| top.contains("alpha/aria"))
+        .await;
+    let flags = [
+        "--host",
+        "b.example.org",
+        "--port",
+        "4000",
+        "--type",
+        "tinymux",
+    ];
+    ok(&add(&server, "beta/bryn", &flags).await);
+    client
+        .wait_top("beta/bryn", |top| top.contains("beta/bryn"))
+        .await;
+}
+
+#[tokio::test]
+async fn a_client_loses_a_removed_world() {
+    let dir = by_hand(ConfigDir::base());
+    let server = serving(dir.path()).start().await;
+    let client = PtyClient::start(server.socket(), server.dir().path());
+    client
+        .wait_top("both worlds", |top| {
+            top.contains("alpha/aria") && top.contains("beta/bryn")
+        })
+        .await;
+    ok(&world(&server, &["remove", "beta/bryn"]).await);
+    client
+        .wait_top("alpha/aria alone", |top| {
+            top.contains("alpha/aria") && !top.contains("beta/bryn")
+        })
+        .await;
 }
