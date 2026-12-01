@@ -1,4 +1,5 @@
-//! The verb `mu world`: the configured worlds, read from the files with no server.
+//! The verb `mu world`: the configured worlds, read from the files with no server, and the
+//! add and the remove of a world through the server.
 
 use std::fmt::Write as _;
 use std::io::Read as _;
@@ -9,7 +10,16 @@ use mu_core::rules::RuleState;
 use mu_core::world::{Entry, FIELD_PATHS};
 use mu_core::{Framer as _, Inbound, LineFramer, Reconnect, ReconnectMode, ResolvedWorld};
 
+use clap::CommandFactory as _;
+use mu_client::{ClientError, PortalClient};
+use mu_config::{STORE, WorldId, filter};
+use mu_core::secret::SecretRef;
+use mu_proto as proto;
+
+use crate::bootstrap::BootstrapArgs;
+use crate::client::Reach;
 use crate::config::ConfigArgs;
+use crate::config_verb::world_lines;
 
 /// Arguments of `mu world`.
 #[derive(Clone, Debug, Args)]
@@ -37,6 +47,42 @@ enum WorldCommand {
         #[command(flatten)]
         config: ConfigArgs,
     },
+    /// Ask the server to write a new world, and its game if the game is new
+    Add(AddArgs),
+    /// Ask the server to delete the character file of a world
+    Remove {
+        /// The id of the world, `<game>/<character>`
+        id: WorldId,
+        #[command(flatten)]
+        bootstrap: BootstrapArgs,
+    },
+}
+
+/// Arguments of `mu world add`.
+#[derive(Clone, Debug, Args)]
+struct AddArgs {
+    /// The id of the world, `<game>/<character>`
+    id: WorldId,
+    /// The host of the game
+    #[arg(long)]
+    host: Option<String>,
+    /// The port of the game
+    #[arg(long)]
+    port: Option<u16>,
+    /// Connect with TLS
+    #[arg(long)]
+    tls: bool,
+    /// The type that a new game extends: a built-in type or a file of `types/`
+    #[arg(long = "type", value_name = "TYPE")]
+    kind: Option<String>,
+    /// The login name of the character
+    #[arg(long, value_name = "NAME", requires = "secret")]
+    login_name: Option<String>,
+    /// Where the password is: `env:<NAME>`, never the password itself
+    #[arg(long, value_name = "REF", requires = "login_name")]
+    secret: Option<String>,
+    #[command(flatten)]
+    bootstrap: BootstrapArgs,
 }
 
 fn fail(error: &dyn std::fmt::Display) -> ExitCode {
@@ -66,7 +112,86 @@ pub fn run(args: &WorldArgs) -> ExitCode {
             Ok(world) => run_match(&world),
             Err(code) => code,
         },
+        WorldCommand::Add(args) => add(args),
+        WorldCommand::Remove { id, bootstrap } => remove(id, bootstrap),
     }
+}
+
+/// The usage error of a `--secret` that is no secret reference. It does not hold the value.
+fn bad_secret() -> ExitCode {
+    let error = crate::Cli::command().error(
+        clap::error::ErrorKind::ValueValidation,
+        "--secret takes only a secret reference of the form env:<NAME>, never a password",
+    );
+    let _ = error.print();
+    ExitCode::from(2)
+}
+
+fn add(args: &AddArgs) -> ExitCode {
+    if let Some(secret) = &args.secret
+        && secret.parse::<SecretRef>().is_err()
+    {
+        return bad_secret();
+    }
+    let request = proto::AddWorldRequest {
+        world: args.id.to_string(),
+        host: args.host.clone(),
+        port: args.port.map(u32::from),
+        tls: args.tls.then_some(true),
+        extends: args.kind.clone().unwrap_or_default(),
+        login_name: args.login_name.clone().unwrap_or_default(),
+        secret: args.secret.clone().unwrap_or_default(),
+        ..Default::default()
+    };
+    let reply = reached(&args.bootstrap, async |client| {
+        client.add_world(request).await
+    });
+    match reply {
+        Ok(reply) => {
+            for notice in &reply.failures {
+                crate::warn("world", &notice.text);
+            }
+            let mut lines = reply.written.iter().fold(String::new(), |mut text, path| {
+                let _ = writeln!(text, "{}", filter(path, &STORE));
+                text
+            });
+            lines.push_str(&world_lines(&reply.worlds));
+            crate::print("world", &lines)
+        }
+        Err(error) => fail(&error),
+    }
+}
+
+fn remove(id: &WorldId, bootstrap: &BootstrapArgs) -> ExitCode {
+    let world = id.to_string();
+    match reached(bootstrap, async |client| client.remove_world(&world).await) {
+        Ok(reply) => {
+            for notice in &reply.failures {
+                crate::warn("world", &notice.text);
+            }
+            crate::print("world", &world_lines(&reply.worlds))
+        }
+        Err(error) => fail(&error),
+    }
+}
+
+/// The answer of `call` on the server of `bootstrap`. If nothing listens, it starts a server
+/// first. The start, the wait and the call share one wait.
+fn reached<T>(
+    bootstrap: &BootstrapArgs,
+    call: impl AsyncFnOnce(&PortalClient) -> Result<T, ClientError>,
+) -> Result<T, String> {
+    let server = bootstrap.server()?;
+    let reach = Reach::new(&server)?;
+    let runtime = tokio::runtime::Runtime::new().map_err(|error| error.to_string())?;
+    runtime.block_on(async {
+        let client = PortalClient::unix(&server.socket);
+        let steps = async {
+            reach.list(&client).await?;
+            call(&client).await.map_err(|error| error.to_string())
+        };
+        mu_tui::timed(steps, server.wait, || reach.late()).await
+    })
 }
 
 /// The configured world `id`, or the exit code after the failure is reported.
