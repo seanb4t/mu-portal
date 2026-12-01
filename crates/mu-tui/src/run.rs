@@ -263,6 +263,7 @@ pub fn ended(timer: Timer, clock: impl Fn() -> i64) -> Msg {
     match timer {
         Timer::RetryConfig => Msg::RetryConfig,
         Timer::Tick => Msg::Tick(clock()),
+        Timer::Ghost(generation) => Msg::Ghost(generation),
     }
 }
 

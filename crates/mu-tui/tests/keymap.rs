@@ -97,23 +97,14 @@ fn edits_flag_matches_the_editing_rows() {
             "delete-to-line-start",
             "undo",
             "redo",
+            "complete",
+            "complete-next",
+            "complete-menu",
             "ignore",
             "history-prev",
             "history-next"
         ]
     );
-}
-
-#[test]
-fn default_keymap_leaves_tab_free() {
-    use termina::event::{KeyCode, KeyEvent, Modifiers};
-    let keymap = Keymap::default();
-    let keys = [
-        KeyEvent::new(KeyCode::Tab, Modifiers::NONE),
-        KeyEvent::new(KeyCode::BackTab, Modifiers::SHIFT),
-        KeyEvent::new(KeyCode::Char(' '), Modifiers::CONTROL),
-    ];
-    assert_eq!(keys.map(|key| keymap.get(&key)), [None, None, None]);
 }
 
 // Key names of the client layers, mapped to the chords of the terminal.
@@ -314,9 +305,11 @@ fn the_guide_lists_every_default_key() {
     let tables = guide_tables();
     let panes: Vec<_> = Keymap::default().chords().collect();
     let modal: Vec<_> = Keymap::modal().chords().collect();
-    assert_eq!(tables.len(), 2);
+    let completion: Vec<_> = Keymap::completion().chords().collect();
+    assert_eq!(tables.len(), 3);
     assert!(same_pairs(&tables[0], &panes), "{:?}", tables[0]);
     assert!(same_pairs(&tables[1], &modal), "{:?}", tables[1]);
+    assert!(same_pairs(&tables[2], &completion), "{:?}", tables[2]);
 }
 
 #[test]

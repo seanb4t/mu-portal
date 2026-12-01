@@ -380,6 +380,34 @@ async fn the_source_of_a_modal_key() {
 }
 
 #[tokio::test]
+async fn the_source_of_a_completion_key() {
+    let dir = ConfigDir::empty().file(
+        "clients/devices/laptop.toml",
+        "[keys.completion]\n\"q\" = \"modal-close\"\n",
+    );
+    let output = show_dir(&dir).await;
+    let text = stdout(&output);
+    let table = text.find("\n[keys.completion]\n").unwrap_or(usize::MAX);
+    let line = "\n\"q\" = \"modal-close\" # clients/devices/laptop.toml\n";
+    assert!(
+        text.find(line).is_some_and(|at| at > table) && stderr(&output).is_empty(),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn a_modal_entry_that_the_menu_does_not_use() {
+    let dir = ConfigDir::empty().file(
+        "clients/global.toml",
+        "[keys.completion]\n\"home\" = \"modal-top\"\n",
+    );
+    stderr_has(
+        &show_dir(&dir).await,
+        &["clients/global.toml", "home", "modal-top"],
+    );
+}
+
+#[tokio::test]
 async fn an_entry_of_the_panes_in_the_modal_table() {
     let dir = ConfigDir::empty().file(
         "clients/global.toml",
@@ -1417,6 +1445,13 @@ async fn the_defaults_with_their_source() {
     ] {
         assert!(has_line(&output, line), "{line}: {}", stdout(&output));
     }
+}
+
+#[tokio::test]
+async fn the_ghost_text_has_a_built_in_style() {
+    let output = show_dir(&ConfigDir::empty()).await;
+    let line = "theme.completion-ghost.fg = \"#5c6370\" # default";
+    assert!(has_line(&output, line), "{}", stdout(&output));
 }
 
 #[tokio::test]

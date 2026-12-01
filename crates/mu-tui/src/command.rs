@@ -1,5 +1,7 @@
 //! The parse of a client command: a text of one line that starts with `/` and not with `//`.
 
+use std::ops::Range;
+
 /// Where the cursor is in a command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CursorAt {
@@ -12,7 +14,7 @@ pub enum CursorAt {
 }
 
 /// A command, split into its name and its argument.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Parse<'a> {
     /// The text between the `/` and the first space.
     pub name: &'a str,
@@ -21,6 +23,11 @@ pub struct Parse<'a> {
     pub arg: Option<&'a str>,
     /// Where the cursor is.
     pub cursor: CursorAt,
+    /// The bytes of the name in the text, after the `/`.
+    pub name_range: Range<usize>,
+    /// The bytes of the argument in the text. If the argument is empty, the range is empty and
+    /// starts after the spaces that follow the name.
+    pub arg_range: Range<usize>,
 }
 
 /// The command in `text` with the cursor at the byte `cursor`, or `None` if `text` is no
@@ -47,5 +54,47 @@ pub fn parse(text: &str, cursor: usize) -> Option<Parse<'_>> {
         name,
         arg: (!trimmed.is_empty()).then_some(trimmed),
         cursor,
+        name_range: 1..name_end,
+        arg_range: arg_start..arg_end,
+    })
+}
+
+/// The kind of the word under the cursor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WordKind {
+    /// The name of the command.
+    Name,
+    /// The argument of the command.
+    Arg,
+}
+
+/// The word under the cursor of a command: the text that a completion replaces.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Word<'a> {
+    /// The name or the argument.
+    pub kind: WordKind,
+    /// The bytes of the word in the text.
+    pub range: Range<usize>,
+    /// The text of the word.
+    pub text: &'a str,
+    /// The name of the command.
+    pub name: &'a str,
+}
+
+/// The word under the cursor at the byte `cursor` of `text`, or `None` if `text` is no command.
+/// In the name, the word is the name. Else it is the argument: past its end too. With a name and
+/// no space after it, the cursor is in the name.
+#[must_use]
+pub fn word(text: &str, cursor: usize) -> Option<Word<'_>> {
+    let parse = parse(text, cursor)?;
+    let (kind, range) = match parse.cursor {
+        CursorAt::Name => (WordKind::Name, parse.name_range),
+        CursorAt::Arg | CursorAt::Past => (WordKind::Arg, parse.arg_range),
+    };
+    Some(Word {
+        kind,
+        text: &text[range.clone()],
+        range,
+        name: parse.name,
     })
 }

@@ -233,14 +233,52 @@ impl Keymap {
         }
     }
 
-    /// The default keymap of `context`: [`Keymap::default`] for the panes and [`Keymap::modal`]
-    /// for a modal.
+    /// The default keymap of `context`: [`Keymap::default`] for the panes, [`Keymap::modal`]
+    /// for a modal and [`Keymap::completion`] for the completion menu.
     #[must_use]
     pub fn default_of(context: KeyContext) -> Self {
         match context {
             KeyContext::Panes => Self::default(),
             KeyContext::Modal => Self::modal(),
+            KeyContext::Completion => Self::completion(),
         }
+    }
+
+    /// The default keymap of the completion menu. Tab and Shift+Tab move the selection, Enter
+    /// puts the selected match in the editor, Esc and Ctrl+Space close the menu, Backspace
+    /// deletes the character before the cursor of the editor, and Ctrl+C quits. A printable
+    /// character goes to the editor, and the menu ranks again. Each other key closes the menu.
+    #[must_use]
+    pub fn completion() -> Self {
+        let mut keymap = Self::empty();
+        for (chord, entry) in [
+            (Chord::plain(KeyCode::Tab), "modal-down"),
+            (Self::back_tab(), "modal-up"),
+            (Chord::plain(KeyCode::Enter), "modal-run"),
+            (Chord::plain(KeyCode::Escape), "modal-close"),
+            (Self::ctrl_space(), "modal-close"),
+            (Chord::plain(KeyCode::Backspace), "modal-erase"),
+            (Chord::ctrl('c'), "quit"),
+        ] {
+            keymap.bind(chord, EntryId::of(entry));
+        }
+        keymap
+    }
+
+    /// Shift+Tab, as the terminal reports it.
+    const fn back_tab() -> Chord {
+        Chord::with(KeyCode::BackTab, Modifiers::SHIFT)
+    }
+
+    /// Ctrl+Space. A terminal with no kitty keyboard protocol sends it as NUL, which termina
+    /// reports as the same chord.
+    const fn ctrl_space() -> Chord {
+        Chord::ctrl(' ')
+    }
+
+    /// Removes the binding of `chord`, so that the key acts as a key with no binding.
+    fn unbind(&mut self, chord: Chord) {
+        self.entries.retain(|(each, _)| *each != chord);
     }
 
     /// The default keymap of the modal context. Esc leaves the argument step or closes the
@@ -272,18 +310,20 @@ impl Keymap {
         keymap
     }
 
-    /// The default keymap of `context` with each binding in place of the default of its key. A
-    /// key bound to [`Binding::None`] runs `ignore`, so it does not fall back to the key with no
-    /// modifier.
+    /// The default keymap of `context` with each binding in place of the default of its key. In
+    /// the panes and a modal, a key bound to [`Binding::None`] runs `ignore`, so it does not fall
+    /// back to the key with no modifier. In the completion menu it removes the default binding.
+    /// The menu looks a key up with no fallback, so the key then acts as a key with no binding.
     #[must_use]
     pub fn with_bindings(context: KeyContext, bindings: &[(KeyName, Binding)]) -> Self {
         let mut keymap = Self::default_of(context);
         for (name, binding) in bindings {
-            let entry = match binding {
-                Binding::None => EntryId::of("ignore"),
-                Binding::Entry(entry) => EntryId::of(entry),
-            };
-            keymap.bind(Chord::of_name(*name), entry);
+            let chord = Chord::of_name(*name);
+            match binding {
+                Binding::None if context == KeyContext::Completion => keymap.unbind(chord),
+                Binding::None => keymap.bind(chord, EntryId::of("ignore")),
+                Binding::Entry(entry) => keymap.bind(chord, EntryId::of(entry)),
+            }
         }
         keymap
     }
@@ -297,6 +337,13 @@ impl Keymap {
             self.find(Chord::plain(key.code))
                 .filter(|entry| !NO_FALLBACK.contains(&entry.entry().name))
         })
+    }
+
+    /// The entry of exactly `key`, with no fallback to the same key with no modifier. An
+    /// uppercase letter and Shift+Tab are read as in [`Keymap::get`].
+    #[must_use]
+    pub fn get_exact(&self, key: &KeyEvent) -> Option<EntryId> {
+        self.find(Chord::of_key(key))
     }
 
     /// Ctrl+Shift+P, the default key of `commands` in both contexts.
@@ -326,6 +373,9 @@ impl Default for Keymap {
     /// break. Alt+R joins the lines with the line break of the world.
     ///
     /// Up on the first line and Down on the last line walk the input history.
+    ///
+    /// In a command, Tab completes the word under the cursor, Shift+Tab shows the next match,
+    /// and Ctrl+Space opens the completion menu.
     ///
     /// The editing keys follow readline: Ctrl+U deletes to the start of the line. Ctrl+R does
     /// nothing, so the redo of the text area does not take it. Ctrl+Z is undo, and Ctrl+Shift+Z
@@ -375,6 +425,9 @@ impl Default for Keymap {
             ),
             EntryId::of("redo"),
         );
+        keymap.bind(Chord::plain(KeyCode::Tab), EntryId::of("complete"));
+        keymap.bind(Self::back_tab(), EntryId::of("complete-next"));
+        keymap.bind(Self::ctrl_space(), EntryId::of("complete-menu"));
         keymap.bind(Chord::plain(KeyCode::Up), EntryId::of("history-prev"));
         keymap.bind(Chord::plain(KeyCode::Down), EntryId::of("history-next"));
         keymap.bind(Chord::plain(KeyCode::PageUp), EntryId::of("scroll-page-up"));

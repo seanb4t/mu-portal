@@ -14,7 +14,7 @@ pub mod stream;
 pub mod theme;
 mod world_id;
 
-pub use entries::{Contexts, ENTRY_NAMES, EntryName, KeyContext, MODAL_TABLE};
+pub use entries::{COMPLETION_TABLE, Contexts, ENTRY_NAMES, EntryName, KeyContext, MODAL_TABLE};
 pub use filter::{ControlMap, REPORT, STORE, filter};
 pub use key::{Key, KeyName, KeyNameError, Modifiers};
 pub use label::{FieldError, LABEL_DEFAULT, LABEL_MAX, Label, LabelField, Segment};

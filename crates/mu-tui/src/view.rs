@@ -133,7 +133,43 @@ pub fn view(model: &mut Model, frame: &mut Frame) {
     if model.arrange.is_some() {
         draw_arrange(model, &solved, frame);
     }
+    let anchor = anchor_in(model_input(&solved, &model.input_id()), &solved, area);
+    if let Some(menu) = model.modal.as_mut().and_then(crate::modal::Modal::menu_mut) {
+        menu.set_anchor(anchor);
+    }
     draw_modal(model, frame);
+}
+
+/// The area of the pane whose first block is `id` in `solved`.
+fn model_input(solved: &Solved, id: &BlockId) -> Option<Area> {
+    solved
+        .panes
+        .iter()
+        .find(|pane| pane.blocks.first().is_some_and(|block| block.id == *id))
+        .map(|pane| pane.area)
+}
+
+/// The anchor of the completion menu above the editor pane `editor` of `solved` on a screen of
+/// `screen`: the column of the editor, and the row of the rule above it, if the solve has one
+/// there, or else the first row of the editor. With no editor, the bottom left of the screen.
+fn anchor_in(editor: Option<Area>, solved: &Solved, screen: Rect) -> (u16, u16) {
+    let Some(editor) = editor else {
+        return (0, screen.height);
+    };
+    let rule = editor.y.checked_sub(1).filter(|above| {
+        mu_config::layout::rule_cells(solved, Area::new(screen.width, screen.height))
+            .into_iter()
+            .any(|cell| cell.y == *above && cell.x >= editor.x && cell.x < editor.x + editor.width)
+    });
+    (editor.x, rule.unwrap_or(editor.y))
+}
+
+/// The anchor of the completion menu on the screen of the last draw: the column of the editor
+/// with the input focus, and the row under the bottom row of the frame.
+pub(crate) fn menu_anchor(model: &Model) -> (u16, u16) {
+    let screen = model.screen_rect();
+    let solved = solved(model, screen.width, screen.height);
+    anchor_in(model_input(&solved, &model.input_id()), &solved, screen)
 }
 
 /// The styles of the parts of the entry view, from the theme of `model`.
@@ -180,23 +216,43 @@ fn draw_modal(model: &mut Model, frame: &mut Frame) {
     let Some(open) = model.modal.as_mut() else {
         return;
     };
+    if open.menu().is_some() {
+        let area = open.area(screen);
+        let rows = open.rows_in_view(screen);
+        open.fit(rows);
+        if let Some(menu) = open.menu() {
+            draw_menu(
+                frame,
+                menu,
+                area,
+                open.offset(),
+                (lines, border, title, selected),
+            );
+        }
+        return;
+    }
     crate::modal::lay_backdrop(frame.buffer_mut(), backdrop);
     let area = open.area(screen);
     let rows = open.rows_in_view(screen);
+    let detail_rows = u16::try_from(open.detail_rows(screen)).unwrap_or(0);
     open.fit(rows);
+    let offset = open.offset();
+    let Some(view) = open.view() else {
+        return;
+    };
     if area.width < 5 || area.height < 4 {
         return;
     }
-    let count = open.view.rows().len();
+    let count = view.rows().len();
     let mut block = Boxed::bordered()
         .border_type(BorderType::Rounded)
         .border_style(border)
-        .title(Line::styled(open.title().to_owned(), title));
-    let page = open.view.page_entry().is_some();
+        .title(Line::styled(view.title().to_owned(), title));
+    let page = view.page_entry().is_some();
     if count > rows && !page {
-        let last = (open.offset + rows).min(count);
+        let last = (offset + rows).min(count);
         block = block.title_bottom(
-            Line::styled(format!("{}-{last}/{count}", open.offset + 1), border).right_aligned(),
+            Line::styled(format!("{}-{last}/{count}", offset + 1), border).right_aligned(),
         );
     }
     let inner = block.inner(area);
@@ -208,7 +264,7 @@ fn draw_modal(model: &mut Model, frame: &mut Frame) {
     if page {
         frame.render_widget(Clear, area);
         frame.render_widget(block, area);
-        let (text, hint) = open.view.page(&styles);
+        let (text, hint) = view.page(&styles);
         draw_page(frame, (text, hint), lines, padded);
         return;
     }
@@ -216,7 +272,6 @@ fn draw_modal(model: &mut Model, frame: &mut Frame) {
         height: 1,
         ..padded
     };
-    let detail_rows = u16::try_from(open.detail_rows(screen)).unwrap_or(0);
     let list = Rect {
         y: padded.y + 1,
         height: padded.height.saturating_sub(1 + detail_rows),
@@ -227,39 +282,90 @@ fn draw_modal(model: &mut Model, frame: &mut Frame) {
         height: detail_rows,
         ..padded
     };
-    let shown: Vec<Line<'static>> = open
-        .view
+    let shown: Vec<Line<'static>> = view
         .rows()
         .iter()
-        .skip(open.offset)
+        .skip(offset)
         .take(rows)
-        .map(|row| open.view.line(row, &styles, usize::from(list.width)))
+        .map(|row| view.line(row, &styles, usize::from(list.width)))
         .collect();
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);
     frame.render_widget(
-        Paragraph::new(open.view.filter_line(&styles)).style(lines),
+        Paragraph::new(view.filter_line(&styles)).style(lines),
         filter_row,
     );
     frame.render_widget(Paragraph::new(shown).style(lines), list);
-    draw_detail(frame, open.view.detail(&styles), lines, &styles, detail);
-    if let Some(at) = open.view.selected()
-        && let Some(place) = at.checked_sub(open.offset).filter(|place| *place < rows)
+    draw_detail(frame, view.detail(&styles), lines, &styles, detail);
+    mark_selected(frame, list, view.selected(), offset, selected);
+    let typed = u16::try_from(model.caps.profile.width_of(view.filter())).unwrap_or(u16::MAX);
+    let column = filter_row.x.saturating_add(2).saturating_add(typed);
+    if column < filter_row.right() {
+        frame.set_cursor_position((column, filter_row.y));
+    }
+}
+
+/// Adds `style` to the row of the selected row `at` of a list in `list` that shows its rows from
+/// the row `offset`, if that row is in view.
+fn mark_selected(frame: &mut Frame, list: Rect, at: Option<usize>, offset: usize, style: Style) {
+    if let Some(place) = at
+        .and_then(|at| at.checked_sub(offset))
+        .filter(|place| *place < usize::from(list.height))
     {
         let row = Rect {
             y: list.y + u16::try_from(place).unwrap_or(u16::MAX),
             height: 1,
             ..list
         };
-        frame
-            .buffer_mut()
-            .set_style(row.intersection(list), selected);
+        frame.buffer_mut().set_style(row.intersection(list), style);
     }
-    let typed = u16::try_from(model.caps.profile.width_of(open.view.filter())).unwrap_or(u16::MAX);
-    let column = filter_row.x.saturating_add(2).saturating_add(typed);
-    if column < filter_row.right() {
-        frame.set_cursor_position((column, filter_row.y));
+}
+
+/// The completion menu in `area`: a rounded frame with the title, and the matches from the row
+/// `offset`, or `no match`. The selected row takes the style `modal-selected`. If the rows do not
+/// fit, the bottom row of the frame shows the rows in view. No backdrop.
+fn draw_menu(
+    frame: &mut Frame,
+    menu: &crate::completion::Menu,
+    area: Rect,
+    offset: usize,
+    (lines, border, title, selected): (Style, Style, Style, Style),
+) {
+    if area.width < 3 || area.height < 3 {
+        return;
     }
+    let mut block = Boxed::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(border)
+        .title(Line::styled(menu.title().to_owned(), title));
+    let count = menu.rows().len();
+    let rows = usize::from(area.height.saturating_sub(2));
+    if count > rows {
+        let last = (offset + rows).min(count);
+        block = block.title_bottom(
+            Line::styled(format!("{}-{last}/{count}", offset + 1), border).right_aligned(),
+        );
+    }
+    let inner = block.inner(area);
+    let list = Rect {
+        x: inner.x + 1,
+        width: inner.width.saturating_sub(2),
+        ..inner
+    };
+    let shown: Vec<Line<'static>> = if menu.rows().is_empty() {
+        vec![Line::raw(crate::completion::NO_MATCH)]
+    } else {
+        menu.rows()
+            .iter()
+            .skip(offset)
+            .take(usize::from(list.height))
+            .map(|row| Line::raw(row.clone()))
+            .collect()
+    };
+    frame.render_widget(Clear, area);
+    frame.render_widget(block, area);
+    frame.render_widget(Paragraph::new(shown).style(lines), list);
+    mark_selected(frame, inner, menu.selected(), offset, selected);
 }
 
 /// The page of an entry in `area`: the rows of `page.0` in the style `lines`, wrapped, and the
@@ -529,13 +635,30 @@ fn draw_editor(model: &mut Model, pane: &Placed, frame: &mut Frame) {
         return;
     };
     let has_input = model.input_id() == id;
+    let ghost = if has_input { ghost_text(model) } else { None };
+    let style = model.part(Part::CompletionGhost);
     let world = model.focused().map(str::to_owned);
     let state = model.editor_of(world.as_deref(), &id);
     frame.render_stateful_widget(Editor, rect(pane.area), state);
+    if let Some((back, text)) = ghost {
+        state.draw_ghost(frame.buffer_mut(), back, &text, style);
+    }
     // The editor with the input focus takes the keys, so the terminal cursor is its cursor.
     if has_input && let Some(cursor) = state.cursor() {
         frame.set_cursor_position(cursor);
     }
+}
+
+/// The ghost text of completion, or else the argument hint, with the count of columns before the
+/// cursor where it starts.
+fn ghost_text(model: &mut Model) -> Option<(usize, String)> {
+    let (text, cursor) = crate::completion::command_text(model)?;
+    if let Some(ghost) = model.completion.ghost(&text, cursor) {
+        return Some((0, ghost));
+    }
+    let (after_name, hint) = crate::completion::hint(&text, cursor)?;
+    let back = model.caps.profile.width_of(&text[after_name..]);
+    Some((back, hint))
 }
 
 fn draw_tabs(model: &mut Model, pane: &Placed, frame: &mut Frame) {

@@ -61,10 +61,8 @@ fn ctrl(app: &mut Model, c: char) {
 }
 
 fn paste(app: &mut Model, text: &str) {
-    assert_eq!(
-        update(app, Msg::Terminal(TermEvent::Paste(text.to_owned()))),
-        []
-    );
+    let effects = update(app, Msg::Terminal(TermEvent::Paste(text.to_owned())));
+    assert!(effects.iter().all(support::is_ghost_wait), "{effects:?}");
 }
 
 /// The lines `1` to `12`.

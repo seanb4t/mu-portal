@@ -147,6 +147,10 @@ fn the_built_in_values() {
             Part::ModalDescription,
             style(rgb(0x7f, 0x84, 0x8e), false, false),
         ),
+        (
+            Part::CompletionGhost,
+            style(rgb(0x5c, 0x63, 0x70), false, false),
+        ),
     ];
     assert_eq!(wanted.len(), Part::ALL.len());
     for (part, style) in wanted {

@@ -56,7 +56,7 @@ The client configuration is in the directory `clients/` in the configuration dir
 | `clients/os/<os>.toml` | Each client on one OS: `macos` or `linux` |
 | `clients/devices/<device>.toml` | Each client with that device name |
 
-The layers merge in this order, from first to last: the defaults, the global layer, the kind, the OS and the device. A field takes its value from the last layer that sets it. The tables `[keys]` and `[keys.modal]` merge key by key. So a later layer replaces the binding of each key that it names, and keeps the other bindings.
+The layers merge in this order, from first to last: the defaults, the global layer, the kind, the OS and the device. A field takes its value from the last layer that sets it. The tables `[keys]`, `[keys.modal]` and `[keys.completion]` merge key by key. So a later layer replaces the binding of each key that it names, and keeps the other bindings.
 
 ```toml
 # clients/global.toml
@@ -85,6 +85,7 @@ A layer holds only these fields:
 | `[theme]` | A table of the style of each part of the chrome |
 | `[keys]` | A table from a key name to the name of an entry, or to `none` |
 | `[keys.modal]` | The same kind of table, for the keys of a modal |
+| `[keys.completion]` | The same kind of table, for the keys of the completion menu |
 
 The guide [The layout of the client](/guides/layouts/) describes `layout` and `[world-layouts]`.
 
@@ -208,6 +209,38 @@ In the list of commands, Enter on an entry that takes an argument opens the argu
 
 The table `[keys.modal]` changes these keys. A mouse click does nothing.
 
+## Completion of a command
+
+A command is a line that starts with `/`, such as `/focus beta/bryn`. While you type a command, the client can complete the name and the argument. The word under the cursor is the name, or the argument if the cursor is after the name. A name matches the entries that run as a command. An argument matches the worlds, the block ids of the layout in use, or the layout names, as the entry takes. The client ranks the matches as the list of commands does. A name equal to the word comes first. Then come the matches that hold the word, with the prefixes first. The loose matches come last.
+
+### The ghost text
+
+If you stop typing for 250 ms, the editor shows the best match after the cursor in gray text. This ghost text is not part of the text of the editor, and Enter does not send it. If the match starts with the word, the ghost text is the rest of the match. Otherwise it is an arrow and the match, such as `/fon → focus-next`. The ghost text needs the cursor at the end of a command of one line, and 2 or more characters in the word. The next key hides it.
+
+If the name is the whole name of an entry and you typed no argument, the editor shows at once the argument and the description of the entry. For example, `/focus ` shows `<world>  give the focus to a world`. An argument in angle brackets is required, and an argument in square brackets is optional.
+
+### Tab and Shift+Tab
+
+- Tab puts the best match in place of the word. If the ghost text shows a match, Tab takes that match. After a name whose entry takes an argument, Tab adds one space. For an empty argument, Tab takes the first value. If nothing matches, the text does not change.
+- Shift+Tab shows the next match as the ghost text at once. After the last match, it shows the first again. Tab then takes the match that the ghost text shows.
+
+Outside a command, and in a command with no name such as `/` alone, Tab does what it does with no binding. It adds spaces to the next column that is a multiple of 4. One Ctrl+Z takes back a completion.
+
+### The completion menu
+
+Press Ctrl+Space to open the completion menu. It is a modal above the editor that lists at most 8 matches of the word, best first, with the first match selected. Its title is `command` for names, and the kind of the argument for values, such as `world`. With no match, it shows `no match`. The menu needs a name of at least 1 character, so Ctrl+Space on `/` alone does nothing. It also needs room for its frame and one row above the editor. If more matches exist than rows fit, the bottom row of the frame shows the rows in view. The panes outside the menu keep their look.
+
+While the menu is open, the table `[keys.completion]` binds its keys:
+
+- Tab and Shift+Tab move the selection.
+- Enter puts the selected match in place of the word and closes the menu. It does not run the command.
+- Esc and Ctrl+Space close the menu and keep the text.
+- Backspace deletes the character before the cursor of the editor.
+
+A printable character goes to the editor, and the menu lists the matches of the new word. A paste closes the menu and goes to the editor. Up, Left and the other keys of the editor close the menu, then act as they do with no menu. A key that `[keys]` binds to `send` or `send-lines` only closes the menu, so the menu never sends a line. If an edit leaves no command, the menu closes. The section [The keys of the completion menu](#the-keys-of-the-completion-menu) tells how to change these keys.
+
+The part `completion-ghost` of the theme sets the style of the ghost text and of the argument hint.
+
 ## The theme
 
 The chrome is the part of the screen that is not text of a game. It holds the tabs, the rules between panes, the title rows and the statusline. It also holds the hint with no world, the lines of the client and the modal. The table `[theme]` sets the style of each part of the chrome. The lines of a game keep their own colors. Only `modal-backdrop` adds to them.
@@ -246,6 +279,7 @@ underline = true
 | `modal-name` | The name of an entry, and a value of the argument step |
 | `modal-argument` | The text of the argument of an entry, such as `[world]` |
 | `modal-description` | The description of an entry |
+| `completion-ghost` | The suggestion of completion and the hint of an argument, after the cursor of the editor |
 
 The table of a part holds any of these fields:
 
@@ -302,6 +336,7 @@ The built-in theme sets no background color. Its values are:
 | `modal-name` | `fg = "#abb2bf"`, `bold = true` |
 | `modal-argument` | `fg = "#5c6370"` |
 | `modal-description` | `fg = "#7f848e"` |
+| `completion-ghost` | `fg = "#5c6370"` |
 
 To dim the panes under a modal, set `dim` on `modal-backdrop`:
 
@@ -354,6 +389,19 @@ A modal is a box that the client draws over its panes, such as the help. While a
 
 The modal entries do not run as commands, and `[keys]` cannot bind them. If a layer removes every key of `modal-close`, no key closes a modal. If `[keys.modal]` binds a plain letter, such as `q` above, you cannot type that letter in the filter.
 
+### The keys of the completion menu
+
+The completion menu is the list of matches that Ctrl+Space opens above the editor. While it is open, the table `[keys.completion]` binds its keys. It uses the same key names, and it merges key by key, as `[keys]` does. It binds only `modal-up`, `modal-down`, `modal-run`, `modal-close`, `modal-erase` and `quit`.
+
+```toml
+# clients/global.toml
+[keys.completion]
+"down" = "modal-down"
+"up" = "modal-up"
+```
+
+A key that `[keys.completion]` does not bind closes the menu and then acts as it does with no menu. A printable character is different: it goes to the editor, and the menu stays open. The value `none` removes the binding of a key, so the key closes the menu. A key that `[keys]` binds to `send` or `send-lines` only closes the menu, so no key in the menu sends a line.
+
 ### Default keys
 
 These are the keys of the client before any layer changes them. Up on the first line of the editor and Down on its last line walk the history. Each step of the mouse wheel scrolls the pane three rows. No table binds the wheel or the keys of arrange mode.
@@ -377,6 +425,9 @@ The keys of the panes, which `[keys]` changes:
 | `ctrl+r` | `ignore` |
 | `ctrl+z` | `undo` |
 | `ctrl+shift+z` | `redo` |
+| `tab` | `complete` |
+| `shift+tab` | `complete-next` |
+| `ctrl+space` | `complete-menu` |
 | `up` | `history-prev` |
 | `down` | `history-next` |
 | `pageup` | `scroll-page-up` |
@@ -414,6 +465,18 @@ The keys of a modal, which `[keys.modal]` changes. Each step of the mouse wheel 
 | `ctrl+shift+p` | `commands` |
 | `ctrl+c` | `quit` |
 
+The keys of the completion menu, which `[keys.completion]` changes:
+
+| Key | Entry |
+|---|---|
+| `tab` | `modal-down` |
+| `shift+tab` | `modal-up` |
+| `enter` | `modal-run` |
+| `esc` | `modal-close` |
+| `ctrl+space` | `modal-close` |
+| `backspace` | `modal-erase` |
+| `ctrl+c` | `quit` |
+
 ### Key names
 
 A key name is zero or more modifiers, then one key, joined with `+`. The modifiers are `ctrl`, `alt`, `shift` and `super`. Their order does not matter. Each modifier can occur once.
@@ -438,8 +501,6 @@ A control character, such as a tab or a carriage return, is not a key name. Use 
 
 The key Alt+E runs `editor-next`, which gives the input focus to the next editor of the layout. The entries `pane-next` and `layout-next` have no default key. The guide [The layout of the client](/guides/layouts/) describes them.
 
-The default keys leave Tab, Shift+Tab and Ctrl+Space with no binding. A later version of the client uses them for completion. You can bind them now, but a later version can change what they do by default.
-
 ### Keys that a terminal does not send
 
 Some terminals do not send each key. In Terminal.app on macOS, the Option key types a character unless the setting "Use Option as Meta key" is on. So Alt+1 to Alt+9, Alt+Home and Alt+End do not reach the client. Terminal.app also sends Ctrl+Shift+Z as Ctrl+Z, so the key runs undo and not redo. In such a terminal, bind those entries to other keys in `[keys]`.
@@ -456,7 +517,7 @@ These layers are bad:
 - A file that is not TOML. The notice names the file and the line.
 - An unknown field or table, such as `[server]`, or a value of the wrong type. The notice names the file and the field.
 - An `echo` value that is not `show`, `dim` or `hide`.
-- A layer with a bad binding. The notice names the file and the binding. These bindings are bad: a bad key name, an unknown entry, and an entry that needs a world. A modal entry in `[keys]` is bad, and so is an entry other than a modal entry, `help`, `commands` and `quit` in `[keys.modal]`. A table in `[keys]` other than `modal`, such as `[keys.arrange]`, is also bad. Two names of the same key in one layer are also bad, such as `ctrl+shift+z` and `shift+ctrl+z`.
+- A layer with a bad binding. The notice names the file and the binding. These bindings are bad: a bad key name, an unknown entry, and an entry that needs a world. A modal entry in `[keys]` is bad, and so is an entry other than a modal entry, `help`, `commands` and `quit` in `[keys.modal]`. An entry other than `modal-up`, `modal-down`, `modal-run`, `modal-close`, `modal-erase` and `quit` in `[keys.completion]` is bad. A table in `[keys]` other than `modal` and `completion`, such as `[keys.arrange]`, is also bad. Two names of the same key in one layer are also bad, such as `ctrl+shift+z` and `shift+ctrl+z`.
 - A file under `clients/` that is not one of the layer files, such as `clients/extra.toml` or `clients/os/windows.toml`.
 
 ## See the configuration of a client

@@ -150,6 +150,11 @@ pub fn client_config(
         echo: config.echo.name().to_owned(),
         bindings: config.bindings.into_iter().map(binding).collect(),
         modal_bindings: config.modal_bindings.into_iter().map(binding).collect(),
+        completion_bindings: config
+            .completion_bindings
+            .into_iter()
+            .map(binding)
+            .collect(),
         sources: config.sources.into_iter().collect(),
         notices: config.notices.iter().map(notice).collect(),
         layout_name: config.layout_name,

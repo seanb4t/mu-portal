@@ -433,6 +433,56 @@ fn parse_knows_the_place_of_the_cursor() {
     );
 }
 
+/// The kind, the range and the text of the word under `cursor` in `text`.
+fn command_word(
+    text: &str,
+    cursor: usize,
+) -> (mu_tui::command::WordKind, std::ops::Range<usize>, String) {
+    let word = mu_tui::command::word(text, cursor).expect("a command");
+    (word.kind, word.range, word.text.to_owned())
+}
+
+#[test]
+fn the_command_word_in_the_name() {
+    use mu_tui::command::WordKind;
+    assert_eq!(
+        command_word("/foc beta", 2),
+        (WordKind::Name, 1..4, "foc".to_owned())
+    );
+}
+
+#[test]
+fn the_command_word_in_the_argument() {
+    use mu_tui::command::WordKind;
+    assert_eq!(
+        command_word("/focus  be", 10),
+        (WordKind::Arg, 8..10, "be".to_owned())
+    );
+}
+
+#[test]
+fn the_command_word_of_an_empty_argument() {
+    use mu_tui::command::WordKind;
+    assert_eq!(
+        command_word("/focus ", 7),
+        (WordKind::Arg, 7..7, String::new())
+    );
+}
+
+#[test]
+fn the_command_word_past_the_argument() {
+    use mu_tui::command::WordKind;
+    assert_eq!(
+        command_word("/focus be ", 10),
+        (WordKind::Arg, 7..9, "be".to_owned())
+    );
+}
+
+#[test]
+fn no_command_word_in_game_text() {
+    assert_eq!(mu_tui::command::word("say hi", 6), None);
+}
+
 // The parse of a command and its checks.
 
 /// The editor text, the effects and the last row of the screen after `command` and Enter.
@@ -2389,14 +2439,20 @@ fn draw_at(model: &mut Model, width: u16, height: u16) -> ratatui::buffer::Buffe
 
 /// The entry view of the open modal.
 fn entry_view(model: &Model) -> &mu_tui::entry_view::EntryView {
-    model.modal().expect("a modal").view()
+    model
+        .modal()
+        .expect("a modal")
+        .view()
+        .expect("the entry view")
 }
 
 /// Presses F1 and checks that the view opens in the help layout.
 fn open_help(model: &mut Model) {
     assert_eq!(press(model, KeyCode::Function(1), Modifiers::NONE), []);
     assert_eq!(
-        model.modal().map(|open| open.view().layout()),
+        model
+            .modal()
+            .map(|open| open.view().expect("the entry view").layout()),
         Some(ViewLayout::Help)
     );
 }
@@ -2414,7 +2470,9 @@ fn ctrl_shift_p(model: &mut Model) -> Vec<Effect> {
 fn open_palette(model: &mut Model) {
     assert_eq!(ctrl_shift_p(model), []);
     assert_eq!(
-        model.modal().map(|open| open.view().layout()),
+        model
+            .modal()
+            .map(|open| open.view().expect("the entry view").layout()),
         Some(ViewLayout::Palette)
     );
 }
@@ -2720,7 +2778,7 @@ fn page_down_in_the_help() {
     let open = model.modal().unwrap();
     let area = open.area(buffer.area);
     let rows = open.rows_in_view(buffer.area);
-    let at = open.view().selected().unwrap();
+    let at = open.view().expect("the entry view").selected().unwrap();
     let bottom = support::row_of(&buffer, area.bottom() - 1, area.x..area.right());
     assert!(
         offset(&model) > 0
@@ -2918,8 +2976,8 @@ proptest! {
         for code in inputs {
             press(&mut model, code, Modifiers::NONE);
             let open = model.modal().unwrap();
-            let rows = open.view().rows();
-            match open.view().selected() {
+            let rows = open.view().expect("the entry view").rows();
+            match open.view().expect("the entry view").selected() {
                 None => prop_assert_eq!(rows, &[Row::NoMatch][..]),
                 Some(at) => {
                     prop_assert!(matches!(rows[at], Row::Entry { .. }), "row {}", at);
@@ -3286,6 +3344,28 @@ fn quit_from_the_palette() {
 }
 
 #[test]
+fn a_prefix_ranks_first() {
+    let texts = ["a-n", "xan", "anx"];
+    let order: Vec<&str> = mu_tui::entry_view::rank_words("an", &texts)
+        .into_iter()
+        .map(|(place, _)| texts[place])
+        .collect();
+    assert_eq!(order, ["anx", "xan", "a-n"]);
+}
+
+#[test]
+fn the_argument_step_ranks_prefixes_first() {
+    let mut model = support::clocked(Model::new([
+        "a-n/x".to_owned(),
+        "xan/x".to_owned(),
+        "anx/x".to_owned(),
+    ]));
+    run_in_palette(&mut model, "focus", "focus");
+    type_text(&mut model, "an");
+    assert_eq!(row_texts(&model), ["anx/x", "xan/x", "a-n/x"]);
+}
+
+#[test]
 fn the_title_of_the_step() {
     let mut model = model();
     run_in_palette(&mut model, "connect", "connect");
@@ -3543,4 +3623,46 @@ fn the_tiers_of_the_ranking() {
         .map(|row| row.split(' ').next().unwrap_or_default().to_owned())
         .collect();
     assert_eq!(first, ["editor-next", "layout-edit"]);
+}
+
+#[test]
+fn a_whole_name_ranks_first() {
+    use mu_tui::entry_view::rank_words;
+    let texts = ["focus-1", "focus-next", "focus"];
+    let ranked: Vec<&str> = rank_words("focus", &texts)
+        .into_iter()
+        .map(|(place, _)| texts[place])
+        .collect();
+    assert_eq!(ranked.first(), Some(&"focus"));
+}
+
+#[test]
+fn a_click_into_another_editor_forgets_the_completion() {
+    let two = &[
+        "output",
+        "editor below main",
+        "editor as scratch right of editor",
+    ];
+    let after_tab = |held: bool| {
+        let mut model = model();
+        configure(&mut model, layout_config(two, &[], &["world"], &[]));
+        if held {
+            type_text(&mut model, "/focus be");
+            for generation in 0..64 {
+                update(&mut model, Msg::Ghost(generation));
+            }
+        }
+        draw_at(&mut model, 80, 24);
+        let (left, _, top, _) = support::rect_of(&model, "scratch");
+        mouse(
+            &mut model,
+            MouseEventKind::Down(MouseButton::Left),
+            left - 1,
+            top - 1,
+        );
+        assert_eq!(model.input_id().to_string(), "scratch");
+        press(&mut model, KeyCode::Tab, Modifiers::NONE);
+        (model.input(), block_rows(&mut model, "scratch"))
+    };
+    assert_eq!(after_tab(true), after_tab(false));
 }

@@ -89,6 +89,19 @@ impl EditorState {
         Some(Position::new(self.area.x + column, self.area.y + row))
     }
 
+    /// Writes `text` in `style` on the row of the cursor, from `back` columns before the cursor,
+    /// and cuts it at the right edge of the area. The text of the editor does not change.
+    pub(crate) fn draw_ghost(&self, buffer: &mut Buffer, back: usize, text: &str, style: Style) {
+        let Some(cursor) = self.cursor() else {
+            return;
+        };
+        let back = u16::try_from(back).unwrap_or(u16::MAX);
+        let x = cursor.x.saturating_sub(back).max(self.area.x);
+        let room = usize::from(self.area.right().saturating_sub(x));
+        let (cut, _) = self.caps.profile.cut(text, room, false);
+        buffer.set_stringn(x, cursor.y, cut, room, style);
+    }
+
     /// The text area, for an edit.
     pub(crate) fn textarea(&mut self) -> &mut TextArea<'static> {
         &mut self.textarea

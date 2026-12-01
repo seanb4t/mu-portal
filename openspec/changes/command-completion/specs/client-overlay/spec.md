@@ -1,0 +1,133 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: A modal draws over the panes and moves none
+The client SHALL show at most one modal. It SHALL draw the modal after every pane, the alert bar and the statusline, so the modal covers them. The client SHALL clear each cell under the modal before it draws the modal. Each pane SHALL keep its place and its rows. Each cell outside the modal SHALL show what it shows with no modal, in the style of `modal-backdrop` added to its own style. A modal of the kind `completion` SHALL add no backdrop.
+
+#### Scenario: The panes keep their place
+- **GIVEN** the client runs on a screen of 80 columns and 24 rows with the fake world `alpha/aria`, and `main` shows the line `hello`
+- **WHEN** the user presses F1
+- **THEN** a modal shows in the middle of the screen
+- **AND** each row of `main` outside the modal shows the same text as before F1
+- **AND** the row of the statusline shows the same text as before F1
+
+#### Scenario: Events still show under the modal
+- **GIVEN** the help modal is open, and the fake world `alpha/aria` has the focus
+- **WHEN** the game sends the line `later`
+- **THEN** after the user presses Esc, `main` shows the line `later`
+
+#### Scenario: The completion menu has no backdrop
+- **GIVEN** `clients/global.toml` holds `[theme.modal-backdrop]` with `dim = true`, and the user typed `/disc`
+- **WHEN** the user presses Ctrl+Space
+- **THEN** a modal shows, and no cell outside it has the attribute `dim`
+
+### Requirement: The content of a modal gives its size
+The width of a modal SHALL be its longest line, plus 2 columns of frame and 1 column of padding on each side. The title of the completion menu SHALL count as one of its lines. Its height SHALL be its lines, plus 2 rows of frame. The lines of the entry view SHALL be its filter row and the rows of its full help layout. The entry view SHALL leave 2 columns left and right, and 1 row above and below. If it does not fit, it SHALL take the largest size inside that margin. The client SHALL center it.
+
+#### Scenario: A modal in the center
+- **GIVEN** the client runs on a screen of 120 columns and 40 rows
+- **WHEN** the user presses F1
+- **THEN** the columns to the left and to the right of the frame of the modal differ in count by at most 1
+- **AND** the rows above and below the frame differ in count by at most 1
+
+#### Scenario: A screen too small for the help
+- **GIVEN** the client runs on a screen of 40 columns and 12 rows
+- **WHEN** the user presses F1
+- **THEN** the frame of the modal starts in column 3 and row 2, and ends in column 38 and row 11
+
+#### Scenario: The size follows a resize
+- **GIVEN** the help modal is open on a screen of 80 columns and 24 rows
+- **WHEN** the screen becomes 50 columns and 14 rows
+- **THEN** the frame of the modal ends at least 2 columns before the right edge and at least 1 row before the bottom edge
+
+#### Scenario: A menu narrower than its title
+- **GIVEN** the client runs with the fake world `alpha/aria`, and the editor holds `/qui`
+- **WHEN** the user presses Ctrl+Space
+- **THEN** the menu lists `quit` under the title `command`, and the menu is 11 columns wide
+
+### Requirement: A modal has its own key context
+While the entry view is open, each key SHALL go to the modal context, and not to the keymap of the panes. A key that the context binds SHALL run its entry. An unbound printable character with no modifier or only Shift, and a paste, SHALL go to the filter. Every other unbound key SHALL do nothing. The editor SHALL keep its text, and no key SHALL send a text to a world.
+
+#### Scenario: Typed text does not reach the editor
+- **GIVEN** the editor holds `draft`, and the view is open in the help layout
+- **WHEN** the user types `xyz`, pastes `pasted`, and presses Enter
+- **THEN** the modal is still open
+- **AND** the filter row holds `> xyzpasted`
+- **AND** after Esc the editor holds `draft`
+- **AND** the server records no player event
+
+#### Scenario: An entry of the panes does nothing
+- **GIVEN** the fake worlds `alpha/aria` and `beta/bryn`, `alpha/aria` has the focus, and the view is open in the help layout
+- **WHEN** the user presses Ctrl+N
+- **THEN** after Esc `alpha/aria` still has the focus
+
+## ADDED Requirements
+
+### Requirement: The completion menu sits on the editor
+A modal of the kind `completion` SHALL put the bottom row of its frame on the row above the editor that has the input focus. If a rule is above that editor, it SHALL go above the rule. Its left edge SHALL be at the column of the `/`, and it SHALL move left to stay inside the screen. Its width SHALL be at most the width of the screen. IF it does not fit above the editor, THEN it SHALL show the rows that fit, from the first row of the screen.
+
+#### Scenario: Above the editor
+- **GIVEN** the layout `default` is in use on a screen of 80 columns and 24 rows, and the user typed `/disc`
+- **WHEN** the user presses Ctrl+Space
+- **THEN** the bottom row of the frame of the modal is the row above the rule of the editor
+- **AND** the left edge of the frame is in column 1
+- **AND** the editor row still shows `/disc`
+
+#### Scenario: A short screen
+- **GIVEN** the layout `default` is in use on a screen of 80 columns and 8 rows, and the user typed `/la`
+- **WHEN** the user presses Ctrl+Space
+- **THEN** the frame of the modal starts in row 1 and ends above the rule of the editor
+- **AND** the bottom row of the frame shows the rows in view as `1-<rows>/8`
+- **AND** the editor row still shows `/la`
+
+#### Scenario: A narrow screen
+- **GIVEN** the client runs on a screen of 10 columns and 24 rows, and the user typed `/layout-i`
+- **WHEN** the user presses Ctrl+Space
+- **THEN** the frame of the modal starts in column 1 and ends in column 10
+
+### Requirement: The completion menu needs room above the editor
+IF the frame and one row of the completion menu do not fit above the editor, THEN `complete-menu` SHALL do nothing.
+
+#### Scenario: No room above the editor
+- **GIVEN** the client runs on a screen of 80 columns and 3 rows, and the user typed `/disc`
+- **WHEN** the user presses Ctrl+Space
+- **THEN** no modal shows
+
+### Requirement: The completion menu has its own key context
+WHILE a modal of the kind `completion` is open, each key SHALL go to the completion context and not to the modal context. A key that the completion context binds SHALL run its entry. A printable character that it does not bind SHALL go to the editor. A paste SHALL close the menu and go to the editor. Each other key SHALL close the menu and then go to the keymap of the panes. A key that the panes bind to `send` or `send-lines` SHALL only close the menu.
+
+#### Scenario: A letter reaches the editor
+- **GIVEN** the user typed `/dis` and pressed Ctrl+Space
+- **WHEN** the user types `c`
+- **THEN** the editor holds `/disc`, and the menu is still open
+
+#### Scenario: Left closes the menu
+- **GIVEN** the user typed `/disc` and pressed Ctrl+Space
+- **WHEN** the user presses Left and types `x`
+- **THEN** no modal shows, and the editor holds `/disxc`
+
+#### Scenario: Up closes the menu
+- **GIVEN** the user typed `/disc` and pressed Ctrl+Space
+- **WHEN** the user presses Up
+- **THEN** no modal shows
+- **AND** the editor shows what Up gives with no menu open
+
+### Requirement: The default keys of the completion context
+By default, the completion context SHALL bind Tab to `modal-down`, Shift+Tab to `modal-up`, Enter to `modal-run`, Esc and Ctrl+Space to `modal-close`, Backspace to `modal-erase` and Ctrl+C to `quit`. It SHALL bind no other key. The modal context SHALL keep its default keys.
+
+#### Scenario: Tab moves the selection of the menu
+- **GIVEN** the user typed `/la` and pressed Ctrl+Space
+- **WHEN** the user presses Tab, then Shift+Tab
+- **THEN** after the Tab the second row of the menu is selected
+- **AND** after the Shift+Tab the first row is selected
+
+#### Scenario: Ctrl+Space closes the menu
+- **GIVEN** the user typed `/disc` and pressed Ctrl+Space
+- **WHEN** the user presses Ctrl+Space
+- **THEN** no modal shows, and the editor holds `/disc`
+
+#### Scenario: Tab in the help does nothing
+- **GIVEN** the view is open in the help layout, and the first entry is selected
+- **WHEN** the user presses Tab
+- **THEN** the first entry is still selected

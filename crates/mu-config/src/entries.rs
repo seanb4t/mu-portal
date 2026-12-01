@@ -7,18 +7,27 @@ pub enum KeyContext {
     Panes,
     /// An open modal. The table `[keys.modal]` binds its keys.
     Modal,
+    /// An open completion menu. The table `[keys.completion]` binds its keys.
+    Completion,
 }
 
 /// The name of the table in `[keys]` that binds the keys of [`KeyContext::Modal`].
 pub const MODAL_TABLE: &str = "modal";
 
+/// The name of the table in `[keys]` that binds the keys of [`KeyContext::Completion`].
+pub const COMPLETION_TABLE: &str = "completion";
+
 impl KeyContext {
+    /// Every key context, in the order of the tables in `[keys]`.
+    pub const ALL: [Self; 3] = [Self::Panes, Self::Modal, Self::Completion];
+
     /// The path of the table of the context, such as `keys.modal`.
     #[must_use]
     pub fn table(self) -> String {
         match self {
             Self::Panes => crate::KEYS_TABLE.to_owned(),
             Self::Modal => crate::keyed_path(crate::KEYS_TABLE, MODAL_TABLE),
+            Self::Completion => crate::keyed_path(crate::KEYS_TABLE, COMPLETION_TABLE),
         }
     }
 
@@ -38,6 +47,10 @@ pub enum Contexts {
     Modal,
     /// The panes and a modal.
     Both,
+    /// A modal and the completion menu.
+    ModalAndMenu,
+    /// The panes, a modal and the completion menu.
+    All,
 }
 
 impl Contexts {
@@ -46,7 +59,14 @@ impl Contexts {
     pub const fn has(self, context: KeyContext) -> bool {
         matches!(
             (self, context),
-            (Self::Both, _) | (Self::Panes, KeyContext::Panes) | (Self::Modal, KeyContext::Modal)
+            (Self::All, _)
+                | (Self::Both, KeyContext::Panes | KeyContext::Modal)
+                | (Self::Panes, KeyContext::Panes)
+                | (Self::Modal, KeyContext::Modal)
+                | (
+                    Self::ModalAndMenu,
+                    KeyContext::Modal | KeyContext::Completion
+                )
         )
     }
 }
@@ -86,6 +106,14 @@ const fn modal(name: &'static str) -> EntryName {
     }
 }
 
+const fn menu(name: &'static str) -> EntryName {
+    EntryName {
+        name,
+        needs_arg: false,
+        contexts: Contexts::ModalAndMenu,
+    }
+}
+
 const fn both(name: &'static str) -> EntryName {
     EntryName {
         name,
@@ -103,6 +131,9 @@ pub const ENTRY_NAMES: &[EntryName] = &[
     plain("delete-to-line-start"),
     plain("undo"),
     plain("redo"),
+    plain("complete"),
+    plain("complete-next"),
+    plain("complete-menu"),
     plain("ignore"),
     plain("history-prev"),
     plain("history-next"),
@@ -142,18 +173,22 @@ pub const ENTRY_NAMES: &[EntryName] = &[
     needs("layout-edit"),
     plain("layout-here"),
     plain("arrange"),
-    modal("modal-close"),
-    modal("modal-up"),
-    modal("modal-down"),
+    menu("modal-close"),
+    menu("modal-up"),
+    menu("modal-down"),
     modal("modal-page-up"),
     modal("modal-page-down"),
     modal("modal-top"),
     modal("modal-bottom"),
-    modal("modal-run"),
-    modal("modal-erase"),
+    menu("modal-run"),
+    menu("modal-erase"),
     both("help"),
     both("commands"),
-    both("quit"),
+    EntryName {
+        name: "quit",
+        needs_arg: false,
+        contexts: Contexts::All,
+    },
 ];
 
 impl EntryName {

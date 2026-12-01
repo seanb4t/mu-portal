@@ -6,7 +6,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::entries::{EntryName, KeyContext, MODAL_TABLE};
+use crate::entries::{COMPLETION_TABLE, EntryName, KeyContext, MODAL_TABLE};
 use crate::key::KeyName;
 use crate::label::{FieldError, LABEL_DEFAULT, Label, Segment};
 use crate::layout::DEFAULT_LAYOUT;
@@ -119,7 +119,8 @@ impl<'de> Deserialize<'de> for KeyValue {
             type Value = KeyValue;
 
             fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
-                formatter.write_str("the name of an entry, or the table keys.modal")
+                formatter
+                    .write_str("the name of an entry, or the table keys.modal or keys.completion")
             }
 
             fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<KeyValue, E> {
@@ -142,13 +143,15 @@ impl<'de> Deserialize<'de> for KeyValue {
     }
 }
 
-/// The bindings of `[keys]` and of `[keys.modal]`, apart.
+/// The bindings of `[keys]`, of `[keys.modal]` and of `[keys.completion]`, apart.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct KeyTables {
     /// The bindings of the panes, from `[keys]`.
     pub panes: BTreeMap<String, String>,
     /// The bindings of a modal, from `[keys.modal]`.
     pub modal: BTreeMap<String, String>,
+    /// The bindings of the completion menu, from `[keys.completion]`.
+    pub completion: BTreeMap<String, String>,
 }
 
 impl KeyTables {
@@ -158,10 +161,21 @@ impl KeyTables {
         match context {
             KeyContext::Panes => &self.panes,
             KeyContext::Modal => &self.modal,
+            KeyContext::Completion => &self.completion,
         }
     }
 
-    /// The table `[keys]` that holds these bindings, with `[keys.modal]` in it if it has one.
+    /// The bindings of `context`, to change.
+    pub const fn of_mut(&mut self, context: KeyContext) -> &mut BTreeMap<String, String> {
+        match context {
+            KeyContext::Panes => &mut self.panes,
+            KeyContext::Modal => &mut self.modal,
+            KeyContext::Completion => &mut self.completion,
+        }
+    }
+
+    /// The table `[keys]` that holds these bindings, with `[keys.modal]` and `[keys.completion]`
+    /// in it if they have a binding.
     #[must_use]
     pub fn to_keys(&self) -> BTreeMap<String, KeyValue> {
         let mut keys: BTreeMap<String, KeyValue> = self
@@ -172,15 +186,22 @@ impl KeyTables {
         if !self.modal.is_empty() {
             keys.insert(MODAL_TABLE.to_owned(), KeyValue::Table(self.modal.clone()));
         }
+        if !self.completion.is_empty() {
+            keys.insert(
+                COMPLETION_TABLE.to_owned(),
+                KeyValue::Table(self.completion.clone()),
+            );
+        }
         keys
     }
 }
 
-/// Splits a `[keys]` table into its bindings and the bindings of `[keys.modal]`.
+/// Splits a `[keys]` table into its bindings and the bindings of `[keys.modal]` and
+/// `[keys.completion]`.
 ///
 /// # Errors
 ///
-/// A [`KeyError`] whose key is the name of the first table other than `modal`.
+/// A [`KeyError`] whose key is the name of the first table other than `modal` and `completion`.
 pub fn key_tables(keys: &BTreeMap<String, KeyValue>) -> Result<KeyTables, KeyError> {
     let mut tables = KeyTables::default();
     for (key, value) in keys {
@@ -189,10 +210,15 @@ pub fn key_tables(keys: &BTreeMap<String, KeyValue>) -> Result<KeyTables, KeyErr
                 tables.panes.insert(key.clone(), entry.clone());
             }
             KeyValue::Table(table) if key == MODAL_TABLE => table.clone_into(&mut tables.modal),
+            KeyValue::Table(table) if key == COMPLETION_TABLE => {
+                table.clone_into(&mut tables.completion);
+            }
             KeyValue::Table(_) => {
                 return Err(KeyError {
                     key: key.clone(),
-                    reason: format!("{key} is no key context: the only table in keys is modal"),
+                    reason: format!(
+                        "{key} is no key context: the only tables in keys are modal and completion"
+                    ),
                 });
             }
         }
@@ -376,6 +402,9 @@ pub fn check_keys(
                     }
                     KeyContext::Modal => format!(
                         "{value} does not run in a modal: keys.modal binds the modal entries, help, commands and quit"
+                    ),
+                    KeyContext::Completion => format!(
+                        "{value} does not run in the completion menu: keys.completion binds modal-up, modal-down, modal-run, modal-close, modal-erase and quit"
                     ),
                 }));
             }

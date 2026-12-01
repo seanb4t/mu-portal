@@ -331,8 +331,12 @@ pub struct Model {
     pub(crate) keymap: Keymap,
     /// The keymap of the modal context, which applies while a modal is open.
     pub(crate) modal_keymap: Keymap,
+    /// The keymap of the completion context, which applies while the completion menu is open.
+    pub(crate) completion_keymap: Keymap,
     /// The open modal.
     pub(crate) modal: Option<crate::modal::Modal>,
+    /// The ghost text and the undo steps of completion.
+    pub(crate) completion: crate::completion::Completion,
     /// The layout of the field `layout`, and its name.
     pub(crate) layout: Layout,
     pub(crate) layout_name: String,
@@ -484,7 +488,9 @@ impl Model {
             lost: false,
             keymap: Keymap::default(),
             modal_keymap: Keymap::modal(),
+            completion_keymap: Keymap::completion(),
             modal: None,
+            completion: crate::completion::Completion::default(),
             layout: default_layout(),
             layout_name: DEFAULT_LAYOUT.to_owned(),
             world_layouts: BTreeMap::new(),
@@ -880,6 +886,9 @@ impl Model {
             self.take_edits(true)
         };
         let had_focus = self.focus.is_some();
+        if self.focus != Some(index) {
+            self.completion.reset();
+        }
         self.focus = Some(index);
         let world = &mut self.worlds[index];
         world.unseen = false;

@@ -78,6 +78,9 @@ pub enum Msg {
     /// The wait of an [`Effect::Wait`] for [`Timer::Tick`] ended, at this time of the clock in
     /// milliseconds since the Unix epoch.
     Tick(i64),
+    /// The wait of an [`Effect::Wait`] for [`Timer::Ghost`] ended. If the editor did not change
+    /// since the wait of this generation started, the ghost text shows the best match.
+    Ghost(u64),
     /// The first read of the clock, in milliseconds, before the first frame. No wait ended, so
     /// a wait of a tick that is pending stays pending.
     Clock(i64),
@@ -170,6 +173,14 @@ pub enum Action {
     Undo,
     /// Bring back the edit that the last undo removed.
     Redo,
+    /// In a command, put the best match, or the match that the ghost text shows, in place of
+    /// the word under the cursor. On a key outside a command, the key goes to the pose editor
+    /// (see `on_input_key`).
+    Complete,
+    /// In a command, show the next match as the ghost text, after the last match the first.
+    CompleteNext,
+    /// In a command, open the menu of the matches of the word under the cursor.
+    CompleteMenu,
     /// Do nothing. An entry with it keeps a key from the pose editor.
     Ignore,
     /// Scroll the pane in focus by this many pages: back for a negative count, forward for a
@@ -284,6 +295,9 @@ pub enum Timer {
     /// The next second of the clock. The wait gives back a [`Msg::Tick`] with the time of the
     /// clock at its end.
     Tick,
+    /// The pause before the ghost text of completion. The wait gives back a [`Msg::Ghost`] with
+    /// the same generation.
+    Ghost(u64),
 }
 
 /// The wait between two ticks of the clock.
@@ -352,10 +366,7 @@ fn step(model: &mut Model, msg: Msg) -> Vec<Effect> {
         Msg::Layouts { next, names } => on_layouts(model, next, names),
         Msg::Terminal(TermEvent::Key(key)) => on_key(model, key),
         Msg::Terminal(TermEvent::Mouse(mouse)) => on_mouse(model, mouse),
-        Msg::Terminal(TermEvent::Paste(text)) => {
-            on_paste(model, &text);
-            Vec::new()
-        }
+        Msg::Terminal(TermEvent::Paste(text)) => on_paste(model, &text),
         Msg::Terminal(TermEvent::Csi(Csi::Device(Device::DeviceAttributes(())))) => {
             model.late = Late::None;
             Vec::new()
@@ -382,6 +393,7 @@ fn step(model: &mut Model, msg: Msg) -> Vec<Effect> {
             Vec::new()
         }
         Msg::Config(Err(reason)) => config_failed(model, &reason),
+        Msg::Ghost(generation) => on_ghost(model, generation),
         Msg::RetryConfig => {
             model.config_retry = ConfigRetry::Idle;
             if config_stale(model) {
@@ -564,15 +576,24 @@ fn on_cut_reply_key(model: &mut Model, mut bytes: Vec<u8>, key: KeyEvent) -> Vec
     on_key(model, key)
 }
 
-/// A paste replaces a selection of the pose editor, and one undo removes its text. With a modal
-/// open, the first line of the paste goes to the filter, with no tab.
-fn on_paste(model: &mut Model, text: &str) {
+/// A paste replaces a selection of the pose editor, and one undo removes its text. With the
+/// entry view open, the first line of the paste goes to the filter, with no tab. The completion
+/// menu closes, and the paste goes to the editor.
+fn on_paste(model: &mut Model, text: &str) -> Vec<Effect> {
     let clean = clean_paste(text);
-    match model.modal.as_mut() {
+    if model
+        .modal
+        .as_ref()
+        .is_some_and(|open| open.menu().is_some())
+    {
+        model.modal = None;
+    }
+    match model.modal.as_mut().and_then(Modal::view_mut) {
         None => {
             model.pose().textarea().insert_str(clean);
+            edited(model)
         }
-        Some(open) => {
+        Some(view) => {
             let line: String = clean
                 .split('\n')
                 .next()
@@ -580,8 +601,9 @@ fn on_paste(model: &mut Model, text: &str) {
                 .chars()
                 .filter(|c| *c != '\t')
                 .collect();
-            open.view.type_text(&line);
+            view.type_text(&line);
             fit_modal(model);
+            Vec::new()
         }
     }
 }
@@ -594,32 +616,215 @@ fn on_input_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
     if model.arrange.is_some() {
         return model.arrange_key(key);
     }
+    if model
+        .modal
+        .as_ref()
+        .is_some_and(|open| open.menu().is_some())
+    {
+        return on_menu_key(model, key);
+    }
     let entry = if model.modal.is_some() {
         model.modal_keymap.get(&key)
     } else {
         model.keymap.get(&key)
     };
     if let Some(entry) = entry {
-        return run_entry(model, entry, None);
+        let name = entry.entry().name;
+        if model.modal.is_some() || ["complete-next", "undo", "redo"].contains(&name) {
+            return run_entry(model, entry, None);
+        }
+        if name == "complete" {
+            if model.quit_arm == Some(QuitArm::Key) {
+                model.quit_arm = None;
+            }
+            if crate::completion::complete(model) {
+                return Vec::new();
+            }
+            let before = snapshot(model);
+            model.pose().textarea().input(input_key(key));
+            return edited_since(model, &before);
+        }
+        let before = snapshot(model);
+        let mut effects = run_entry(model, entry, None);
+        effects.extend(edited_since(model, &before));
+        return effects;
     }
     if model.quit_arm == Some(QuitArm::Key) {
         model.quit_arm = None;
     }
     match model.modal.as_mut() {
         None => {
+            let before = snapshot(model);
             model.pose().textarea().input(input_key(key));
+            return edited_since(model, &before);
         }
         Some(open) => {
-            if let KeyCode::Char(c) = key.code
-                && !c.is_control()
-                && (key.modifiers - Modifiers::SHIFT).is_empty()
+            if let Some(c) = printable(&key)
+                && let Some(view) = open.view_mut()
             {
-                open.view.type_text(c.encode_utf8(&mut [0; 4]));
+                view.type_text(c.encode_utf8(&mut [0; 4]));
                 fit_modal(model);
             }
         }
     }
     Vec::new()
+}
+
+/// The character of `key`, if it is printable with no modifier or with only Shift.
+fn printable(key: &KeyEvent) -> Option<char> {
+    match key.code {
+        KeyCode::Char(c) if !c.is_control() && (key.modifiers - Modifiers::SHIFT).is_empty() => {
+            Some(c)
+        }
+        _ => None,
+    }
+}
+
+/// A key while the completion menu is open. The completion keymap runs its entry. A printable
+/// character goes to the editor, and the menu ranks again. Any other key closes the menu. A key
+/// that the panes bind to `send` or `send-lines` does no more. Each other key then goes to the
+/// keymap of the panes. So a key that closes the menu never sends the command that is half typed.
+fn on_menu_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
+    if let Some(entry) = model.completion_keymap.get_exact(&key) {
+        return run_entry(model, entry, None);
+    }
+    if printable(&key).is_some() {
+        model.pose().textarea().input(input_key(key));
+        return menu_edited(model);
+    }
+    model.modal = None;
+    let sends = model
+        .keymap
+        .get(&key)
+        .is_some_and(|entry| ["send", "send-lines"].contains(&entry.entry().name));
+    if sends {
+        return Vec::new();
+    }
+    on_input_key(model, key)
+}
+
+/// After an edit of the editor while the completion menu is open: ranks the new word, or closes
+/// the menu if the text is no command.
+fn menu_edited(model: &mut Model) -> Vec<Effect> {
+    let anchor = model
+        .modal
+        .as_ref()
+        .and_then(Modal::menu)
+        .map_or((0, 0), crate::completion::Menu::anchor);
+    model.modal = crate::completion::open_menu(model, anchor).map(Modal::completion);
+    fit_modal(model);
+    edited(model)
+}
+
+/// Opens the completion menu of the word under the cursor, above the editor with the input
+/// focus. With no command, an empty name, or no room for the frame and one row above the editor,
+/// it does nothing.
+fn open_menu(model: &mut Model) {
+    if model.arrange.is_some() || model.modal.is_some() {
+        return;
+    }
+    let anchor = crate::view::menu_anchor(model);
+    let Some(menu) = crate::completion::open_menu(model, anchor).map(Modal::completion) else {
+        return;
+    };
+    let area = menu.area(model.screen_rect());
+    if area.width < 3 || area.height < 3 {
+        return;
+    }
+    forget_ghost(model);
+    model.modal = Some(menu);
+    fit_modal(model);
+}
+
+/// Records a change of the text or the cursor of the editor: hides the ghost text, ends a cycle
+/// of `complete-next`, and forgets the undo steps of the last completion. Asks for the pause
+/// before the ghost text if a match can show.
+pub(crate) fn edited(model: &mut Model) -> Vec<Effect> {
+    model.completion.steps = 0;
+    model.completion.redo = 0;
+    ghost_wait(model)
+}
+
+/// Hides the ghost text and ends a cycle, and keeps the undo steps. Asks for the pause before the
+/// ghost text if a match can show.
+fn ghost_wait(model: &mut Model) -> Vec<Effect> {
+    forget_ghost(model);
+    let generation = model.completion.generation;
+    if crate::completion::wants_ghost(model) {
+        vec![Effect::Wait {
+            after: crate::completion::GHOST_DELAY,
+            then: Timer::Ghost(generation),
+        }]
+    } else {
+        Vec::new()
+    }
+}
+
+/// After the pause of `generation`, shows the ghost text, unless the editor changed in the pause.
+fn on_ghost(model: &mut Model, generation: u64) -> Vec<Effect> {
+    crate::completion::show_ghost(model, generation);
+    Vec::new()
+}
+
+/// Runs undo, redo, `complete`, `complete-next` or `complete-menu`. Undo and redo take the steps
+/// of the last completion at once, and then wait for the pause before the ghost text.
+fn act_completion(model: &mut Model, action: &Action) -> Vec<Effect> {
+    match action {
+        Action::Undo => {
+            let steps = std::mem::take(&mut model.completion.steps);
+            for _ in 0..steps.max(1) {
+                model.pose().textarea().undo();
+            }
+            model.completion.redo = steps;
+            ghost_wait(model)
+        }
+        Action::Redo => {
+            let steps = std::mem::take(&mut model.completion.redo);
+            for _ in 0..steps.max(1) {
+                model.pose().textarea().redo();
+            }
+            model.completion.steps = steps;
+            ghost_wait(model)
+        }
+        Action::Complete => {
+            crate::completion::complete(model);
+            Vec::new()
+        }
+        Action::CompleteMenu => {
+            open_menu(model);
+            Vec::new()
+        }
+        Action::CompleteNext => {
+            crate::completion::show_next(model);
+            Vec::new()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The text and the cursor of the editor with the input focus.
+fn snapshot(model: &mut Model) -> (String, (usize, usize)) {
+    let area = model.pose().textarea();
+    let cursor = area.cursor();
+    (area.lines().join("\n"), (cursor.0, cursor.1))
+}
+
+/// [`edited`], if the text or the cursor of the editor with the input focus differs from
+/// `before`. Otherwise the key still hides the ghost text and ends a cycle.
+fn edited_since(model: &mut Model, before: &(String, (usize, usize))) -> Vec<Effect> {
+    if snapshot(model) == *before {
+        forget_ghost(model);
+        Vec::new()
+    } else {
+        edited(model)
+    }
+}
+
+/// Hides the ghost text and ends a cycle, and keeps the undo steps.
+fn forget_ghost(model: &mut Model) {
+    model.completion.generation += 1;
+    model.completion.matches = None;
+    model.completion.shown = 0;
 }
 
 /// Brings the selected row of the open modal into view.
@@ -733,7 +938,12 @@ fn press_left(model: &mut Model, column: u16, row: u16) {
         return;
     };
     match block.kind {
-        BlockKind::Editor => model.input = block.id,
+        BlockKind::Editor => {
+            if model.input_id() != block.id {
+                model.completion.reset();
+            }
+            model.input = block.id;
+        }
         BlockKind::Output => {
             let Some(id) = model.pane_of_block(&block.id) else {
                 return;
@@ -899,7 +1109,7 @@ fn world_arg(model: &Model, arg: Option<String>, name: &str) -> Result<String, S
 
 /// Runs the command `parse`. A bad command leaves the editor as it is and adds a hint. A good
 /// command clears the editor before it runs. Any command but `/quit` cancels an armed quit.
-fn run_command(model: &mut Model, text: &str, parse: Parse<'_>) -> Vec<Effect> {
+fn run_command(model: &mut Model, text: &str, parse: &Parse<'_>) -> Vec<Effect> {
     let checked = check_command(model, parse);
     let entry = match checked {
         Ok((entry, _)) => Some(entry),
@@ -931,7 +1141,7 @@ fn run_command(model: &mut Model, text: &str, parse: Parse<'_>) -> Vec<Effect> {
 /// # Errors
 ///
 /// The text of a hint that says why the command is bad.
-fn check_command(model: &Model, parse: Parse<'_>) -> Result<(EntryId, Option<String>), String> {
+fn check_command(model: &Model, parse: &Parse<'_>) -> Result<(EntryId, Option<String>), String> {
     // A command of two words, such as `/pane hide`, is the entry `pane-hide`.
     let two_words = parse.arg.and_then(|arg| {
         let (word, rest) = arg.split_once(' ').unwrap_or((arg, ""));
@@ -986,7 +1196,11 @@ fn editor_next(model: &mut Model) {
     let editors: Vec<&BlockId> = model.layout().ids_of(BlockKind::Editor).collect();
     let place = editors.iter().position(|id| **id == now).unwrap_or(0);
     if let Some(next) = editors.get((place + 1) % editors.len().max(1)) {
-        model.input = (*next).clone();
+        let next = (*next).clone();
+        if next != now {
+            model.completion.reset();
+        }
+        model.input = next;
     }
 }
 
@@ -997,7 +1211,12 @@ fn act_modal(model: &mut Model, action: &Action) -> Vec<Effect> {
         Action::Palette => open_view(model, Layout::Palette),
         Action::ModalClose => {
             // On the page or in the argument step, the close returns to the list.
-            if !model.modal.as_mut().is_some_and(|open| open.view.leave()) {
+            let left = model
+                .modal
+                .as_mut()
+                .and_then(Modal::view_mut)
+                .is_some_and(EntryView::leave);
+            if !left {
                 model.modal = None;
             }
             fit_modal(model);
@@ -1010,8 +1229,16 @@ fn act_modal(model: &mut Model, action: &Action) -> Vec<Effect> {
             }
         }
         Action::ModalErase => {
-            if let Some(open) = model.modal.as_mut() {
-                open.view.erase();
+            if model
+                .modal
+                .as_ref()
+                .is_some_and(|open| open.menu().is_some())
+            {
+                model.pose().textarea().delete_char();
+                return menu_edited(model);
+            }
+            if let Some(view) = model.modal.as_mut().and_then(Modal::view_mut) {
+                view.erase();
             }
             fit_modal(model);
         }
@@ -1028,22 +1255,36 @@ fn modal_run(model: &mut Model) -> Vec<Effect> {
     let Some(open) = model.modal.as_ref() else {
         return Vec::new();
     };
-    match open.view.run() {
+    if let Some(menu) = open.menu() {
+        let found = menu.matches().clone();
+        let index = menu.selected();
+        model.modal = None;
+        if let Some(index) = index
+            && let Some((text, cursor)) = crate::completion::command_text(model)
+        {
+            crate::completion::replace(model, &found, index, &text, cursor);
+        }
+        return Vec::new();
+    }
+    let Some(view) = open.view() else {
+        return Vec::new();
+    };
+    match view.run() {
         Run::Nothing => Vec::new(),
         Run::Step(entry) => {
             let values = entry
                 .entry()
                 .arg
                 .map_or_else(Vec::new, |arg| candidates(model, arg.kind));
-            if let Some(open) = model.modal.as_mut() {
-                open.view.open_step(entry, values);
+            if let Some(view) = model.modal.as_mut().and_then(Modal::view_mut) {
+                view.open_step(entry, values);
             }
             fit_modal(model);
             Vec::new()
         }
         Run::Page(entry) => {
-            if let Some(open) = model.modal.as_mut() {
-                open.view.open_page(entry);
+            if let Some(view) = model.modal.as_mut().and_then(Modal::view_mut) {
+                view.open_page(entry);
             }
             fit_modal(model);
             Vec::new()
@@ -1146,14 +1387,11 @@ fn act(model: &mut Model, action: &Action) -> Vec<Effect> {
             }
             Vec::new()
         }
-        Action::Undo => {
-            model.pose().textarea().undo();
-            Vec::new()
-        }
-        Action::Redo => {
-            model.pose().textarea().redo();
-            Vec::new()
-        }
+        Action::Undo
+        | Action::Redo
+        | Action::Complete
+        | Action::CompleteNext
+        | Action::CompleteMenu => act_completion(model, action),
         Action::Ignore => Vec::new(),
         Action::ScrollPage(pages) => in_pane(model, |state| state.scroll_pages(pages)),
         Action::ScrollRows(rows) => in_pane(model, |state| state.scroll_rows(rows)),
@@ -1283,13 +1521,23 @@ fn open_view(model: &mut Model, layout: Layout) {
         return;
     }
     match model.modal.as_mut() {
-        Some(open) if open.view.in_step() && layout == Layout::Palette => model.modal = None,
-        Some(open) if !open.view.in_step() && open.view.layout() == layout => model.modal = None,
-        Some(open) => {
-            open.view.set_layout(layout);
-            open.offset = 0;
+        Some(open) if open.view().is_some_and(EntryView::in_step) && layout == Layout::Palette => {
+            model.modal = None;
         }
-        None => {
+        Some(open)
+            if open
+                .view()
+                .is_some_and(|view| !view.in_step() && view.layout() == layout) =>
+        {
+            model.modal = None;
+        }
+        Some(open) if open.view().is_some() => {
+            if let Some(view) = open.view_mut() {
+                view.set_layout(layout);
+            }
+            open.scroll_to_top();
+        }
+        _ => {
             let view = EntryView::new(layout, &model.keymap, &model.modal_keymap);
             model.modal = Some(Modal::new(view));
         }
@@ -1328,7 +1576,7 @@ fn enqueue(
 fn submit(model: &mut Model, lines: bool) -> Vec<Effect> {
     let text = model.input();
     if let Some(parse) = command::parse(&text, text.len()) {
-        return run_command(model, &text, parse);
+        return run_command(model, &text, &parse);
     }
     model.quit_arm = None;
     let Some(world) = world_to_send_to(model) else {

@@ -286,6 +286,27 @@ pub static ENTRIES: &[Entry] = &[
         true,
         |_| Action::Redo,
     ),
+    plain(
+        Group::Editor,
+        "complete",
+        "in a command, put the best match in place of the word under the cursor",
+        true,
+        |_| Action::Complete,
+    ),
+    plain(
+        Group::Editor,
+        "complete-next",
+        "in a command, show the next match as the ghost text",
+        true,
+        |_| Action::CompleteNext,
+    ),
+    plain(
+        Group::Editor,
+        "complete-menu",
+        "in a command, open the menu of the matches above the editor",
+        true,
+        |_| Action::CompleteMenu,
+    ),
     plain(Group::Editor, "ignore", "do nothing", true, |_| {
         Action::Ignore
     }),

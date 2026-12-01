@@ -65,11 +65,14 @@ pub enum Part {
     ModalArgument,
     /// The description of an entry.
     ModalDescription,
+    /// The ghost text of completion, after the cursor of the editor, and the hint of an argument,
+    /// after the name.
+    CompletionGhost,
 }
 
 impl Part {
     /// Every part, in the order of `mu config show`.
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 26] = [
         Self::Tab,
         Self::TabFocus,
         Self::TabUnseen,
@@ -95,6 +98,7 @@ impl Part {
         Self::ModalName,
         Self::ModalArgument,
         Self::ModalDescription,
+        Self::CompletionGhost,
     ];
 
     /// The name of the part, as a layer writes it.
@@ -126,6 +130,7 @@ impl Part {
             Self::ModalName => "modal-name",
             Self::ModalArgument => "modal-argument",
             Self::ModalDescription => "modal-description",
+            Self::CompletionGhost => "completion-ghost",
         }
     }
 
@@ -456,6 +461,7 @@ impl Theme {
             (Part::ModalName, style("#abb2bf", true, false)),
             (Part::ModalArgument, style("#5c6370", false, false)),
             (Part::ModalDescription, style("#7f848e", false, false)),
+            (Part::CompletionGhost, style("#5c6370", false, false)),
         ] {
             *theme.style_mut(part) = each;
         }
