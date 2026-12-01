@@ -429,7 +429,7 @@ These are the arrange entries:
 
 The slots of the pick entries follow the blocks in the order of the screen. Each block shows the first key of its pick entry as its mark, in uppercase, such as `A` or `F2`. A block whose pick entry has no key shows no mark, but a drag can still move it. The last row of the mode names the keys of the arrange keymap. In the mode, `undo` takes back the last change of the mode, and not the text of the editor.
 
-A key with modifiers and no binding runs the binding of the same key with no modifiers, so Ctrl+A picks as `a` does. Bind the key to `none` to stop that. The arrange entries do not run as commands, and `[keys]` cannot bind them. If you bind a letter to another entry, that letter no longer picks its block, and the last row names the pick keys `marks`.
+A key with modifiers and no binding runs the binding of the same key with no modifiers, so Ctrl+A picks as `a` does. Bind the key to `none` to stop that. The arrange entries do not run as commands, and `[keys]` cannot bind them. If you bind a letter to another entry, that letter no longer picks its block, and the last row names the pick keys `marks`. If a layer removes every key of `arrange-save`, `arrange-cancel` and `quit`, no key ends the mode. Then only a new configuration ends it.
 
 ### Default keys
 
