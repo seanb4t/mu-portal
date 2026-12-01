@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve
 phase: implementation
-reviewed_at: 2026-12-01T00:13:46+00:00
-head: 29bedc830b86eef05eeceff64df5bd54c86176ae
-round: 4
+reviewed_at: 2026-12-01T00:30:31+00:00
+head: e10b14f9f9d095475729e55bc3b7c046307f3fdd
+round: 5
 next_id: 30
 lenses:
   spec-lint: not-applicable
@@ -19,15 +19,6 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-21 | verify | blocker | in-change | Task 7.1 is not done: apply.json lists it with done false, and it is not this review or the archive. | tasks.md > 7. Integration — "- [ ] 7.1 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding." | Run /sb:suite-review on the branch, fix or triage its blocker and major findings, run mise run check, and tick 7.1. |  |  | unmet-requirement |
-| R-22 | verify | blocker | in-change | Task 7.2 is not done: apply.json lists it with done false, and it is not this review or the archive. | tasks.md > 7. Integration — "- [ ] 7.2 Run the client by hand in Rex: type `/disc`, wait, press Tab, then type `/la` and press Ctrl+Space." | Run the client by hand in Rex as 7.2 says, write in the pull request body whether Ctrl+Space reached the client, and tick 7.2. |  | severity? should-fix 0.64 | unmet-requirement |
-| R-23 | verify | blocker | in-change | Keymap::get falls back from a key with modifiers to the plain key, so in the open menu Ctrl+Enter and Alt+Enter (send-lines in the panes) and Shift+Enter (newline) run modal-run and replace the word. The requirement says a send-lines key only closes the menu, and each other unbound key closes it and goes to the panes. The same fallback makes Alt+Tab, Ctrl+Backspace and Alt+Esc act as bound keys, against 'It SHALL bind no other key'. | crates/mu-tui/src/keymap.rs:336 — "self.find(Chord::of_key(key)).or_else(\|\| {" | In on_menu_key, look the key up in the completion keymap by its exact chord, with no plain-key fallback. Add a test that Ctrl+Enter on `/disc` in the open menu closes the menu and leaves `/disc`, and one that Shift+Enter closes it and inserts a line break. |  |  | unmet-requirement |
-| R-24 | verify | blocker | in-change | A key that changes neither the text nor the cursor, such as a scroll key or a key bound to `none`, does not end the complete-next cycle: edited_since skips `edited`, so the held matches and the shown index stay, and the next Shift+Tab steps on from the old index. | specs/command-completion/spec.md > Requirement: Complete-next cycles the ghost text — "`complete` and `complete-next` SHALL keep the cycle. `complete` SHALL then accept the match that the ghost text shows. E" | In on_input_key, call forget_ghost for each key other than complete, complete-next, undo and redo, also when the text and the cursor do not change. Add a test: `/focus a`, Shift+Tab, PageUp, Shift+Tab shows ` → beta/bryn` again. |  | severity? should-fix 0.68 | unmet-requirement |
-| R-29 | verify | blocker | in-change | the requirement 'Completion offers names and then values' is PARTIAL: The code produces each THEN, but the scenario 'A whole name ranks first' has only a unit test of rank_words on a made-up list. No test types `/focus`, presses Tab and asserts the editor holds `/focus ` and not `/focus-1`. | review > requirement — "Completion offers names and then values" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
-| R-25 | verify | should-fix | in-change | Menu::size always counts the width of `no match` (8 columns), even when the menu lists matches, so a menu whose matches are all narrower than 8 columns is wider than its longest line plus 4. No test pins the width of the menu. | crates/mu-tui/src/completion.rs:307 — ".chain([NO_MATCH.width(), self.title.width()])" | Count NO_MATCH only when the menu has no rows. Add a test that the menu of a short value list is its longest row plus 4 columns wide. |  |  | unmet-requirement |
-| R-26 | verify | should-fix | in-change | D5 has Modal::area take the editor rectangle. The code keeps an anchor inside Menu, and view() writes it into the model on each draw, so area reads draw-time state. design.md records no deviation. | design.md > D5: The modal holds an enum of its content — "`Modal::area` takes the editor rectangle." | Pass the editor anchor to Modal::area as D5 says, or record the anchor kept in Menu as a deviation in D5. |  |  | drift |
-| R-27 | verify | should-fix | in-change | The I1 property test passes with a leaked ghost rest: a leak such as `/disc` to `/disconnect` makes a known command, which runs with no Effect::Send and clears the editor, so both assertions hold. Only a leaked ` → ` match, which leaves an unknown command, can fail it. | crates/mu-tui/tests/app.rs:5341 — "prop_assert!(texts.iter().all(\|text\| typed.ends_with(text.as_str()) \|\| text.is_empty()), "{:?}", texts);" | Assert `app.input() == typed` after the Msg::Ghost and before the Enter, and give the generator game text too, so a Send effect can carry a leak. |  |  | false-test |
-| R-28 | verify | should-fix | in-change | The I3 property test checks only that the text before the word stays and that no line break appears. It never checks the second half of I3, at most one added space, so a completion that adds two spaces or more text after the match passes. | crates/mu-tui/tests/app.rs:5201 — "prop_assert!(text.starts_with(&typed[..range.start]), "{:?} -> {:?}", typed, text);" | Also assert that `text[range.start..]` with one trailing space removed holds no space, and that it is the typed word or one of the matches of the word. |  |  | false-test |
 
 ## Repeats
 
@@ -53,10 +44,11 @@ None.
 | 2 | plan | check | f8d4300d92e2205ab373e1fd7aa9c0ae70c63316 | d897e658f947e12d48f06672be5ba1b85c7dc121874d461517c254dceae8f52e | 483a75380817 | approve | 0 | 0 | 0 | 0 |  |
 | 3 | plan | check | 325007dc8160825092c4b348278f0b6852335d5a | fc9d59b1f0400df7b8297d46f9c918b73d4c433154e742a9a2ac855b95e923de | d87e30d88765 | approve | 0 | 0 | 0 | 0 |  |
 | 4 | implementation | pass | 29bedc830b86eef05eeceff64df5bd54c86176ae | 210211dab787ad91d30dc64511e096ae8b4c422ab485ef7d3744d94cde0b4bec | f0dcffe3d5d7 | changes-requested | 9 | 0 | 0 | 15 |  |
+| 5 | implementation | retry | e10b14f9f9d095475729e55bc3b7c046307f3fdd | a1ec9e4db8f59ee866250e40429c3dd24552aaa4d0aa46c71d76cece03687f94 | f0dcffe3d5d7 | approve | 0 | 0 | 0 | 7 |  |
 
 ## Judge
 
-judge: 16 questions, 0.001 USD
+judge: 0 questions, 0.000 USD
 
 ## Requirements
 
@@ -72,7 +64,7 @@ judge: 16 questions, 0.001 USD
 | The completion menu has its own key context | MET | crates/mu-tui/src/update.rs:690 — "if printable(&key).is_some() {"; crates/mu-tui/src/update.rs:702 — "on_input_key(model, key)"; crates/mu-tui/tests/app.rs:5712 — "(true, "/disxc".to_owned())"; crates/mu-tui/tests/app.rs:5728 — "assert_eq!(after_up(true), after_up(false));" |  | 4 |
 | The default keys of the completion context | MET | crates/mu-tui/src/keymap.rs:255 — "(Chord::plain(KeyCode::Tab), "modal-down"),"; crates/mu-tui/src/keymap.rs:259 — "(Self::ctrl_space(), "modal-close"),"; crates/mu-tui/tests/app.rs:5739 — "assert_eq!((after_tab, menu_selected(&app)), (Some(1), Some(0)));"; crates/mu-tui/tests/keymap.rs:312 — "assert!(same_pairs(&tables[2], &completion), "{:?}", tables[2]);" |  | 4 |
 | The ghost text has a style | MET | crates/mu-config/src/theme.rs:132 — "Self::CompletionGhost => "completion-ghost","; crates/mu-config/src/theme.rs:466 — "dim: Some(true),"; crates/mu-tui/src/view.rs:630 — "let style = model.part(Part::CompletionGhost);"; crates/mu-tui/src/editor.rs:102 — "buffer.set_stringn(x, cursor.y, cut, room, style);"; crates/mu-cli/tests/config_store.rs:1453 — "let line = "theme.completion-ghost.dim = true # default";"; crates/mu-tui/tests/app.rs:5322 — "assert_eq!(looks(&cells[5..]), vec![(Color::Red, Modifier::DIM); 6]);"; crates/mu-config/tests/theme.rs:151 — "Part::CompletionGhost," |  | 4 |
-| Completion offers names and then values | PARTIAL | crates/mu-tui/src/completion.rs:98 — "let values: Vec<String> = match word.kind {"; crates/mu-tui/src/entry_view.rs:685 — "!same_text(filter, texts[*place]),"; crates/mu-tui/tests/update.rs:3636 — "assert_eq!(ranked.first(), Some(&"focus"));"; crates/mu-tui/tests/app.rs:5105 — "assert_eq!(app.input(), "/pane-hide scratch");" | The code produces each THEN, but the scenario 'A whole name ranks first' has only a unit test of rank_words on a made-up list. No test types `/focus`, presses Tab and asserts the editor holds `/focus ` and not `/focus-1`. | 4 |
+| Completion offers names and then values | MET | crates/mu-tui/src/completion.rs:98 — "let values: Vec<String> = match word.kind {"; crates/mu-tui/src/completion.rs:84 — "!entry.edits && entry.runs_in(mu_config::KeyContext::Panes)"; crates/mu-tui/src/entry_view.rs:685 — "!same_text(filter, texts[*place]),"; crates/mu-tui/tests/app.rs:5806 — "assert_eq!(app.input(), "/focus ");"; crates/mu-tui/tests/app.rs:5105 — "assert_eq!(app.input(), "/pane-hide scratch");"; crates/mu-tui/tests/app.rs:5550 — "assert_eq!((menu_rows(&app), shown), (Some(Vec::new()), true));"; crates/mu-cli/tests/client.rs:4110 — "client.send(b"/disconnect be\\t\\r");"; crates/mu-tui/tests/app.rs:5645 — "(Vec::new(), true, "/disconnect ".to_owned())" |  | 5 |
 | The ghost text shows the best match | MET | crates/mu-tui/src/completion.rs:45 — ".map_or_else(\|\| format!(" \\u{2192} {text}"), str::to_owned);"; crates/mu-tui/src/editor.rs:102 — "buffer.set_stringn(x, cursor.y, cut, room, style);"; crates/mu-tui/tests/app.rs:5294 — "("/disconnect", vec![true; 6], 5, "/disc".to_owned())"; crates/mu-tui/tests/app.rs:5302 — "assert_eq!(editor_row(&mut app), "/fon \\u{2192} focus-next");" |  | 4 |
 | The ghost text waits for a pause | MET | crates/mu-tui/src/update.rs:743 — "if crate::completion::wants_ghost(model) {"; crates/mu-tui/src/completion.rs:159 — "if model.completion.generation != generation {"; crates/mu-tui/tests/app.rs:5063 — "assert_eq!(after, std::time::Duration::from_millis(250));"; crates/mu-tui/tests/app.rs:5277 — "assert_eq!(editor_row(&mut app), "/disco");" |  | 4 |
 | No ghost text outside a command | MET | crates/mu-tui/src/completion.rs:144 — "if cursor != text.len() {"; crates/mu-tui/src/completion.rs:128 — "let [line] = area.lines() else {"; crates/mu-tui/tests/app.rs:5260 — "assert_eq!(editor_row(&mut app), "/quit no");"; crates/mu-tui/tests/app.rs:5269 — "assert_eq!(support::block_rows(&mut app, &id), ["x", "/disc"]);" |  | 4 |
@@ -112,11 +104,11 @@ judge: 16 questions, 0.001 USD
 | Tab in the help does nothing | crates/mu-tui/tests/app.rs: tab_in_the_help_does_nothing | covered | pass | 4 |
 | The built-in style | crates/mu-cli/tests/config_store.rs: the_ghost_text_has_a_built_in_style | covered | pass | 4 |
 | A layer sets the ghost text | crates/mu-tui/tests/app.rs: a_layer_sets_the_ghost_text | covered | pass | 4 |
-| Names that run as a command | crates/mu-tui/tests/app.rs: undo_is_no_completion | covered | pass | 4 |
-| The values of a world argument | crates/mu-cli/tests/client.rs: tab_completes_a_world | covered | pass | 4 |
-| The values of a block argument | crates/mu-tui/tests/app.rs: tab_completes_a_block_id | covered | pass | 4 |
-| A whole name ranks first | crates/mu-tui/tests/update.rs: a_whole_name_ranks_first | partial | pass | 4 |
-| A prefix ranks first | crates/mu-tui/tests/app.rs: enter_in_the_menu_accepts_and_does_not_run | covered | pass | 4 |
+| Names that run as a command | crates/mu-tui/tests/app.rs: undo_is_no_completion | covered | pass | 5 |
+| The values of a world argument | crates/mu-cli/tests/client.rs: tab_completes_a_world | covered | pass | 5 |
+| The values of a block argument | crates/mu-tui/tests/app.rs: tab_completes_a_block_id | covered | pass | 5 |
+| A whole name ranks first | crates/mu-tui/tests/app.rs: tab_takes_a_whole_name_first | covered | pass | 5 |
+| A prefix ranks first | crates/mu-tui/tests/app.rs: enter_in_the_menu_accepts_and_does_not_run | covered | pass | 5 |
 | The rest of a name | crates/mu-tui/tests/app.rs: the_ghost_text_shows_the_rest_of_a_name | covered | pass | 4 |
 | A match that is not a prefix | crates/mu-tui/tests/app.rs: the_ghost_text_names_a_match_that_is_not_a_prefix; tab_completes_a_match_that_is_not_a_prefix; one_undo_removes_a_completion | covered | pass | 4 |
 | The rest of a value | crates/mu-tui/tests/app.rs: the_ghost_text_shows_the_rest_of_a_value | covered | pass | 4 |
@@ -252,6 +244,13 @@ None.
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=complete_is_not_a_command)'`
 - exit 0: `cargo nextest run -p mu-cli --test client --locked -E 'test(=complete_takes_another_key)'`
 - exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=the_help_lists_the_completion_entries)'`
+- exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=tab_takes_a_whole_name_first)'`
+- exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=a_key_with_no_edit_ends_the_cycle)'`
+- exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=ctrl_enter_in_the_menu_only_closes_it)'`
+- exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=shift_enter_in_the_menu_closes_it_and_breaks_the_line)'`
+- exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=the_menu_is_its_longest_line_and_4_columns_wide)'`
+- exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=a_completion_changes_only_the_word)'`
+- exit 0: `cargo nextest run -p mu-tui --test app --locked -E 'test(=a_send_never_holds_the_ghost_text)'`
 
 ## Dropped
 
@@ -259,22 +258,14 @@ None.
 
 ## Lens notes
 
-- verify: unlisted-edge: a printable key bound to "none" in [keys.completion], such as "q" = "none", does not close the menu. with_bindings only unbinds it (crates/mu-tui/src/keymap.rs:323), and on_menu_key then types it into the editor with the menu open (crates/mu-tui/src/update.rs:690). The requirement says a key bound to none SHALL close the menu, but also 'as a key with no binding does', and a printable key with no binding goes to the editor, so the spec is ambiguous on this input.
-- verify: Outside this batch: in the completion keymap, Keymap::get falls back from Ctrl+Enter or Alt+Enter to plain Enter (crates/mu-tui/src/keymap.rs:336), so those keys run modal-run instead of 'close only', as D6 asks for a key that the panes bind to send-lines. The batch that grades the completion key context should check it.
-- verify: The open-task findings ver-1 and ver-2 name tasks of the final group that the workflow runs after this review passes; they are raised because the rule exempts only the review and the archive.
-- verify: Tasks 7.1 and 7.2 are open. They form the final task group, which the apply instruction runs after this review, so this batch raises no open-task finding for them; 6.3 is the review itself.
-- verify: I4 names a property test over screen sizes and layouts that also keeps the menu inside the screen. the_menu_never_covers_the_editor runs the default layout only and asserts only that the menu and the editor do not meet; the narrow-screen test covers the screen edge for one case.
-- verify: Menu::size also counts the title width, so a title wider than every row widens the menu past its longest line. That keeps the title whole; the spec does not say which wins.
-- verify: Batch 3 grades only 'The ghost text has a style'. The open tasks 7.1 and 7.2 of tasks.md (suite-review and the run by hand in Rex) are change-wide completeness items and are left to the batch that owns them; task 6.3 is this review and stays open.
-- verify: The exact built-in style of completion-ghost (dim and no other field) is also pinned by crates/mu-config/tests/theme.rs, which compares the whole Style of each part of the built-in theme; it ran under mise run check.
-- verify: The guide lists completion-ghost in the parts table and with its built-in style dim = true (docs/src/content/docs/guides/client.md lines 282 and 339).
-- verify: Tasks 7.1 and 7.2 are open. Both come after this review by the apply instruction and the operation guidance (suite review after the implementation review passes; the Rex result goes in the pull request), so no open-task finding is raised; task 6.3 is this review.
-- verify: Requirement 'Complete-next cycles the ghost text' is graded MET on its scenarios; ver-1 is a blocker on its sentence 'Each other key SHALL end the cycle.'
-- verify: the_menu_of_the_names asserts with all() over the rows, which an empty list passes; the_menu_shows_at_most_8_rows asserts 8 rows for the same input, so the pair holds.
-- verify: Typing in the menu: on_menu_key routes an open menu through the completion keymap, sends a printable character to the editor and ranks again (menu_edited), closes on any other key, and returns no effect for a key that the panes bind to send or send-lines. a_send_key_in_the_menu_sends_nothing asserts an empty effect list, which proves that no player event and no disconnect follow.
-- verify: The completion entries: the registry holds complete, complete-next and complete-menu in Group::Editor with the editing mark, so check_command refuses them as a command. Keymap::default binds Tab, BackTab and Ctrl+Space to them (keymap.rs lines 421 to 423).
-- verify: complete_is_not_a_command checks that the editor row starts with /complete, not that it equals it, because a ghost text can follow on the screen. A lost or cleared text still fails it, so the row stays covered.
-- verify: Tasks 7.1 and 7.2 are not done in apply.json. They belong to no requirement of this batch, so this batch leaves the open-task findings to batch 1 and raises none, to keep the merge free of duplicates.
+- verify: R-23: on_menu_key reads the completion keymap with Keymap::get_exact (crates/mu-tui/src/update.rs:687), so Ctrl+Enter and Alt+Enter only close the menu and Shift+Enter closes it and goes to the panes. ctrl_enter_in_the_menu_only_closes_it and shift_enter_in_the_menu_closes_it_and_breaks_the_line assert it, and both runs passed.
+- verify: R-24: edited_since calls forget_ghost when the text and the cursor did not change (crates/mu-tui/src/update.rs:797-804), so a scroll key or a key bound to `none` ends the cycle. a_key_with_no_edit_ends_the_cycle fails on the old code, because the held index would step from 1 to 0 and show `alpha/aria`.
+- verify: R-25: Menu::size counts `no match` only with no rows (crates/mu-tui/src/completion.rs:307). the_menu_is_its_longest_line_and_4_columns_wide asserts a width of 11 for `abc/def`, where the old code gave 12.
+- verify: R-26: D5 of design.md now says that Modal::area takes the screen and that the view writes the anchor of Menu at each draw. The code matches it: view.rs:136-139 and modal.rs:169-171.
+- verify: R-27: a_send_never_holds_the_ghost_text now asserts after the pause that the editor holds the typed text unchanged (crates/mu-tui/tests/app.rs:5337), so a leaked ghost rest fails it before the send.
+- verify: R-28: a_completion_changes_only_the_word now asserts that the new word holds no space except one at its end (crates/mu-tui/tests/app.rs:5203-5206), which fails on two added spaces.
+- verify: R-29: tab_takes_a_whole_name_first (crates/mu-tui/tests/app.rs:5801) types `/focus`, presses Tab and asserts `/focus ` exactly. rank_words sorts a text equal to the filter first (crates/mu-tui/src/entry_view.rs:683-688). Run 91 passed.
+- verify: Tasks 7.1 and 7.2 are still open. Their rows R-21 and R-22 are accepted, and this retry has no new evidence on them, so they are not raised again. Task 6.3 is this review.
 
 ## Ledger
 
@@ -302,13 +293,13 @@ None.
 | R-20 | 1 | 4 | should-fix | deviates-design | drift | ["path","crates/mu-tui/src/entry_view.rs",577] | resolved | resolved in round 4 from fixed bbbc0f3fdcb2eca393c9dbcd22086f8bbc90bea7 | 1 |  |  | Values of registry::candidates get two rankings: the palette argument step keeps score-only rank, completion values use tiered rank_words, so one value list orders two ways. |
 | R-21 | 4 | 4 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","7. Integration"],"- [ ] 7.1 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding."] | accepted | ticket: none; reason: Tasks 7.1 and 7.2 run after this implementation review by the workflow order, so they cannot be done before it passes; they are done before the PR. |  | operator override |  | Task 7.1 is not done: apply.json lists it with done false, and it is not this review or the archive. |
 | R-22 | 4 | 4 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","7. Integration"],"- [ ] 7.2 Run the client by hand in Rex: type `/disc`, wait, press Tab, then type `/la` and press Ctrl+Space."] | accepted | ticket: none; reason: Tasks 7.1 and 7.2 run after this implementation review by the workflow order, so they cannot be done before it passes; they are done before the PR. |  | operator override | severity? should-fix 0.64 | Task 7.2 is not done: apply.json lists it with done false, and it is not this review or the archive. |
-| R-23 | 4 | 4 | blocker | in-change | unmet-requirement | ["path","crates/mu-tui/src/keymap.rs",336] | fixed | 79223ae7ab9549ff2bb41d34b6872157df0c1576 | 4 |  |  | Keymap::get falls back from a key with modifiers to the plain key, so in the open menu Ctrl+Enter and Alt+Enter (send-lines in the panes) and Shift+Enter (newline) run modal-run and replace the word. The requirement says a send-lines key only closes the menu, and each other unbound key closes it and goes to the panes. The same fallback makes Alt+Tab, Ctrl+Backspace and Alt+Esc act as bound keys, against 'It SHALL bind no other key'. |
-| R-24 | 4 | 4 | blocker | in-change | unmet-requirement | ["artifact",["specs/command-completion/spec.md","Requirement: Complete-next cycles the ghost text"],"`complete` and `complete-next` SHALL keep the cycle. `complete` SHALL then accept the match that the ghost text shows. Each other key SHALL end the cycle."] | fixed | 79223ae7ab9549ff2bb41d34b6872157df0c1576 | 4 |  | severity? should-fix 0.68 | A key that changes neither the text nor the cursor, such as a scroll key or a key bound to `none`, does not end the complete-next cycle: edited_since skips `edited`, so the held matches and the shown index stay, and the next Shift+Tab steps on from the old index. |
-| R-25 | 4 | 4 | should-fix | in-change | unmet-requirement | ["path","crates/mu-tui/src/completion.rs",307] | fixed | 79223ae7ab9549ff2bb41d34b6872157df0c1576 | 4 |  |  | Menu::size always counts the width of `no match` (8 columns), even when the menu lists matches, so a menu whose matches are all narrower than 8 columns is wider than its longest line plus 4. No test pins the width of the menu. |
-| R-26 | 4 | 4 | should-fix | in-change | drift | ["artifact",["design.md","D5: The modal holds an enum of its content"],"`Modal::area` takes the editor rectangle."] | fixed | cddced17362137abcf00f9d92540bd88ab1ac811 | 4 |  |  | D5 has Modal::area take the editor rectangle. The code keeps an anchor inside Menu, and view() writes it into the model on each draw, so area reads draw-time state. design.md records no deviation. |
-| R-27 | 4 | 4 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/app.rs",5341] | fixed | 79223ae7ab9549ff2bb41d34b6872157df0c1576 | 4 |  |  | The I1 property test passes with a leaked ghost rest: a leak such as `/disc` to `/disconnect` makes a known command, which runs with no Effect::Send and clears the editor, so both assertions hold. Only a leaked ` → ` match, which leaves an unknown command, can fail it. |
-| R-28 | 4 | 4 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/app.rs",5201] | fixed | 79223ae7ab9549ff2bb41d34b6872157df0c1576 | 4 |  |  | The I3 property test checks only that the text before the word stays and that no line break appears. It never checks the second half of I3, at most one added space, so a completion that adds two spaces or more text after the match passes. |
-| R-29 | 4 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"Completion offers names and then values"] | fixed | 79223ae7ab9549ff2bb41d34b6872157df0c1576 | 4 |  |  | the requirement 'Completion offers names and then values' is PARTIAL: The code produces each THEN, but the scenario 'A whole name ranks first' has only a unit test of rank_words on a made-up list. No test types `/focus`, presses Tab and asserts the editor holds `/focus ` and not `/focus-1`. |
+| R-23 | 4 | 5 | blocker | in-change | unmet-requirement | ["path","crates/mu-tui/src/keymap.rs",336] | resolved | resolved in round 5 from fixed 79223ae7ab9549ff2bb41d34b6872157df0c1576 | 4 |  |  | Keymap::get falls back from a key with modifiers to the plain key, so in the open menu Ctrl+Enter and Alt+Enter (send-lines in the panes) and Shift+Enter (newline) run modal-run and replace the word. The requirement says a send-lines key only closes the menu, and each other unbound key closes it and goes to the panes. The same fallback makes Alt+Tab, Ctrl+Backspace and Alt+Esc act as bound keys, against 'It SHALL bind no other key'. |
+| R-24 | 4 | 5 | blocker | in-change | unmet-requirement | ["artifact",["specs/command-completion/spec.md","Requirement: Complete-next cycles the ghost text"],"`complete` and `complete-next` SHALL keep the cycle. `complete` SHALL then accept the match that the ghost text shows. Each other key SHALL end the cycle."] | resolved | resolved in round 5 from fixed 79223ae7ab9549ff2bb41d34b6872157df0c1576 | 4 |  | severity? should-fix 0.68 | A key that changes neither the text nor the cursor, such as a scroll key or a key bound to `none`, does not end the complete-next cycle: edited_since skips `edited`, so the held matches and the shown index stay, and the next Shift+Tab steps on from the old index. |
+| R-25 | 4 | 5 | should-fix | in-change | unmet-requirement | ["path","crates/mu-tui/src/completion.rs",307] | resolved | resolved in round 5 from fixed 79223ae7ab9549ff2bb41d34b6872157df0c1576 | 4 |  |  | Menu::size always counts the width of `no match` (8 columns), even when the menu lists matches, so a menu whose matches are all narrower than 8 columns is wider than its longest line plus 4. No test pins the width of the menu. |
+| R-26 | 4 | 5 | should-fix | in-change | drift | ["artifact",["design.md","D5: The modal holds an enum of its content"],"`Modal::area` takes the editor rectangle."] | resolved | resolved in round 5 from fixed cddced17362137abcf00f9d92540bd88ab1ac811 | 4 |  |  | D5 has Modal::area take the editor rectangle. The code keeps an anchor inside Menu, and view() writes it into the model on each draw, so area reads draw-time state. design.md records no deviation. |
+| R-27 | 4 | 5 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/app.rs",5341] | resolved | resolved in round 5 from fixed 79223ae7ab9549ff2bb41d34b6872157df0c1576 | 4 |  |  | The I1 property test passes with a leaked ghost rest: a leak such as `/disc` to `/disconnect` makes a known command, which runs with no Effect::Send and clears the editor, so both assertions hold. Only a leaked ` → ` match, which leaves an unknown command, can fail it. |
+| R-28 | 4 | 5 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/app.rs",5201] | resolved | resolved in round 5 from fixed 79223ae7ab9549ff2bb41d34b6872157df0c1576 | 4 |  |  | The I3 property test checks only that the text before the word stays and that no line break appears. It never checks the second half of I3, at most one added space, so a completion that adds two spaces or more text after the match passes. |
+| R-29 | 4 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"Completion offers names and then values"] | resolved | resolved in round 5 from fixed 79223ae7ab9549ff2bb41d34b6872157df0c1576 | 4 |  |  | the requirement 'Completion offers names and then values' is PARTIAL: The code produces each THEN, but the scenario 'A whole name ranks first' has only a unit test of rank_words on a made-up list. No test types `/focus`, presses Tab and asserts the editor holds `/focus ` and not `/focus-1`. |
 
 ## Reviewed files
 
@@ -326,20 +317,20 @@ None.
 | crates/mu-server/src/service.rs | 6e792e072d894803922ef2d2687bc3e76d7656ce |
 | crates/mu-server/src/store.rs | 881f502e503ece6f2e1362c05864c06de0783c0a |
 | crates/mu-tui/src/command.rs | bf673c871f2f57cbaa03f132e71ac77f7479c030 |
-| crates/mu-tui/src/completion.rs | 7b5b887823d9f0d829581dfe2c33622940d11341 |
+| crates/mu-tui/src/completion.rs | cd93c0ac68a6e3605ef9042537b354e1ccb86a84 |
 | crates/mu-tui/src/config.rs | a45a855af18b3a55f24e2b414d3faa58983b1f87 |
 | crates/mu-tui/src/editor.rs | a7ec413ed03bec23623d1aee2e15b679d25195fe |
 | crates/mu-tui/src/entry_view.rs | 40a2df570335eecb2639297dd96a56fd56e7e86b |
-| crates/mu-tui/src/keymap.rs | 0006d807ba925df15fb85e6d922fbf67e654fee8 |
+| crates/mu-tui/src/keymap.rs | f15117724779ca591948c4c84c0b427386fb6cec |
 | crates/mu-tui/src/lib.rs | 58694ecbb4ef5cde8f159477568c3ab49d392294 |
 | crates/mu-tui/src/modal.rs | 5691b92ce201e0bf2b6a733c83611138da6628a4 |
 | crates/mu-tui/src/model.rs | 95ada62dd0fa311c7909dd3baea84bdc99b2ab04 |
 | crates/mu-tui/src/registry.rs | f55d19886978579828ce5c99b0d73d1733ff7c04 |
 | crates/mu-tui/src/run.rs | 86b5fa42fa66c62e26984cb6ce2d0d3bba71470b |
-| crates/mu-tui/src/update.rs | 41ac4f83defd47e95004f4fab18f680294d77b36 |
+| crates/mu-tui/src/update.rs | 440d52f6d08bc7091cc0cdc9b09073f64ad581a8 |
 | crates/mu-tui/src/view.rs | 9cdb7b1e45f939c25044e5b3cbc31033e9f06322 |
 | crates/mu-tui/tests/app.proptest-regressions | c95be2277cc28b71b266cabc8bb42348e46c311f |
-| crates/mu-tui/tests/app.rs | 2de61c3d5e09d5993ec57c38195cc60c94969aa4 |
+| crates/mu-tui/tests/app.rs | af1ed803c33df129e6a50a3798966576cdd6efd0 |
 | crates/mu-tui/tests/editor.proptest-regressions | ad6773ce65eab7605a9aa7a54f442633183bded7 |
 | crates/mu-tui/tests/editor.rs | 1391e41c1b97f18cdca42d4a6b263bee532556ee |
 | crates/mu-tui/tests/keymap.rs | 2070d46fcf2012a1bc6cac71c643f03adc0ac611 |
@@ -350,7 +341,7 @@ None.
 | docs/src/content/docs/guides/client.md | ad851224a7a089ce4f8326995c95f30203a53875 |
 | openspec/changes/command-completion/.openspec.yaml | c8c839a405e5634b92ccec2e6350d3c9cc9b3950 |
 | openspec/changes/command-completion/clarify.md | 9d8b2a13c54378ceee207573b7e747b2a8320990 |
-| openspec/changes/command-completion/design.md | 2a5c115a3b7699f6cb0a903a4e2251d85881276f |
+| openspec/changes/command-completion/design.md | 69de188878573c353543b6a63c4b91c0e950874c |
 | openspec/changes/command-completion/proposal.md | 7d5c6f40b955d93f494d76eed64376bb242548f7 |
 | openspec/changes/command-completion/specs/client-config/spec.md | 46dd28514a421b5b6e00937345381a3b2f5da0e5 |
 | openspec/changes/command-completion/specs/client-overlay/spec.md | 6230f9350725338a4b368479f170b641a3c2ea44 |
