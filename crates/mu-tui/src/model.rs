@@ -312,7 +312,8 @@ pub struct Model {
     pub(crate) worlds: Vec<World>,
     /// The count of the changes of the list of the worlds that the watch gave last.
     pub(crate) list_changes: u64,
-    /// An index into `worlds`. None if and only if there is no world that is not gone.
+    /// An index into `worlds`. After the first list, None if and only if there is no world that
+    /// is not gone.
     pub(crate) focus: Option<usize>,
     /// Each pane that a line or a draw made.
     pub(crate) panes: Panes,
@@ -685,8 +686,8 @@ impl Model {
         self.shown().map(|(_, world)| world.id.as_str()).collect()
     }
 
-    /// Moves the focus from a gone world to the next world, or to no world. With no focus, the
-    /// first world takes it.
+    /// Moves the focus from a gone world to the next world, with a notice that names both, or to
+    /// no world. With no focus, the first world takes it.
     fn follow_shown(&mut self) {
         let focus = self.focus;
         if focus.is_some_and(|focus| !self.worlds[focus].gone) {
@@ -697,7 +698,16 @@ impl Model {
             .or_else(|| self.shown().next())
             .map(|(index, _)| index);
         match next {
-            Some(next) => self.set_focus(next),
+            Some(next) => {
+                self.set_focus(next);
+                if let Some(focus) = focus {
+                    let text = format!(
+                        "{} left the list, so {} has the focus",
+                        self.worlds[focus].id, self.worlds[next].id
+                    );
+                    self.notice(Level::Warning, &text);
+                }
+            }
             None if focus.is_some() => {
                 let ended = self.take_edits(true);
                 self.completion.reset();
@@ -948,7 +958,7 @@ impl Model {
                 let text = state.text();
                 state.set_text("");
                 if !text.is_empty() {
-                    // A world that comes back still holds its text, so the new text goes
+                    // The new focus can already hold text in this editor. The loose text goes
                     // below it.
                     let own = self.editor_of(Some(&id), &editor);
                     let kept = own.text();

@@ -110,10 +110,11 @@ pub(crate) enum Request {
     /// A control frame. The session answers it after each request before it and, if the
     /// world is up, after the game answers a mark. It is not a command and no event records it.
     Frame(oneshot::Sender<Reply>),
-    /// New settings, which the session holds until it has no connection or starts one.
+    /// New settings, which the session holds until it has no connection and no wait, or starts
+    /// a connect. A drop decides its reconnect with them.
     Replace(Box<Settings>),
-    /// The world left the configuration. The answer tells whether the session stays, because
-    /// it is connected.
+    /// The world left the configuration. The answer tells whether the world is still listed:
+    /// it is connected, or a replace ended the retire.
     Retire(oneshot::Sender<bool>),
 }
 
@@ -490,10 +491,10 @@ pub(crate) async fn run(parts: SessionParts, settings: Settings) {
             Step::Request(Some(Request::Frame(frame))) => session.on_frame(frame).await,
             Step::Request(Some(Request::Replace(settings))) => session.pending = Some(settings),
             Step::Request(Some(Request::Retire(reply))) => {
-                let stays = session.on_retire();
+                session.on_retire();
                 // The world leaves the list before the answer.
                 let left = session.settle();
-                let _ = reply.send(stays);
+                let _ = reply.send(!left);
                 if left {
                     return;
                 }
@@ -593,16 +594,12 @@ impl Session {
         }
     }
 
-    /// Ends a connect and a wait of a retired world. A connected world stays, which gives true.
-    fn on_retire(&mut self) -> bool {
-        if self.conn.is_connected() {
-            return true;
-        }
-        if !matches!(self.conn, Conn::Down) {
+    /// Ends a connect and a wait of a retired world. A world that is logged in stays connected.
+    fn on_retire(&mut self) {
+        if !self.conn.is_connected() && !matches!(self.conn, Conn::Down) {
             let cause = Cause::Requested(Origin::System);
             self.down(cause, "the world left the configuration", 0);
         }
-        false
     }
 
     /// `text` with the password of the world masked.
@@ -719,6 +716,7 @@ impl Session {
             }
             Conn::Down | Conn::Waiting { .. } => (WaitingFrames::default(), None),
         };
+        self.take_pending();
         let text = match self.after_drop(cause, opened) {
             AfterDrop::Wait(wait) => {
                 self.conn = Conn::Waiting {
@@ -744,9 +742,9 @@ impl Session {
         frames.answer_all();
     }
 
-    /// What the world does after a drop for `cause` of a stream that opened at `opened`. It also
-    /// counts the drop as a failed attempt when the last connect was a reconnect attempt, or
-    /// starts the count again after a stable connection.
+    /// What the world does after a drop for `cause` of a stream that opened at `opened`. A
+    /// retired world does not connect again. It also counts the drop as a failed attempt when the
+    /// last connect was a reconnect attempt, or starts the count again after a stable connection.
     fn after_drop(&mut self, cause: Cause, opened: Option<Instant>) -> AfterDrop {
         let Reconnect::Backoff(backoff) = self.settings.reconnect else {
             return AfterDrop::Rest;
@@ -859,8 +857,9 @@ impl Session {
     }
 
     /// Starts each connect of the world: refuses a stopped server and a retired world, takes the
-    /// settings that wait, refuses a world with no transport, reads the secret, opens the `world.connection` span, and starts the connect of
-    /// the transport under [`CONNECT_TIMEOUT`]. A refusal or a failed read starts nothing. A
+    /// settings that wait, refuses a world with no transport, reads the secret, opens the
+    /// `world.connection` span, and starts the connect of the transport under
+    /// [`CONNECT_TIMEOUT`]. A refusal or a failed read starts nothing. A
     /// connect that is not an `attempt` sets the count of failed attempts to 0.
     fn connect(&mut self, depth: u8, attempt: bool) -> Result<(), PortalError> {
         if self.parts.stopped.load(Ordering::Acquire) {

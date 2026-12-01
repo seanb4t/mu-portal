@@ -223,22 +223,28 @@ impl Portal {
     /// world that is already listed takes the setup as [`Portal::replace`] does.
     ///
     /// Must run inside a tokio runtime.
-    pub async fn add(&self, setup: WorldSetup) {
+    ///
+    /// # Errors
+    ///
+    /// The error of a connect that the new world refuses, as [`Portal::connect_as_server`]
+    /// gives it. The world is listed all the same.
+    pub async fn add(&self, setup: WorldSetup) -> Result<(), PortalError> {
         let autoconnect = setup.world.autoconnect;
         let (world, settings) = setup.into_settings();
         {
             let mut entries = self.router.write();
             if let Some(entry) = entries.get_mut(&world) {
                 entry.take(settings);
-                return;
+                return Ok(());
             }
             let entry = self.spawn(world.clone(), settings);
             entries.insert(world.clone(), entry);
         }
         self.router.changed();
         if autoconnect {
-            self.connect_as_server(&world).await;
+            self.connect_as_server(&world).await?;
         }
+        Ok(())
     }
 
     /// Gives the world of `setup` its new settings. An open connection keeps the old ones, and
@@ -257,9 +263,9 @@ impl Portal {
         Ok(())
     }
 
-    /// Retires `world`: a world that is not connected leaves the list at once and stops its
-    /// attempt. A connected one stays until its connection ends, does not reconnect, and then
-    /// leaves.
+    /// Retires `world`: a world that is not logged in leaves the list at once and stops its
+    /// connect or its wait. A logged-in one stays until its connection ends, does not reconnect,
+    /// and then leaves.
     ///
     /// # Errors
     ///
@@ -272,11 +278,11 @@ impl Portal {
             let entry = entries
                 .get_mut(world)
                 .ok_or_else(|| PortalError::UnknownWorld(world.clone()))?;
-            entry.retired = true;
             entry
                 .requests
                 .send(Request::Retire(reply))
                 .map_err(|_| PortalError::Stopped)?;
+            entry.retired = true;
         }
         // A session that left before it read the request drops the reply.
         Ok(match answer.await {
@@ -429,13 +435,18 @@ impl Portal {
     /// Connects each world with `autoconnect`, as the server, in the order of the ids.
     pub async fn connect_at_start(&self) {
         for world in self.at_start.iter() {
-            self.connect_as_server(world).await;
+            // The log holds a refusal.
+            let _ = self.connect_as_server(world).await;
         }
     }
 
     /// Connects `world`, as the server. A connect that the world refuses goes to the log at
     /// `WARN`. A connect that fails later records a disconnect event in its session.
-    pub async fn connect_as_server(&self, world: &WorldId) {
+    ///
+    /// # Errors
+    ///
+    /// The refusal of the connect, as the log has it.
+    pub async fn connect_as_server(&self, world: &WorldId) -> Result<(), PortalError> {
         let connected = self
             .ask(world, |reply| {
                 let command = Command::Connect {
@@ -444,9 +455,10 @@ impl Portal {
                 Request::command(Envelope::system(command), Some(reply))
             })
             .await;
-        if let Err(error) = connected {
+        if let Err(error) = &connected {
             tracing::warn!(mu.world = %world, "the connect by the server failed: {error}");
         }
+        connected.map(|_| ())
     }
 
     /// Waits until the engine has no work left: the server handlers handled each event, each

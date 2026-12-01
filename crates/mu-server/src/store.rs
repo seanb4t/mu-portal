@@ -20,7 +20,7 @@ use mu_core::world::{
     CLIENTS_DIR, ConfigError, DirSnapshot, Hidden, SnapEntry, WorldLoad, merge_layers, parse_toml,
     resolve_with_global,
 };
-use mu_core::{Portal, ResolvedWorld, Retired, WorldSetup, WorldState};
+use mu_core::{Portal, PortalError, ResolvedWorld, Retired, WorldSetup, WorldState};
 use sha2::{Digest as _, Sha256};
 use tokio::sync::{Mutex, watch};
 
@@ -627,7 +627,7 @@ impl ClientPart {
                 .collect::<BTreeSet<&str>>()
                 .into_iter()
                 .filter_map(|path| Some((path, Content::of(self.entries.get(path)?))))
-                // A client takes a reply only with a new revision.
+                // The world notices count in the revision.
                 .chain(self.noticed()),
         ));
         let theme = Theme::from_table(&merged.theme.take().unwrap_or_default()).unwrap_or_else(
@@ -738,8 +738,8 @@ pub struct Opened {
 pub struct Reloaded {
     /// One notice for each bad file.
     pub notices: Vec<Notice>,
-    /// `server.toml`, if it differs from the snapshot of the start. The change applies at the
-    /// next start. No path holds a control character.
+    /// The path `server.toml`, if the file differs from the snapshot of the start. The change
+    /// applies at the next start.
     pub restart: Vec<String>,
     /// Each world that the reload changed in the engine, in the order of the ids.
     pub worlds: Vec<(WorldId, WorldChange)>,
@@ -788,32 +788,46 @@ impl WorldEdit {
         }
     }
 
-    /// Makes the change in `portal`.
-    async fn apply(self, portal: &Portal, new_world: &NewWorld) -> (WorldId, WorldChange) {
+    /// Makes the change in `portal`. A connect that the world refuses, or a retire that fails,
+    /// gives a notice of the world.
+    async fn apply(
+        self,
+        portal: &Portal,
+        new_world: &NewWorld,
+    ) -> (WorldId, Option<WorldChange>, Option<Notice>) {
         let id = self.id().clone();
-        let change = match self {
+        let (change, failed) = match self {
             Self::Add(world) => {
-                portal.add(new_world(world)).await;
-                WorldChange::Added
+                let connected = portal.add(new_world(world)).await;
+                (Some(WorldChange::Added), connected.err())
             }
             Self::Change(world, connect) => {
                 // `add` gives a listed world its new settings.
-                portal.add(new_world(world)).await;
+                let _ = portal.add(new_world(world)).await;
                 let down = portal
                     .state(&id)
                     .is_ok_and(|status| status.borrow().state == WorldState::Disconnected);
-                if connect && down {
-                    portal.connect_as_server(&id).await;
-                }
-                WorldChange::Changed
+                let connected = if connect && down {
+                    portal.connect_as_server(&id).await
+                } else {
+                    Ok(())
+                };
+                (Some(WorldChange::Changed), connected.err())
             }
-            // A world that is not listed left before.
             Self::Remove(_) => match portal.retire(&id).await {
-                Ok(Retired::Stays) => WorldChange::RemovedAfterDisconnect,
-                Ok(Retired::Left) | Err(_) => WorldChange::Removed,
+                Ok(Retired::Stays) => (Some(WorldChange::RemovedAfterDisconnect), None),
+                // A world that is not listed left before.
+                Ok(Retired::Left) | Err(PortalError::UnknownWorld(_)) => {
+                    (Some(WorldChange::Removed), None)
+                }
+                Err(error) => {
+                    tracing::error!(mu.world = %id, "the retire failed: {error}");
+                    (None, Some(error))
+                }
             },
         };
-        (id, change)
+        let notice = failed.map(|error| Notice::new(&id.to_string(), &error.to_string()));
+        (id, change, notice)
     }
 }
 
@@ -916,7 +930,14 @@ impl Store {
             }
             reloaded.notices.extend(notices);
             for edit in edits {
-                reloaded.worlds.push(edit.apply(&portal, &new_world).await);
+                let (id, change, notice) = edit.apply(&portal, &new_world).await;
+                if let Some(change) = change {
+                    reloaded.worlds.push((id, change));
+                }
+                if let Some(notice) = notice {
+                    (store.report)(&notice);
+                    reloaded.notices.push(notice);
+                }
             }
             reloaded
         });

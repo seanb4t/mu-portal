@@ -3724,6 +3724,28 @@ fn a_removed_world_loses_its_tab_and_focus() {
 }
 
 #[test]
+fn a_focus_that_moves_from_a_removed_world_is_told() {
+    let mut model = model();
+    press(&mut model, KeyCode::Char('n'), Modifiers::CONTROL);
+    update(&mut model, listed(&["alpha/aria"]));
+    assert_eq!(
+        notices_of(
+            &model,
+            "beta/bryn left the list, so alpha/aria has the focus"
+        ),
+        1
+    );
+}
+
+#[test]
+fn a_failed_list_after_a_change_asks_again_at_the_next_message() {
+    let mut model = model();
+    list_changes(&mut model, 1);
+    update(&mut model, Msg::Listed(Err("down".to_owned())));
+    assert_eq!(list_changes(&mut model, 1), vec![Effect::ListWorlds]);
+}
+
+#[test]
 fn a_world_that_comes_back_keeps_its_lines() {
     let mut model = model();
     press(&mut model, KeyCode::Char('n'), Modifiers::CONTROL);

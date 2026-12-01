@@ -447,6 +447,8 @@ fn step(model: &mut Model, msg: Msg) -> Vec<Effect> {
                         );
                     }
                     model.list_failure = Some(reason);
+                    // The next message of the watch asks again.
+                    model.list_changes = 0;
                 }
             }
             if again {

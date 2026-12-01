@@ -489,10 +489,20 @@ async fn wait_on_journal_with_events_at_start() {
 
 /// `alpha/aria` on `transport`, with reconnect on and the line break `line_break`.
 fn reconnecting(transport: FakeTransport, line_break: Option<&str>) -> (WorldSetup, FakeGame) {
+    let reconnect = Reconnect::Backoff(Backoff::new(1, 60, 0).unwrap());
+    aria_setup(transport, line_break, reconnect)
+}
+
+/// `alpha/aria` on `transport`, with `reconnect` and the line break `line_break`.
+fn aria_setup(
+    transport: FakeTransport,
+    line_break: Option<&str>,
+    reconnect: Reconnect,
+) -> (WorldSetup, FakeGame) {
     let game = transport.game();
     let world = ResolvedWorld {
         autoconnect: true,
-        reconnect: Reconnect::Backoff(Backoff::new(1, 60, 0).unwrap()),
+        reconnect,
         line_break: line_break.map(|text| LineBreak::new(text).unwrap()),
         ..ResolvedWorld::with_default_login(id("alpha/aria"), "env:PW".parse().unwrap())
     };
@@ -539,6 +549,21 @@ async fn a_reconnect_takes_the_new_setup() {
         .await
         .expect("the new game got no login");
     assert_eq!(lines, [format!("connect aria {PW}")]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_drop_takes_the_new_reconnect_setting() {
+    let (aria, _) = reconnecting(fresh(), None);
+    let (changed, new) = aria_setup(fresh(), None, Reconnect::Off);
+    let portal = started(vec![aria]).await;
+    portal.replace(changed).unwrap();
+    portal.send(&id("alpha/aria"), "@drop").await.unwrap();
+    idle(&portal).await;
+    let state = portal.state(&id("alpha/aria")).unwrap().borrow().state;
+    assert_eq!(
+        (state, new.lines()),
+        (WorldState::Disconnected, Vec::<String>::new())
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -614,7 +639,7 @@ async fn a_world_that_comes_back_keeps_one_session() {
     let (back, new) = reconnecting(fresh(), None);
     let portal = started(vec![aria]).await;
     portal.retire(&id("alpha/aria")).await.unwrap();
-    portal.add(back).await;
+    portal.add(back).await.unwrap();
     portal.disconnect(&id("alpha/aria")).await.unwrap();
     idle(&portal).await;
     assert_eq!(
