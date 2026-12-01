@@ -461,13 +461,7 @@ impl Theme {
             (Part::ModalName, style("#abb2bf", true, false)),
             (Part::ModalArgument, style("#5c6370", false, false)),
             (Part::ModalDescription, style("#7f848e", false, false)),
-            (
-                Part::CompletionGhost,
-                Style {
-                    dim: Some(true),
-                    ..Style::default()
-                },
-            ),
+            (Part::CompletionGhost, style("#5c6370", false, false)),
         ] {
             *theme.style_mut(part) = each;
         }

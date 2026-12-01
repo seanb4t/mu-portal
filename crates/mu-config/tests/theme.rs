@@ -149,10 +149,7 @@ fn the_built_in_values() {
         ),
         (
             Part::CompletionGhost,
-            Style {
-                dim: Some(true),
-                ..Style::default()
-            },
+            style(rgb(0x5c, 0x63, 0x70), false, false),
         ),
     ];
     assert_eq!(wanted.len(), Part::ALL.len());

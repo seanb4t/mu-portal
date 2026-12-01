@@ -1450,7 +1450,7 @@ async fn the_defaults_with_their_source() {
 #[tokio::test]
 async fn the_ghost_text_has_a_built_in_style() {
     let output = show_dir(&ConfigDir::empty()).await;
-    let line = "theme.completion-ghost.dim = true # default";
+    let line = "theme.completion-ghost.fg = \"#5c6370\" # default";
     assert!(has_line(&output, line), "{}", stdout(&output));
 }
 

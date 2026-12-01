@@ -103,7 +103,7 @@ A terminal can send Ctrl+Space as the NUL byte. The parser of termina (`parse_ev
 
 ### D9: The theme part
 
-`crates/mu-config/src/theme.rs` adds `Part::CompletionGhost` with the name `completion-ghost` and the built-in style `dim = true`.
+`crates/mu-config/src/theme.rs` adds `Part::CompletionGhost` with the name `completion-ghost` and the built-in style `fg = "#5c6370"`, the gray of `modal-argument`. A first version used `dim = true`, but some terminals, such as Rex, draw dim text almost as bright as normal text.
 
 ## Risks / Trade-offs
 

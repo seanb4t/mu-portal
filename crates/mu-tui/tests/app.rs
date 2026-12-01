@@ -5281,6 +5281,11 @@ fn a_paste_hides_the_ghost_text() {
     assert_eq!(editor_row(&mut app), "/disco");
 }
 
+/// The built-in foreground color of `completion-ghost`, as the model of a test draws it.
+fn ghost_fg() -> Color {
+    xterm(0x5c, 0x63, 0x70)
+}
+
 #[test]
 fn the_ghost_text_shows_the_rest_of_a_name() {
     let mut app = app(&["alpha/aria"]);
@@ -5290,12 +5295,10 @@ fn the_ghost_text_shows_the_rest_of_a_name() {
     let cursor = terminal.backend_mut().get_cursor_position().unwrap();
     let buffer = terminal.backend().buffer().clone();
     let row = support::row_of(&buffer, cursor.y, 0..80);
-    let dim: Vec<bool> = (5..11)
-        .map(|x| buffer[(x, cursor.y)].modifier.contains(Modifier::DIM))
-        .collect();
+    let ghost: Vec<Color> = (5..11).map(|x| buffer[(x, cursor.y)].fg).collect();
     assert_eq!(
-        (row.as_str(), dim, cursor.x, app.input()),
-        ("/disconnect", vec![true; 6], 5, "/disc".to_owned())
+        (row.as_str(), ghost, cursor.x, app.input()),
+        ("/disconnect", vec![ghost_fg(); 6], 5, "/disc".to_owned())
     );
 }
 
@@ -5323,7 +5326,7 @@ fn a_layer_sets_the_ghost_text() {
     app.apply_config(reply);
     type_and_pause(&mut app, "/disc");
     let cells = cells_of(&mut app, "/disconnect");
-    assert_eq!(looks(&cells[5..]), vec![(Color::Red, Modifier::DIM); 6]);
+    assert_eq!(looks(&cells[5..]), vec![(Color::Red, Modifier::empty()); 6]);
 }
 
 proptest! {
@@ -5407,11 +5410,9 @@ fn the_hint_of_a_required_argument() {
     type_text(&mut app, "/focus ");
     let row = editor_row(&mut app);
     let cells = cells_of(&mut app, &row);
-    let dim = cells[7..]
-        .iter()
-        .all(|cell| cell.modifier.contains(Modifier::DIM));
+    let ghost = cells[7..].iter().all(|cell| cell.fg == ghost_fg());
     assert_eq!(
-        (row.as_str(), dim, app.input()),
+        (row.as_str(), ghost, app.input()),
         (
             "/focus <world>  give the focus to a world",
             true,

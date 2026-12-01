@@ -215,7 +215,7 @@ A command is a line that starts with `/`, such as `/focus beta/bryn`. While you 
 
 ### The ghost text
 
-If you stop typing for 250 ms, the editor shows the best match after the cursor in dim text. This ghost text is not part of the text of the editor, and Enter does not send it. If the match starts with the word, the ghost text is the rest of the match. Otherwise it is an arrow and the match, such as `/fon → focus-next`. The ghost text needs the cursor at the end of a command of one line, and 2 or more characters in the word. The next key hides it.
+If you stop typing for 250 ms, the editor shows the best match after the cursor in gray text. This ghost text is not part of the text of the editor, and Enter does not send it. If the match starts with the word, the ghost text is the rest of the match. Otherwise it is an arrow and the match, such as `/fon → focus-next`. The ghost text needs the cursor at the end of a command of one line, and 2 or more characters in the word. The next key hides it.
 
 If the name is the whole name of an entry and you typed no argument, the editor shows at once the argument and the description of the entry. For example, `/focus ` shows `<world>  give the focus to a world`. An argument in angle brackets is required, and an argument in square brackets is optional.
 
@@ -336,7 +336,7 @@ The built-in theme sets no background color. Its values are:
 | `modal-name` | `fg = "#abb2bf"`, `bold = true` |
 | `modal-argument` | `fg = "#5c6370"` |
 | `modal-description` | `fg = "#7f848e"` |
-| `completion-ghost` | `dim = true` |
+| `completion-ghost` | `fg = "#5c6370"` |
 
 To dim the panes under a modal, set `dim` on `modal-backdrop`:
 
