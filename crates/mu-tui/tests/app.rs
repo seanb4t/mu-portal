@@ -5681,8 +5681,16 @@ fn the_menu_shows_its_whole_title() {
     type_text(&mut app, "/qui");
     ctrl_space(&mut app);
     let buffer = draw(&mut app);
-    let area = app.modal().expect("a modal").area(buffer.area);
-    assert_eq!(area.width, 11);
+    let modal = app.modal().expect("a modal");
+    let title = modal.menu().map(|menu| menu.title().to_owned());
+    assert_eq!(
+        (modal.area(buffer.area).width, title, menu_rows(&app)),
+        (
+            11,
+            Some("command".to_owned()),
+            Some(vec!["quit".to_owned()])
+        )
+    );
 }
 
 #[test]
@@ -5691,12 +5699,16 @@ fn typing_filters_the_menu() {
     draw(&mut app);
     type_text(&mut app, "/la");
     ctrl_space(&mut app);
+    let before = menu_rows(&app).map_or(0, |rows| rows.len());
     type_text(&mut app, "you");
     type_text(&mut app, "t-u");
-    let first = menu_rows(&app).and_then(|rows| rows.first().cloned());
     assert_eq!(
-        (app.input(), first),
-        ("/layout-u".to_owned(), Some("layout-use".to_owned()))
+        (before > 1, app.input(), menu_rows(&app)),
+        (
+            true,
+            "/layout-u".to_owned(),
+            Some(vec!["layout-use".to_owned()])
+        )
     );
 }
 
