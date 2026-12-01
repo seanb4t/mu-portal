@@ -5,7 +5,7 @@ use std::fs;
 use mu_fake_server::{Listening, Script, ScriptedGame};
 use mu_proto::{EventKind, WorldState};
 use support::process::{BOUND, PW, ServerBuilder, ServerProcess, Session, server_url, wait_until};
-use support::{ConfigDir, fails_naming, mu_async, reload, stderr, stdout};
+use support::{ConfigDir, mu_async, reload, stderr, stdout};
 
 mod support;
 
@@ -83,13 +83,14 @@ async fn a_new_world_that_cannot_connect_is_told() {
             "autoconnect = true\n[login]\nname = \"Bryn\"\nsecret = \"env:MU_TEST_NO_SECRET\"\n",
         );
     let output = reload(server.socket()).await;
-    fails_naming(&output, &["beta/bryn"]);
     assert_eq!(
         (
+            output.status.code(),
+            stderr(&output).contains("beta/bryn"),
             stdout(&output).contains("beta/bryn: added"),
             game.connects()
         ),
-        (true, 0)
+        (Some(0), true, true, 0)
     );
     drop(dir);
 }

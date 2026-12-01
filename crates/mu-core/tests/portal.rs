@@ -532,9 +532,18 @@ async fn a_changed_connected_world_stays() {
     portal.replace(changed).unwrap();
     portal.send(&id("alpha/aria"), "one").await.unwrap();
     idle(&portal).await;
+    let open = (old.lines().last().cloned(), new.lines());
+    portal.disconnect(&id("alpha/aria")).await.unwrap();
+    portal.connect(&id("alpha/aria")).await.unwrap();
+    let lines = tokio::time::timeout(BOUND, new.wait_for_lines(1))
+        .await
+        .expect("the new game got no login");
     assert_eq!(
-        (old.lines().last().cloned(), new.lines()),
-        (Some("one".to_owned()), Vec::<String>::new())
+        (open, lines),
+        (
+            (Some("one".to_owned()), Vec::<String>::new()),
+            vec![format!("connect aria {PW}")]
+        )
     );
 }
 

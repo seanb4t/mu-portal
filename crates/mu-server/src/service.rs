@@ -227,6 +227,7 @@ pub fn reloaded(reloaded: &Reloaded) -> proto::ReloadConfigResponse {
             .iter()
             .map(|(world, change)| world_change(world, *change))
             .collect(),
+        failures: reloaded.failures.iter().map(notice).collect(),
         ..Default::default()
     }
 }

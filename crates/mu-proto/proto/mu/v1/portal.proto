@@ -376,6 +376,9 @@ message ReloadConfigResponse {
   repeated string restart = 2;
   // Each world that the reload changed, in the order of the ids.
   repeated WorldChange worlds = 3;
+  // One notice for each change of a world that the engine could not make: a refused connect or
+  // a failed retire. Each file can be good.
+  repeated Notice failures = 4;
 }
 
 enum WorldChangeKind {

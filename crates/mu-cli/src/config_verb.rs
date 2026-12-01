@@ -85,7 +85,7 @@ fn reload(bootstrap: &BootstrapArgs) -> Result<ExitCode, String> {
         &server,
         |client| async move { client.reload_config().await },
     )?;
-    for notice in &reply.notices {
+    for notice in reply.notices.iter().chain(&reply.failures) {
         crate::warn(VERB, &notice.text);
     }
     let mut lines = world_lines(&reply.worlds);
