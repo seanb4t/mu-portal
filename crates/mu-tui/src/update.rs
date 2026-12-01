@@ -430,7 +430,7 @@ fn step(model: &mut Model, msg: Msg) -> Vec<Effect> {
             }
         }
         Msg::Listed(listed) => {
-            let again = model.listing == Listing::AskedBeforeReset;
+            let again = model.listing == Listing::AskedBeforeChange;
             model.listing = Listing::Idle;
             // A failed list keeps its reason for Alt+R. A later new world, a reset, or Alt+R on
             // a world that no list held asks again.
@@ -450,7 +450,7 @@ fn step(model: &mut Model, msg: Msg) -> Vec<Effect> {
                 }
             }
             if again {
-                // The reply can be of the server before the reset, so it does not end the first
+                // The reply can be of the server before the change, so it does not end the first
                 // list.
                 list_worlds(model).into_iter().collect()
             } else {
@@ -1453,9 +1453,11 @@ fn act(model: &mut Model, action: &Action) -> Vec<Effect> {
         Action::ScrollPage(pages) => in_pane(model, |state| state.scroll_pages(pages)),
         Action::ScrollRows(rows) => in_pane(model, |state| state.scroll_rows(rows)),
         Action::FocusIndex(place) => {
-            if let Some(index) = usize::from(place).checked_sub(1)
-                && index < model.worlds.len()
-            {
+            let index = usize::from(place)
+                .checked_sub(1)
+                .and_then(|place| model.shown().nth(place))
+                .map(|(index, _)| index);
+            if let Some(index) = index {
                 model.set_focus(index);
             }
             Vec::new()
@@ -1739,19 +1741,25 @@ fn list_worlds(model: &mut Model) -> Option<Effect> {
     })
 }
 
+/// A list of the worlds after a change of the server. A list that is with the server can be
+/// older than the change, so the client asks once more after its reply.
+fn list_again(model: &mut Model) -> Option<Effect> {
+    if model.listing == Listing::Asked {
+        model.listing = Listing::AskedBeforeChange;
+    }
+    list_worlds(model)
+}
+
 fn move_focus(model: &mut Model, forward: bool) {
-    let count = model.worlds.len();
-    let Some(focus) = model.focus.filter(|focus| *focus < count) else {
+    let shown: Vec<usize> = model.shown().map(|(index, _)| index).collect();
+    let Some(place) = model
+        .focus
+        .and_then(|focus| shown.iter().position(|&index| index == focus))
+    else {
         return;
     };
-    let next = if forward {
-        if focus + 1 == count { 0 } else { focus + 1 }
-    } else if focus == 0 {
-        count - 1
-    } else {
-        focus - 1
-    };
-    model.set_focus(next);
+    let step = if forward { 1 } else { shown.len() - 1 };
+    model.set_focus(shown[(place + step) % shown.len()]);
 }
 
 /// The effects of an item of the event stream: a list of the worlds after a Reset, or after
@@ -1778,10 +1786,16 @@ fn on_client(model: &mut Model, item: ClientEvent) -> Vec<Effect> {
             // and their hints with them.
             model.no_output.clear();
             return_waiting(model, "the server started again");
-            if model.listing == Listing::Asked {
-                model.listing = Listing::AskedBeforeReset;
+            // The new instance counts the changes of its list from 0.
+            model.list_changes = 0;
+            list_again(model).into_iter().collect()
+        }
+        ClientEvent::ListChanges(count) => {
+            if count == model.list_changes {
+                return Vec::new();
             }
-            list_worlds(model).into_iter().collect()
+            model.list_changes = count;
+            list_again(model).into_iter().collect()
         }
         ClientEvent::Resumed => {
             model.lost = false;

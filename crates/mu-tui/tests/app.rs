@@ -6106,3 +6106,27 @@ fn a_name_with_text_after_it_gets_no_second_space() {
     press(&mut app, key(KeyCode::Tab));
     assert_eq!(app.input(), "/disconnect beta");
 }
+
+#[test]
+fn a_reload_changes_the_tabs() {
+    let mut app = app(&["alpha/aria"]);
+    let tabs = |app: &mut Model| screen(app).remove(0);
+    let listed = |app: &mut Model, count: u64, worlds: &[&str]| {
+        let asked = update(app, Msg::Client(ClientEvent::ListChanges(count)));
+        assert_eq!(asked, [Effect::ListWorlds]);
+        let worlds = worlds.iter().map(|world| world_of(world)).collect();
+        update(app, Msg::Listed(Ok(worlds)));
+    };
+    listed(&mut app, 1, &["alpha/aria", "beta/bryn"]);
+    let added = tabs(&mut app);
+    listed(&mut app, 2, &["beta/bryn"]);
+    let removed = tabs(&mut app);
+    assert!(
+        added.contains("aria")
+            && added.contains("bryn")
+            && !removed.contains("aria")
+            && removed.contains("bryn")
+            && app.focused() == Some("beta/bryn"),
+        "{added:?} {removed:?}"
+    );
+}

@@ -3675,3 +3675,106 @@ fn a_click_into_another_editor_forgets_the_completion() {
     };
     assert_eq!(after_tab(true), after_tab(false));
 }
+
+// A list of the worlds that changes while the client runs.
+
+fn listed(worlds: &[&str]) -> Msg {
+    Msg::Listed(Ok(worlds.iter().map(|world| world_of(world)).collect()))
+}
+
+fn list_changes(model: &mut Model, count: u64) -> Vec<Effect> {
+    update(model, Msg::Client(ClientEvent::ListChanges(count)))
+}
+
+#[test]
+fn a_change_during_a_list_asks_again() {
+    let mut model = model();
+    let first = list_changes(&mut model, 1);
+    let during = list_changes(&mut model, 2);
+    let after = update(&mut model, listed(&["alpha/aria", "beta/bryn"]));
+    let same = list_changes(&mut model, 2);
+    assert_eq!(
+        (first, during, after, same),
+        (
+            vec![Effect::ListWorlds],
+            vec![],
+            vec![Effect::ListWorlds],
+            vec![]
+        )
+    );
+}
+
+#[test]
+fn a_removed_world_loses_its_tab_and_focus() {
+    let mut model = model();
+    press(&mut model, KeyCode::Char('n'), Modifiers::CONTROL);
+    update(&mut model, listed(&["alpha/aria"]));
+    let after_list = (model.focused().map(str::to_owned), model.world_ids().len());
+    press(&mut model, KeyCode::Char('n'), Modifiers::CONTROL);
+    let tabs = support::row_of(&draw_at(&mut model, 80, 24), 0, 0..80);
+    assert_eq!(
+        (after_list, model.focused(), tabs.contains("bryn")),
+        (
+            (Some("alpha/aria".to_owned()), 1),
+            Some("alpha/aria"),
+            false
+        ),
+        "{tabs}"
+    );
+}
+
+#[test]
+fn a_world_that_comes_back_keeps_its_lines() {
+    let mut model = model();
+    press(&mut model, KeyCode::Char('n'), Modifiers::CONTROL);
+    send_line(&mut model, "beta/bryn", "hello", &[]);
+    type_text(&mut model, "half a pose");
+    update(&mut model, listed(&["alpha/aria"]));
+    update(&mut model, listed(&["alpha/aria", "beta/bryn"]));
+    press(&mut model, KeyCode::Char('n'), Modifiers::CONTROL);
+    let rows = block_rows(&mut model, "main");
+    assert!(
+        model.focused() == Some("beta/bryn")
+            && model.input() == "half a pose"
+            && rows.iter().any(|row| row.contains("hello")),
+        "{rows:?}"
+    );
+}
+
+#[test]
+fn old_events_show_no_removed_world() {
+    let mut model = support::clocked(Model::starting());
+    // The journal can give an event of the removed world before the list or after it.
+    send_line(&mut model, "beta/bryn", "old", &[]);
+    update(&mut model, listed(&["alpha/aria"]));
+    update(&mut model, listed(&["alpha/aria"]));
+    send_line(&mut model, "beta/bryn", "older", &[]);
+    assert_eq!(
+        (model.world_ids(), model.focused()),
+        (vec!["alpha/aria"], Some("alpha/aria"))
+    );
+}
+
+#[test]
+fn a_failed_list_hides_no_world() {
+    let mut model = model();
+    update(&mut model, Msg::Listed(Err("down".to_owned())));
+    assert_eq!(model.world_ids(), ["alpha/aria", "beta/bryn"]);
+}
+
+#[test]
+fn the_last_world_leaves() {
+    let mut model = model();
+    update(&mut model, listed(&[]));
+    type_text(&mut model, "hi");
+    let effects = press(&mut model, KeyCode::Enter, Modifiers::NONE);
+    let rows = block_rows(&mut model, "main");
+    assert!(
+        effects.is_empty()
+            && model.focused().is_none()
+            && rows
+                .iter()
+                .any(|row| row.contains("no world has the focus")),
+        "{effects:?} {rows:?}"
+    );
+}

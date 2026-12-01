@@ -16,7 +16,7 @@
 
 ## 3. Terminal client
 
-- [ ] 3.1 Turn the counter into a client event, ask for the list again, and hide a world that left it. Add the tests `a_change_during_a_list_asks_again`, `a_removed_world_loses_its_tab_and_focus`, `a_world_that_comes_back_keeps_its_lines`, `old_events_show_no_removed_world`, `a_failed_list_hides_no_world` and `the_last_world_leaves` in `crates/mu-tui/tests/update.rs`, and `a_reload_changes_the_tabs` in `crates/mu-tui/tests/app.rs`. Make sure that they pass. Verify with `cargo nextest run -p mu-tui --locked`. Covers: The client follows the list of the worlds after a reload; A world that leaves the list leaves the screen
+- [x] 3.1 Turn the counter into a client event, ask for the list again, and hide a world that left it. Add the tests `a_change_during_a_list_asks_again`, `a_removed_world_loses_its_tab_and_focus`, `a_world_that_comes_back_keeps_its_lines`, `old_events_show_no_removed_world`, `a_failed_list_hides_no_world` and `the_last_world_leaves` in `crates/mu-tui/tests/update.rs`, and `a_reload_changes_the_tabs` in `crates/mu-tui/tests/app.rs`. Make sure that they pass. Verify with `cargo nextest run -p mu-tui --locked`. Covers: The client follows the list of the worlds after a reload; A world that leaves the list leaves the screen
 
 ## 4. Documentation and checks
 

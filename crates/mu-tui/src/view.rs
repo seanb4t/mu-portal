@@ -574,7 +574,7 @@ fn draw_output(model: &mut Model, pane: &Placed, frame: &mut Frame) {
     };
     let mut area = content(pane);
     if id == BlockId::of(BlockKind::Output)
-        && model.worlds.is_empty()
+        && model.shown().next().is_none()
         && !model.first_list
         && model.list_failure.is_none()
     {
@@ -697,15 +697,15 @@ fn top_row(model: &Model) -> Line<'static> {
     let tab = model.part(Part::Tab);
     let mut spans = if model.first_list {
         vec![Span::styled("listing worlds", tab)]
-    } else if model.worlds.is_empty() {
+    } else if model.shown().next().is_none() {
         vec![Span::styled("no worlds", tab)]
     } else {
         let mut spans = Vec::new();
-        for (index, world) in model.worlds.iter().enumerate() {
-            if index > 0 {
+        for (place, (index, world)) in model.shown().enumerate() {
+            if place > 0 {
                 spans.push(Span::raw(" "));
             }
-            spans.extend(tab_spans(model, index, world));
+            spans.extend(tab_spans(model, index, place + 1, world));
         }
         spans
     };
@@ -715,13 +715,18 @@ fn top_row(model: &Model) -> Line<'static> {
     Line::from(spans)
 }
 
-/// The spans of the tab of `world`, the world at `index`.
-fn tab_spans(model: &Model, index: usize, world: &crate::model::World) -> Vec<Span<'static>> {
+/// The spans of the tab of `world`, the world at `index`, which is the tab at `place`, from 1.
+fn tab_spans(
+    model: &Model,
+    index: usize,
+    place: usize,
+    world: &crate::model::World,
+) -> Vec<Span<'static>> {
     let mark = if world.unseen { "*" } else { "" };
     // An id that is no world id has no game and no character, so it shows as it is.
     let label = world.id.parse::<WorldId>().map_or_else(
         |_| clean(&world.id),
-        |id| clean(&model.label.render(&id, index + 1)),
+        |id| clean(&model.label.render(&id, place)),
     );
     // The first send is with the server. The ones after it wait for its reply.
     let waiting = model

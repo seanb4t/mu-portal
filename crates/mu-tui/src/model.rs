@@ -234,6 +234,9 @@ pub(crate) struct World {
     pub(crate) line_break: Option<String>,
     /// True once a list of the worlds held this world, so `line_break` is known.
     pub(crate) listed: bool,
+    /// True while the last list of the worlds did not hold this world. The tabs, the moves of
+    /// the focus and the world arguments skip it, and its panes, editors and history stay.
+    pub(crate) gone: bool,
     /// The texts that the player sent to this world, and the walk of Up and Down through them.
     pub(crate) history: History,
     /// Whether the world is connected, from the last list of the worlds and the events since.
@@ -307,7 +310,9 @@ pub(crate) enum QuitArm {
 #[derive(Debug)]
 pub struct Model {
     pub(crate) worlds: Vec<World>,
-    /// An index into `worlds`. None if and only if there is no world.
+    /// The count of the changes of the list of the worlds that the watch gave last.
+    pub(crate) list_changes: u64,
+    /// An index into `worlds`. None if and only if there is no world that is not gone.
     pub(crate) focus: Option<usize>,
     /// Each pane that a line or a draw made.
     pub(crate) panes: Panes,
@@ -447,9 +452,10 @@ pub(crate) enum Listing {
     Idle,
     /// A list is with the server, and its reply did not come yet.
     Asked,
-    /// A list is with the server, and the server reset after the client asked for it. Its
-    /// reply can be of the server before the reset, so the client asks again after it.
-    AskedBeforeReset,
+    /// A list is with the server, and after the client asked for it, the server reset or its
+    /// list changed. The reply can be older than that change, so the client asks again after
+    /// it.
+    AskedBeforeChange,
 }
 
 /// The wait for the probe answers that came after the probe stopped reading. Termina gives the
@@ -479,6 +485,7 @@ impl Model {
         let caps = Arc::default();
         let mut model = Self {
             worlds: Vec::new(),
+            list_changes: 0,
             focus: None,
             panes: Panes::new(),
             editors: HashMap::new(),
@@ -553,8 +560,9 @@ impl Model {
     /// Ends the first list of the worlds: the first world, if there is one, gets the focus.
     pub(crate) fn end_first_list(&mut self) {
         self.first_list = false;
-        if !self.worlds.is_empty() {
-            self.set_focus(0);
+        let first = self.shown().map(|(index, _)| index).next();
+        if let Some(first) = first {
+            self.set_focus(first);
         }
     }
 
@@ -663,10 +671,41 @@ impl Model {
         self.focused_world().map(|world| world.id.as_str())
     }
 
-    /// The ids of the worlds, in their order.
+    /// Each world that is not gone, with its index in `worlds`, in their order.
+    pub(crate) fn shown(&self) -> impl Iterator<Item = (usize, &World)> {
+        self.worlds
+            .iter()
+            .enumerate()
+            .filter(|(_, world)| !world.gone)
+    }
+
+    /// The ids of the worlds that are not gone, in their order.
     #[must_use]
     pub fn world_ids(&self) -> Vec<&str> {
-        self.worlds.iter().map(|world| world.id.as_str()).collect()
+        self.shown().map(|(_, world)| world.id.as_str()).collect()
+    }
+
+    /// Moves the focus from a gone world to the next world, or to no world. With no focus, the
+    /// first world takes it.
+    fn follow_shown(&mut self) {
+        let focus = self.focus;
+        if focus.is_some_and(|focus| !self.worlds[focus].gone) {
+            return;
+        }
+        let after = focus.and_then(|focus| self.shown().find(|(index, _)| *index > focus));
+        let next = after
+            .or_else(|| self.shown().next())
+            .map(|(index, _)| index);
+        match next {
+            Some(next) => self.set_focus(next),
+            None if focus.is_some() => {
+                let ended = self.take_edits(true);
+                self.completion.reset();
+                self.focus = None;
+                self.say_ended("the world left the list", ended);
+            }
+            None => {}
+        }
     }
 
     /// The layout of `world`: the layout of its entry of `[world-layouts]`, then of the entry
@@ -1027,8 +1066,13 @@ impl Model {
     }
 
     /// Takes the line break of each world of a list of the worlds. A listed world that the
-    /// model does not hold yet comes in.
+    /// model does not hold yet comes in, and a world that the list does not hold is gone until
+    /// a later list holds it.
     pub(crate) fn learn(&mut self, worlds: Vec<ProtoWorld>) {
+        let held: HashSet<&str> = worlds.iter().map(|world| world.id.as_str()).collect();
+        for world in &mut self.worlds {
+            world.gone = !held.contains(world.id.as_str());
+        }
         for listed in worlds {
             let index = self.world(&listed.id);
             let world = &mut self.worlds[index];
@@ -1049,6 +1093,7 @@ impl Model {
                 world.connected_ms = None;
             }
         }
+        self.follow_shown();
     }
 
     /// The index of `id`, or `None` if the model does not hold that world.
@@ -1080,6 +1125,7 @@ impl Model {
                         style: Style::default(),
                         line_break: None,
                         listed: false,
+                        gone: false,
                         history: History::default(),
                         state: WorldStatus::Unknown,
                         connected_ms: None,

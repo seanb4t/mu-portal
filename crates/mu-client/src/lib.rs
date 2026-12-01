@@ -48,6 +48,10 @@ pub enum ClientEvent {
     /// The store hash of the client layers, from the watch of the configuration: the current
     /// hash at each open of the watch, then each new one.
     StoreHash(String),
+    /// The number of changes of the list of the worlds, from the watch of the configuration:
+    /// the number at each open of the watch, then each new one. It starts at 0 with each start
+    /// of the server.
+    ListChanges(u64),
 }
 
 /// The shortest wait between two subscribes.
@@ -364,24 +368,32 @@ impl PortalClient {
         })
     }
 
-    /// The store hashes of the client layers as [`ClientEvent::StoreHash`], with no end. After
-    /// an error or a clean end, the watch waits by [`backoff`] and opens again, and its first
-    /// hash is the current one.
+    /// The watch of the configuration, with no end: each message gives a
+    /// [`ClientEvent::StoreHash`] and then a [`ClientEvent::ListChanges`]. After an error or a
+    /// clean end, the watch waits by [`backoff`] and opens again, and its first message holds
+    /// the current values.
     pub fn config_hashes(&self) -> impl Stream<Item = ClientEvent> + Send + 'static {
         let client = self.clone();
-        watch(move || {
+        let messages = watch(move || {
             let client = client.clone();
             async move { Ok(client.watch_config().await?.into_stream()) }
+        });
+        messages.flat_map(|message| {
+            futures::stream::iter([
+                ClientEvent::StoreHash(message.store_hash),
+                ClientEvent::ListChanges(message.list_changes),
+            ])
         })
     }
 }
 
 /// The stream of one open of a watch.
-type HashItems = std::pin::Pin<Box<dyn Stream<Item = Result<String, ClientError>> + Send>>;
+type HashItems =
+    std::pin::Pin<Box<dyn Stream<Item = Result<proto::WatchConfigResponse, ClientError>> + Send>>;
 
 /// Each hash of the streams that `open` gives, with no end. A failed open, an error and a clean
 /// end each open again after a wait by [`backoff`].
-fn watch<O, F>(open: O) -> impl Stream<Item = ClientEvent> + Send
+fn watch<O, F>(open: O) -> impl Stream<Item = proto::WatchConfigResponse> + Send
 where
     O: FnMut() -> F + Send,
     F: Future<Output = Result<HashItems, ClientError>> + Send,
@@ -397,9 +409,9 @@ where
                 }
                 continue;
             };
-            if let Some(Ok(hash)) = items.next().await {
+            if let Some(Ok(message)) = items.next().await {
                 reopen.reached();
-                return Some((ClientEvent::StoreHash(hash), (open, stream, reopen)));
+                return Some((message, (open, stream, reopen)));
             }
             stream = None;
             reopen.failed();
@@ -478,12 +490,12 @@ impl HashStream {
             .map(|message| message.to_owned_message()))
     }
 
-    /// The hashes as a stream that ends after a clean end or an error.
+    /// The messages as a stream that ends after a clean end or an error.
     fn into_stream(self) -> HashItems {
         Box::pin(futures::stream::unfold(Some(self), |hashes| async move {
             let mut hashes = hashes?;
             match hashes.next().await {
-                Ok(Some(message)) => Some((Ok(message.store_hash), Some(hashes))),
+                Ok(Some(message)) => Some((Ok(message), Some(hashes))),
                 Ok(None) => None,
                 Err(error) => Some((Err(error), None)),
             }
@@ -594,13 +606,18 @@ mod tests {
         count: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     ) -> impl Stream<Item = ClientEvent> {
         let mut opens = opens.into_iter();
-        watch(move || {
+        let messages = watch(move || {
             count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             let next = opens.next();
             async move {
                 match next {
                     Some(Some(hashes)) => Ok(Box::pin(futures::stream::iter(
-                        hashes.into_iter().map(|hash| Ok(hash.to_owned())),
+                        hashes.into_iter().map(|hash| {
+                            Ok(proto::WatchConfigResponse {
+                                store_hash: hash.to_owned(),
+                                ..Default::default()
+                            })
+                        }),
                     )) as HashItems),
                     Some(None) => Err(ClientError {
                         code: "unavailable",
@@ -609,7 +626,8 @@ mod tests {
                     None => Ok(Box::pin(futures::stream::pending()) as HashItems),
                 }
             }
-        })
+        });
+        messages.map(|message| ClientEvent::StoreHash(message.store_hash))
     }
 
     fn hash(text: &str) -> ClientEvent {
