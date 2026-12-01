@@ -3742,6 +3742,16 @@ fn a_world_that_comes_back_keeps_its_lines() {
 }
 
 #[test]
+fn text_typed_with_no_focus_keeps_the_text_of_a_returning_world() {
+    let mut model = model();
+    type_text(&mut model, "kept");
+    update(&mut model, listed(&[]));
+    type_text(&mut model, "typed");
+    update(&mut model, listed(&["alpha/aria"]));
+    assert_eq!(model.input(), "kept\ntyped");
+}
+
+#[test]
 fn old_events_show_no_removed_world() {
     let mut model = support::clocked(Model::starting());
     // The journal can give an event of the removed world before the list or after it.

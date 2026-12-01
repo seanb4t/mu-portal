@@ -948,7 +948,15 @@ impl Model {
                 let text = state.text();
                 state.set_text("");
                 if !text.is_empty() {
-                    self.editor_of(Some(&id), &editor).set_text(&text);
+                    // A world that comes back still holds its text, so the new text goes
+                    // below it.
+                    let own = self.editor_of(Some(&id), &editor);
+                    let kept = own.text();
+                    if kept.is_empty() {
+                        own.set_text(&text);
+                    } else {
+                        own.set_text(&format!("{kept}\n{text}"));
+                    }
                 }
             }
             for kept in &mut self.notices {
