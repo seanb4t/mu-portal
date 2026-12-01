@@ -4869,10 +4869,10 @@ fn the_page_of_an_entry_with_keys() {
 #[test]
 fn the_page_of_an_entry_with_an_argument_and_no_key() {
     let mut app = two_worlds();
-    let buffer = page_on(&mut app, 120, 40, "connect");
+    let buffer = page_on(&mut app, 120, 40, "layout-here");
     let rows = page_rows(&app, &buffer);
     assert!(
-        rows[0].starts_with("connect [world]")
+        rows[0].starts_with("layout-here [layout name]")
             && rows
                 .iter()
                 .any(|row| row.starts_with("keys") && row.contains("no key")),
@@ -5006,12 +5006,13 @@ fn an_entry_with_no_key() {
 #[test]
 fn the_detail_in_the_argument_step() {
     let mut app = two_worlds();
-    palette_on(&mut app, 80, 24, "connect");
+    palette_on(&mut app, 80, 24, "layout-here");
     assert_eq!(press(&mut app, key(KeyCode::Enter)), []);
     let buffer = draw_at(&mut app, 80, 24);
     let detail = detail_of(&app, &buffer);
     assert!(
-        app.modal().unwrap().title() == "connect" && detail.starts_with("no key · connect a world"),
+        app.modal().unwrap().title() == "layout-here"
+            && detail.starts_with("no key · set the layout of the world in focus"),
         "{detail}"
     );
 }
@@ -6129,4 +6130,314 @@ fn a_reload_changes_the_tabs() {
             && app.focused() == Some("beta/bryn"),
         "{added:?} {removed:?}"
     );
+}
+
+// Key sequences.
+
+/// Presses each key of `pressed`, and asserts that no key has an effect.
+fn press_all(app: &mut Model, pressed: &[KeyEvent]) {
+    for each in pressed {
+        assert_eq!(press(app, *each), [], "{each:?}");
+    }
+}
+
+/// Ctrl+G, the default leader key.
+fn ctrl_g() -> KeyEvent {
+    ctrl('g')
+}
+
+fn letter(c: char) -> KeyEvent {
+    key(KeyCode::Char(c))
+}
+
+/// The statusline of `app` at 80 columns.
+fn statusline(app: &Model) -> String {
+    mu_tui::statusline::row(app, 80)
+}
+
+/// The editor text of `alpha/aria`.
+fn aria_input(app: &Model) -> String {
+    app.input_of("alpha/aria").unwrap_or_default()
+}
+
+#[test]
+fn the_default_leader_runs_a_sequence() {
+    let mut app = two_worlds();
+    press_all(&mut app, &[ctrl_g(), letter('f'), letter('n')]);
+    assert_eq!(
+        (top(&mut app), app.waiting().is_empty()),
+        ("alpha/aria [beta/bryn]".to_owned(), true)
+    );
+}
+
+#[test]
+fn the_leader_from_the_palette() {
+    let mut app = two_worlds();
+    palette_on(&mut app, 80, 24, "leader");
+    assert_eq!(press(&mut app, key(KeyCode::Enter)), []);
+    let waits = app.modal().is_none() && app.waiting() == [mu_config::Step::Leader];
+    press_all(&mut app, &[letter('f'), letter('n')]);
+    assert!(waits && top(&mut app) == "alpha/aria [beta/bryn]");
+}
+
+#[test]
+fn a_later_step_with_a_modifier() {
+    let mut app = two_worlds();
+    let shift_f = KeyEvent::new(KeyCode::Char('F'), Modifiers::SHIFT);
+    press_all(&mut app, &[ctrl_g(), shift_f, letter('n')]);
+    assert_eq!(top(&mut app), "alpha/aria [beta/bryn]");
+}
+
+#[test]
+fn a_sequence_has_no_timeout() {
+    let mut app = two_worlds();
+    update(&mut app, Msg::Clock(0));
+    press_all(&mut app, &[ctrl_g(), letter('f')]);
+    update(&mut app, Msg::Clock(3_600_000));
+    press_all(&mut app, &[letter('n')]);
+    assert_eq!(top(&mut app), "alpha/aria [beta/bryn]");
+}
+
+#[test]
+fn esc_ends_the_sequence_and_keeps_the_alert() {
+    let mut app = two_worlds();
+    an_error(&mut app);
+    press_all(&mut app, &[ctrl_g(), key(KeyCode::Escape)]);
+    let (alert, waiting) = (app.shows_an_alert(), app.waiting().is_empty());
+    press_all(&mut app, &[key(KeyCode::Escape)]);
+    assert_eq!((alert, waiting, app.shows_an_alert()), (true, true, false));
+}
+
+#[test]
+fn a_wrong_key_does_nothing() {
+    let mut app = two_worlds();
+    press_all(&mut app, &[ctrl_g(), letter('x')]);
+    let after_x = (
+        aria_input(&app),
+        app.waiting().is_empty(),
+        top(&mut app).replace('*', ""),
+    );
+    press_all(&mut app, &[letter('n')]);
+    assert_eq!(
+        (after_x, aria_input(&app)),
+        (
+            (String::new(), true, "[alpha/aria] beta/bryn".to_owned()),
+            "n".to_owned()
+        )
+    );
+}
+
+#[test]
+fn ctrl_c_ends_the_sequence() {
+    let mut app = two_worlds();
+    press_all(&mut app, &[ctrl_g(), ctrl('c')]);
+    let (waiting, modal) = (app.waiting().is_empty(), app.modal().is_none());
+    assert_eq!(
+        (waiting, modal, press(&mut app, ctrl('c'))),
+        (true, true, vec![Effect::Quit])
+    );
+}
+
+#[test]
+fn a_paste_ends_the_sequence() {
+    let mut app = two_worlds();
+    press_all(&mut app, &[ctrl_g(), letter('f')]);
+    update(&mut app, Msg::Terminal(TermEvent::Paste("n".to_owned())));
+    assert_eq!(
+        (
+            app.waiting().is_empty(),
+            aria_input(&app),
+            top(&mut app).replace('*', "")
+        ),
+        (true, "n".to_owned(), "[alpha/aria] beta/bryn".to_owned())
+    );
+}
+
+#[test]
+fn output_does_not_end_the_sequence() {
+    let mut app = two_worlds();
+    press_all(&mut app, &[ctrl_g(), letter('f')]);
+    on_event(&mut app, game("alpha/aria", "A breeze blows."));
+    press_all(&mut app, &[letter('n')]);
+    assert_eq!(top(&mut app).replace('*', ""), "alpha/aria [beta/bryn]");
+}
+
+#[test]
+fn a_mouse_move_keeps_the_sequence() {
+    let mut app = two_worlds();
+    draw(&mut app);
+    press_all(&mut app, &[ctrl_g(), letter('f')]);
+    left(&mut app, MouseEventKind::Moved, 10, 10);
+    left(&mut app, MouseEventKind::Up(MouseButton::Left), 10, 10);
+    press_all(&mut app, &[letter('n')]);
+    assert_eq!(top(&mut app).replace('*', ""), "alpha/aria [beta/bryn]");
+}
+
+#[test]
+fn a_click_ends_the_sequence() {
+    let mut app = two_worlds();
+    draw(&mut app);
+    press_all(&mut app, &[ctrl_g(), letter('f')]);
+    left(&mut app, MouseEventKind::Down(MouseButton::Left), 10, 10);
+    left(&mut app, MouseEventKind::Up(MouseButton::Left), 10, 10);
+    press_all(&mut app, &[letter('n')]);
+    assert_eq!(
+        (aria_input(&app), top(&mut app).replace('*', "")),
+        ("n".to_owned(), "[alpha/aria] beta/bryn".to_owned())
+    );
+}
+
+#[test]
+fn a_wheel_step_ends_the_sequence() {
+    let mut app = two_worlds();
+    draw(&mut app);
+    press_all(&mut app, &[ctrl_g(), letter('f')]);
+    wheel(&mut app, MouseEventKind::ScrollUp);
+    assert_eq!(app.waiting(), []);
+}
+
+#[test]
+fn a_new_configuration_ends_the_sequence() {
+    let mut app = two_worlds();
+    support::bind_keys(&mut app, &[]);
+    press_all(&mut app, &[ctrl_g(), letter('f')]);
+    support::bind_keys(
+        &mut app,
+        &[(mu_config::KeyContext::Panes, &[("alt+x", "quit")])],
+    );
+    assert_eq!(app.waiting(), []);
+}
+
+#[test]
+fn the_same_configuration_keeps_the_sequence() {
+    let mut app = two_worlds();
+    support::bind_keys(&mut app, &[]);
+    press_all(&mut app, &[ctrl_g(), letter('f')]);
+    support::bind_keys(&mut app, &[]);
+    press_all(&mut app, &[letter('n')]);
+    assert_eq!(top(&mut app), "alpha/aria [beta/bryn]");
+}
+
+#[test]
+fn the_leader_opens_the_help() {
+    let mut app = two_worlds();
+    press_all(&mut app, &[ctrl_g(), letter('h')]);
+    assert!(help_has(&app, "leader"));
+}
+
+#[test]
+fn each_default_chord_still_works() {
+    let mut app = two_worlds();
+    press(&mut app, ctrl('n'));
+    let moved = top(&mut app) == "alpha/aria [beta/bryn]";
+    press(&mut app, key(KeyCode::Function(1)));
+    assert!(moved && help_has(&app, "focus-next"));
+}
+
+#[test]
+fn the_hint_after_the_leader() {
+    let mut app = two_worlds();
+    press_all(&mut app, &[ctrl_g()]);
+    assert_eq!(
+        statusline(&app),
+        "leader: f Focus  w Worlds  p Panes  l Layouts  s Scroll  h help  c commands"
+    );
+}
+
+#[test]
+fn the_hint_after_a_group() {
+    let mut app = two_worlds();
+    press_all(&mut app, &[ctrl_g(), letter('l')]);
+    assert_eq!(
+        statusline(&app),
+        "leader l: n layout-next  l layout-list  p layout-plan  a arrange"
+    );
+}
+
+#[test]
+fn a_group_of_more_than_one_kind() {
+    let mut app = two_worlds();
+    support::bind_keys(
+        &mut app,
+        &[(
+            mu_config::KeyContext::Panes,
+            &[("leader x a", "quit"), ("leader x b", "focus-next")],
+        )],
+    );
+    press_all(&mut app, &[ctrl_g()]);
+    assert!(
+        mu_tui::statusline::row(&app, 200).ends_with("  x more"),
+        "{}",
+        statusline(&app)
+    );
+}
+
+#[test]
+fn the_segments_come_back() {
+    let mut app = two_worlds();
+    let before = statusline(&app);
+    press_all(&mut app, &[ctrl_g()]);
+    let waiting = statusline(&app);
+    press_all(&mut app, &[key(KeyCode::Escape)]);
+    assert!(waiting != before && statusline(&app) == before, "{waiting}");
+}
+
+#[test]
+fn the_help_lists_a_default_sequence() {
+    let mut app = two_worlds();
+    press(&mut app, key(KeyCode::Function(1)));
+    assert!(help_has(&app, "ctrl+n, ctrl+g f n"));
+}
+
+/// Whether the help of `app`, with the panes bound to `pairs`, lists `text`.
+fn help_after(pairs: &[(&str, &str)], text: &str) -> bool {
+    let mut app = two_worlds();
+    support::bind_keys(&mut app, &[(mu_config::KeyContext::Panes, pairs)]);
+    press(&mut app, key(KeyCode::Function(1)));
+    help_has(&app, text)
+}
+
+#[test]
+fn a_sequence_follows_the_leader_key() {
+    assert!(help_after(
+        &[("ctrl+o", "leader"), ("ctrl+g", "none")],
+        "ctrl+o l n"
+    ));
+}
+
+#[test]
+fn a_sequence_with_a_wheel_leader() {
+    assert!(help_after(
+        &[("wheel-up", "leader"), ("ctrl+g", "none")],
+        "wheel-up l n"
+    ));
+}
+
+#[test]
+fn a_sequence_with_no_leader_key() {
+    assert!(help_after(&[("ctrl+g", "none")], "leader l n"));
+}
+
+#[test]
+fn a_sequence_cancels_the_second_quit() {
+    let mut app = three_lines_sent();
+    support::bind_keys(
+        &mut app,
+        &[(mu_config::KeyContext::Panes, &[("ctrl+o w", "focus-next")])],
+    );
+    press(&mut app, ctrl('c'));
+    // The `x` is not a next key, so it ends the wait.
+    press_all(&mut app, &[ctrl('o'), letter('x')]);
+    assert_eq!(press(&mut app, ctrl('c')), []);
+}
+
+#[test]
+fn a_sequence_that_completes_nothing_types_nothing() {
+    let mut app = two_worlds();
+    support::bind_keys(
+        &mut app,
+        &[(mu_config::KeyContext::Panes, &[("leader x", "complete")])],
+    );
+    press_all(&mut app, &[ctrl_g(), letter('x')]);
+    assert_eq!(aria_input(&app), "");
 }

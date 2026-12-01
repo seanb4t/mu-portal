@@ -1,0 +1,117 @@
+## Purpose
+
+Defines how the client runs a key sequence: the entry `leader`, the wait for the next key, the end of a sequence, and the default sequences of the panes.
+
+## ADDED Requirements
+
+### Requirement: The entry leader starts a leader sequence
+The registry SHALL hold the entry `leader` in the group `Client`. It SHALL take no argument and SHALL run only in the panes. It SHALL start a wait whose first step is the word `leader`. A sequence of `[keys]` that starts with `leader` SHALL then go on with its next keys. Each key that runs `leader` SHALL start the same wait. By default, Ctrl+G SHALL run `leader`.
+
+#### Scenario: The default leader
+- **GIVEN** a server serves the fake worlds `alpha/aria` and `beta/bryn`, and no layer binds a key
+- **WHEN** the user starts `mu client` and presses Ctrl+G, F and N
+- **THEN** the top row shows `[beta/bryn]`
+
+#### Scenario: A layer moves the leader
+- **GIVEN** `clients/global.toml` holds `[keys]` with `"ctrl+o" = "leader"`, and a server serves that directory with the fake worlds `alpha/aria` and `beta/bryn`
+- **WHEN** the user starts `mu client` and presses Ctrl+O, F and N
+- **THEN** the top row shows `[beta/bryn]`
+
+#### Scenario: A removed leader starts no sequence
+- **GIVEN** `clients/global.toml` holds `[keys]` with `"ctrl+g" = "none"`, and a server serves that directory with the fake worlds `alpha/aria` and `beta/bryn`
+- **WHEN** the user starts `mu client` and presses Ctrl+G, F and N
+- **THEN** the top row shows `[alpha/aria]`
+- **AND** the editor holds `fn`
+
+#### Scenario: The leader from the palette
+- **GIVEN** the client runs with the built-in keys and the fake worlds `alpha/aria` and `beta/bryn`
+- **WHEN** the user opens the palette, runs `leader`, and presses F and N
+- **THEN** the top row shows `[beta/bryn]`
+
+### Requirement: A sequence waits for its next key
+After the first step of a sequence, the client SHALL wait for the next key, with no timeout. A key that a binding of the sequence holds as its next step SHALL go on with it. A key that ends a binding SHALL run its entry and end the wait. A key SHALL match a step as a single chord matches: the exact chord first, then the same key with no modifier. While the client waits, no key SHALL reach the editor or a world.
+
+#### Scenario: A sequence of a layer
+- **GIVEN** `clients/global.toml` holds `[keys]` with `"ctrl+o w n" = "focus-next"`, and a server serves that directory with the fake worlds `alpha/aria` and `beta/bryn`
+- **WHEN** the user starts `mu client` and presses Ctrl+O, W and N
+- **THEN** the top row shows `[beta/bryn]`
+- **AND** the editor is empty
+
+#### Scenario: A later step with a modifier
+- **GIVEN** the client runs with the built-in keys and the fake worlds `alpha/aria` and `beta/bryn`
+- **WHEN** the user presses Ctrl+G, Ctrl+F and Ctrl+N
+- **THEN** the top row shows `[beta/bryn]`
+
+#### Scenario: No timeout
+- **GIVEN** the client runs with the built-in keys and the fake worlds `alpha/aria` and `beta/bryn`
+- **WHEN** the user presses Ctrl+G and F, 2 seconds of the clock of the client pass, and the user presses N
+- **THEN** the top row shows `[beta/bryn]`
+
+### Requirement: A key that is not a next key ends the sequence
+WHILE a sequence waits, a key that is not one of its next steps SHALL end the wait. That key SHALL do nothing else. This SHALL hold for Esc, for Ctrl+C and for a printable key. So Esc SHALL end the wait and SHALL NOT dismiss the alert bar. The next key after the end SHALL act as usual.
+
+#### Scenario: Esc ends the sequence and keeps the alert
+- **GIVEN** the client runs with the built-in keys, and the alert bar shows an error
+- **WHEN** the user presses Ctrl+G and Esc
+- **THEN** the alert bar still shows the error
+- **AND** a second Esc removes the alert bar
+
+#### Scenario: A wrong key does nothing
+- **GIVEN** the client runs with the built-in keys and the fake worlds `alpha/aria` and `beta/bryn`
+- **WHEN** the user presses Ctrl+G, Q and then types `hi`
+- **THEN** the editor holds `hi`
+- **AND** the top row shows `[alpha/aria]`
+
+#### Scenario: Ctrl+C ends the sequence and does not quit
+- **GIVEN** the client runs with the built-in keys
+- **WHEN** the user presses Ctrl+G and Ctrl+C
+- **THEN** the client still runs
+- **AND** a second Ctrl+C quits it
+
+### Requirement: Other input ends a waiting sequence
+WHILE a sequence waits, a press of a mouse button, a wheel step or a paste SHALL end the wait. It SHALL then act as it does with no wait. A client configuration with a new revision SHALL also end the wait. A mouse move, a release of a button and output from a world SHALL NOT end it.
+
+#### Scenario: A paste ends the sequence
+- **GIVEN** the client runs with the built-in keys
+- **WHEN** the user presses Ctrl+G, pastes `hi`, and types `n`
+- **THEN** the editor holds `hin`
+
+#### Scenario: A mouse move does not end the sequence
+- **GIVEN** the client runs with the built-in keys and the fake worlds `alpha/aria` and `beta/bryn`
+- **WHEN** the user presses Ctrl+G and F, moves the mouse with no button, and presses N
+- **THEN** the top row shows `[beta/bryn]`
+
+#### Scenario: A click ends the sequence
+- **GIVEN** the client runs with the built-in keys and the fake worlds `alpha/aria` and `beta/bryn`
+- **WHEN** the user presses Ctrl+G and F, clicks the output pane, and types `n`
+- **THEN** the editor holds `n`
+- **AND** the top row shows `[alpha/aria]`
+
+#### Scenario: Output does not end the sequence
+- **GIVEN** the client runs with the built-in keys and the fake worlds `alpha/aria` and `beta/bryn`
+- **WHEN** the user presses Ctrl+G and F, the world `alpha/aria` sends a line, and the user presses N
+- **THEN** the top row shows `[beta/bryn]`
+
+### Requirement: The default sequences of the panes
+By default, the panes SHALL bind these sequences, and no other:
+- `leader f n` `focus-next`, `leader f p` `focus-prev` and `leader f e` `editor-next`
+- `leader w c` `connect` and `leader w d` `disconnect`
+- `leader p n` `pane-next`
+- `leader l n` `layout-next`, `leader l l` `layout-list`, `leader l p` `layout-plan` and `leader l a` `arrange`
+- `leader s t` `scroll-top` and `leader s b` `scroll-bottom`
+- `leader h` `help` and `leader c` `commands`
+
+#### Scenario: The leader opens the help
+- **GIVEN** the client runs with the built-in keys
+- **WHEN** the user presses Ctrl+G and H
+- **THEN** the entry view is open in the help layout
+
+#### Scenario: The leader starts arrange mode
+- **GIVEN** the client runs with the built-in keys
+- **WHEN** the user presses Ctrl+G, L and A
+- **THEN** the last row of the screen starts with `enter save`
+
+#### Scenario: Each default key of an entry still works
+- **GIVEN** the client runs with the built-in keys and the fake worlds `alpha/aria` and `beta/bryn`
+- **WHEN** the user presses Ctrl+N
+- **THEN** the top row shows `[beta/bryn]`

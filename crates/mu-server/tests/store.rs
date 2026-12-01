@@ -1092,3 +1092,26 @@ async fn a_write_whose_caller_goes_away_still_ends_with_a_reload() {
     assert_ne!(watch.borrow().store_hash(), before);
     assert!(dir.path().join("clients/layouts/mine.toml").exists());
 }
+
+#[test]
+fn the_reply_names_each_shadowed_key() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "clients/global.toml",
+        "[keys]\n\"leader f\" = \"help\"\n",
+    );
+    write(
+        dir.path(),
+        "clients/devices/laptop.toml",
+        "[keys]\n\"leader f n\" = \"ignore\"\n",
+    );
+    let config = client(dir.path(), "laptop");
+    assert_eq!(
+        (config.shadowed_keys, config.bindings),
+        (
+            vec!["leader f".to_owned()],
+            vec![("leader f n".to_owned(), "ignore".to_owned())]
+        )
+    );
+}

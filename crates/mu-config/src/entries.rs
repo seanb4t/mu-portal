@@ -251,6 +251,7 @@ pub const ENTRY_NAMES: &[EntryName] = &[
     modal("modal-bottom"),
     menu("modal-run"),
     menu("modal-erase"),
+    plain("leader"),
     both("help"),
     both("commands"),
     EntryName {

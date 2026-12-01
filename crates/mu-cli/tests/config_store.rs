@@ -1646,3 +1646,149 @@ async fn four_wide_graphemes() {
     let line = "theme.notice-info.leader = \"🔵🔵🔵🔵\" # clients/global.toml";
     assert!(has_line(&output, line), "{line}: {}", stdout(&output));
 }
+
+/// The output of `mu config show` for `laptop` with `clients/global.toml` holding `[keys]` and
+/// `bindings`.
+async fn show_global_keys(bindings: &str) -> Output {
+    show_dir(&ConfigDir::empty().file("clients/global.toml", &format!("[keys]\n{bindings}"))).await
+}
+
+#[tokio::test]
+async fn the_source_of_a_sequence() {
+    let dir = ConfigDir::empty().file(
+        "clients/devices/laptop.toml",
+        "[keys]\n\"leader x n\" = \"layout-next\"\n",
+    );
+    let output = show_dir(&dir).await;
+    assert!(
+        has_line(
+            &output,
+            "\"leader x n\" = \"layout-next\" # clients/devices/laptop.toml"
+        ) && stderr(&output).is_empty(),
+        "{}{}",
+        stdout(&output),
+        stderr(&output)
+    );
+}
+
+#[tokio::test]
+async fn the_canonical_name_of_a_sequence() {
+    let output = show_global_keys("\"shift+ctrl+o w\" = \"focus-next\"\n").await;
+    assert!(
+        has_line(
+            &output,
+            "\"ctrl+shift+o w\" = \"focus-next\" # clients/global.toml"
+        ),
+        "{}",
+        stdout(&output)
+    );
+}
+
+#[tokio::test]
+async fn four_steps_are_a_sequence() {
+    let output = show_global_keys("\"ctrl+o a b c\" = \"quit\"\n").await;
+    assert!(
+        has_line(&output, "\"ctrl+o a b c\" = \"quit\" # clients/global.toml")
+            && stderr(&output).is_empty(),
+        "{}{}",
+        stdout(&output),
+        stderr(&output)
+    );
+}
+
+#[tokio::test]
+async fn too_many_steps() {
+    stderr_has(
+        &show_global_keys("\"ctrl+o a b c d\" = \"quit\"\n").await,
+        &["clients/global.toml", "ctrl+o a b c d"],
+    );
+}
+
+#[tokio::test]
+async fn the_leader_after_the_first_step() {
+    stderr_has(
+        &show_global_keys("\"ctrl+o leader\" = \"quit\"\n").await,
+        &["clients/global.toml", "ctrl+o leader"],
+    );
+}
+
+#[tokio::test]
+async fn esc_as_a_later_step() {
+    stderr_has(
+        &show_global_keys("\"leader esc\" = \"quit\"\n").await,
+        &["clients/global.toml", "leader esc"],
+    );
+}
+
+#[tokio::test]
+async fn a_wheel_step_in_a_sequence() {
+    stderr_has(
+        &show_global_keys("\"leader wheel-up\" = \"scroll-top\"\n").await,
+        &["clients/global.toml", "leader wheel-up"],
+    );
+}
+
+#[tokio::test]
+async fn a_sequence_that_binds_the_leader() {
+    stderr_has(
+        &show_global_keys("\"ctrl+o x\" = \"leader\"\n").await,
+        &["clients/global.toml", "ctrl+o x"],
+    );
+}
+
+#[tokio::test]
+async fn a_sequence_in_the_modal_table() {
+    let dir = ConfigDir::empty().file(
+        "clients/global.toml",
+        "[keys.modal]\n\"ctrl+o x\" = \"modal-close\"\n",
+    );
+    stderr_has(&show_dir(&dir).await, &["clients/global.toml", "ctrl+o x"]);
+}
+
+#[tokio::test]
+async fn a_bad_step_in_a_sequence() {
+    stderr_has(
+        &show_global_keys("\"ctrl+o hyper+x\" = \"quit\"\n").await,
+        &["clients/global.toml", "hyper+x"],
+    );
+}
+
+#[tokio::test]
+async fn a_clash_in_one_layer() {
+    stderr_has(
+        &show_global_keys("\"ctrl+o\" = \"quit\"\n\"ctrl+o w\" = \"focus-next\"\n").await,
+        &["clients/global.toml", "ctrl+o and ctrl+o w clash"],
+    );
+}
+
+#[tokio::test]
+async fn two_names_of_one_sequence() {
+    stderr_has(
+        &show_global_keys("\"ctrl+shift+o w\" = \"quit\"\n\"shift+ctrl+o w\" = \"help\"\n").await,
+        &["clients/global.toml", "ctrl+shift+o w", "shift+ctrl+o w"],
+    );
+}
+
+#[tokio::test]
+async fn a_later_layer_replaces_a_clashing_sequence() {
+    let dir = ConfigDir::empty()
+        .file(
+            "clients/global.toml",
+            "[keys]\n\"ctrl+o w\" = \"focus-next\"\n",
+        )
+        .file(
+            "clients/devices/laptop.toml",
+            "[keys]\n\"ctrl+o\" = \"focus-prev\"\n",
+        );
+    let output = show_dir(&dir).await;
+    let text = stdout(&output);
+    assert!(
+        has_line(
+            &output,
+            "\"ctrl+o\" = \"focus-prev\" # clients/devices/laptop.toml"
+        ) && !text.contains("ctrl+o w")
+            && stderr(&output).is_empty(),
+        "{text}{}",
+        stderr(&output)
+    );
+}

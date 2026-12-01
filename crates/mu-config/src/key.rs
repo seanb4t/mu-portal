@@ -241,3 +241,142 @@ fn key_of(key: &str) -> Result<Key, String> {
         _ => Err(format!("{key:?} is no key")),
     }
 }
+
+/// The word that stands for the leader key as the first step of a key sequence.
+pub const LEADER: &str = "leader";
+
+/// The most steps of a key sequence.
+pub const SEQUENCE_MAX: usize = 4;
+
+/// One step of a [`KeySequence`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Step {
+    /// The word `leader`: each key that runs the entry `leader`.
+    Leader,
+    /// A key with its modifiers.
+    Key(KeyName),
+}
+
+impl fmt::Display for Step {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Leader => f.write_str(LEADER),
+            Self::Key(name) => name.fmt(f),
+        }
+    }
+}
+
+/// The key of a binding: one key name, or a key sequence of two to [`SEQUENCE_MAX`] steps with
+/// one space between them. Only the first step can be the word `leader`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct KeySequence(Vec<Step>);
+
+impl KeySequence {
+    /// Reads the key of a binding. A text with no space is one key name. Else each step between
+    /// single spaces is a key name, and the first step can be `leader`. `esc` and a wheel name
+    /// cannot be a later step, and a wheel name cannot be in a sequence at all.
+    ///
+    /// # Errors
+    ///
+    /// A [`KeyNameError`] that names the whole text and the reason. The reason of a bad step of
+    /// a sequence starts with that step.
+    pub fn parse(text: &str) -> Result<Self, KeyNameError> {
+        let error = |reason: String| KeyNameError {
+            name: text.to_owned(),
+            reason,
+        };
+        if text == LEADER {
+            return Err(error(
+                "leader starts a key sequence: bind the leader key to the entry leader".to_owned(),
+            ));
+        }
+        if !text.contains(' ') {
+            return KeyName::parse(text).map(|name| Self(vec![Step::Key(name)]));
+        }
+        let words: Vec<&str> = text.split(' ').collect();
+        if words.iter().any(|word| word.is_empty()) {
+            return Err(error(
+                "a key sequence has one space between its keys, and none at its ends: name the space key space"
+                    .to_owned(),
+            ));
+        }
+        if words.len() > SEQUENCE_MAX {
+            return Err(error(format!(
+                "a key sequence has at most {SEQUENCE_MAX} keys"
+            )));
+        }
+        let mut steps = Vec::with_capacity(words.len());
+        for (place, word) in words.iter().enumerate() {
+            if *word == LEADER {
+                if place > 0 {
+                    return Err(error(
+                        "leader can only be the first key of a sequence".to_owned(),
+                    ));
+                }
+                steps.push(Step::Leader);
+                continue;
+            }
+            let name =
+                KeyName::parse(word).map_err(|bad| error(format!("{word}: {}", bad.reason)))?;
+            if matches!(name.key, Key::WheelUp | Key::WheelDown) {
+                return Err(error(format!(
+                    "{word}: the wheel cannot be a key of a sequence"
+                )));
+            }
+            if place > 0 && name.key == Key::Esc {
+                return Err(error(format!(
+                    "{word}: esc ends a waiting sequence, so it can only be the first key"
+                )));
+            }
+            steps.push(Step::Key(name));
+        }
+        Ok(Self(steps))
+    }
+
+    /// The steps, at least one.
+    #[must_use]
+    pub fn steps(&self) -> &[Step] {
+        &self.0
+    }
+
+    /// The key name of a key of one step.
+    #[must_use]
+    pub fn single(&self) -> Option<KeyName> {
+        match self.0.as_slice() {
+            [Step::Key(name)] => Some(*name),
+            _ => None,
+        }
+    }
+
+    /// Whether one of the two keys is the first steps of the other, so that one key would both
+    /// run an entry and start a sequence. The word `leader` matches only `leader`.
+    #[must_use]
+    pub fn clashes_with(&self, other: &Self) -> bool {
+        let (short, long) = if self.0.len() <= other.0.len() {
+            (self, other)
+        } else {
+            (other, self)
+        };
+        short.0.len() < long.0.len() && long.0.starts_with(&short.0)
+    }
+}
+
+impl From<KeyName> for KeySequence {
+    fn from(name: KeyName) -> Self {
+        Self(vec![Step::Key(name)])
+    }
+}
+
+/// The canonical name: the canonical name of each step, joined by one space. [`KeySequence::parse`]
+/// reads it back.
+impl fmt::Display for KeySequence {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (place, step) in self.0.iter().enumerate() {
+            if place > 0 {
+                f.write_str(" ")?;
+            }
+            step.fmt(f)?;
+        }
+        Ok(())
+    }
+}

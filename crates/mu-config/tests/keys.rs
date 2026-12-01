@@ -2,7 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use mu_config::{Binding, Key, KeyContext, KeyName, KeyValue, Modifiers, check_keys, key_tables};
+use mu_config::{
+    Binding, Key, KeyContext, KeyName, KeySequence, KeyValue, Modifiers, Step, check_keys,
+    drop_shadowed, key_tables,
+};
 use proptest::prelude::*;
 
 fn parse(name: &str) -> KeyName {
@@ -160,8 +163,8 @@ fn none_and_an_entry_are_bindings() {
     assert_eq!(
         check_keys(KeyContext::Panes, &keys).expect("good"),
         [
-            (parse("alt+n"), Binding::Entry("focus-next")),
-            (parse("ctrl+n"), Binding::None)
+            (parse("alt+n").into(), Binding::Entry("focus-next")),
+            (parse("ctrl+n").into(), Binding::None)
         ]
     );
 }
@@ -396,6 +399,254 @@ fn a_wheel_name_takes_no_modifier() {
             let error = KeyName::parse(&name).expect_err(&name);
             assert_eq!(error.name, name);
             assert!(error.reason.contains("no modifier"), "{}", error.reason);
+        }
+    }
+}
+
+fn sequence(text: &str) -> KeySequence {
+    KeySequence::parse(text).unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// A step of a key sequence that is no wheel name, as a key name writes it.
+fn step_name() -> impl Strategy<Value = String> {
+    (
+        proptest::sample::subsequence(vec!["ctrl", "alt", "shift", "super"], 0..=4),
+        key_part(),
+    )
+        .prop_filter(
+            "a step of a sequence",
+            |(modifiers, (key, shift_ok, modifiers_ok))| {
+                *modifiers_ok
+                    && (*shift_ok || !modifiers.contains(&"shift"))
+                    && !key.contains(' ')
+                    && !key.chars().any(char::is_whitespace)
+            },
+        )
+        .prop_map(|(modifiers, (key, _, _))| {
+            modifiers
+                .into_iter()
+                .chain([key.as_str()])
+                .collect::<Vec<_>>()
+                .join("+")
+        })
+}
+
+proptest! {
+    #[test]
+    fn key_sequences_read_back(
+        leader in any::<bool>(),
+        steps in proptest::collection::vec(step_name(), 1..=4),
+    ) {
+        let mut words: Vec<String> = steps;
+        if leader {
+            words[0] = "leader".to_owned();
+            prop_assume!(words.len() > 1);
+        }
+        prop_assume!(words.iter().skip(1).all(|word| !word.ends_with("esc")));
+        let text = words.join(" ");
+        let parsed = KeySequence::parse(&text).map_err(|error| TestCaseError::fail(error.to_string()))?;
+        prop_assert_eq!(parsed.steps().len(), words.len());
+        let written = parsed.to_string();
+        prop_assert_eq!(KeySequence::parse(&written).ok(), Some(parsed));
+    }
+}
+
+#[test]
+fn bad_key_sequences() {
+    for (text, step, reason) in [
+        ("leader", "leader", "starts a key sequence"),
+        ("ctrl+o  w", "", "one space between its keys"),
+        (" ctrl+o w", "", "one space between its keys"),
+        ("ctrl+o w ", "", "one space between its keys"),
+        ("ctrl+o a b c d", "", "at most 4 keys"),
+        ("ctrl+o leader", "", "only be the first key"),
+        ("leader esc", "esc", "only be the first key"),
+        (
+            "leader wheel-up",
+            "wheel-up",
+            "the wheel cannot be a key of a sequence",
+        ),
+        (
+            "wheel-down x",
+            "wheel-down",
+            "the wheel cannot be a key of a sequence",
+        ),
+        ("ctrl+o hyper+x", "hyper+x", "is no modifier"),
+        ("ctrl+o X", "X", "uppercase"),
+    ] {
+        let error = KeySequence::parse(text).expect_err(text);
+        assert_eq!(error.name, text);
+        assert!(error.reason.starts_with(step), "{text}: {}", error.reason);
+        assert!(error.reason.contains(reason), "{text}: {}", error.reason);
+    }
+}
+
+#[test]
+fn four_steps_are_a_sequence() {
+    assert_eq!(sequence("ctrl+o a b c").steps().len(), 4);
+    let keys = BTreeMap::from([("ctrl+o a b c".to_owned(), "quit".to_owned())]);
+    assert_eq!(
+        check_keys(KeyContext::Panes, &keys).expect("good"),
+        [(sequence("ctrl+o a b c"), Binding::Entry("quit"))]
+    );
+}
+
+#[test]
+fn esc_and_a_leader_start_a_sequence() {
+    assert_eq!(
+        sequence("esc x").steps(),
+        [Step::Key(parse("esc")), Step::Key(parse("x"))]
+    );
+    assert_eq!(sequence("leader f n").steps()[0], Step::Leader);
+}
+
+#[test]
+fn a_sequence_in_another_table() {
+    for context in [
+        KeyContext::Modal,
+        KeyContext::Completion,
+        KeyContext::Arrange,
+    ] {
+        assert_eq!(
+            reason_in(context, "ctrl+o x", "quit"),
+            "ctrl+o x is a key sequence, and only the table keys takes one"
+        );
+    }
+}
+
+#[test]
+fn a_sequence_that_binds_the_leader() {
+    assert_eq!(
+        reason("ctrl+o x", "leader"),
+        "a sequence cannot run leader: bind leader to one key"
+    );
+}
+
+#[test]
+fn leader_binds_only_in_the_panes() {
+    let keys = BTreeMap::from([("ctrl+o".to_owned(), "leader".to_owned())]);
+    assert_eq!(
+        check_keys(KeyContext::Panes, &keys).expect("good"),
+        [(sequence("ctrl+o"), Binding::Entry("leader"))]
+    );
+    for context in [
+        KeyContext::Modal,
+        KeyContext::Completion,
+        KeyContext::Arrange,
+    ] {
+        assert!(reason_in(context, "ctrl+o", "leader").starts_with("leader does not run"));
+    }
+}
+
+/// The key and the reason of the check of `[keys]` with `bindings`.
+fn refused(bindings: &[(&str, &str)]) -> (String, String) {
+    let keys: BTreeMap<String, String> = bindings
+        .iter()
+        .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+        .collect();
+    let error = check_keys(KeyContext::Panes, &keys).expect_err("refused");
+    (error.key, error.reason)
+}
+
+#[test]
+fn a_clash_in_one_layer() {
+    let clash = "a key cannot run an entry and start a sequence";
+    assert_eq!(
+        refused(&[("ctrl+o", "quit"), ("ctrl+o w", "focus-next")]),
+        (
+            "ctrl+o w".to_owned(),
+            format!("ctrl+o and ctrl+o w clash: {clash}")
+        )
+    );
+    assert_eq!(
+        refused(&[("leader f", "help"), ("leader f n", "none")]),
+        (
+            "leader f n".to_owned(),
+            format!("leader f and leader f n clash: {clash}")
+        )
+    );
+    assert_eq!(
+        refused(&[("ctrl+o a b", "quit"), ("ctrl+o a b c", "help")]),
+        (
+            "ctrl+o a b c".to_owned(),
+            format!("ctrl+o a b and ctrl+o a b c clash: {clash}")
+        )
+    );
+}
+
+#[test]
+fn the_leader_word_clashes_only_with_itself() {
+    let keys = BTreeMap::from([
+        ("ctrl+g".to_owned(), "leader".to_owned()),
+        ("leader f n".to_owned(), "focus-next".to_owned()),
+        ("ctrl+o w".to_owned(), "focus-prev".to_owned()),
+        ("ctrl+o x".to_owned(), "help".to_owned()),
+    ]);
+    assert!(check_keys(KeyContext::Panes, &keys).is_ok());
+}
+
+#[test]
+fn two_names_of_one_sequence_in_one_layer() {
+    assert_eq!(
+        refused(&[("ctrl+shift+o w", "quit"), ("shift+ctrl+o w", "help")]),
+        (
+            "shift+ctrl+o w".to_owned(),
+            "ctrl+shift+o w and shift+ctrl+o w name the same key".to_owned()
+        )
+    );
+}
+
+#[test]
+fn the_later_layer_wins_a_clash() {
+    let mut table = BTreeMap::from([
+        ("ctrl+o".to_owned(), "focus-prev".to_owned()),
+        ("ctrl+o w".to_owned(), "focus-next".to_owned()),
+        ("ctrl+o x".to_owned(), "help".to_owned()),
+        ("alt+n".to_owned(), "quit".to_owned()),
+    ]);
+    let places = BTreeMap::from([
+        ("ctrl+o", 2),
+        ("ctrl+o w", 1),
+        ("ctrl+o x", 3),
+        ("alt+n", 1),
+    ]);
+    let dropped = drop_shadowed(&mut table, |key| places[key]);
+    // Layer 2 shadows `ctrl+o w` of layer 1, and layer 3 shadows `ctrl+o` of layer 2.
+    assert_eq!(dropped, ["ctrl+o", "ctrl+o w"]);
+    assert_eq!(
+        table.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["alt+n", "ctrl+o x"]
+    );
+}
+
+proptest! {
+    #[test]
+    fn no_clash_survives_the_merge(
+        bindings in proptest::collection::vec(
+            (proptest::collection::vec(proptest::sample::select(vec!["ctrl+o", "a", "b"]), 1..=3), 0usize..4),
+            0..12,
+        ),
+    ) {
+        let mut table = BTreeMap::new();
+        let mut places = BTreeMap::new();
+        for (steps, place) in bindings {
+            let key = steps.join(" ");
+            table.insert(key.clone(), "quit".to_owned());
+            places.insert(key, place);
+        }
+        // Keys of one place clash only across layers, so give each key its own place.
+        let mut seen = std::collections::BTreeSet::new();
+        for place in places.values_mut() {
+            while !seen.insert(*place) {
+                *place += 1;
+            }
+        }
+        drop_shadowed(&mut table, |key| places[key]);
+        let kept: Vec<KeySequence> = table.keys().map(|key| sequence(key)).collect();
+        for (place, one) in kept.iter().enumerate() {
+            for other in &kept[place + 1..] {
+                prop_assert!(!one.clashes_with(other), "{one} and {other}");
+            }
         }
     }
 }

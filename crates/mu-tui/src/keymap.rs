@@ -1,7 +1,7 @@
-//! The keymap: a table from a key with its modifiers, or a step of the mouse wheel, to an entry
-//! of the [registry](crate::registry).
+//! The keymap: a table from a key with its modifiers, a step of the mouse wheel or a key sequence,
+//! to an entry of the [registry](crate::registry).
 
-use mu_config::{Binding, Key, KeyContext, KeyName, Modifiers as Held};
+use mu_config::{Binding, Key, KeyContext, KeyName, KeySequence, Modifiers as Held, Step};
 use termina::event::{KeyCode, KeyEvent, Modifiers};
 
 use crate::registry::EntryId;
@@ -169,13 +169,34 @@ impl Wheel {
     }
 }
 
-/// The table from a [`Chord`] or a [`Wheel`] step to an [`EntryId`]. In the panes, a key for
-/// which [`Keymap::get`] gives no entry goes to the pose editor. In arrange mode, it does
-/// nothing.
+/// What a key does to a key sequence: see [`Keymap::next`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Next {
+    /// The key ends a sequence, which runs the entry.
+    Run(EntryId),
+    /// The key goes on with a sequence, as this step of it.
+    Wait(Step),
+    /// No sequence goes on with the key.
+    Stop,
+}
+
+/// What a next step of a waiting sequence leads to: see [`Keymap::hint`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Hint {
+    /// The step ends a sequence that runs this entry.
+    Entry(EntryId),
+    /// The step goes on with the sequences of these entries.
+    Under(Vec<EntryId>),
+}
+
+/// The table from a [`Chord`], a [`Wheel`] step or a key sequence to an [`EntryId`]. In the
+/// panes, a key for which [`Keymap::get`] gives no entry goes to the pose editor. In arrange
+/// mode, it does nothing.
 #[derive(Clone, Debug)]
 pub struct Keymap {
     entries: Vec<(Chord, EntryId)>,
     wheel: Vec<(Wheel, EntryId)>,
+    sequences: Vec<(KeySequence, EntryId)>,
 }
 
 impl Keymap {
@@ -185,7 +206,119 @@ impl Keymap {
         Self {
             entries: Vec::new(),
             wheel: Vec::new(),
+            sequences: Vec::new(),
         }
+    }
+
+    /// Maps the key sequence `sequence` of two or more steps to `entry`, in place of an earlier
+    /// entry of the same sequence. A sequence of one key binds its chord or its wheel step.
+    pub fn bind_sequence(&mut self, sequence: KeySequence, entry: EntryId) {
+        if let Some(name) = sequence.single() {
+            match (Wheel::of_key(name.key), Chord::of_name(name)) {
+                (Some(step), _) => self.bind_wheel(step, entry),
+                (None, Some(chord)) => self.bind(chord, entry),
+                (None, None) => {}
+            }
+            return;
+        }
+        match self
+            .sequences
+            .iter_mut()
+            .find(|(each, _)| *each == sequence)
+        {
+            Some(bound) => bound.1 = entry,
+            None => self.sequences.push((sequence, entry)),
+        }
+    }
+
+    /// Each key sequence of two or more steps and its entry, in the order of the binds.
+    pub fn sequences(&self) -> impl Iterator<Item = (&KeySequence, EntryId)> + '_ {
+        self.sequences
+            .iter()
+            .map(|(sequence, entry)| (sequence, *entry))
+    }
+
+    /// The key sequences of two or more steps bound to `entry`, in the order of the binds.
+    #[must_use]
+    pub fn sequences_of(&self, entry: EntryId) -> Vec<&KeySequence> {
+        self.sequences
+            .iter()
+            .filter(|(_, each)| *each == entry)
+            .map(|(sequence, _)| sequence)
+            .collect()
+    }
+
+    /// What `key` does after the steps `waiting`. With no waiting step, only a key whose exact
+    /// chord is the first step of a sequence gives [`Next::Wait`]. A later step tries the exact
+    /// chord, then the same key with no modifier. Ctrl+C has no such fallback, so it ends a wait
+    /// and does not run the sequence of `c`.
+    #[must_use]
+    pub fn next(&self, waiting: &[Step], key: &KeyEvent) -> Next {
+        let exact = Chord::of_key(key);
+        let plain = Chord::plain(exact.code);
+        let found = self.next_step(waiting, exact).or_else(|| {
+            (!waiting.is_empty() && exact != Chord::ctrl('c'))
+                .then(|| self.next_step(waiting, plain))
+                .flatten()
+        });
+        let Some(step) = found else {
+            return Next::Stop;
+        };
+        let place = waiting.len();
+        self.sequences
+            .iter()
+            .find(|(sequence, _)| {
+                let steps = sequence.steps();
+                steps.len() == place + 1 && steps.starts_with(waiting) && steps[place] == step
+            })
+            .map_or(Next::Wait(step), |(_, entry)| Next::Run(*entry))
+    }
+
+    /// The step of a sequence after `waiting` whose key is `chord`.
+    fn next_step(&self, waiting: &[Step], chord: Chord) -> Option<Step> {
+        let place = waiting.len();
+        self.sequences.iter().find_map(|(sequence, _)| {
+            let steps = sequence.steps();
+            let step = *steps.get(place)?;
+            let matches = steps.starts_with(waiting)
+                && matches!(step, Step::Key(name) if Chord::of_name(name) == Some(chord));
+            matches.then_some(step)
+        })
+    }
+
+    /// Each next step of the sequences after `waiting`, in the order of the binds, with what it
+    /// leads to.
+    #[must_use]
+    pub fn hint(&self, waiting: &[Step]) -> Vec<(Step, Hint)> {
+        let place = waiting.len();
+        let mut hint: Vec<(Step, Hint)> = Vec::new();
+        for (sequence, entry) in &self.sequences {
+            let steps = sequence.steps();
+            if steps.len() <= place || !steps.starts_with(waiting) {
+                continue;
+            }
+            let step = steps[place];
+            let ends = steps.len() == place + 1;
+            match hint.iter_mut().find(|(each, _)| *each == step) {
+                Some((_, Hint::Under(entries))) if !ends => entries.push(*entry),
+                Some(_) => {}
+                None if ends => hint.push((step, Hint::Entry(*entry))),
+                None => hint.push((step, Hint::Under(vec![*entry]))),
+            }
+        }
+        hint
+    }
+
+    /// Removes each binding that clashes with `sequence`: a chord or a sequence that is the
+    /// first steps of the other.
+    fn unbind_clashes(&mut self, sequence: &KeySequence) {
+        self.sequences
+            .retain(|(each, _)| !each.clashes_with(sequence));
+        self.entries.retain(|(chord, _)| {
+            chord
+                .name()
+                .is_none_or(|name| !KeySequence::from(name).clashes_with(sequence))
+        });
     }
 
     /// Maps the wheel step `step` to `entry`, in place of an earlier entry of the same step.
@@ -371,16 +504,34 @@ impl Keymap {
         keymap
     }
 
-    /// The default keymap of `context` with each binding in place of the default of its key. In
-    /// the panes, a modal and arrange mode, a key bound to [`Binding::None`] runs `ignore`, so it
-    /// does not fall back to the key with no modifier. In the completion menu it removes the
-    /// default binding. The menu looks a key up with no fallback, so the key then acts as a key
-    /// with no binding. A wheel step bound to [`Binding::None`] loses its binding, so it does
-    /// nothing.
+    /// The default keymap of `context` with each binding in place of the default of its key. Each
+    /// key of `shadowed`, a key that a later layer replaced, first removes each default that
+    /// clashes with it. A binding then removes each default that clashes with it. In the panes, a
+    /// modal and arrange mode, a key bound to [`Binding::None`] runs `ignore`, so it does not fall
+    /// back to the key with no modifier. In the completion menu it removes the default binding. The
+    /// menu looks a key up with no fallback, so the key then acts as a key with no binding. A wheel
+    /// step or a key sequence bound to [`Binding::None`] loses its binding, so it does nothing.
     #[must_use]
-    pub fn with_bindings(context: KeyContext, bindings: &[(KeyName, Binding)]) -> Self {
+    pub fn with_bindings(
+        context: KeyContext,
+        shadowed: &[KeySequence],
+        bindings: &[(KeySequence, Binding)],
+    ) -> Self {
         let mut keymap = Self::default_of(context);
-        for (name, binding) in bindings {
+        for sequence in shadowed {
+            keymap.unbind_clashes(sequence);
+        }
+        for (sequence, binding) in bindings {
+            keymap.unbind_clashes(sequence);
+            let Some(name) = sequence.single() else {
+                match binding {
+                    Binding::None => keymap.sequences.retain(|(each, _)| each != sequence),
+                    Binding::Entry(entry) => {
+                        keymap.bind_sequence(sequence.clone(), EntryId::of(entry));
+                    }
+                }
+                continue;
+            };
             if let Some(step) = Wheel::of_key(name.key) {
                 match binding {
                     Binding::None => keymap.unbind_wheel(step),
@@ -388,7 +539,7 @@ impl Keymap {
                 }
                 continue;
             }
-            let Some(chord) = Chord::of_name(*name) else {
+            let Some(chord) = Chord::of_name(name) else {
                 continue;
             };
             match binding {
@@ -418,6 +569,31 @@ impl Keymap {
         self.find(Chord::of_key(key))
     }
 
+    /// Ctrl+G, the default key of `leader`.
+    #[must_use]
+    pub const fn leader_chord() -> Chord {
+        Chord::ctrl('g')
+    }
+
+    /// The default key sequences of the panes, after the leader: a letter of the group, then a
+    /// letter of the entry. `h` and `c` open the help and the list of commands.
+    pub const DEFAULT_SEQUENCES: [(&'static str, &'static str); 14] = [
+        ("leader f n", "focus-next"),
+        ("leader f p", "focus-prev"),
+        ("leader f e", "editor-next"),
+        ("leader w c", "connect"),
+        ("leader w d", "disconnect"),
+        ("leader p n", "pane-next"),
+        ("leader l n", "layout-next"),
+        ("leader l l", "layout-list"),
+        ("leader l p", "layout-plan"),
+        ("leader l a", "arrange"),
+        ("leader s t", "scroll-top"),
+        ("leader s b", "scroll-bottom"),
+        ("leader h", "help"),
+        ("leader c", "commands"),
+    ];
+
     /// Ctrl+Shift+P, the default key of `commands` in both contexts.
     const fn palette_chord() -> Chord {
         Chord::with(
@@ -435,23 +611,25 @@ impl Keymap {
 }
 
 impl Default for Keymap {
-    /// Ctrl+C quits, Ctrl+N and Ctrl+P move the focus, and Alt+1 to Alt+9 give it to the world
-    /// at that place. F1 opens the help, and Ctrl+Shift+P the list of commands. Alt+E gives the
-    /// input focus to the next editor, and Alt+L starts arrange mode. Alt+Home and Alt+End scroll the pane to its ends. The page keys
-    /// scroll one page, and each step of the mouse wheel scrolls three rows.
+    /// Ctrl+C quits, Ctrl+N and Ctrl+P move the focus, and Alt+1 to Alt+9 give it to the world at
+    /// that place. F1 opens the help, and Ctrl+Shift+P the list of commands. Alt+E gives the input
+    /// focus to the next editor, and Alt+L starts arrange mode. Ctrl+G starts a leader sequence,
+    /// and [`Keymap::DEFAULT_SEQUENCES`] lists the sequences after it. Alt+Home and Alt+End scroll
+    /// the pane to its ends. The page keys scroll one page, and each step of the mouse wheel
+    /// scrolls three rows.
     ///
-    /// Enter and Ctrl+M send the text of the pose editor as one command. Alt+Enter and
-    /// Ctrl+Enter send each line as its own command. Shift+Enter and Ctrl+J insert a line
-    /// break. Alt+R joins the lines with the line break of the world.
+    /// Enter and Ctrl+M send the text of the pose editor as one command. Alt+Enter and Ctrl+Enter
+    /// send each line as its own command. Shift+Enter and Ctrl+J insert a line break. Alt+R joins
+    /// the lines with the line break of the world.
     ///
     /// Up on the first line and Down on the last line walk the input history.
     ///
-    /// In a command, Tab completes the word under the cursor, Shift+Tab shows the next match,
-    /// and Ctrl+Space opens the completion menu.
+    /// In a command, Tab completes the word under the cursor, Shift+Tab shows the next match, and
+    /// Ctrl+Space opens the completion menu.
     ///
     /// The editing keys follow readline: Ctrl+U deletes to the start of the line. Ctrl+R does
-    /// nothing, so the redo of the text area does not take it. Ctrl+Z is undo, and Ctrl+Shift+Z
-    /// is redo.
+    /// nothing, so the redo of the text area does not take it. Ctrl+Z is undo, and Ctrl+Shift+Z is
+    /// redo.
     fn default() -> Self {
         let mut keymap = Self::empty();
         keymap.bind(Chord::ctrl('c'), EntryId::of("quit"));
@@ -523,6 +701,13 @@ impl Default for Keymap {
         );
         keymap.bind_wheel(Wheel::Up, EntryId::of("scroll-up"));
         keymap.bind_wheel(Wheel::Down, EntryId::of("scroll-down"));
+        keymap.bind(Self::leader_chord(), EntryId::of("leader"));
+        for (text, entry) in Self::DEFAULT_SEQUENCES {
+            // Each default sequence is a good key sequence, as the tests of the keymap check.
+            if let Ok(sequence) = KeySequence::parse(text) {
+                keymap.bind_sequence(sequence, EntryId::of(entry));
+            }
+        }
         keymap
     }
 }

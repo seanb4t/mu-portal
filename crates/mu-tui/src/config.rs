@@ -44,6 +44,7 @@ impl Model {
     ///
     /// - The keymap of each key context takes its bindings if they pass
     ///   [`mu_config::check_keys`]. Else that keymap stays, and a notice names the bad binding.
+    ///   The keymap of the panes first loses each default that clashes with a shadowed key.
     /// - The echo takes its echo if [`Echo::named`] knows the name. Else the echo stays, and a
     ///   notice names it.
     /// - The theme takes its theme if [`Theme::from_reply`] reads it. Else the theme stays, and a
@@ -62,6 +63,20 @@ impl Model {
             self.config = Some(reply);
             return;
         }
+        self.waiting.clear();
+        let mut shadowed = Vec::new();
+        for key in &reply.shadowed_keys {
+            match mu_config::KeySequence::parse(key) {
+                Ok(sequence) => shadowed.push(sequence),
+                Err(error) => self.notice(
+                    Level::Error,
+                    &format!(
+                        "the server sent the bad shadowed key {key}: {}",
+                        error.reason
+                    ),
+                ),
+            }
+        }
         for (context, bindings) in [
             (KeyContext::Panes, &reply.bindings),
             (KeyContext::Modal, &reply.modal_bindings),
@@ -74,7 +89,12 @@ impl Model {
                 .collect();
             match mu_config::check_keys(context, &keys) {
                 Ok(bindings) => {
-                    let keymap = Keymap::with_bindings(context, &bindings);
+                    let shadowed = if context == KeyContext::Panes {
+                        shadowed.as_slice()
+                    } else {
+                        &[]
+                    };
+                    let keymap = Keymap::with_bindings(context, shadowed, &bindings);
                     match context {
                         KeyContext::Panes => self.keymap = keymap,
                         KeyContext::Modal => self.modal_keymap = keymap,

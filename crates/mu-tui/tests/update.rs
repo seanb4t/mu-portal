@@ -3044,10 +3044,10 @@ fn the_keys_of_an_entry() {
             .cloned()
             .unwrap_or_default()
     };
-    let (send, next) = (row_of("send"), row_of("focus-next"));
+    let (send, quit) = (row_of("send"), row_of("quit"));
     assert!(
-        send.contains("enter, ctrl+m") && next.contains("ctrl+n") && !next.contains("ctrl+n,"),
-        "{send} / {next}"
+        send.contains("enter, ctrl+m") && quit.contains("ctrl+c") && !quit.contains("ctrl+c,"),
+        "{send} / {quit}"
     );
 }
 

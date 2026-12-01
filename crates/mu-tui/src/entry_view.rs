@@ -3,7 +3,7 @@
 //! holds one list of the entries of the registry in two layouts, a filter, a selection and the
 //! argument step of the palette.
 
-use mu_config::KeyContext;
+use mu_config::{KeyContext, KeySequence, LEADER, LEADER_ENTRY, Step};
 use nucleo_matcher::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use ratatui::style::Style;
@@ -136,6 +136,7 @@ impl EntryView {
     /// entry from `modal`.
     #[must_use]
     pub fn new(layout: Layout, panes: &Keymap, modal: &Keymap, arrange: &Keymap) -> Self {
+        let leader = leader_text(panes);
         let keys: Vec<String> = EntryId::all()
             .map(|id| {
                 let keymap = if !is_modal(id) {
@@ -151,11 +152,20 @@ impl EntryView {
                     debug_assert!(name.is_some(), "a bound chord has no name: {chord:?}");
                     name.map(|name| name.to_string())
                 });
+                let sequences = keymap
+                    .sequences_of(id)
+                    .into_iter()
+                    .map(|sequence| Some(sequence_text(sequence, &leader)));
                 let wheel = keymap
                     .wheel_of(id)
                     .into_iter()
                     .map(|step| Some(step.name().to_owned()));
-                chords.chain(wheel).flatten().collect::<Vec<_>>().join(", ")
+                chords
+                    .chain(sequences)
+                    .chain(wheel)
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join(", ")
             })
             .collect();
         let name = EntryId::all()
@@ -826,4 +836,36 @@ fn marked(
 
 fn span(text: String, on: bool, base: Style, style: Style) -> Span<'static> {
     Span::styled(text, if on { base.patch(style) } else { base })
+}
+
+/// The text of the word `leader` in the help: the first chord of `panes` that runs `leader`, else
+/// its first wheel step that runs it, else `leader`.
+fn leader_text(panes: &Keymap) -> String {
+    let leader = EntryId::of(LEADER_ENTRY);
+    panes
+        .keys_of(leader)
+        .into_iter()
+        .find_map(Chord::name)
+        .map(|name| name.to_string())
+        .or_else(|| {
+            panes
+                .wheel_of(leader)
+                .first()
+                .map(|step| step.name().to_owned())
+        })
+        .unwrap_or_else(|| LEADER.to_owned())
+}
+
+/// The text of `sequence` in the help: each step by its key name, the word `leader` as `leader`
+/// shows, joined by one space.
+fn sequence_text(sequence: &KeySequence, leader: &str) -> String {
+    sequence
+        .steps()
+        .iter()
+        .map(|step| match step {
+            Step::Leader => leader.to_owned(),
+            Step::Key(name) => name.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }

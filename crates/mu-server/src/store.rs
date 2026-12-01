@@ -12,8 +12,8 @@ use mu_config::theme::{THEME_TABLE, Theme};
 use mu_config::{
     Choice, ClientLayer, DeviceName, Echo, FIELD_PATHS, KeyContext, KeyError, KeyTables, KeyValue,
     Kind, LABEL_DEFAULT, LayoutName, NameError, Os, STORE, SaveTarget, Segment,
-    WORLD_LAYOUTS_TABLE, WorldId, WorldKey, check_fields, check_keys, filter, key_tables,
-    keyed_path, layout_for, save_target,
+    WORLD_LAYOUTS_TABLE, WorldId, WorldKey, check_fields, check_keys, drop_shadowed, filter,
+    key_tables, keyed_path, layout_for, save_target,
 };
 use mu_core::rules::Rules;
 use mu_core::world::{
@@ -112,6 +112,9 @@ pub struct ClientConfig {
     /// Each key of the arrange context, by its canonical name, and the entry that it runs, or
     /// `none`.
     pub arrange_bindings: Vec<(String, String)>,
+    /// Each key of `[keys]`, by its canonical name, that a later layer replaced because the two
+    /// clash.
+    pub shadowed_keys: Vec<String>,
     /// The name of the layout of the screen.
     pub layout_name: String,
     /// The lines of that layout.
@@ -369,6 +372,23 @@ fn state(path: &str, entry: &SnapEntry) -> State {
     State::Good(layer)
 }
 
+/// Drops each key of `[keys]` that clashes with a key of a later layer, with its source, and
+/// gives the dropped keys. `places` gives the layer that set each path. Only `[keys]` holds key
+/// sequences, so the other tables hold no clash.
+fn drop_clashes(
+    keys: &mut KeyTables,
+    places: &BTreeMap<String, usize>,
+    sources: &mut BTreeMap<String, String>,
+) -> Vec<String> {
+    let context = KeyContext::Panes;
+    let place_of = |key: &str| places.get(&context.path(key)).copied().unwrap_or(0);
+    let dropped = drop_shadowed(keys.of_mut(context), place_of);
+    for key in &dropped {
+        sources.remove(&context.path(key));
+    }
+    dropped
+}
+
 /// The table `[keys]` of a layer with each key by its canonical name, or the text of the notice
 /// of its first bad binding.
 fn canonical_keys(keys: &BTreeMap<String, KeyValue>) -> Result<BTreeMap<String, KeyValue>, String> {
@@ -604,13 +624,13 @@ impl ClientPart {
             (defaults.clone(), BTreeMap::new())
         });
         let mut sources: BTreeMap<String, String> = places
-            .into_iter()
+            .iter()
             .map(|(path, place)| {
                 let source = place
                     .checked_sub(1)
                     .and_then(|place| good.get(place))
                     .map_or("default", |(path, _)| path);
-                (path, source.to_owned())
+                (path.clone(), source.to_owned())
             })
             .collect();
         let chosen = self.chosen(
@@ -647,7 +667,8 @@ impl ClientPart {
             },
         );
         // Each good layer passed `key_tables`, so the merge of their `[keys]` passes it too.
-        let keys = key_tables(&merged.keys.take().unwrap_or_default()).unwrap_or_default();
+        let mut keys = key_tables(&merged.keys.take().unwrap_or_default()).unwrap_or_default();
+        let shadowed_keys = drop_clashes(&mut keys, &places, &mut sources);
         let tabs = merged.tabs.unwrap_or_default();
         let statusline = merged.statusline.unwrap_or_default();
         let segments = |list: Option<Vec<String>>, default: &[Segment]| {
@@ -661,6 +682,7 @@ impl ClientPart {
             modal_bindings: keys.modal.into_iter().collect(),
             completion_bindings: keys.completion.into_iter().collect(),
             arrange_bindings: keys.arrange.into_iter().collect(),
+            shadowed_keys,
             layout_name: chosen.name,
             layout: chosen.lines,
             world_layouts: chosen.worlds,
