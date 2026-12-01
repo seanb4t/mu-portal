@@ -40,9 +40,9 @@ Alternative: `rank` alone. It orders by score only, so `/foc` can rank `focus-ne
 
 ### D3: The ghost text is model state that a timer message shows
 
-`Model` gets a `Completion` value: a generation number, the ranked matches, the index of the shown match, and whether a cycle runs. One function, `Model::editor_changed`, adds 1 to the generation and clears the shown match. Each path that changes the text or the cursor of the editor calls it: a key of the panes, a paste, and each edit of the completion menu. `complete` and `complete-next` are the two exceptions, because they keep the cycle (D4).
+`Model` gets a `Completion` value: a generation number, the held matches, the index of the shown match, and the undo and redo step counts of the last completion. The held matches are the cycle. One function, `update::edited`, forgets the step counts and calls `forget_ghost`, which adds 1 to the generation and clears the held matches and the shown index. Each path that changes the text or the cursor of the editor calls it: a key of the panes, a paste, and each edit of the completion menu. `complete` and `complete-next` are the two exceptions, because they keep the cycle (D4).
 
-After `editor_changed`, if the text is a command with a word of 2 or more characters and the cursor at the end, `update` returns `Effect::Wait { after: GHOST_DELAY, then: Timer::Ghost(generation) }`. `GHOST_DELAY` is 250 ms. If the generation did not change, `Msg::Ghost(generation)` ranks the word and shows the best match. An old message does nothing.
+After `edited`, if the text is a command with a word of 2 or more characters and the cursor at the end, `update` returns `Effect::Wait { after: GHOST_DELAY, then: Timer::Ghost(generation) }`. `GHOST_DELAY` is 250 ms. If the generation did not change, `Msg::Ghost(generation)` ranks the word and shows the best match. An old message does nothing.
 
 `run.rs` maps `Timer::Ghost` to `Msg::Ghost` in `ended`, as it maps the other timers.
 
@@ -54,7 +54,7 @@ The registry adds three plain entries in `Group::Editor`. They act on the text o
 
 `Action::Complete` reads `command::word`. It can find no command, or a name of 0 characters, such as the text `/` alone. Then it gives the key event to the editor. The panes context does the same with a key that it does not bind. So the key event goes with the action into its handler. With a command, it ranks at once and does not wait for the ghost text. If a ghost text shows, it takes the shown match, so a `complete-next` before it counts. If the entry of a name has an argument, it adds one space after the name, also for an optional argument.
 
-`Action::CompleteNext` ranks the word at once if no matches are held, with no 2-character limit. It moves the shown index by one, wraps after the last match, and shows the ghost text with no wait. It does not call `editor_changed`, so the cycle stays until another key.
+`Action::CompleteNext` ranks the word at once if no matches are held, with no 2-character limit. It moves the shown index by one, wraps after the last match, and shows the ghost text with no wait. It does not call `edited`, so the cycle stays until another key. It adds 1 to the generation, so a pause that started before it shows nothing.
 
 A Tab with no binding goes to `TextArea::input` of the fork, which calls `insert_tab`. With the defaults of the fork (a tab length of 4 and no hard tab), Tab inserts spaces up to the next column that is a multiple of 4. The two tests of the old effect compare the text with that effect.
 
@@ -81,7 +81,7 @@ For a key that the completion context does not bind:
 | Key that the panes bind to `send` or `send-lines` | Close only |
 | Other key | Close, then the keymap of the panes |
 
-`modal-erase` deletes the grapheme before the cursor of the editor and ranks again. `modal-run` replaces the word as `complete` does, then closes. `modal-close` closes and keeps the text. If an edit leaves no command, the menu closes. If the word has no match after an edit, the menu shows `no match` and stays open. Each edit calls `editor_changed` (D3).
+`modal-erase` deletes the grapheme before the cursor of the editor and ranks again. `modal-run` replaces the word as `complete` does, then closes. `modal-close` closes and keeps the text. If an edit leaves no command, the menu closes. If the word has no match after an edit, the menu shows `no match` and stays open. Each edit calls `edited` (D3).
 
 Alternative: reuse `[keys.modal]`. It was refused, because Up would then move the menu, against the owner's choice.
 
