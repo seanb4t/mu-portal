@@ -140,13 +140,13 @@ Outside arrange mode, a drag that starts inside a pane of `output`, below its ti
 - **AND** the divider did not move
 
 ### Requirement: Arrange mode marks each block
-The command `/arrange` and the entry `arrange`, with the default key Alt+L, SHALL start arrange mode. In arrange mode, each block on the screen SHALL show a letter at its top left corner, from `A` in the order of the screen. The last row of the screen SHALL show the keys of the mode. Typed text SHALL NOT reach the editor, and the editor SHALL keep its text. Events of the worlds SHALL still show.
+The command `/arrange` and the entry `arrange`, with the default key Alt+L, SHALL start arrange mode. In arrange mode, each block on the screen SHALL show a mark at its top left corner. The last row of the screen SHALL show the keys of the mode. Typed text SHALL NOT reach the editor, and the editor SHALL keep its text. Events of the worlds SHALL still show.
 
 #### Scenario: The letters
 - **GIVEN** the layout `default` is in use
 - **WHEN** the user presses Alt+L
 - **THEN** the tabs show `A`, the output shows `B`, the editor shows `C`, and the statusline shows `D`
-- **AND** the last row contains `Enter` and `Esc`
+- **AND** the last row contains `enter` and `esc`
 
 #### Scenario: Typing in arrange mode
 - **GIVEN** the user typed `draft` and then pressed Alt+L
@@ -154,7 +154,7 @@ The command `/arrange` and the entry `arrange`, with the default key Alt+L, SHAL
 - **THEN** the editor holds `draft`
 
 ### Requirement: Arrange mode moves a block with three keys
-The letter of a block SHALL pick it. Then the letter of a second block and an arrow key SHALL place the first block on that side of the second. In place of the arrow, `=` SHALL stack the first block with the second. The keys of the mode that are not letters leave each letter free for a block. The screen SHALL show the result at once. A move that the layout rules refuse SHALL change nothing, and the last row SHALL show the reason.
+The key of a pick slot SHALL pick the block of that slot. Then the key of a second slot names the second block. The key of `arrange-above`, `arrange-below`, `arrange-left` or `arrange-right` SHALL then place the first block on that side of the second. In place of that key, the key of `arrange-stack` SHALL stack the first block with the second. The screen SHALL show the result at once. A move that the layout rules refuse SHALL change nothing, and the last row SHALL show the reason.
 
 #### Scenario: The tabs go below the output
 - **GIVEN** the layout `default` is in use, the world in focus is `alpha/aria`, and arrange mode is on
@@ -168,7 +168,7 @@ The letter of a block SHALL pick it. Then the letter of a second block and an ar
 - **AND** the last row contains `editor`
 
 ### Requirement: Arrange mode adds, hides and resizes
-With no block picked, `+` SHALL list the blocks that are not on the screen, each with a letter, and that letter SHALL pick the block. With a block picked, `>` SHALL make it 5 percent of its split larger, and `<` SHALL make it 5 percent smaller. `-` SHALL hide it. The key of the entry `undo` SHALL undo the last change of this mode. A plain letter SHALL always pick a block, even if `[keys]` binds it to `undo`.
+With no block picked, the key of `arrange-add` SHALL list the blocks that are not on the screen. Each one shows the key of the next free pick slot, and that key SHALL pick the block. With a block picked, the key of `arrange-grow` SHALL make it 5 percent of its split larger. The key of `arrange-shrink` SHALL make it 5 percent smaller. The key of `arrange-hide` SHALL hide it. The key of `undo` in `[keys.arrange]` SHALL undo the last change of this mode.
 
 #### Scenario: Add the statusline
 - **GIVEN** `clients/layouts/bare.toml` holds `place = ["output", "editor below main"]`, the layout `bare` is in use, and arrange mode is on
@@ -185,6 +185,12 @@ With no block picked, `+` SHALL list the blocks that are not on the screen, each
 - **WHEN** the user presses `a`, `b` and the Down key
 - **THEN** the row that shows `[alpha/aria]` is between the output and the editor
 
+#### Scenario: Undo on another key
+- **GIVEN** `clients/global.toml` holds `[keys.arrange]` with `"u" = "undo"`, and the layout `default` is in use
+- **AND** arrange mode is on, and the user hid the tabs with `a` and `-`
+- **WHEN** the user presses `u`
+- **THEN** the tabs show again
+
 ### Requirement: Arrange mode moves a block with a drag
 In arrange mode, a drag that starts on a block and ends on another block SHALL move the first block. A release in the outer third of the second block on one side SHALL place it on that side. A release in the middle SHALL stack it. During the drag, the client SHALL mark the part of the second block where the first block lands.
 
@@ -194,7 +200,7 @@ In arrange mode, a drag that starts on a block and ends on another block SHALL m
 - **THEN** the pane of `notices` is right of the pane of `main`
 
 ### Requirement: Enter saves and Esc restores
-In arrange mode, Enter SHALL leave the mode and save the layout. If the mode changed nothing, Enter SHALL leave the mode and save nothing. Esc with no block picked SHALL leave the mode and restore the layout from before the mode. Esc with a block picked SHALL only drop the pick.
+In arrange mode, `arrange-save`, with the default key Enter, SHALL leave the mode and save the layout. If the mode changed nothing, it SHALL leave the mode and save nothing. `arrange-cancel`, with the default key Esc, with no block picked SHALL leave the mode and restore the layout from before the mode. With a block picked, it SHALL only drop the pick.
 
 #### Scenario: Enter with no change
 - **GIVEN** the layout `default` is in use, and arrange mode is on
@@ -430,3 +436,51 @@ WHILE the mouse is over a rule that a drag can move, the client SHALL draw that 
 - **WHEN** the user presses the left button on the rule between `main` and `notices`, and drags 2 rows up with the button down
 - **THEN** the cells of that rule at its new row are bold, with the foreground color red 97, green 175 and blue 239
 - **AND** the cells of the row where the rule was are not cells of a rule
+
+### Requirement: Arrange mode has its own key context
+While arrange mode is on, each key and each wheel step SHALL go to the arrange context, and not to the keymap of the panes. A key that the context binds SHALL run its entry. A key with modifiers and no binding of its own SHALL run the binding of the same key with no modifier. Every other key SHALL do nothing. The arrange entries SHALL NOT run as commands.
+
+#### Scenario: An entry of the panes does nothing
+- **GIVEN** the fake worlds `alpha/aria` and `beta/bryn`, `alpha/aria` has the focus, and arrange mode is on
+- **WHEN** the user presses Ctrl+N, then Esc
+- **THEN** `alpha/aria` still has the focus
+
+#### Scenario: An arrange entry is no command
+- **GIVEN** the client runs with the fake world `alpha/aria`, and arrange mode is off
+- **WHEN** the user types `/arrange-save` and presses Enter
+- **THEN** the screen shows a warning line
+- **AND** the editor holds `/arrange-save`
+
+### Requirement: The default keys of arrange mode
+By default, the arrange context SHALL bind these keys, and no other key and no wheel step:
+
+- Enter to `arrange-save`, and Esc to `arrange-cancel`
+- the letters `a` to `z` to `arrange-pick-1` to `arrange-pick-26`
+- Up, Down, Left and Right to `arrange-above`, `arrange-below`, `arrange-left` and `arrange-right`
+- `=` to `arrange-stack`, `>` to `arrange-grow`, and `<` to `arrange-shrink`
+- `-` to `arrange-hide`, and `plus` to `arrange-add`
+- Ctrl+Z to `undo`, and Ctrl+C to `quit`
+
+#### Scenario: Ctrl+C quits in arrange mode
+- **GIVEN** no text waits for the server, and arrange mode is on
+- **WHEN** the user presses Ctrl+C
+- **THEN** the client quits
+
+#### Scenario: The wheel does nothing in arrange mode
+- **GIVEN** the layout `default` is in use, the output scrolled back, and arrange mode is on
+- **WHEN** the user turns the wheel down one step
+- **THEN** the output shows the same rows
+
+### Requirement: The marks and the last row show the keys of the arrange keymap
+The mark of the block in slot N, in the order of the screen, SHALL be the first key bound to `arrange-pick-N`. The mark SHALL be the key name in uppercase, such as `A` or `F2`. A block whose slot has no key SHALL show no mark. The last row SHALL name each key of the mode by its key name.
+
+#### Scenario: A rebound pick key moves the mark
+- **GIVEN** `clients/global.toml` holds `[keys.arrange]` with `"f2" = "arrange-pick-2"` and `"b" = "none"`, and the layout `default` is in use
+- **WHEN** the user presses Alt+L
+- **THEN** the output shows `F2`
+
+#### Scenario: The last row follows a rebind
+- **GIVEN** `clients/global.toml` holds `[keys.arrange]` with `"s" = "arrange-save"` and `"enter" = "none"`, and the layout `default` is in use
+- **WHEN** the user presses Alt+L
+- **THEN** the last row contains `s save`
+- **AND** the last row does not contain `enter`
