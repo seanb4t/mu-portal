@@ -3551,7 +3551,7 @@ fn a_wheel_bind_is_a_key() {
         .into_iter()
         .find(|text| text.starts_with("scroll-up "))
         .unwrap_or_default();
-    assert!(row.contains("wheel up"), "{row}");
+    assert!(row.contains("wheel-up"), "{row}");
 }
 
 #[test]

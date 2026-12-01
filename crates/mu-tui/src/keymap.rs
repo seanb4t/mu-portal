@@ -159,12 +159,12 @@ impl Wheel {
         }
     }
 
-    /// The name that the entry view shows for the step.
+    /// The key name of the step, which the entry view shows.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
-            Self::Up => "wheel up",
-            Self::Down => "wheel down",
+            Self::Up => "wheel-up",
+            Self::Down => "wheel-down",
         }
     }
 }

@@ -80,7 +80,7 @@ These four files are also edited by the change `server-verbs` (#212). Each hunk 
 
 ### D7: The help shows the keys of an arrange entry
 
-`EntryView::new` takes the arrange keymap too. An entry that runs in the panes shows the keys of the panes. An arrange entry shows the keys of the arrange keymap. Each other entry shows the keys of the modal keymap. The wheel steps show as `wheel up` and `wheel down`, as today.
+`EntryView::new` takes the arrange keymap too. An entry that runs in the panes shows the keys of the panes. An arrange entry shows the keys of the arrange keymap. Each other entry shows the keys of the modal keymap. The wheel steps show by their key names, `wheel-up` and `wheel-down`.
 
 ### D8: The guide holds four tables, with the wheel rows
 
