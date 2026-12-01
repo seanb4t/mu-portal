@@ -395,3 +395,34 @@ async fn an_attached_client_gets_the_world_notice() {
     );
     drop(dir);
 }
+
+#[tokio::test]
+async fn a_world_write_leaves_the_other_worlds() {
+    let dir = ConfigDir::base();
+    let server = serving(&dir).start().await;
+    remove(&dir, "characters/alpha/aria.toml");
+    let url = server_url(server.socket());
+    let added = mu_async(
+        &[
+            "world",
+            "add",
+            "beta/bryn",
+            "--host",
+            "b.example.org",
+            "--port",
+            "4000",
+            "--type",
+            "tinymux",
+            "--server",
+            &url,
+        ],
+        &[],
+    )
+    .await;
+    assert_eq!(
+        (added.status.code(), states(&server).await),
+        (Some(0), vec![down("alpha/aria"), down("beta/bryn")]),
+        "{}",
+        stderr(&added)
+    );
+}
