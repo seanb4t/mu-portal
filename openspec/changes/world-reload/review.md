@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve
 phase: implementation
-reviewed_at: 2026-12-01T19:42:39+00:00
-head: b4b7a3cc47e89fea9af0636a288c5f3cc101df8a
-round: 7
+reviewed_at: 2026-12-01T19:48:07+00:00
+head: 726fa0ef99debf1b86373636f7dfc771e95d7e79
+round: 8
 next_id: 24
 lenses:
   spec-lint: not-applicable
@@ -19,9 +19,6 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-21 | verify | blocker | in-change | A reload whose files are all good exits with status 1 when the server refuses the connect of a new or newly autoconnecting world, such as a login secret whose environment variable is not set. WorldEdit::apply turns the refusal into a notice, and the verb exits 1 on any notice. The requirement says that the exit status is 0 if every file is good, and the proposal says 0 in each case but a bad file or a fake id. The test a_new_world_that_cannot_connect_is_told asserts the status 1 that the spec forbids. | specs/config-store/spec.md > Requirement: mu config reload applies the directory — "If every file is good, the exit status SHALL be 0. If a file is bad, it SHALL be 1." | Choose one rule and make the code, spec and test agree. Option 1: keep the stderr line for a refused connect but exit 0, for example by sending refusals in their own reply field that does not set the exit status, and change a_new_world_that_cannot_connect_is_told to expect 0. Option 2: add the refused connect to the exit rule of the requirement and of proposal.md, and add a scenario for it. |  |  | unmet-requirement |
-| R-22 | verify | blocker | in-change | A reload whose files are all good exits with status 1 when a new or autoconnect-on world refuses the connect, for example over a missing secret variable or a TLS world. The store turns the refusal into a notice, and the command exits 1 on any notice. The requirement and the proposal give 0 in this case, and D3 only logs a refusal. | crates/mu-server/src/store.rs:829 — "let notice = failed.map(\|error\| Notice::new(&id.to_string(), &error.to_string()));" | Decide which one holds. Either keep the refused connect out of the exit status (warn and log it, but leave `notices` to bad files and fake ids) and change a_new_world_that_cannot_connect_is_told to expect 0, or add the refused connect to the exit status in proposal.md, the config-store requirement and D3. |  | severity? should-fix 0.71 | wrong-behaviour |
-| R-23 | verify | blocker | in-change | the requirement 'A changed world takes its settings at the next connect' is PARTIAL: The code produces each scenario, and the open session, the automatic reconnect and the line break are asserted. The AND step of 'A connected world with a new port', that game B gets a connection after a disconnect and a connect, has no assertion: a_changed_connected_world_stays ends before the disconnect, and the_line_break_follows_the_session asserts only the line break. Add an assertion that the new game gets the login after the disconnect and the connect. | review > requirement — "A changed world takes its settings at the next connect" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
 
 ## Repeats
 
@@ -44,10 +41,11 @@ None.
 | 5 | implementation | pass | 1be30f9b26d6b06f2da93d001806223e1c1d7eb3 | 86c844e0b50fc7dd13c4d4124f1167da65d79da6115c27b8c5acc669053a5048 | a6a287e6d22d | changes-requested | 3 | 0 | 0 | 15 |  |
 | 6 | implementation | retry | 0b53537105621c89578ad22c1604ed49ed3e4221 | 86c844e0b50fc7dd13c4d4124f1167da65d79da6115c27b8c5acc669053a5048 | a6a287e6d22d | approve | 0 | 0 | 0 | 3 |  |
 | 7 | implementation | pass | b4b7a3cc47e89fea9af0636a288c5f3cc101df8a | 9f6c686d39ebaa515e1e2d7f5f4ca45972b9ffc5b294d66e1ce8e43a600d3e60 | a6a287e6d22d | changes-requested | 3 | 0 | 0 | 0 |  |
+| 8 | implementation | retry | 726fa0ef99debf1b86373636f7dfc771e95d7e79 | 9f6c686d39ebaa515e1e2d7f5f4ca45972b9ffc5b294d66e1ce8e43a600d3e60 | a6a287e6d22d | approve | 0 | 0 | 0 | 3 |  |
 
 ## Judge
 
-judge: 4 questions, 0.000 USD
+judge: 0 questions, 0.000 USD
 
 ## Requirements
 
@@ -61,7 +59,7 @@ judge: 4 questions, 0.000 USD
 | The client follows the list of the worlds after a reload | MET | crates/mu-tui/src/update.rs:1795 — "ClientEvent::ListChanges(count) => {"; crates/mu-tui/src/update.rs:1749 — "if model.listing == Listing::Asked {"; crates/mu-tui/src/update.rs:433 — "let again = model.listing == Listing::AskedBeforeChange;"; crates/mu-client/src/lib.rs:384 — "ClientEvent::ListChanges(message.list_changes),"; crates/mu-server/src/service.rs:271 — "list_changes: *lists.borrow_and_update(),"; crates/mu-tui/tests/update.rs:3690 — "fn a_change_during_a_list_asks_again() {"; crates/mu-tui/tests/app.rs:6116 — "assert_eq!(asked, [Effect::ListWorlds]);"; crates/mu-cli/tests/world_reload.rs:244 — "start < added && added < left && left < line_break," |  | 7 |
 | A world that leaves the list leaves the screen | MET | crates/mu-tui/src/model.rs:1092 — "world.gone = !held.contains(world.id.as_str());"; crates/mu-tui/src/model.rs:680 — ".filter(\|(_, world)\| !world.gone)"; crates/mu-tui/src/model.rs:696 — "let after = focus.and_then(\|focus\| self.shown().find(\|(index, _)\| *index > focus));"; crates/mu-tui/src/view.rs:704 — "for (place, (index, world)) in model.shown().enumerate() {"; crates/mu-tui/src/update.rs:1143 — "format!("no world has the focus, so {what}")"; crates/mu-tui/tests/update.rs:3708 — "fn a_removed_world_loses_its_tab_and_focus() {"; crates/mu-tui/tests/update.rs:3759 — "model.focused() == Some("beta/bryn")"; crates/mu-tui/tests/update.rs:3785 — "(model.world_ids(), model.focused()),"; crates/mu-tui/tests/update.rs:3806 — "&& model.focused().is_none()" |  | 7 |
 | A reload adds a world | MET | crates/mu-server/src/store.rs:981 — "None => edits.push(WorldEdit::Add(world.clone())),"; crates/mu-core/src/portal.rs:244 — "if autoconnect {"; crates/mu-cli/tests/world_reload.rs:70 — "assert_eq!((waits, game.connects()), (Some(down("beta/ben")), 1));" |  | 7 |
-| A changed world takes its settings at the next connect | PARTIAL | crates/mu-core/src/session.rs:871 — "self.take_pending();"; crates/mu-core/src/session.rs:492 — "Step::Request(Some(Request::Replace(settings))) => session.pending = Some(settings),"; crates/mu-core/tests/portal.rs:535 — "(old.lines().last().cloned(), new.lines()),"; crates/mu-core/tests/portal.rs:551 — "assert_eq!(lines, [format!("connect aria {PW}")]);" | The code produces each scenario, and the open session, the automatic reconnect and the line break are asserted. The AND step of 'A connected world with a new port', that game B gets a connection after a disconnect and a connect, has no assertion: a_changed_connected_world_stays ends before the disconnect, and the_line_break_follows_the_session asserts only the line break. Add an assertion that the new game gets the login after the disconnect and the connect. | 7 |
+| A changed world takes its settings at the next connect | MET | crates/mu-core/src/session.rs:492 — "Step::Request(Some(Request::Replace(settings))) => session.pending = Some(settings),"; crates/mu-core/src/session.rs:871 — "self.take_pending();"; crates/mu-core/src/session.rs:566 — "if !matches!(self.conn, Conn::Down) {"; crates/mu-core/src/portal.rs:236 — "if let Some(entry) = entries.get_mut(&world) {"; crates/mu-server/src/service.rs:492 — ".map(\|(id, status)\| convert::world(&id, status, self.portal.line_break(&id).as_ref()))"; crates/mu-core/tests/portal.rs:545 — "vec![format!("connect aria {PW}")]"; crates/mu-core/tests/portal.rs:560 — "assert_eq!(lines, [format!("connect aria {PW}")]);"; crates/mu-core/tests/portal.rs:596 — "(Some("%r".to_owned()), Some("%n".to_owned()))" |  | 8 |
 | A reload connects a world that turns autoconnect on | MET | crates/mu-server/src/store.rs:983 — "let connect = !old.autoconnect && world.autoconnect;"; crates/mu-server/src/store.rs:810 — "let connected = if connect && down {"; crates/mu-cli/src/server.rs:268 — "config_store.reserve(args.fake_worlds.iter().map(\|fake\| fake.id.clone()));"; crates/mu-cli/tests/world_reload.rs:104 — "connected(&game, 1).await;"; crates/mu-cli/tests/world_reload.rs:123 — "(vec![down("alpha/aria")], 1)"; crates/mu-cli/tests/world_reload.rs:139 — "(vec![down("alpha/aria")], 0)" |  | 7 |
 | A removed world leaves when it is not connected | MET | crates/mu-core/src/session.rs:599 — "if !self.conn.is_connected() && !matches!(self.conn, Conn::Down) {"; crates/mu-core/src/session.rs:752 — "if self.parts.router.is_retired(self.world()) {"; crates/mu-core/src/registry.rs:74 — "let retired = worlds.get(world).is_some_and(\|entry\| entry.retired);"; crates/mu-core/tests/portal.rs:662 — "portal.worlds(),"; crates/mu-core/tests/portal.rs:616 — "(Ok(Retired::Left), vec![])"; crates/mu-core/tests/portal.rs:648 — "vec![(id("alpha/aria"), WorldStatus::of(WorldState::Disconnected))]," |  | 7 |
 | A reload leaves a fake world alone | MET | crates/mu-server/src/store.rs:971 — "if self.fake_worlds.contains(&world.id) {"; crates/mu-cli/src/config_verb.rs:97 — "Ok(ExitCode::from(1))"; crates/mu-cli/tests/world_reload.rs:186 — "(Some(1), true)," |  | 7 |
@@ -101,9 +99,9 @@ judge: 4 questions, 0.000 USD
 | The last world leaves | crates/mu-tui/tests/update.rs: the_last_world_leaves | covered | pass | 7 |
 | A new world that connects | crates/mu-cli/tests/world_reload.rs: a_new_world_connects_or_waits | covered | pass | 7 |
 | A new world that waits | crates/mu-cli/tests/world_reload.rs: a_new_world_connects_or_waits | covered | pass | 7 |
-| A connected world with a new port | crates/mu-core/tests/portal.rs: a_changed_connected_world_stays | partial | pass | 7 |
-| An automatic reconnect takes the new port | crates/mu-core/tests/portal.rs: a_reconnect_takes_the_new_setup | covered | pass | 7 |
-| The line break of an open session | crates/mu-core/tests/portal.rs: the_line_break_follows_the_session | covered | pass | 7 |
+| A connected world with a new port | crates/mu-core/tests/portal.rs: a_changed_connected_world_stays | covered | pass | 8 |
+| An automatic reconnect takes the new port | crates/mu-core/tests/portal.rs: a_reconnect_takes_the_new_setup | covered | pass | 8 |
+| The line break of an open session | crates/mu-core/tests/portal.rs: the_line_break_follows_the_session | covered | pass | 8 |
 | Autoconnect turns on | crates/mu-cli/tests/world_reload.rs: autoconnect_turned_on_connects | covered | pass | 7 |
 | A world that the user disconnected | crates/mu-cli/tests/world_reload.rs: a_hand_disconnect_stays_down | covered | pass | 7 |
 | A restart record does not hide the file value | crates/mu-cli/tests/world_reload.rs: a_restart_record_gives_no_change | covered | pass | 7 |
@@ -174,16 +172,9 @@ None.
 
 ## Lens notes
 
-- verify: unlisted-edge: a good new world, or one whose autoconnect turns on, whose connect the server refuses (a secret variable that is not set). No scenario covers it and Not covered does not list it. It gives exit 1 against the stated exit rule: ver-1.
-- verify: Four scenarios of 'A bad file keeps the last good world' are asserted at the loader (WorldLoad), not on the binary. Store::world_edits is a direct map from WorldLoad::keeps and WorldLoad::worlds, and binary tests prove the keep and add paths.
-- verify: The rows that say 'the screen shows' are asserted on the client configuration reply. The terminal client shows each notice of that reply, which client.rs proves for a layer notice.
-- verify: I5 states 'Test: none' with a reason, and proposal.md lists the caller that goes away as untested. The task of Store::apply enforces it at crates/mu-server/src/store.rs:921.
-- verify: Every task of apply.json is done, and the 7 verification runs passed.
-- verify: unlisted-edge: after the first list has ended, a journal event of a removed world that the model never held (for example a late replay at attach) inserts the world as shown in Model::world and asks for a list; the tab shows until that reply hides it. The THEN of 'Old events of a removed world' holds after the reply, and old_events_show_no_removed_world covers only a world that the model held before the list.
-- verify: A failed list sets model.list_changes to 0 so that the next watch message asks again; a server whose counter is still 0 sends no message that differs, so the list waits for a later change, a reset or Alt+R. No scenario of this batch names that input.
-- verify: The prior row R-19 is fixed: a_removed_disconnected_world_is_unknown now asserts that portal.worlds() is empty (crates/mu-core/tests/portal.rs:662).
-- verify: Invariants I1, I3 and I4 are enforced at the paths that design.md names (session.rs take_pending, is_retired in connect and after_drop, and the add under the registry write lock in portal.rs), and each named test exists.
-- verify: unlisted-edge: an autoconnect-on change of a world that is in the state reconnecting does not start a connect, which the requirement allows because it names only a disconnected world.
+- verify: R-21 and R-22: closed at head. WorldEdit::apply puts a refused connect or a failed retire in Reloaded.failures (crates/mu-server/src/store.rs:942), the reply carries them in ReloadConfigResponse.failures, and the verb exits 1 only on reply.notices (crates/mu-cli/src/config_verb.rs:94). a_new_world_that_cannot_connect_is_told now asserts exit status 0, the stderr line and the added line; its run passed.
+- verify: R-23: closed at head. a_changed_connected_world_stays (crates/mu-core/tests/portal.rs:528) now disconnects and connects after the replace and asserts that the new game gets the login line, beside the old game getting the sent line and the new game getting nothing before the disconnect.
+- verify: Session::down takes the waiting settings at the drop (crates/mu-core/src/session.rs:719), so between a hand disconnect and the next connect ListWorlds already gives the new line break. The requirement binds the line break to the open session only, and D4 lets a session with no connection take the settings at once, so this is no defect.
 
 ## Ledger
 
@@ -209,9 +200,9 @@ None.
 | R-18 | 5 | 6 | blocker | in-change | wrong-behaviour | ["artifact",["specs/terminal-client/spec.md","Requirement: A world that leaves the list leaves the screen"],"It SHALL keep the lines, the editor text and the history of the world, and SHALL show them if a later list holds the world again."] | resolved | resolved in round 6 from fixed 0b8a0e7313276e68cee6e42228a852adc1c34aa1 | 5 |  | severity? should-fix 0.60 | When the last world leaves, the focus becomes None. If the user then types in the editor of no world and the world comes back, set_focus copies that loose text over the kept editor text of the returning world, so the requirement to keep and show the editor text of a returning world fails on that input. No scenario or Not covered entry names this input. |
 | R-19 | 5 | 6 | should-fix | in-change | false-test | ["path","crates/mu-core/tests/portal.rs",635] | resolved | resolved in round 6 from fixed e097fccb2e6a235fc67cdc47670f534e008c52a8 | 5 |  |  | a_removed_disconnected_world_is_unknown is the only test of the scenario 'A removed disconnected world', and it cannot fail if the world stays listed. It asserts Retired::Left and a Connect error of UnknownWorld, but the session refuses a connect of a listed retired world with the same UnknownWorld error, and retire answers Left whether or not the entry left. If settle() no longer ran after a Retire request, ListWorlds would still hold alpha/aria and the test would pass. |
 | R-20 | 5 | 6 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A removed world leaves when it is not connected"] | resolved | resolved in round 6 from fixed e097fccb2e6a235fc67cdc47670f534e008c52a8 | 5 |  |  | the requirement 'A removed world leaves when it is not connected' is PARTIAL: The code produces each scenario, and the connected, waiting, connecting and come-back cases are asserted. The only test of 'A removed disconnected world' does not assert that ListWorlds no longer holds the world: its UnknownWorld error is also what a listed retired world gives (ver-1). |
-| R-21 | 7 | 7 | blocker | in-change | unmet-requirement | ["artifact",["specs/config-store/spec.md","Requirement: mu config reload applies the directory"],"If every file is good, the exit status SHALL be 0. If a file is bad, it SHALL be 1."] | fixed | 91ad730ec5d6c2b5f485d34598e3ea13af59d9ac | 7 |  |  | A reload whose files are all good exits with status 1 when the server refuses the connect of a new or newly autoconnecting world, such as a login secret whose environment variable is not set. WorldEdit::apply turns the refusal into a notice, and the verb exits 1 on any notice. The requirement says that the exit status is 0 if every file is good, and the proposal says 0 in each case but a bad file or a fake id. The test a_new_world_that_cannot_connect_is_told asserts the status 1 that the spec forbids. |
-| R-22 | 7 | 7 | blocker | in-change | wrong-behaviour | ["path","crates/mu-server/src/store.rs",829] | fixed | 91ad730ec5d6c2b5f485d34598e3ea13af59d9ac | 7 |  | severity? should-fix 0.71 | A reload whose files are all good exits with status 1 when a new or autoconnect-on world refuses the connect, for example over a missing secret variable or a TLS world. The store turns the refusal into a notice, and the command exits 1 on any notice. The requirement and the proposal give 0 in this case, and D3 only logs a refusal. |
-| R-23 | 7 | 7 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A changed world takes its settings at the next connect"] | fixed | 91ad730ec5d6c2b5f485d34598e3ea13af59d9ac | 7 |  |  | the requirement 'A changed world takes its settings at the next connect' is PARTIAL: The code produces each scenario, and the open session, the automatic reconnect and the line break are asserted. The AND step of 'A connected world with a new port', that game B gets a connection after a disconnect and a connect, has no assertion: a_changed_connected_world_stays ends before the disconnect, and the_line_break_follows_the_session asserts only the line break. Add an assertion that the new game gets the login after the disconnect and the connect. |
+| R-21 | 7 | 8 | blocker | in-change | unmet-requirement | ["artifact",["specs/config-store/spec.md","Requirement: mu config reload applies the directory"],"If every file is good, the exit status SHALL be 0. If a file is bad, it SHALL be 1."] | resolved | resolved in round 8 from fixed 91ad730ec5d6c2b5f485d34598e3ea13af59d9ac | 7 |  |  | A reload whose files are all good exits with status 1 when the server refuses the connect of a new or newly autoconnecting world, such as a login secret whose environment variable is not set. WorldEdit::apply turns the refusal into a notice, and the verb exits 1 on any notice. The requirement says that the exit status is 0 if every file is good, and the proposal says 0 in each case but a bad file or a fake id. The test a_new_world_that_cannot_connect_is_told asserts the status 1 that the spec forbids. |
+| R-22 | 7 | 8 | blocker | in-change | wrong-behaviour | ["path","crates/mu-server/src/store.rs",829] | resolved | resolved in round 8 from fixed 91ad730ec5d6c2b5f485d34598e3ea13af59d9ac | 7 |  | severity? should-fix 0.71 | A reload whose files are all good exits with status 1 when a new or autoconnect-on world refuses the connect, for example over a missing secret variable or a TLS world. The store turns the refusal into a notice, and the command exits 1 on any notice. The requirement and the proposal give 0 in this case, and D3 only logs a refusal. |
+| R-23 | 7 | 8 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A changed world takes its settings at the next connect"] | resolved | resolved in round 8 from fixed 91ad730ec5d6c2b5f485d34598e3ea13af59d9ac | 7 |  |  | the requirement 'A changed world takes its settings at the next connect' is PARTIAL: The code produces each scenario, and the open session, the automatic reconnect and the line break are asserted. The AND step of 'A connected world with a new port', that game B gets a connection after a disconnect and a connect, has no assertion: a_changed_connected_world_stays ends before the disconnect, and the_line_break_follows_the_session asserts only the line break. Add an assertion that the new game gets the login after the disconnect and the connect. |
 
 ## Reviewed files
 
@@ -219,12 +210,12 @@ None.
 |---|---|
 | architecture/model.c4 | 34e0155be4a3972bd53f46c6fdf903888bd0845e |
 | architecture/views.c4 | 5165776b5057c8f3ea3b4b6c290a1053641a575a |
-| crates/mu-cli/src/config_verb.rs | db79d3f28e3d57729c8e5eee19da7b8578547ac5 |
+| crates/mu-cli/src/config_verb.rs | 412998c8a14826b77cc7b018c301aef29b14567b |
 | crates/mu-cli/src/server.rs | 176409d381ef07efb4f4ffba8f39ca9b8ecf260d |
 | crates/mu-cli/tests/client.rs | 6ec86127c1078fbcc7f7129c588343fd9393b867 |
 | crates/mu-cli/tests/config_store.rs | 656ee4b42835d0f6ddbeaae12bfb0d54ffa5f61e |
 | crates/mu-cli/tests/support/mod.rs | 64b31fc89a893d0e627006fb3e2fafcfc2a18962 |
-| crates/mu-cli/tests/world_reload.rs | ca9fc8ef892273140a44c54e4d27bd65b55158d8 |
+| crates/mu-cli/tests/world_reload.rs | f1b07b1b8d734e90ef1897c398a5102476f812aa |
 | crates/mu-client/src/lib.rs | e86644f730709fc64b9f233483cf8da415077143 |
 | crates/mu-core/src/lib.rs | cf48a95eb8d1c24671aa5f84f4ce3b3f233dddc4 |
 | crates/mu-core/src/portal.rs | 96997b7804c86d65b9de1a07970aaeaf2fef88e5 |
@@ -232,13 +223,13 @@ None.
 | crates/mu-core/src/session.rs | b50ec80f2a89ccb1a559360b4afc4bcc509a8db9 |
 | crates/mu-core/src/world/dir.rs | 8bd86145b4a4db97f64b97b8ae8908fcfc888d3f |
 | crates/mu-core/src/world/mod.rs | 446e4c97ae92ac3203ba02d47df2c8793e7d71c6 |
-| crates/mu-core/tests/portal.rs | 848554d86bbd5cde1d0eec9d688e3e43d26f3e84 |
+| crates/mu-core/tests/portal.rs | 11505dbb25775a95fd1810e70bb123e1a7f8b006 |
 | crates/mu-core/tests/world_config.rs | 725c68b228173d586946612c885bc7ef5fce02c5 |
-| crates/mu-proto/proto/mu/v1/portal.proto | 40f9d0fd123f8f3f7e556d6ca583a4d65b72bfa6 |
+| crates/mu-proto/proto/mu/v1/portal.proto | 298f9b14783e0e28d9514e496df4fcb0264146c2 |
 | crates/mu-server/src/lib.rs | f52a77c35315c90c31eedc61bc95f6fe4950945a |
 | crates/mu-server/src/serve.rs | b1c3eed1e5bc5a1c38a198f1b163c4f10298d90b |
-| crates/mu-server/src/service.rs | 6ff1f238e323b4c06e2117b266ada898f01f98ff |
-| crates/mu-server/src/store.rs | 51d90f162deb0a9396b36b5cb08fbdb134028d32 |
+| crates/mu-server/src/service.rs | b1b6066281fa6c906f4b5ea1b7b468c214182ad1 |
+| crates/mu-server/src/store.rs | 0753347239abe4019779b737a568f763c3167447 |
 | crates/mu-server/tests/config_api.rs | 85588ef0a932ddb29acc44f01b6d6fb550331c81 |
 | crates/mu-server/tests/store.rs | 1619cbca5d29fd38fc371181506bb49f0221105d |
 | crates/mu-tui/src/model.rs | 34bc9a17ccfa0f31f106532de8a504dd05beed18 |
@@ -249,7 +240,7 @@ None.
 | docs/src/content/docs/architecture/server-and-clients.mdx | 567bda367c3f11a364892bfde25c1aefd6459f35 |
 | docs/src/content/docs/decisions/configuration-ownership.md | 17a7cfd324a499850225888959c8640c2a0d1dad |
 | docs/src/content/docs/guides/client.md | 24e427b3fa900b3abec478052bf63bc701911531 |
-| docs/src/content/docs/guides/configuration.md | ecc92c5d0a9c15d8aebcb0e3a74b89fce566a0fb |
+| docs/src/content/docs/guides/configuration.md | 6bf34b410aeca2e09969153ef5b7dde749bb042f |
 | docs/src/content/docs/guides/first-run.md | 364fc5fdbcf46bae26bb30253f4cf855340a4a53 |
 | docs/src/content/docs/guides/server.md | d781f1b026bb2a8ddbff982acca3bb7b2a6e17f3 |
 | docs/src/content/docs/index.md | a05cf15ddae55c49f9daa140e1f06c0c711534bd |
