@@ -28,5 +28,5 @@ Test names are in `crates/mu-cli/tests/server_control.rs` unless a task names an
 
 ## 4. Documentation and checks
 
-- [ ] 4.1 Write the guide `docs/src/content/docs/guides/server.md` with the verbs, `--force`, the exit statuses, the build lines and what a restart keeps and loses. Make sure that the site builds. Verify with `mise run docs:check`. Covers: none
-- [ ] 4.2 Run every check of the workspace. Make sure that it passes. Verify with `mise run check`. Covers: none
+- [x] 4.1 Write the guide `docs/src/content/docs/guides/server.md` with the verbs, `--force`, the exit statuses, the build lines and what a restart keeps and loses. Make sure that the site builds. Verify with `mise run docs:check`. Covers: none
+- [x] 4.2 Run every check of the workspace. Make sure that it passes. Verify with `mise run check`. Covers: none

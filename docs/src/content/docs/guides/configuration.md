@@ -245,4 +245,4 @@ If a file has an error, `mu world` and `mu server` print the file, the field and
 
 ## A change while the server runs
 
-The server reads the worlds and `server.toml` once, at its start. A change to one of these files applies at the next start of the server. The command `mu config reload` applies only the files in `clients/`. It prints one line for each changed world file and for a changed `server.toml`. The line says that the change applies at the restart of the server.
+The server reads the worlds and `server.toml` once, at its start. A change to one of these files applies at the next start of the server, for example with `mu server restart`. The command `mu config reload` applies only the files in `clients/`. It prints one line for each changed world file and for a changed `server.toml`. The line says that the change applies at the restart of the server.

@@ -107,7 +107,7 @@ At its start, the server reads the size and the modification time of its binary 
 - I1: A restart stops nothing before its check passed. Enforced: `crates/mu-server/src/control.rs` (new). Test: `bad_world_file_refuses_restart`.
 - I2: Without `force`, no stop or restart request ends a server with a world that is not disconnected. Enforced: `crates/mu-server/src/control.rs` (new). Test: `stop_with_connected_world`.
 - I3: A signal wins over a restart until the exec. Enforced: `crates/mu-cli/src/server.rs`. Test: `signal_during_restart_exits`.
-- I4: No text from the server reaches the terminal with a control character other than a line break or a tab, and a status value holds neither. Enforced: `crates/mu-cli/src/server_control.rs` (new). Test: `restart_reason_filters_control_characters`.
+- I4: No text from the server reaches the terminal with a control character other than a line break or a tab, and a status value holds neither. Enforced: `crates/mu-cli/src/lib.rs` for error text and `crates/mu-cli/src/server_control.rs` (new) for status values. Test: `restart_reason_filters_control_characters`.
 - I5: A server accepts at most one stop or restart. Enforced: `crates/mu-server/src/control.rs` (new). Test: `second_request_is_refused`.
 
 ## Not covered
