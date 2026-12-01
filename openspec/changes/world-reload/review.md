@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve
 phase: implementation
-reviewed_at: 2026-12-01T18:53:17+00:00
-head: 1be30f9b26d6b06f2da93d001806223e1c1d7eb3
-round: 5
+reviewed_at: 2026-12-01T18:58:49+00:00
+head: 0b53537105621c89578ad22c1604ed49ed3e4221
+round: 6
 next_id: 21
 lenses:
   spec-lint: not-applicable
@@ -19,9 +19,6 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-18 | verify | blocker | in-change | When the last world leaves, the focus becomes None. If the user then types in the editor of no world and the world comes back, set_focus copies that loose text over the kept editor text of the returning world, so the requirement to keep and show the editor text of a returning world fails on that input. No scenario or Not covered entry names this input. | specs/terminal-client/spec.md > Requirement: A world that leaves the list leaves the screen — "It SHALL keep the lines, the editor text and the history of the world, and SHALL show them if a later list holds the wor" | In Model::set_focus, move a loose editor text into a world editor only when that editor is empty, or append it, so a returning world keeps its draft. Add a test in crates/mu-tui/tests/update.rs: a world with editor text leaves as the last world, text is typed with no focus, the world comes back, and its editor text is still there. |  | severity? should-fix 0.60 | wrong-behaviour |
-| R-20 | verify | blocker | in-change | the requirement 'A removed world leaves when it is not connected' is PARTIAL: The code produces each scenario, and the connected, waiting, connecting and come-back cases are asserted. The only test of 'A removed disconnected world' does not assert that ListWorlds no longer holds the world: its UnknownWorld error is also what a listed retired world gives (ver-1). | review > requirement — "A removed world leaves when it is not connected" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
-| R-19 | verify | should-fix | in-change | a_removed_disconnected_world_is_unknown is the only test of the scenario 'A removed disconnected world', and it cannot fail if the world stays listed. It asserts Retired::Left and a Connect error of UnknownWorld, but the session refuses a connect of a listed retired world with the same UnknownWorld error, and retire answers Left whether or not the entry left. If settle() no longer ran after a Retire request, ListWorlds would still hold alpha/aria and the test would pass. | crates/mu-core/tests/portal.rs:635 — "(retired, portal.connect(&id("alpha/aria")).await)," | Add portal.worlds() to the assertion of a_removed_disconnected_world_is_unknown and expect vec![], as a_removed_waiting_world_leaves does. |  |  | false-test |
 
 ## Repeats
 
@@ -42,10 +39,11 @@ None.
 | 3 | plan | check | 0f504affc8eb0d8eebad66df425af702c65ec13d | 1cd4e5584209b19d85f74e5c4b90931e25127fa7290a7f0f321573193030febf | a6a287e6d22d | approve | 0 | 0 | 0 | 0 |  |
 | 4 | plan | check | aff883867143a34ba63a1c9a7b1bc8d2f8055858 | b681e5474604596e049ba51da97ca080c1cf69d1ceefc805f657f8a65a79179b | a6a287e6d22d | approve | 0 | 0 | 0 | 0 |  |
 | 5 | implementation | pass | 1be30f9b26d6b06f2da93d001806223e1c1d7eb3 | 86c844e0b50fc7dd13c4d4124f1167da65d79da6115c27b8c5acc669053a5048 | a6a287e6d22d | changes-requested | 3 | 0 | 0 | 15 |  |
+| 6 | implementation | retry | 0b53537105621c89578ad22c1604ed49ed3e4221 | 86c844e0b50fc7dd13c4d4124f1167da65d79da6115c27b8c5acc669053a5048 | a6a287e6d22d | approve | 0 | 0 | 0 | 3 |  |
 
 ## Judge
 
-judge: 4 questions, 0.000 USD
+judge: 0 questions, 0.000 USD
 
 ## Requirements
 
@@ -61,7 +59,7 @@ judge: 4 questions, 0.000 USD
 | A reload adds a world | MET | crates/mu-server/src/store.rs:960 — "None => edits.push(WorldEdit::Add(world.clone())),"; crates/mu-core/src/portal.rs:240 — "self.connect_as_server(&world).await;"; crates/mu-cli/tests/world_reload.rs:70 — "assert_eq!((waits, game.connects()), (Some(down("beta/ben")), 1));" |  | 5 |
 | A changed world takes its settings at the next connect | MET | crates/mu-core/src/session.rs:491 — "Step::Request(Some(Request::Replace(settings))) => session.pending = Some(settings),"; crates/mu-core/src/session.rs:872 — "self.take_pending();"; crates/mu-server/src/service.rs:491 — ".map(\|(id, status)\| convert::world(&id, status, self.portal.line_break(&id).as_ref()))"; crates/mu-core/tests/portal.rs:527 — "(Some("one".to_owned()), Vec::<String>::new())"; crates/mu-core/tests/portal.rs:541 — "assert_eq!(lines, [format!("connect aria {PW}")]);"; crates/mu-core/tests/portal.rs:562 — "(Some("%r".to_owned()), Some("%n".to_owned()))" |  | 5 |
 | A reload connects a world that turns autoconnect on | MET | crates/mu-server/src/store.rs:962 — "let connect = !old.autoconnect && world.autoconnect;"; crates/mu-server/src/store.rs:805 — "if connect && down {"; crates/mu-cli/tests/world_reload.rs:81 — "connected(&game, 1).await;"; crates/mu-cli/tests/world_reload.rs:100 — "(vec![down("alpha/aria")], 1)"; crates/mu-cli/tests/world_reload.rs:116 — "(vec![down("alpha/aria")], 0)" |  | 5 |
-| A removed world leaves when it is not connected | PARTIAL | crates/mu-core/src/session.rs:568 — "if self.parts.router.leave(self.world()) {"; crates/mu-core/src/session.rs:754 — "if self.parts.router.is_retired(self.world()) {"; crates/mu-core/tests/portal.rs:590 — "(portal.retire(&id("alpha/aria")).await, portal.worlds()),"; crates/mu-core/tests/portal.rs:635 — "(retired, portal.connect(&id("alpha/aria")).await)," | The code produces each scenario, and the connected, waiting, connecting and come-back cases are asserted. The only test of 'A removed disconnected world' does not assert that ListWorlds no longer holds the world: its UnknownWorld error is also what a listed retired world gives (ver-1). | 5 |
+| A removed world leaves when it is not connected | MET | crates/mu-core/src/session.rs:495 — "let left = session.settle();"; crates/mu-core/src/registry.rs:75 — "worlds.remove(world);"; crates/mu-core/src/session.rs:603 — "self.down(cause, "the world left the configuration", 0);"; crates/mu-server/src/store.rs:811 — "Self::Remove(_) => match portal.retire(&id).await {"; crates/mu-server/src/convert.rs:14 — "PortalError::UnknownWorld(_) => ConnectError::not_found(message),"; crates/mu-core/tests/portal.rs:637 — "portal.worlds(),"; crates/mu-core/tests/portal.rs:643 — "Err(PortalError::UnknownWorld(id("alpha/aria")))"; crates/mu-core/tests/portal.rs:590 — "(portal.retire(&id("alpha/aria")).await, portal.worlds()),"; crates/mu-core/tests/portal.rs:578 — "vec![format!("connect aria {PW}"), "@drop".to_owned()]"; crates/mu-core/tests/portal.rs:623 — "vec![(id("alpha/aria"), WorldStatus::of(WorldState::Disconnected))],"; crates/mu-cli/tests/world_reload.rs:281 — ""alpha/aria: removed, stays until it disconnects"," |  | 6 |
 | A reload leaves a fake world alone | MET | crates/mu-server/src/store.rs:950 — "if self.fake_worlds.contains(&world.id) {"; crates/mu-cli/src/config_verb.rs:97 — "Ok(ExitCode::from(1))"; crates/mu-cli/tests/world_reload.rs:163 — "(Some(1), true)," |  | 5 |
 
 ## Coverage matrix
@@ -105,10 +103,10 @@ judge: 4 questions, 0.000 USD
 | Autoconnect turns on | crates/mu-cli/tests/world_reload.rs: autoconnect_turned_on_connects | covered | pass | 5 |
 | A world that the user disconnected | crates/mu-cli/tests/world_reload.rs: a_hand_disconnect_stays_down | covered | pass | 5 |
 | A restart record does not hide the file value | crates/mu-cli/tests/world_reload.rs: a_restart_record_gives_no_change | covered | pass | 5 |
-| A removed disconnected world | crates/mu-core/tests/portal.rs: a_removed_disconnected_world_is_unknown | partial | pass | 5 |
-| A removed connected world | crates/mu-core/tests/portal.rs: a_removed_world_does_not_reconnect | covered | pass | 5 |
-| A removed world that waits to reconnect | crates/mu-core/tests/portal.rs: a_removed_waiting_world_leaves | covered | pass | 5 |
-| A world comes back before it leaves | crates/mu-core/tests/portal.rs: a_world_that_comes_back_keeps_one_session | covered | pass | 5 |
+| A removed disconnected world | crates/mu-core/tests/portal.rs: a_removed_disconnected_world_is_unknown | covered | pass | 6 |
+| A removed connected world | crates/mu-core/tests/portal.rs: a_removed_world_does_not_reconnect; crates/mu-cli/tests/world_reload.rs: a_connected_removal_prints_that_it_stays | covered | pass | 6 |
+| A removed world that waits to reconnect | crates/mu-core/tests/portal.rs: a_removed_waiting_world_leaves | covered | pass | 6 |
+| A world comes back before it leaves | crates/mu-core/tests/portal.rs: a_world_that_comes_back_keeps_one_session | covered | pass | 6 |
 | A configured world with a fake id | crates/mu-cli/tests/world_reload.rs: a_fake_world_stays | covered | pass | 5 |
 
 ### Not run
@@ -164,6 +162,7 @@ None.
 - exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=a_world_that_comes_back_keeps_its_lines)'`
 - exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=old_events_show_no_removed_world)'`
 - exit 0: `cargo nextest run -p mu-tui --test update --locked -E 'test(=the_last_world_leaves)'`
+- exit 0: `cargo nextest run -p mu-cli --test world_reload --locked -E 'test(=a_connected_removal_prints_that_it_stays)'`
 
 ## Dropped
 
@@ -171,15 +170,9 @@ None.
 
 ## Lens notes
 
-- verify: The scenarios of 'A bad file keeps the last good world' other than the bad character file are proven at the loader (WorldLoad::of and keeps) and not on the binary; the glue in store.rs world_edits (lines 940-966) is short and is exercised on the binary by a_reload_with_a_bad_world_file and a_bad_character_file_keeps_its_connection.
-- verify: The notice scenarios name the screen; the tests assert the server side (store hash and client reply notices), which the requirement text names. The display of reply notices is earlier, tested client behaviour.
-- verify: WorldLoad::of runs twice for each reload call, in reload_from and in world_edits. It has no effect on a result.
-- verify: D6 and D8 match the code: Registry::changed raises the watch counter on an add and on a late leave, watch_stream sends on a change of the client part or the counter, and Model::shown filters gone worlds for the tabs, focus moves and world arguments.
-- verify: old_events_show_no_removed_world covers an event of a removed world that the model already holds. If the first replayed event of a removed world comes after the first list ends, Model::world adds it as shown, and on_event asks for a list whose reply hides it. So the tab shows until that reply.
-- verify: Verification runs: all 7 recorded runs exited 0, including cargo nextest run -p mu-tui --locked and cargo nextest run -p mu-cli --test world_reload --locked.
-- verify: The engine tests of a changed world call Portal::replace, while a reload calls Portal::add on a listed world (store.rs:801). Both end in Entry::take (registry.rs:24), so the tests run the same swap, but no binary test changes a connected world.
-- verify: After a disconnect and before the next connect, ListWorlds already gives the new line break, because a session with no connection takes the waiting settings at once (session.rs:564-573), as D4 decides. The scenario 'The line break of an open session' checks only the open session and the state after the connect, so this is no finding.
-- verify: a_fake_world_stays asserts one alpha/aria in ListWorlds, which the scenario names. It cannot tell an ignored world from a fake world that took the configured settings. The code skips the world before any edit (store.rs:950-957).
+- verify: R-19 is gone: a_removed_disconnected_world_is_unknown now asserts portal.worlds() is empty after retire (portal.rs:637), and the session runs settle() before it answers the retire (session.rs:495), so a listed retired world fails the test.
+- verify: R-18 is gone: set_focus now puts the loose text below the kept text of a returning world (model.rs:953-958), and text_typed_with_no_focus_keeps_the_text_of_a_returning_world asserts the input is 'kept\\ntyped' (update.rs:3751). The mu-tui run passed.
+- verify: R-20 is gone with R-19: each scenario of the requirement now has a test that asserts its THEN.
 
 ## Ledger
 
@@ -202,9 +195,9 @@ None.
 | R-15 | 2 | 5 | should-fix | in-change | drift | ["artifact",["design.md","D3: The engine registry can change"],"`Portal` gets three operations: add, replace and retire."] | resolved | resolved in round 5 from fixed 0f504affc8eb0d8eebad66df425af702c65ec13d | 2 |  |  | pfi-1: The add operation of D3 needs the per-world channels and spawn of Portal::start, and neither D3 nor Reuse names a shared function.; pfi-3: A reload connects worlds as connect_at_start does, but the design names no reuse of that server connect, and D3 lists no operation for it. |
 | R-16 | 2 | 5 | should-fix | in-change | drift | ["artifact",["design.md","D4: A session swaps its settings at a connect"],"A replace sends the new `WorldSetup` to the session, which holds it."] | resolved | resolved in round 5 from fixed 0f504affc8eb0d8eebad66df425af702c65ec13d | 2 |  |  | The settings swap of D4 is a second mapping from WorldSetup to session settings, beside the one in Portal::start, with no shared conversion. |
 | R-17 | 2 | 2 | suggestion | in-change |  | ["artifact",["design.md","D2: The store holds the applied set of worlds"],"it compares the new set with this set and gives a list of changes"] | deferred | ticket: https://github.com/seanb4t/mu-portal/issues/271; reason: Decide logs these rows: none of them changes the behaviour or meets a requirement of the change |  |  |  | The change list of D2 is a diff over unbounded sets of worlds: diff(s, s) is empty, and applying diff(a, b) to a gives b whatever the order of the worlds. |
-| R-18 | 5 | 5 | blocker | in-change | wrong-behaviour | ["artifact",["specs/terminal-client/spec.md","Requirement: A world that leaves the list leaves the screen"],"It SHALL keep the lines, the editor text and the history of the world, and SHALL show them if a later list holds the world again."] | fixed | 0b8a0e7313276e68cee6e42228a852adc1c34aa1 | 5 |  | severity? should-fix 0.60 | When the last world leaves, the focus becomes None. If the user then types in the editor of no world and the world comes back, set_focus copies that loose text over the kept editor text of the returning world, so the requirement to keep and show the editor text of a returning world fails on that input. No scenario or Not covered entry names this input. |
-| R-19 | 5 | 5 | should-fix | in-change | false-test | ["path","crates/mu-core/tests/portal.rs",635] | fixed | e097fccb2e6a235fc67cdc47670f534e008c52a8 | 5 |  |  | a_removed_disconnected_world_is_unknown is the only test of the scenario 'A removed disconnected world', and it cannot fail if the world stays listed. It asserts Retired::Left and a Connect error of UnknownWorld, but the session refuses a connect of a listed retired world with the same UnknownWorld error, and retire answers Left whether or not the entry left. If settle() no longer ran after a Retire request, ListWorlds would still hold alpha/aria and the test would pass. |
-| R-20 | 5 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A removed world leaves when it is not connected"] | fixed | e097fccb2e6a235fc67cdc47670f534e008c52a8 | 5 |  |  | the requirement 'A removed world leaves when it is not connected' is PARTIAL: The code produces each scenario, and the connected, waiting, connecting and come-back cases are asserted. The only test of 'A removed disconnected world' does not assert that ListWorlds no longer holds the world: its UnknownWorld error is also what a listed retired world gives (ver-1). |
+| R-18 | 5 | 6 | blocker | in-change | wrong-behaviour | ["artifact",["specs/terminal-client/spec.md","Requirement: A world that leaves the list leaves the screen"],"It SHALL keep the lines, the editor text and the history of the world, and SHALL show them if a later list holds the world again."] | resolved | resolved in round 6 from fixed 0b8a0e7313276e68cee6e42228a852adc1c34aa1 | 5 |  | severity? should-fix 0.60 | When the last world leaves, the focus becomes None. If the user then types in the editor of no world and the world comes back, set_focus copies that loose text over the kept editor text of the returning world, so the requirement to keep and show the editor text of a returning world fails on that input. No scenario or Not covered entry names this input. |
+| R-19 | 5 | 6 | should-fix | in-change | false-test | ["path","crates/mu-core/tests/portal.rs",635] | resolved | resolved in round 6 from fixed e097fccb2e6a235fc67cdc47670f534e008c52a8 | 5 |  |  | a_removed_disconnected_world_is_unknown is the only test of the scenario 'A removed disconnected world', and it cannot fail if the world stays listed. It asserts Retired::Left and a Connect error of UnknownWorld, but the session refuses a connect of a listed retired world with the same UnknownWorld error, and retire answers Left whether or not the entry left. If settle() no longer ran after a Retire request, ListWorlds would still hold alpha/aria and the test would pass. |
+| R-20 | 5 | 6 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A removed world leaves when it is not connected"] | resolved | resolved in round 6 from fixed e097fccb2e6a235fc67cdc47670f534e008c52a8 | 5 |  |  | the requirement 'A removed world leaves when it is not connected' is PARTIAL: The code produces each scenario, and the connected, waiting, connecting and come-back cases are asserted. The only test of 'A removed disconnected world' does not assert that ListWorlds no longer holds the world: its UnknownWorld error is also what a listed retired world gives (ver-1). |
 
 ## Reviewed files
 
@@ -225,7 +218,7 @@ None.
 | crates/mu-core/src/session.rs | 2f8b8b0c287782fa0550c620e80120bacce7e9c1 |
 | crates/mu-core/src/world/dir.rs | 16ce9ef7cc4019a362083a79fb007182f5272a49 |
 | crates/mu-core/src/world/mod.rs | 446e4c97ae92ac3203ba02d47df2c8793e7d71c6 |
-| crates/mu-core/tests/portal.rs | cc4e9921082eda000104ca4d3401d0099f9a4724 |
+| crates/mu-core/tests/portal.rs | 06b44678287b030dfa5c39cc0344fbb93faf8b61 |
 | crates/mu-core/tests/world_config.rs | 725c68b228173d586946612c885bc7ef5fce02c5 |
 | crates/mu-proto/proto/mu/v1/portal.proto | e685588da842d0e01b262d527c1e9868dc091521 |
 | crates/mu-server/src/lib.rs | f52a77c35315c90c31eedc61bc95f6fe4950945a |
@@ -234,11 +227,11 @@ None.
 | crates/mu-server/src/store.rs | d4d88721c8de8c0940756cc95009c84e42a8f899 |
 | crates/mu-server/tests/config_api.rs | 85588ef0a932ddb29acc44f01b6d6fb550331c81 |
 | crates/mu-server/tests/store.rs | 1619cbca5d29fd38fc371181506bb49f0221105d |
-| crates/mu-tui/src/model.rs | 071b149c2bd4043ef2ed6ae2e49689610c72b142 |
+| crates/mu-tui/src/model.rs | 4f183c5a7ea97e663001ac714fef329df61999c8 |
 | crates/mu-tui/src/update.rs | 2d618ae6f7a437014e81707becb74b65acb98f7e |
 | crates/mu-tui/src/view.rs | 3fb043a7d973240f2041ad34ec4d2fd9b27a2e3c |
 | crates/mu-tui/tests/app.rs | 6a4fbec81bda9798c68fed1ff99c90aa3c066f0e |
-| crates/mu-tui/tests/update.rs | db3d9e3698ed47567b3b0b8965ffa491732619d4 |
+| crates/mu-tui/tests/update.rs | 8782a7499f60e4bf0e46c3ea667b5215f2d79e65 |
 | docs/src/content/docs/architecture/server-and-clients.mdx | 567bda367c3f11a364892bfde25c1aefd6459f35 |
 | docs/src/content/docs/decisions/configuration-ownership.md | 17a7cfd324a499850225888959c8640c2a0d1dad |
 | docs/src/content/docs/guides/client.md | a58f5efa763f1dd6caed565ad9517458387c0f6b |
