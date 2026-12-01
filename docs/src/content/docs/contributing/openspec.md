@@ -19,7 +19,9 @@ Two tools hold the work. OpenSpec holds the content. The GitHub Project named "m
 
 Each change and each spike is one issue in the Project. The status of an issue is one of Parked, Next, In progress, In review and Done.
 
-- Only one change and one spike are in progress at a time.
+- Several changes can be in progress at a time. Each one works in its own workspace, which `agent-workspace open` makes.
+- Two changes in progress do not edit the same files. If a change needs the files of another one, it waits in Next until that one merges.
+- Only one spike is in progress at a time.
 - A new idea becomes a Parked issue. It does not become a task in an open change.
 - The owner reads the Parked issues at the end of each phase.
 - The acceptance outcome of a phase decides that the phase is done. A finished task list does not.

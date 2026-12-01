@@ -212,12 +212,6 @@ def audit(root: Path) -> list[str]:
 
     gaps.extend(plan_gaps(issues, status, plans()))
 
-    in_progress = sum(1 for st in status.values() if st == "In progress")
-    if in_progress > 2:
-        gaps.append(
-            f"too-many-in-progress {in_progress} items (rule: one change and one spike)"
-        )
-
     changes = root / "openspec" / "changes"
     for folder in sorted(p for p in changes.iterdir() if p.is_dir()):
         if folder.name == "archive":
