@@ -21,10 +21,10 @@ pub fn character_path(id: &WorldId) -> String {
 /// The fields of a new game file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewGame {
-    /// The value of `host`.
-    pub host: String,
-    /// The value of `port`.
-    pub port: u16,
+    /// The value of `host`, or none to leave it out.
+    pub host: Option<String>,
+    /// The value of `port`, or none to leave it out.
+    pub port: Option<u16>,
     /// The value of `tls`, or none to leave it out.
     pub tls: Option<bool>,
     /// The type that the game extends.
@@ -37,8 +37,12 @@ impl NewGame {
     pub fn text(&self) -> String {
         let mut table = Table::new();
         table.insert("extends".to_owned(), Value::String(self.extends.clone()));
-        table.insert("host".to_owned(), Value::String(self.host.clone()));
-        table.insert("port".to_owned(), Value::Integer(i64::from(self.port)));
+        if let Some(host) = &self.host {
+            table.insert("host".to_owned(), Value::String(host.clone()));
+        }
+        if let Some(port) = self.port {
+            table.insert("port".to_owned(), Value::Integer(i64::from(port)));
+        }
         if let Some(tls) = self.tls {
             table.insert("tls".to_owned(), Value::Boolean(tls));
         }

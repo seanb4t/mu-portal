@@ -11,7 +11,7 @@
 
 ## 2. Store and API
 
-- [ ] 2.1 Add `AddWorld` and `RemoveWorld` to `crates/mu-proto/proto/mu/v1/portal.proto`. Add `Store::add_world` and `Store::remove_world` in `crates/mu-server/src/store.rs`, with D1, D3 and D5. Add the handlers in `crates/mu-server/src/service.rs` and the calls in `crates/mu-client/src/lib.rs`. Add the tests `the_api_refuses_a_password_without_its_value`, `a_world_write_with_no_root_is_refused` and `a_character_write_that_fails_deletes_the_new_game` in `crates/mu-server/tests/store.rs`. Make sure that they pass. Verify with `cargo nextest run -p mu-server --locked`. Covers: An add takes no password; A world call needs a configuration directory; An add writes both files or neither; An add or a remove applies only its own world
+- [x] 2.1 Add `AddWorld` and `RemoveWorld` to `crates/mu-proto/proto/mu/v1/portal.proto`. Add `Store::add_world` and `Store::remove_world` in `crates/mu-server/src/store.rs`, with D1, D3 and D5. Add the handlers in `crates/mu-server/src/service.rs` and the calls in `crates/mu-client/src/lib.rs`. Add the tests `the_api_refuses_a_password_without_its_value`, `a_world_write_with_no_root_is_refused` and `a_character_write_that_fails_deletes_the_new_game` in `crates/mu-server/tests/store.rs`. Make sure that they pass. Verify with `cargo nextest run -p mu-server --locked`. Covers: An add takes no password; A world call needs a configuration directory; An add writes both files or neither; An add or a remove applies only its own world
 
 ## 3. Verbs
 

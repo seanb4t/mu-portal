@@ -426,8 +426,8 @@ fn load_files(files: &[(&str, String)]) -> (Vec<mu_core::ResolvedWorld>, Vec<Str
 #[test]
 fn a_game_file_round_trips() {
     let game = NewGame {
-        host: "mux.example.org".to_owned(),
-        port: 4201,
+        host: Some("mux.example.org".to_owned()),
+        port: Some(4201),
         tls: Some(true),
         extends: "tinymux".to_owned(),
     };
@@ -452,8 +452,8 @@ fn a_game_file_round_trips() {
 #[test]
 fn a_character_file_with_a_login_round_trips() {
     let game = NewGame {
-        host: "mux.example.org".to_owned(),
-        port: 4201,
+        host: Some("mux.example.org".to_owned()),
+        port: Some(4201),
         tls: None,
         extends: "tinymux".to_owned(),
     };
@@ -480,8 +480,8 @@ fn a_character_file_with_no_login_is_empty() {
 #[test]
 fn a_quote_in_a_value_stays_one_string() {
     let game = NewGame {
-        host: "mux\"x\\y.example.org".to_owned(),
-        port: 4201,
+        host: Some("mux\"x\\y.example.org".to_owned()),
+        port: Some(4201),
         tls: None,
         extends: "tinymux".to_owned(),
     };

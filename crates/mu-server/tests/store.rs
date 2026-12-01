@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex as StdMutex};
 
 use mu_config::{DeviceName, Echo, Kind, Os};
 use mu_core::world::{DirSnapshot, SnapEntry};
-use mu_server::store::{ClientConfig, ClientPart, Content, Store, framed};
+use mu_server::service::add_request;
+use mu_server::store::{AddWorld, ClientConfig, ClientPart, Content, Store, WriteError, framed};
 use proptest::prelude::*;
 
 fn write(root: &Path, path: &str, text: &str) {
@@ -1114,4 +1115,89 @@ fn the_reply_names_each_shadowed_key() {
             vec![("leader f n".to_owned(), "ignore".to_owned())]
         )
     );
+}
+
+/// An engine with no world, and the setup of a world with no transport.
+fn engine() -> (mu_core::Portal, Arc<mu_server::store::NewWorld>) {
+    let journal = mu_core::MemoryJournal::new(64).unwrap();
+    let portal = mu_core::Portal::start(Arc::new(journal), Vec::new(), Vec::new());
+    let new_world: mu_server::store::NewWorld = Box::new(mu_core::WorldSetup::without_transport);
+    (portal, Arc::new(new_world))
+}
+
+fn add_of(world: &str, extends: Option<&str>) -> AddWorld {
+    AddWorld {
+        id: world.parse().unwrap(),
+        host: Some("localhost".to_owned()),
+        port: Some(4201),
+        tls: None,
+        extends: extends.map(str::to_owned),
+        login: None,
+    }
+}
+
+#[test]
+fn the_api_refuses_a_password_without_its_value() {
+    let request = mu_proto::AddWorldRequest {
+        world: "alpha/aria".to_owned(),
+        login_name: "Aria".to_owned(),
+        secret: "hunter2-not-a-ref".to_owned(),
+        ..Default::default()
+    };
+    let error = add_request(request).unwrap_err();
+    let message = error.message.unwrap_or_default();
+    assert_eq!(error.code, connectrpc::ErrorCode::InvalidArgument);
+    assert!(message.contains("env:<NAME>"), "{message}");
+    assert!(!message.contains("hunter2"), "{message}");
+}
+
+#[tokio::test]
+async fn a_world_write_with_no_root_is_refused() {
+    let opened = Store::open(
+        None,
+        DirSnapshot::default(),
+        Box::new(|_| Ok(())),
+        Box::new(|_| {}),
+    )
+    .unwrap();
+    let store = Arc::new(opened.store);
+    let (portal, new_world) = engine();
+    let add = store
+        .add_world(
+            portal.clone(),
+            Arc::clone(&new_world),
+            add_of("alpha/aria", Some("tinymux")),
+        )
+        .await
+        .unwrap_err();
+    let remove = store
+        .remove_world(portal, new_world, "alpha/aria".parse().unwrap())
+        .await
+        .unwrap_err();
+    for error in [add, remove] {
+        assert_eq!(
+            error,
+            WriteError::Refused("the server has no configuration directory".to_owned())
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_character_write_that_fails_deletes_the_new_game() {
+    let dir = world_dir();
+    let store = open(dir.path());
+    // A file where the directory of the characters of `beta` goes.
+    write(dir.path(), "characters/beta", "");
+    let (portal, new_world) = engine();
+    let error = store
+        .add_world(
+            portal.clone(),
+            new_world,
+            add_of("beta/bryn", Some("tinymux")),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(error, WriteError::Refused(_)), "{error:?}");
+    assert!(!dir.path().join("games/beta.toml").exists());
+    assert_eq!(portal.worlds().len(), 0);
 }

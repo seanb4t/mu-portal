@@ -26,6 +26,10 @@ use tokio::sync::{Mutex, watch};
 
 use crate::write;
 
+mod worlds;
+
+pub use worlds::{AddWorld, WorldWritten};
+
 /// The check of `server.toml` that the start of `mu-cli` also runs. It takes the entry of the
 /// file in the snapshot, or none when the directory holds no such file, and gives the text of
 /// the error.
@@ -807,6 +811,19 @@ enum WorldEdit {
 }
 
 impl WorldEdit {
+    /// The edit from `old`, the applied world of an id if there is one, to `new`, its world in
+    /// the files. None when the values are the same.
+    fn of(old: Option<&ResolvedWorld>, new: &ResolvedWorld) -> Option<Self> {
+        match old {
+            None => Some(Self::Add(new.clone())),
+            Some(old) if !old.same_values(new) => Some(Self::Change(
+                new.clone(),
+                !old.autoconnect && new.autoconnect,
+            )),
+            Some(_) => None,
+        }
+    }
+
     fn id(&self) -> &WorldId {
         match self {
             Self::Add(world) | Self::Change(world, _) => &world.id,
@@ -1002,14 +1019,8 @@ impl Store {
                 ));
                 continue;
             }
-            match applied.insert(world.id.clone(), world.clone()) {
-                None => edits.push(WorldEdit::Add(world.clone())),
-                Some(old) if !old.same_values(world) => {
-                    let connect = !old.autoconnect && world.autoconnect;
-                    edits.push(WorldEdit::Change(world.clone(), connect));
-                }
-                Some(_) => {}
-            }
+            let old = applied.insert(world.id.clone(), world.clone());
+            edits.extend(WorldEdit::of(old.as_ref(), world));
         }
         edits.sort_by(|a, b| a.id().cmp(b.id()));
         (edits, notices)

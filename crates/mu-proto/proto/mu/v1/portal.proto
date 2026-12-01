@@ -53,6 +53,13 @@ service PortalService {
 
   // Sets the layout of a device, or of one world or one game for that device.
   rpc UseLayout(UseLayoutRequest) returns (UseLayoutResponse);
+
+  // Adds a world: writes its character file, and its game file if the game is new, then applies
+  // that world alone.
+  rpc AddWorld(AddWorldRequest) returns (AddWorldResponse);
+
+  // Deletes the character file of a world, then applies the removal of that world alone.
+  rpc RemoveWorld(RemoveWorldRequest) returns (RemoveWorldResponse);
 }
 
 // `from_seq` is the first sequence number that the client wants. 0 and 1
@@ -432,4 +439,41 @@ message RestartServerResponse {
   repeated string live_worlds = 1;
   // Why the check of the command failed. The server refused the request if it has a value.
   optional string check_failure = 2;
+}
+
+message AddWorldRequest {
+  // The id of the world, `<game>/<character>`.
+  string world = 1;
+  // The fields of a new game. For a game that exists, each given field must equal the value
+  // that the world gets from its layers.
+  optional string host = 2;
+  optional uint32 port = 3;
+  optional bool tls = 4;
+  // The type that the game extends. A new game needs one. Empty for none.
+  string extends = 5;
+  // The login of the character. Both are empty, or both are set.
+  string login_name = 6;
+  // A secret reference of the form `env:<NAME>`, never a password.
+  string secret = 7;
+}
+
+message AddWorldResponse {
+  // Each file that the call wrote, relative to the configuration directory.
+  repeated string written = 1;
+  // The change of the world in the engine.
+  repeated WorldChange worlds = 2;
+  // One notice for each change that the engine could not make.
+  repeated Notice failures = 3;
+}
+
+message RemoveWorldRequest {
+  // The id of the world, `<game>/<character>`.
+  string world = 1;
+}
+
+message RemoveWorldResponse {
+  // The change of the world in the engine.
+  repeated WorldChange worlds = 1;
+  // One notice for each change that the engine could not make.
+  repeated Notice failures = 2;
 }
