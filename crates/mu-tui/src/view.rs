@@ -465,12 +465,12 @@ pub fn solved_now(model: &Model) -> Solved {
     solved(model, width, rows)
 }
 
-/// The marks of arrange mode: the letter of each block on the first cells of its pane, the part
+/// The marks of arrange mode: the mark of each block on the first cells of its pane, the part
 /// where a dragged block lands, and the keys of the mode on the last row.
 fn draw_arrange(model: &Model, solved: &Solved, frame: &mut Frame) {
     let reversed = Style::default().add_modifier(Modifier::REVERSED);
     for pane in &solved.panes {
-        let letters = crate::arrange::marks(model.layout(), pane);
+        let letters = crate::arrange::marks(model.layout(), pane, &model.arrange_keymap);
         let row = Area {
             height: 1,
             width: pane

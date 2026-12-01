@@ -7,13 +7,13 @@ use mu_config::layout::{
 };
 use termina::event::{KeyEvent, MouseButton, MouseEvent, MouseEventKind};
 
+use crate::keymap::{Chord, Keymap};
 use crate::model::{Level, Model};
 use crate::registry::EntryId;
 use crate::update::{ArrangeAct, Effect};
 
-/// The keys of the mode, which the last row shows.
-pub const KEYS: &str =
-    "Enter save  Esc cancel  a-z pick  arrow place  = stack  <> size  - hide  + add";
+/// The count of slots that a pick entry can name: `arrange-pick-1` to `arrange-pick-26`.
+const SLOTS: usize = 26;
 
 /// What the player picked.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,13 +63,83 @@ pub(crate) struct Arrange {
     pub(crate) drag: Option<(BlockId, u16, u16)>,
 }
 
-/// The letter of the block at `index`, from `a`.
-fn letter(index: usize) -> Option<char> {
-    u8::try_from(index)
-        .ok()
-        .filter(|index| *index < 26)
-        .map(|index| char::from(b'a' + index))
+/// The key name of the first key of the entry `name` in `keymap`, if a key has it.
+fn first_key(keymap: &Keymap, name: &str) -> Option<String> {
+    let entry = EntryId::named(name)?;
+    keymap
+        .keys_of(entry)
+        .into_iter()
+        .find_map(Chord::name)
+        .map(|name| name.to_string())
 }
+
+/// The key name of the first key that picks slot `slot`, from 1, if a key has it.
+fn pick_key(keymap: &Keymap, slot: usize) -> Option<String> {
+    first_key(keymap, &format!("arrange-pick-{slot}"))
+}
+
+/// The first key of each entry of `names` that has one, joined with `/`, or `None` if no entry
+/// has a key.
+fn keys_part(keymap: &Keymap, names: &[&str]) -> Option<String> {
+    let keys: Vec<String> = names
+        .iter()
+        .filter_map(|name| first_key(keymap, name))
+        .collect();
+    (!keys.is_empty()).then(|| keys.join("/"))
+}
+
+/// The name of the pick keys: `a-z` if slots 1 to 26 are the letters `a` to `z`, else `marks`,
+/// or `None` if no slot has a key.
+fn picks_part(keymap: &Keymap) -> Option<&'static str> {
+    let keys: Vec<Option<String>> = (1..=SLOTS).map(|slot| pick_key(keymap, slot)).collect();
+    let letters = keys
+        .iter()
+        .zip('a'..='z')
+        .all(|(key, letter)| key.as_deref() == Some(letter.encode_utf8(&mut [0; 4])));
+    if letters {
+        Some("a-z")
+    } else if keys.iter().any(Option::is_some) {
+        Some("marks")
+    } else {
+        None
+    }
+}
+
+/// The last row of the mode with no pick: the first key of each step and the word of the step.
+/// A step with no key is left out.
+fn keys_row(keymap: &Keymap) -> String {
+    let parts = [
+        (keys_part(keymap, &["arrange-save"]), "save"),
+        (keys_part(keymap, &["arrange-cancel"]), "cancel"),
+        (picks_part(keymap).map(str::to_owned), "pick"),
+        (keys_part(keymap, &PLACES), "place"),
+        (keys_part(keymap, &["arrange-stack"]), "stack"),
+        (
+            keys_part(keymap, &["arrange-shrink", "arrange-grow"]),
+            "size",
+        ),
+        (keys_part(keymap, &["arrange-hide"]), "hide"),
+        (keys_part(keymap, &["arrange-add"]), "add"),
+    ];
+    joined(parts, "  ")
+}
+
+/// Each part of `parts` that has keys, as the keys and its words, joined with `separator`.
+fn joined<const N: usize>(parts: [(Option<String>, &str); N], separator: &str) -> String {
+    let shown: Vec<String> = parts
+        .into_iter()
+        .filter_map(|(keys, words)| Some(format!("{} {words}", keys?)))
+        .collect();
+    shown.join(separator)
+}
+
+/// The entries that place the pick beside the second block.
+const PLACES: [&str; 4] = [
+    "arrange-above",
+    "arrange-below",
+    "arrange-left",
+    "arrange-right",
+];
 
 /// The blocks of the screen in the order of their letters.
 pub(crate) fn shown(layout: &Layout) -> Vec<Block> {
@@ -92,14 +162,15 @@ pub(crate) fn addable(layout: &Layout) -> Vec<(BlockKind, BlockId)> {
         .collect()
 }
 
-/// The upper letter of each block of `pane`, as the screen marks it.
-pub(crate) fn marks(layout: &Layout, pane: &Placed) -> String {
+/// The mark of each block of `pane`, as the screen shows it: the first key that picks the slot
+/// of the block, by its key name in uppercase. A block whose slot has no key has no mark.
+pub(crate) fn marks(layout: &Layout, pane: &Placed, keymap: &Keymap) -> String {
     let all = shown(layout);
     pane.blocks
         .iter()
         .filter_map(|block| {
             let index = all.iter().position(|each| each.id == block.id)?;
-            letter(index).map(|c| c.to_ascii_uppercase())
+            pick_key(keymap, index + 1).map(|key| key.to_uppercase())
         })
         .collect()
 }
@@ -195,26 +266,57 @@ impl Model {
         if let Some(message) = &mode.message {
             return message.clone();
         }
+        let keymap = &self.arrange_keymap;
         let count = shown(self.layout()).len();
         if mode.adding {
             let list: Vec<String> = addable(self.layout())
                 .iter()
                 .enumerate()
                 .filter_map(|(index, (kind, _))| {
-                    Some(format!("{} {}", letter(count + index)?, kind.name()))
+                    Some(format!(
+                        "{} {}",
+                        pick_key(keymap, count + index + 1)?,
+                        kind.name()
+                    ))
                 })
                 .collect();
             return format!("add: {}", list.join("  "));
         }
         match (&mode.picked, &mode.second) {
             (Some(pick), Some(second)) => {
-                format!("{} to {second}: an arrow places it, = stacks it", pick.id())
+                let text = joined(
+                    [
+                        (keys_part(keymap, &PLACES), "places it"),
+                        (keys_part(keymap, &["arrange-stack"]), "stacks it"),
+                    ],
+                    ", ",
+                );
+                format!("{} to {second}: {text}", pick.id())
             }
-            (Some(pick), None) => format!(
-                "{}: a letter and an arrow place it, < > size it, - hides it, Esc drops it",
-                pick.id()
-            ),
-            _ => KEYS.to_owned(),
+            (Some(pick), None) => {
+                let first = if picks_part(keymap) == Some("a-z") {
+                    "a letter"
+                } else {
+                    "a mark"
+                };
+                let text = joined(
+                    [
+                        (
+                            keys_part(keymap, &PLACES).map(|keys| format!("{first} and {keys}")),
+                            "place it",
+                        ),
+                        (
+                            keys_part(keymap, &["arrange-shrink", "arrange-grow"]),
+                            "size it",
+                        ),
+                        (keys_part(keymap, &["arrange-hide"]), "hides it"),
+                        (keys_part(keymap, &["arrange-cancel"]), "drops it"),
+                    ],
+                    ", ",
+                );
+                format!("{}: {text}", pick.id())
+            }
+            _ => keys_row(keymap),
         }
     }
 
@@ -274,23 +376,12 @@ impl Model {
         }
     }
 
-    /// The key name of the first key of the entry that picks slot `slot`, if a key has it.
-    pub(crate) fn pick_key(&self, slot: usize) -> Option<String> {
-        let entry = EntryId::named(&format!("arrange-pick-{slot}"))?;
-        self.arrange_keymap
-            .keys_of(entry)
-            .into_iter()
-            .find_map(crate::keymap::Chord::name)
-            .map(|name| name.to_string())
-    }
-
     /// Picks the block of slot `slot`, from 1, or names it as the second block. In the list of
     /// `arrange-add`, the slots after the blocks of the screen are the new blocks.
     fn arrange_pick(&mut self, slot: u8) {
         let blocks = shown(self.layout());
         let new_blocks = addable(self.layout());
-        let key = self
-            .pick_key(usize::from(slot))
+        let key = pick_key(&self.arrange_keymap, usize::from(slot))
             .unwrap_or_else(|| format!("slot {slot}"));
         let Some(mode) = &mut self.arrange else {
             return;

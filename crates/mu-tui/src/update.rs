@@ -1593,7 +1593,12 @@ fn open_view(model: &mut Model, layout: Layout) {
             open.scroll_to_top();
         }
         _ => {
-            let view = EntryView::new(layout, &model.keymap, &model.modal_keymap);
+            let view = EntryView::new(
+                layout,
+                &model.keymap,
+                &model.modal_keymap,
+                &model.arrange_keymap,
+            );
             model.modal = Some(Modal::new(view));
         }
     }

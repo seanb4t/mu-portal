@@ -4289,6 +4289,19 @@ fn help_on(app: &mut Model, width: u16, height: u16) -> Buffer {
     draw_at(app, width, height)
 }
 
+#[test]
+fn the_help_lists_the_keys_of_arrange_mode() {
+    let mut app = two_worlds();
+    help_on(&mut app, 120, 30);
+    let texts = app.modal().unwrap().view().expect("the entry view").texts();
+    let row = texts
+        .iter()
+        .find(|text| text.starts_with("arrange-save "))
+        .cloned()
+        .unwrap_or_default();
+    assert!(row.contains("enter"), "{row}");
+}
+
 /// The box of the frame of the open modal on `buffer`.
 fn modal_area(app: &Model, buffer: &Buffer) -> ratatui::layout::Rect {
     app.modal().expect("a modal").area(buffer.area)
@@ -4498,6 +4511,7 @@ proptest! {
             layout,
             &mu_tui::Keymap::default(),
             &mu_tui::Keymap::modal(),
+            &mu_tui::Keymap::arrange(),
         );
         let full = mu_tui::modal::Modal::new(view.clone());
         view.type_text(&filter);
@@ -4692,6 +4706,7 @@ proptest! {
             mu_tui::entry_view::Layout::Help,
             &mu_tui::Keymap::default(),
             &mu_tui::Keymap::modal(),
+            &mu_tui::Keymap::arrange(),
         );
         let styles = mu_tui::entry_view::Styles::default();
         for row in view.rows() {

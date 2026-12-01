@@ -135,7 +135,7 @@ fn the_letters() {
     assert!(rows[20].starts_with('C'), "{rows:?}");
     assert!(rows[22].starts_with('D'), "{rows:?}");
     assert!(
-        rows[23].contains("Enter") && rows[23].contains("Esc"),
+        rows[23].starts_with("enter save  esc cancel  a-z pick"),
         "{rows:?}"
     );
 }
@@ -740,4 +740,59 @@ fn none_on_a_modified_key_does_not_fall_back() {
     key(&mut app, KeyCode::Char('a'), Modifiers::CONTROL);
     keys(&mut app, "-");
     assert_eq!(app.layout().lines(), DEFAULT);
+}
+
+#[test]
+fn a_rebound_pick_key_moves_the_mark() {
+    let mut app = laptop_keys(&[("f2", "arrange-pick-2"), ("b", "none")]);
+    arrange(&mut app);
+    let rows = rows(&mut app);
+    assert!(rows[2].starts_with("F2"), "{rows:?}");
+}
+
+#[test]
+fn a_slot_with_no_key_shows_no_mark() {
+    let mut app = laptop_keys(&[("b", "none")]);
+    arrange(&mut app);
+    let rows = rows(&mut app);
+    assert!(
+        rows[0].starts_with('A') && rows[2].starts_with("Welcome"),
+        "{rows:?}"
+    );
+}
+
+#[test]
+fn the_last_row_follows_a_rebind() {
+    let mut app = laptop();
+    arrange(&mut app);
+    let default = rows(&mut app)[23].clone();
+    key(&mut app, KeyCode::Escape, Modifiers::NONE);
+    support::bind_keys(
+        &mut app,
+        &[(
+            mu_config::KeyContext::Arrange,
+            &[
+                ("s", "arrange-save"),
+                ("enter", "none"),
+                ("f2", "arrange-pick-2"),
+            ],
+        )],
+    );
+    arrange(&mut app);
+    let rebound = rows(&mut app)[23].clone();
+    assert!(
+        default.contains("a-z pick")
+            && rebound.starts_with("s save  esc cancel  marks pick")
+            && !rebound.contains("enter"),
+        "{default} / {rebound}"
+    );
+}
+
+#[test]
+fn the_pick_row_follows_a_rebind() {
+    let mut app = laptop_keys(&[("q", "arrange-cancel"), ("esc", "none")]);
+    arrange(&mut app);
+    keys(&mut app, "a");
+    let row = rows(&mut app)[23].clone();
+    assert!(row.contains("q drops") && !row.contains("esc"), "{row}");
 }

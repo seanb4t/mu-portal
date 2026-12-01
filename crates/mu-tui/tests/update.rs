@@ -3556,7 +3556,12 @@ fn a_mark_on_a_combined_character() {
     use mu_tui::entry_view::{EntryView, Styles};
     use mu_tui::{EntryId, Keymap};
     use ratatui::style::{Modifier, Style};
-    let mut view = EntryView::new(ViewLayout::Palette, &Keymap::default(), &Keymap::modal());
+    let mut view = EntryView::new(
+        ViewLayout::Palette,
+        &Keymap::default(),
+        &Keymap::modal(),
+        &Keymap::arrange(),
+    );
     // The second value holds `e` and a combining acute accent: two characters, one grapheme.
     view.open_step(
         EntryId::named("connect").expect("connect"),
