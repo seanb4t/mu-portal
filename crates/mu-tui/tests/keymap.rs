@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use mu_config::{Binding, KeyContext, check_keys};
-use mu_tui::{Action, ENTRIES, EntryId, Keymap, Wheel};
+use mu_config::{Binding, KeyContext, KeySequence, Step, check_keys};
+use mu_tui::{Action, ENTRIES, EntryId, Hint, Keymap, Next, Wheel};
 
 fn named(name: &str) -> EntryId {
     EntryId::named(name).expect("the entry exists")
@@ -26,7 +26,7 @@ fn wheel_binding_replaces_the_default() {
 }
 
 /// The bindings of `pairs`, each a key name and an entry, checked as a table of `context`.
-fn bindings_of(context: KeyContext, pairs: &[(&str, &str)]) -> Vec<(mu_config::KeyName, Binding)> {
+fn bindings_of(context: KeyContext, pairs: &[(&str, &str)]) -> Vec<(KeySequence, Binding)> {
     let keys: BTreeMap<String, String> = pairs
         .iter()
         .map(|(key, entry)| ((*key).to_owned(), (*entry).to_owned()))
@@ -299,11 +299,12 @@ proptest! {
 
 // The guide lists each default key of each key context.
 
-/// A key of a row of the guide: a chord, or a step of the mouse wheel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A key of a row of the guide: a chord, a step of the mouse wheel, or a key sequence.
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Bound {
     Chord(Chord),
     Wheel(Wheel),
+    Sequence(KeySequence),
 }
 
 /// The rows of the tables after the heading `### Default keys` of the client guide, one list
@@ -337,10 +338,13 @@ fn guide_tables() -> Vec<Vec<(Bound, EntryId)>> {
         if cells[0] == "Key" || cells[0].starts_with("---") {
             continue;
         }
-        let key = KeyName::parse(cells[0]).unwrap_or_else(|error| panic!("{error}"));
-        let bound = match Wheel::of_key(key.key) {
-            Some(step) => Bound::Wheel(step),
-            None => Bound::Chord(Chord::of_name(key).expect("a chord")),
+        let sequence = KeySequence::parse(cells[0]).unwrap_or_else(|error| panic!("{error}"));
+        let bound = match sequence.single() {
+            None => Bound::Sequence(sequence),
+            Some(key) => match Wheel::of_key(key.key) {
+                Some(step) => Bound::Wheel(step),
+                None => Bound::Chord(Chord::of_name(key).expect("a chord")),
+            },
         };
         tables.last_mut().unwrap().push((bound, named(cells[1])));
     }
@@ -363,6 +367,11 @@ fn pairs_of(keymap: &Keymap) -> Vec<(Bound, EntryId)> {
             keymap
                 .wheels()
                 .map(|(step, entry)| (Bound::Wheel(step), entry)),
+        )
+        .chain(
+            keymap
+                .sequences()
+                .map(|(sequence, entry)| (Bound::Sequence(sequence.clone()), entry)),
         )
         .collect()
 }
@@ -389,7 +398,7 @@ fn a_chord_names_each_key_of_the_guide() {
         .flatten()
         .filter_map(|(bound, _)| match bound {
             Bound::Chord(chord) => Some(chord),
-            Bound::Wheel(_) => None,
+            Bound::Wheel(_) | Bound::Sequence(_) => None,
         });
     for chord in chords {
         let name = chord.name().expect("a key name");
@@ -406,4 +415,223 @@ fn keys_of_lists_each_chord_of_an_entry() {
         .map(|name| name.to_string())
         .collect();
     assert_eq!(names, ["enter", "ctrl+m"]);
+}
+
+// Key sequences.
+
+fn key(code: KeyCode) -> KeyEvent {
+    KeyEvent::new(code, Modifiers::NONE)
+}
+
+fn step(text: &str) -> Step {
+    Step::Key(KeyName::parse(text).unwrap_or_else(|error| panic!("{error}")))
+}
+
+/// Each binding of `keymap`, as one key sequence each.
+fn all_keys(keymap: &Keymap) -> Vec<KeySequence> {
+    keymap
+        .chords()
+        .filter_map(|(chord, _)| chord.name())
+        .map(KeySequence::from)
+        .chain(keymap.sequences().map(|(sequence, _)| sequence.clone()))
+        .collect()
+}
+
+/// The pairs of keys of `keymap` that clash.
+fn clashes(keymap: &Keymap) -> Vec<(String, String)> {
+    let keys = all_keys(keymap);
+    let mut found = Vec::new();
+    for (place, one) in keys.iter().enumerate() {
+        for other in &keys[place + 1..] {
+            if one.clashes_with(other) {
+                found.push((one.to_string(), other.to_string()));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn the_default_keymap_has_no_clash() {
+    assert_eq!(clashes(&Keymap::default()), []);
+}
+
+#[test]
+fn the_default_sequences_follow_the_leader() {
+    let keymap = Keymap::default();
+    let texts: Vec<(String, &str)> = keymap
+        .sequences()
+        .map(|(sequence, entry)| (sequence.to_string(), entry.entry().name))
+        .collect();
+    let expected: Vec<(String, &str)> = Keymap::DEFAULT_SEQUENCES
+        .iter()
+        .map(|(text, entry)| ((*text).to_owned(), *entry))
+        .collect();
+    assert_eq!(
+        (texts, keymap.keys_of(named("leader"))),
+        (expected, vec![Chord::ctrl('g')])
+    );
+}
+
+#[test]
+fn a_layer_drops_a_clashing_default() {
+    let bindings = bindings_of(
+        KeyContext::Panes,
+        &[("leader f", "focus-prev"), ("ctrl+g x", "focus-next")],
+    );
+    let keymap = Keymap::with_bindings(KeyContext::Panes, &bindings);
+    let texts: Vec<String> = keymap
+        .sequences()
+        .map(|(sequence, _)| sequence.to_string())
+        .filter(|text| text.starts_with("leader f") || text.starts_with("ctrl+g"))
+        .collect();
+    assert_eq!(
+        (texts, keymap.keys_of(named("leader"))),
+        (
+            vec!["ctrl+g x".to_owned(), "leader f".to_owned()],
+            Vec::new()
+        )
+    );
+}
+
+#[test]
+fn next_walks_a_sequence() {
+    let keymap = Keymap::default();
+    let ctrl_n = KeyEvent::new(KeyCode::Char('n'), Modifiers::CONTROL);
+    assert_eq!(
+        [
+            keymap.next(&[Step::Leader], &key(KeyCode::Char('f'))),
+            keymap.next(&[Step::Leader, step("f")], &key(KeyCode::Char('n'))),
+            keymap.next(&[Step::Leader, step("f")], &key(KeyCode::Char('x'))),
+            keymap.next(&[], &ctrl_n),
+        ],
+        [
+            Next::Wait(step("f")),
+            Next::Run(named("focus-next")),
+            Next::Stop,
+            Next::Stop,
+        ]
+    );
+}
+
+#[test]
+fn next_falls_back_to_the_plain_key() {
+    let keymap = Keymap::default();
+    let shift_f = KeyEvent::new(KeyCode::Char('F'), Modifiers::SHIFT);
+    let ctrl_f = KeyEvent::new(KeyCode::Char('f'), Modifiers::CONTROL);
+    assert_eq!(
+        [
+            keymap.next(&[Step::Leader], &shift_f),
+            keymap.next(&[Step::Leader], &ctrl_f)
+        ],
+        [Next::Wait(step("f")), Next::Wait(step("f"))]
+    );
+}
+
+#[test]
+fn a_chord_starts_a_sequence_with_no_fallback() {
+    let bindings = bindings_of(KeyContext::Panes, &[("ctrl+o w", "focus-next")]);
+    let keymap = Keymap::with_bindings(KeyContext::Panes, &bindings);
+    let ctrl_o = KeyEvent::new(KeyCode::Char('o'), Modifiers::CONTROL);
+    assert_eq!(
+        [
+            keymap.next(&[], &ctrl_o),
+            keymap.next(&[], &key(KeyCode::Char('o'))),
+            keymap.next(&[step("ctrl+o")], &key(KeyCode::Char('w'))),
+        ],
+        [
+            Next::Wait(step("ctrl+o")),
+            Next::Stop,
+            Next::Run(named("focus-next"))
+        ]
+    );
+}
+
+#[test]
+fn none_removes_a_sequence() {
+    let bindings = bindings_of(
+        KeyContext::Panes,
+        &[
+            ("leader f n", "none"),
+            ("leader w c", "none"),
+            ("leader w d", "none"),
+        ],
+    );
+    let keymap = Keymap::with_bindings(KeyContext::Panes, &bindings);
+    let texts: Vec<String> = keymap
+        .sequences()
+        .map(|(sequence, _)| sequence.to_string())
+        .collect();
+    let after_f: Vec<Step> = keymap
+        .hint(&[Step::Leader, step("f")])
+        .into_iter()
+        .map(|(step, _)| step)
+        .collect();
+    let after_leader: Vec<Step> = keymap
+        .hint(&[Step::Leader])
+        .into_iter()
+        .map(|(step, _)| step)
+        .collect();
+    assert!(
+        !texts
+            .iter()
+            .any(|text| text.starts_with("leader f n") || text.starts_with("leader w"))
+            && !after_f.contains(&step("n"))
+            && !after_leader.contains(&step("w"))
+            && keymap.next(&[Step::Leader, step("f")], &key(KeyCode::Char('n'))) == Next::Stop,
+        "{texts:?}"
+    );
+}
+
+#[test]
+fn the_hint_names_entries_and_groups() {
+    let keymap = Keymap::default();
+    assert_eq!(
+        keymap.hint(&[Step::Leader, step("w")]),
+        [
+            (step("c"), Hint::Entry(named("connect"))),
+            (step("d"), Hint::Entry(named("disconnect")))
+        ]
+    );
+    assert_eq!(
+        keymap.hint(&[Step::Leader])[0],
+        (
+            step("f"),
+            Hint::Under(vec![
+                named("focus-next"),
+                named("focus-prev"),
+                named("editor-next")
+            ])
+        )
+    );
+}
+
+/// A binding of `[keys]` as a text: a key sequence of 1 to 3 steps from a small set of keys.
+fn small_sequence() -> impl Strategy<Value = String> {
+    proptest::collection::vec(
+        proptest::sample::select(vec!["ctrl+g", "ctrl+o", "f", "l", "n"]),
+        1..=3,
+    )
+    .prop_map(|steps| steps.join(" "))
+}
+
+proptest! {
+    #[test]
+    fn no_clash_after_the_bindings(
+        texts in proptest::collection::vec((any::<bool>(), small_sequence()), 0..8),
+        none in any::<bool>(),
+    ) {
+        let mut keys: BTreeMap<String, String> = BTreeMap::new();
+        for (leader, text) in texts {
+            let text = if leader { format!("leader {text}") } else { text };
+            let value = if none { "none" } else { "quit" };
+            keys.insert(text, value.to_owned());
+        }
+        // Only a reply with no clash of its own can come from the server.
+        let Ok(bindings) = check_keys(KeyContext::Panes, &keys) else {
+            return Ok(());
+        };
+        let keymap = Keymap::with_bindings(KeyContext::Panes, &bindings);
+        prop_assert_eq!(clashes(&keymap), Vec::<(String, String)>::new());
+    }
 }

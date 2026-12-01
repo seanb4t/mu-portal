@@ -4,6 +4,7 @@ use mu_config::Segment;
 
 use std::ops::Range;
 
+use crate::keymap::Hint;
 use crate::model::Model;
 use crate::text::{Kind, clean};
 
@@ -77,6 +78,11 @@ pub fn row(model: &Model, width: u16) -> String {
 pub(crate) fn cells(model: &Model, width: u16) -> (String, Vec<Range<usize>>) {
     let width = usize::from(width);
     let profile = &model.caps.profile;
+    if !model.waiting.is_empty() {
+        let text = hint(model);
+        let cut = profile.cut(&text, width, false).0.len();
+        return (text[..cut].to_owned(), Vec::new());
+    }
     if model.focused_world().is_none() {
         let (left, right) = &model.segments;
         let notice = (left.contains(&Segment::Notice) || right.contains(&Segment::Notice))
@@ -112,6 +118,31 @@ pub(crate) fn cells(model: &Model, width: u16) -> (String, Vec<Range<usize>>) {
     let right_range = within(right_notice, right_start, right.len())
         .map(|range| range.start - right_start + right_at..range.end - right_start + right_at);
     (text, left_range.into_iter().chain(right_range).collect())
+}
+
+/// The hint of a waiting key sequence: its steps so far, then `: ` and each next step, two
+/// spaces between them. A step that ends a sequence shows the name of its entry. A step that goes
+/// on shows the group of the entries under it, or `more` if they are in more than one group.
+fn hint(model: &Model) -> String {
+    let words: Vec<String> = model.waiting.iter().map(ToString::to_string).collect();
+    let next: Vec<String> = model
+        .keymap
+        .hint(&model.waiting)
+        .into_iter()
+        .map(|(step, leads)| {
+            let what = match leads {
+                Hint::Entry(entry) => entry.entry().name,
+                Hint::Under(entries) => match entries.first().map(|entry| entry.entry().group) {
+                    Some(group) if entries.iter().all(|entry| entry.entry().group == group) => {
+                        group.heading()
+                    }
+                    _ => "more",
+                },
+            };
+            format!("{step} {what}")
+        })
+        .collect();
+    format!("{}: {}", words.join(" "), next.join("  "))
 }
 
 /// The part of `range` between the bytes `start` and `end`, if it is not empty.

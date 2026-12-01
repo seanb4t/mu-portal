@@ -341,6 +341,8 @@ pub struct Model {
     pub(crate) completion_keymap: Keymap,
     /// The keymap of the arrange context, which applies while arrange mode is on.
     pub(crate) arrange_keymap: Keymap,
+    /// The steps of the key sequence that waits for its next key, empty with no wait.
+    pub(crate) waiting: Vec<mu_config::Step>,
     /// The open modal.
     pub(crate) modal: Option<crate::modal::Modal>,
     /// The ghost text and the undo steps of completion.
@@ -500,6 +502,7 @@ impl Model {
             modal_keymap: Keymap::modal(),
             completion_keymap: Keymap::completion(),
             arrange_keymap: Keymap::arrange(),
+            waiting: Vec::new(),
             modal: None,
             completion: crate::completion::Completion::default(),
             layout: default_layout(),
@@ -641,6 +644,18 @@ impl Model {
     pub fn with_modal_keymap(mut self, keymap: Keymap) -> Self {
         self.modal_keymap = keymap;
         self
+    }
+
+    /// The steps of the key sequence that waits for its next key, empty with no wait.
+    #[must_use]
+    pub fn waiting(&self) -> &[mu_config::Step] {
+        &self.waiting
+    }
+
+    /// The keymap of the panes.
+    #[must_use]
+    pub const fn keymap(&self) -> &Keymap {
+        &self.keymap
     }
 
     /// The open modal.

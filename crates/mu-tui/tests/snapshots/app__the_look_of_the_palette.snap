@@ -1,5 +1,6 @@
 ---
 source: crates/mu-tui/tests/app.rs
+assertion_line: 5063
 expression: "text_rows(&buffer).join(\"\\n\")"
 ---
 [alpha/aria] beta/bryn*
@@ -15,8 +16,8 @@ We│ > lay                                                                    �
   │ layout-edit <text>         replace a line of the plan: its number or id, │
   │ layout-here [layout name]  set the layout of the world in focus, or remo │
   │ history-next               on the last line, put the next entry of the h │
+  │ leader                     wait for the next keys of a leader sequence   │
   │ quit                       leave the client; a second quit drops the lin │
-  │                                                                          │
   │                                                                          │
   │                                                                          │
   │                                                                          │

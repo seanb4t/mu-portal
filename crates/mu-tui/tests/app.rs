@@ -4869,10 +4869,10 @@ fn the_page_of_an_entry_with_keys() {
 #[test]
 fn the_page_of_an_entry_with_an_argument_and_no_key() {
     let mut app = two_worlds();
-    let buffer = page_on(&mut app, 120, 40, "connect");
+    let buffer = page_on(&mut app, 120, 40, "layout-here");
     let rows = page_rows(&app, &buffer);
     assert!(
-        rows[0].starts_with("connect [world]")
+        rows[0].starts_with("layout-here [layout name]")
             && rows
                 .iter()
                 .any(|row| row.starts_with("keys") && row.contains("no key")),
@@ -5006,12 +5006,13 @@ fn an_entry_with_no_key() {
 #[test]
 fn the_detail_in_the_argument_step() {
     let mut app = two_worlds();
-    palette_on(&mut app, 80, 24, "connect");
+    palette_on(&mut app, 80, 24, "layout-here");
     assert_eq!(press(&mut app, key(KeyCode::Enter)), []);
     let buffer = draw_at(&mut app, 80, 24);
     let detail = detail_of(&app, &buffer);
     assert!(
-        app.modal().unwrap().title() == "connect" && detail.starts_with("no key · connect a world"),
+        app.modal().unwrap().title() == "layout-here"
+            && detail.starts_with("no key · set the layout of the world in focus"),
         "{detail}"
     );
 }

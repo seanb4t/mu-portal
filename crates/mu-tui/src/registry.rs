@@ -721,6 +721,13 @@ pub static ENTRIES: &[Entry] = &[
     ),
     plain(
         Group::Client,
+        "leader",
+        "wait for the next keys of a leader sequence",
+        false,
+        |_| Action::Leader,
+    ),
+    plain(
+        Group::Client,
         "help",
         "open or close the help",
         false,

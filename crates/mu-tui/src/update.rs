@@ -23,7 +23,7 @@ use crate::config::Echo;
 use crate::convert::convert;
 use crate::entry_view::{EntryView, Layout, Run};
 use crate::history::HISTORY_LIMIT;
-use crate::keymap::Wheel;
+use crate::keymap::{Next, Wheel};
 use crate::modal::Modal;
 use crate::model::{
     ConfigRetry, Drag, Late, Level, Listing, Model, Owner, QuitArm, TickWait, WorldStatus,
@@ -230,6 +230,8 @@ pub enum Action {
     Disconnect(Option<String>),
     /// Give the focus to this world. For a world that the model does not hold, add a hint.
     Focus(String),
+    /// Wait for the next keys of a leader sequence.
+    Leader,
     /// Show one line for each entry of the registry.
     Help,
     /// On the first line of the pose editor, put the previous entry of the history of the world
@@ -609,6 +611,7 @@ fn on_cut_reply_key(model: &mut Model, mut bytes: Vec<u8>, key: KeyEvent) -> Vec
 /// entry view open, the first line of the paste goes to the filter, with no tab. The completion
 /// menu closes, and the paste goes to the editor.
 fn on_paste(model: &mut Model, text: &str) -> Vec<Effect> {
+    model.waiting.clear();
     let clean = clean_paste(text);
     if model
         .modal
@@ -656,31 +659,31 @@ fn on_input_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
     {
         return on_menu_key(model, key);
     }
+    if model.modal.is_none() {
+        match model.keymap.next(&model.waiting, &key) {
+            Next::Wait(step) => {
+                model.waiting.push(step);
+                return Vec::new();
+            }
+            Next::Run(entry) => {
+                model.waiting.clear();
+                return run_key_entry(model, entry, key);
+            }
+            // A key that is not a next key ends the wait and does nothing else.
+            Next::Stop if !model.waiting.is_empty() => {
+                model.waiting.clear();
+                return Vec::new();
+            }
+            Next::Stop => {}
+        }
+    }
     let entry = if model.modal.is_some() {
         model.modal_keymap.get(&key)
     } else {
         model.keymap.get(&key)
     };
     if let Some(entry) = entry {
-        let name = entry.entry().name;
-        if model.modal.is_some() || UNTRACKED.contains(&name) {
-            return run_entry(model, entry, None);
-        }
-        if name == "complete" {
-            if model.quit_arm == Some(QuitArm::Key) {
-                model.quit_arm = None;
-            }
-            if crate::completion::complete(model) {
-                return Vec::new();
-            }
-            let before = snapshot(model);
-            model.pose().textarea().input(input_key(key));
-            return edited_since(model, &before);
-        }
-        let before = snapshot(model);
-        let mut effects = run_entry(model, entry, None);
-        effects.extend(edited_since(model, &before));
-        return effects;
+        return run_key_entry(model, entry, key);
     }
     if model.quit_arm == Some(QuitArm::Key) {
         model.quit_arm = None;
@@ -701,6 +704,30 @@ fn on_input_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
         }
     }
     Vec::new()
+}
+
+/// Runs `entry`, which `key` or the last key of a sequence runs. In the panes, an entry that
+/// edits runs between a snapshot of the editor and the check of the edit.
+fn run_key_entry(model: &mut Model, entry: EntryId, key: KeyEvent) -> Vec<Effect> {
+    let name = entry.entry().name;
+    if model.modal.is_some() || UNTRACKED.contains(&name) {
+        return run_entry(model, entry, None);
+    }
+    if name == "complete" {
+        if model.quit_arm == Some(QuitArm::Key) {
+            model.quit_arm = None;
+        }
+        if crate::completion::complete(model) {
+            return Vec::new();
+        }
+        let before = snapshot(model);
+        model.pose().textarea().input(input_key(key));
+        return edited_since(model, &before);
+    }
+    let before = snapshot(model);
+    let mut effects = run_entry(model, entry, None);
+    effects.extend(edited_since(model, &before));
+    effects
 }
 
 /// The character of `key`, if it is printable with no modifier or with only Shift.
@@ -884,6 +911,10 @@ fn on_mouse(model: &mut Model, mouse: MouseEvent) -> Vec<Effect> {
         MouseEventKind::ScrollDown => Some(Wheel::Down),
         _ => None,
     };
+    // The terminal reports each move of the mouse, so only a press or a wheel step ends a wait.
+    if step.is_some() || matches!(mouse.kind, MouseEventKind::Down(_)) {
+        model.waiting.clear();
+    }
     if let Some(open) = &model.modal {
         let keymap = if open.menu().is_some() {
             &model.completion_keymap
@@ -1414,6 +1445,10 @@ fn act(model: &mut Model, action: &Action) -> Vec<Effect> {
             Vec::new()
         }
         Action::AlertDismiss => dismissed(model),
+        Action::Leader => {
+            model.waiting = vec![mu_config::Step::Leader];
+            Vec::new()
+        }
         Action::FocusNext => {
             move_focus(model, true);
             Vec::new()

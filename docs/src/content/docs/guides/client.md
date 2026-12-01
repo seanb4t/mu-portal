@@ -433,7 +433,7 @@ A key with modifiers and no binding runs the binding of the same key with no mod
 
 ### Default keys
 
-These are the keys of the client before any layer changes them. Up on the first line of the editor and Down on its last line walk the history. A table also lists each step of the mouse wheel that its context binds, as `wheel-up` and `wheel-down`. In the panes, each step scrolls the pane three rows.
+These are the keys of the client before any layer changes them. A row that starts with `leader` is a key sequence after Ctrl+G, as the part [Key sequences](#key-sequences) describes. Up on the first line of the editor and Down on its last line walk the history. A table also lists each step of the mouse wheel that its context binds, as `wheel-up` and `wheel-down`. In the panes, each step scrolls the pane three rows.
 
 The keys of the panes, which `[keys]` changes:
 
@@ -476,6 +476,21 @@ The keys of the panes, which `[keys]` changes:
 | `alt+9` | `focus-9` |
 | `alt+e` | `editor-next` |
 | `alt+l` | `arrange` |
+| `ctrl+g` | `leader` |
+| `leader f n` | `focus-next` |
+| `leader f p` | `focus-prev` |
+| `leader f e` | `editor-next` |
+| `leader w c` | `connect` |
+| `leader w d` | `disconnect` |
+| `leader p n` | `pane-next` |
+| `leader l n` | `layout-next` |
+| `leader l l` | `layout-list` |
+| `leader l p` | `layout-plan` |
+| `leader l a` | `arrange` |
+| `leader s t` | `scroll-top` |
+| `leader s b` | `scroll-bottom` |
+| `leader h` | `help` |
+| `leader c` | `commands` |
 | `wheel-up` | `scroll-up` |
 | `wheel-down` | `scroll-down` |
 
@@ -577,9 +592,50 @@ The key is one of these:
 
 A control character, such as a tab or a carriage return, is not a key name. Use the name of the key, such as `tab` or `enter`.
 
+### Key sequences
+
+A key sequence is two to four keys that you press one after the other. In `[keys]`, write the key names of the sequence with one space between them, such as `"ctrl+o w" = "focus-next"`. The first key of a sequence can also be the word `leader`. The word stands for each key that runs the entry `leader`. By default, Ctrl+G runs `leader`. So `"leader l n" = "layout-next"` means Ctrl+G, then L, then N.
+
+```toml
+# clients/global.toml
+[keys]
+"ctrl+o" = "leader"
+"ctrl+g" = "none"
+"leader x" = "layout-plan"
+```
+
+This layer moves the leader to Ctrl+O, and binds `leader x` to `layout-plan`. The default sequences then start with Ctrl+O. The entry `leader` can also run from the list of commands, or as the command `/leader`.
+
+After the first key of a sequence, the client waits for the next key. The wait has no time limit. While a sequence waits, the statusline shows the keys so far and each next key. A next key that ends a sequence shows the entry that it runs. A next key that goes on shows the group of the entries after it, or `more` for entries of more than one group:
+
+```text
+leader: f Focus  w Worlds  p Panes  l Layouts  s Scroll  h help  c commands
+```
+
+A key that is not a next key ends the wait. The client then drops that key, so it does nothing else. Esc and Ctrl+C also end the wait and do nothing else. A press of a mouse button, a step of the mouse wheel and a paste also end the wait, and then act as they do with no wait. A move of the mouse and output from a world do not end the wait. A later key of a sequence with a modifier held, such as Shift+F, runs as the same key with no modifier if no sequence names it.
+
+The help lists each sequence of an entry after its single keys, such as `ctrl+n, ctrl+g f n`. The help shows the word `leader` as the key that runs `leader`.
+
+Only `[keys]` takes a key sequence. These key sequences make their layer bad:
+
+- The word `leader` alone, or after the first key.
+- `esc` after the first key. Esc always ends a wait.
+- A wheel name in a sequence.
+- More than four keys, a space at an end, or two spaces in a row. To name the space bar, write `space`.
+- A sequence bound to `leader`.
+- A sequence in `[keys.modal]`, `[keys.completion]` or `[keys.arrange]`.
+
+A key cannot both run an entry and start a sequence. If one layer binds a key and also a sequence whose first keys are that key, the layer is bad, such as `ctrl+o` and `ctrl+o w`. If a later layer binds such a key, only the binding of the later layer applies. The defaults count as the earliest layer. For example, a layer with `"ctrl+g x" = "focus-next"` removes the default leader on Ctrl+G. The word `leader` clashes only with the word `leader`.
+
+`"none"` on a key sequence removes the sequence. The help and the statusline then no longer list it.
+
+:::caution
+If you bind a printable key in `[keys]`, alone or as the first key of a sequence, the key no longer types its character in the editor. Start a sequence with a key that has a modifier, or with `leader`.
+:::
+
 ### Kept keys
 
-The key Alt+E runs `editor-next`, which gives the input focus to the next editor of the layout. The entries `pane-next` and `layout-next` have no default key. The guide [The layout of the client](/guides/layouts/) describes them.
+The key Alt+E runs `editor-next`, which gives the input focus to the next editor of the layout. The entries `pane-next` and `layout-next` have no default single key. The sequences `leader p n` and `leader l n` run them. The guide [The layout of the client](/guides/layouts/) describes them.
 
 ### Keys that a terminal does not send
 
@@ -597,7 +653,7 @@ These layers are bad:
 - A file that is not TOML. The notice names the file and the line.
 - An unknown field or table, such as `[server]`, or a value of the wrong type. The notice names the file and the field.
 - An `echo` value that is not `show`, `dim` or `hide`.
-- A layer with a bad binding. The notice names the file and the binding. These bindings are bad: a bad key name, an unknown entry, and an entry that needs a world. A modal entry in `[keys]` is bad, and so is an entry other than a modal entry, `help`, `commands` and `quit` in `[keys.modal]`. An entry other than `modal-up`, `modal-down`, `modal-run`, `modal-close`, `modal-erase` and `quit` in `[keys.completion]` is bad. An arrange entry in `[keys]`, `[keys.modal]` or `[keys.completion]` is bad, and so is an entry other than an arrange entry, `undo` and `quit` in `[keys.arrange]`. A table in `[keys]` other than `modal`, `completion` and `arrange`, such as `[keys.editor]`, is also bad. Two names of the same key in one layer are also bad, such as `ctrl+shift+z` and `shift+ctrl+z`.
+- A layer with a bad binding. The notice names the file and the binding. These bindings are bad: a bad key name, an unknown entry, and an entry that needs a world. A modal entry in `[keys]` is bad, and so is an entry other than a modal entry, `help`, `commands` and `quit` in `[keys.modal]`. An entry other than `modal-up`, `modal-down`, `modal-run`, `modal-close`, `modal-erase` and `quit` in `[keys.completion]` is bad. An arrange entry in `[keys]`, `[keys.modal]` or `[keys.completion]` is bad, and so is an entry other than an arrange entry, `undo` and `quit` in `[keys.arrange]`. A table in `[keys]` other than `modal`, `completion` and `arrange`, such as `[keys.editor]`, is also bad. Two names of the same key in one layer are also bad, such as `ctrl+shift+z` and `shift+ctrl+z`. The part [Key sequences](#key-sequences) lists the bad key sequences.
 - A file under `clients/` that is not one of the layer files, such as `clients/extra.toml` or `clients/os/windows.toml`.
 
 ## See the configuration of a client

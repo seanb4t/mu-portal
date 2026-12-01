@@ -62,6 +62,7 @@ impl Model {
             self.config = Some(reply);
             return;
         }
+        self.waiting.clear();
         for (context, bindings) in [
             (KeyContext::Panes, &reply.bindings),
             (KeyContext::Modal, &reply.modal_bindings),
