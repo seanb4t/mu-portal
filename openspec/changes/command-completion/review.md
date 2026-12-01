@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve
 phase: implementation
-reviewed_at: 2026-12-01T12:42:26+00:00
-head: 31c08e100527474888ec7e7393e118e6888e4e5b
-round: 12
+reviewed_at: 2026-12-01T12:48:43+00:00
+head: ce4f3fa38a9aa1a417efa364b726c1c07af7060c
+round: 13
 next_id: 44
 lenses:
   spec-lint: not-applicable
@@ -19,10 +19,6 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-42 | verify | blocker | in-change | the requirement 'The content of a modal gives its size' is PARTIAL: The code counts the title as a line and gives /qui a menu of 11 columns, and the three help scenarios are asserted. The only test of 'A menu narrower than its title' asserts the width alone, not the row `quit` nor the title `command` that the scenario names (ver-1). | review > requirement — "The content of a modal gives its size" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
-| R-43 | verify | blocker | in-change | the requirement 'Typing in the menu edits the command' is PARTIAL: The code produces each THEN. Enter, Esc, Backspace, Backspace over the slash and the send key are asserted, and no_key_sends_while_the_menu_is_open reads the effects of the closing key. But the only test of 'Typing filters the menu' passes for a menu that is not ranked again after an edit: `layout-use` is the first row of `/la` and of `/layout-u` (ver-1). | review > requirement — "Typing in the menu edits the command" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
-| R-40 | verify | should-fix | in-change | the_menu_shows_its_whole_title, the only test of the scenario 'A menu narrower than its title', asserts only that the menu is 11 columns wide. The scenario also names the row `quit` and the title `command`, and the test asserts neither. A menu that lists another match of at most 7 columns under `command`, or a title of 7 columns other than `command`, passes it. | crates/mu-tui/tests/app.rs:5685 — "assert_eq!(area.width, 11);" | In the_menu_shows_its_whole_title, assert (title, menu_rows, area.width) equals (Some("command"), Some(vec!["quit"]), 11) in one assert_eq. |  |  | false-test |
-| R-41 | verify | should-fix | in-change | typing_filters_the_menu passes with no filtering. It asserts only the first row, and the menu of `/la` already has `layout-use` first: it is the first `layout-` entry of the registry, and the prefix tier keeps that order on a tie. A menu that menu_edited never ranks again still shows `layout-use` first, and the test passes. It is the only test that the menu lists the matches of the new word. | crates/mu-tui/tests/app.rs:5696 — "let first = menu_rows(&app).and_then(\|rows\| rows.first().cloned());" | Assert the whole row list after `t-u`, which is only `layout-use`, while a menu that is not ranked again still holds the 8 rows of `la`. Or assert a first row that differs from the first row of `/la`. |  |  | false-test |
 
 ## Repeats
 
@@ -56,10 +52,11 @@ None.
 | 10 | implementation | retry | 7dbd7f4ac6c24e4904332544d4a4bea78da18bbe | 1ec5eb3ef7e10dbd0a1daf58ebafbd482afeb517a22fdfeaa8a4e38632cecd20 | b7971618e477 | approve | 0 | 0 | 0 | 3 |  |
 | 11 | implementation | pass | a49ee8a3f973cb29945138b7179875d612c0b2c6 | df3595d6d59f3efff5a0e9b87e2b71ef401f48cec35a5b035121c4f4a88a57d5 | b7971618e477 | approve-with-notes | 1 | 0 | 0 | 0 |  |
 | 12 | implementation | pass | 31c08e100527474888ec7e7393e118e6888e4e5b | f5190f7dbbc4f5dc5cdcba0f658747b70334ebf701f86968d19dff16352d0255 | b7971618e477 | changes-requested | 4 | 0 | 0 | 1 |  |
+| 13 | implementation | retry | ce4f3fa38a9aa1a417efa364b726c1c07af7060c | f5190f7dbbc4f5dc5cdcba0f658747b70334ebf701f86968d19dff16352d0255 | b7971618e477 | approve | 0 | 0 | 0 | 4 |  |
 
 ## Judge
 
-judge: 4 questions, 0.000 USD
+judge: 0 questions, 0.000 USD
 
 ## Requirements
 
@@ -70,7 +67,7 @@ judge: 4 questions, 0.000 USD
 | The table keys.completion binds the keys of the completion menu | MET | crates/mu-config/src/entries.rs:109 — "const fn menu(name: &'static str) -> EntryName {"; crates/mu-server/src/store.rs:632 — "completion_bindings: keys.completion.into_iter().collect(),"; crates/mu-tui/src/config.rs:80 — "KeyContext::Completion => self.completion_keymap = keymap,"; crates/mu-tui/src/update.rs:688 — "if let Some(entry) = model.completion_keymap.get_exact(&key) {"; crates/mu-cli/src/config_verb.rs:179 — "(KeyContext::Completion, &reply.completion_bindings),"; crates/mu-cli/tests/client.rs:4216 — "client.send(b"\\x1b[B\\r\\r");"; crates/mu-cli/tests/client.rs:4220 — "assert!(connected(&session, "alpha/aria").await);"; crates/mu-cli/tests/config_store.rs:391 — "let line = "\\n\\"q\\" = \\"modal-close\\" # clients/devices/laptop.toml\\n";" |  | 12 |
 | A bad binding of a completion key makes its layer bad | MET | crates/mu-config/src/layer.rs:406 — "KeyContext::Completion => format!("; crates/mu-config/src/entries.rs:181 — "modal("modal-top"),"; crates/mu-server/src/store.rs:369 — "format!("{}: {}", context.path(&error.key), error.reason)"; crates/mu-cli/tests/config_store.rs:406 — "&["clients/global.toml", "home", "modal-top"]," |  | 12 |
 | A modal draws over the panes and moves none | MET | crates/mu-tui/src/view.rs:219 — "if open.menu().is_some() {"; crates/mu-tui/src/view.rs:234 — "crate::modal::lay_backdrop(frame.buffer_mut(), backdrop);"; crates/mu-tui/tests/app.rs:5650 — "assert!(!dim);"; crates/mu-tui/tests/app.rs:4324 — "before_rects == after_rects && moved.is_empty() && !area.is_empty()," |  | 12 |
-| The content of a modal gives its size | PARTIAL | crates/mu-tui/src/completion.rs:351 — ".chain([self.title.width()])"; crates/mu-tui/src/modal.rs:179 — "let width = wanted_width.min(screen.width.saturating_sub(2 * MARGIN_X));"; crates/mu-tui/tests/app.rs:4337 — "left.abs_diff(right) <= 1 && above.abs_diff(below) <= 1,"; crates/mu-tui/tests/app.rs:5685 — "assert_eq!(area.width, 11);" | The code counts the title as a line and gives /qui a menu of 11 columns, and the three help scenarios are asserted. The only test of 'A menu narrower than its title' asserts the width alone, not the row `quit` nor the title `command` that the scenario names (ver-1). | 12 |
+| The content of a modal gives its size | MET | crates/mu-tui/src/completion.rs:351 — ".chain([self.title.width()])"; crates/mu-tui/src/modal.rs:254 — ".saturating_add(CHROME_X)"; crates/mu-tui/src/modal.rs:179 — "let width = wanted_width.min(screen.width.saturating_sub(2 * MARGIN_X));"; crates/mu-tui/src/modal.rs:182 — "x: screen.x + (screen.width - width) / 2,"; crates/mu-tui/tests/app.rs:5687 — "(modal.area(buffer.area).width, title, menu_rows(&app)),"; crates/mu-tui/tests/app.rs:4337 — "left.abs_diff(right) <= 1 && above.abs_diff(below) <= 1,"; crates/mu-tui/tests/app.rs:4348 — "(buffer[(2, 1)].symbol(), buffer[(37, 10)].symbol()),"; crates/mu-tui/tests/app.rs:4364 — "corner.is_some_and(\|(x, y)\| x < 50 - 2 && y < 14 - 1)," |  | 13 |
 | A modal has its own key context | MET | crates/mu-tui/src/update.rs:627 — "model.modal_keymap.get(&key)"; crates/mu-tui/tests/update.rs:2575 — "(true, vec![], "> xyzpasted", "draft")"; crates/mu-cli/tests/client.rs:3877 — "assert_eq!(event.text, "draft");" |  | 12 |
 | The completion menu sits on the editor | MET | crates/mu-tui/src/view.rs:164 — "(editor.x, rule.unwrap_or(editor.y))"; crates/mu-tui/src/modal.rs:262 — "x: x.min(screen.right() - width).max(screen.x),"; crates/mu-tui/tests/app.rs:5605 — "(0, editor.y - 1, "─", "/disc".to_owned())"; crates/mu-tui/tests/app.rs:5630 — "assert_eq!((area.x, area.right()), (0, 10));"; crates/mu-tui/tests/app.rs:6018 — "assert!(bottom.contains(&format!("1-{rows}/{count}")), "{bottom}");" |  | 12 |
 | The completion menu needs room above the editor | MET | crates/mu-tui/src/update.rs:731 — "if area.width < 3 \|\| area.height < 3 {"; crates/mu-tui/tests/app.rs:5992 — "assert!(app.modal().is_none());" |  | 12 |
@@ -86,7 +83,7 @@ judge: 4 questions, 0.000 USD
 | Tab outside a command keeps its old effect | MET | crates/mu-tui/src/update.rs:640 — "if crate::completion::complete(model) {"; crates/mu-tui/src/update.rs:644 — "model.pose().textarea().input(input_key(key));"; crates/mu-tui/src/completion.rs:127 — "if word.name.is_empty() {"; crates/mu-tui/tests/app.rs:5147 — "assert_eq!(app.input(), "a   b");"; crates/mu-tui/tests/app.rs:5155 — "assert_eq!(app.input(), "/   ");" |  | 12 |
 | Complete-next cycles the ghost text | MET | crates/mu-tui/src/completion.rs:213 — "model.completion.shown = (model.completion.shown + 1) % matches.texts.len();"; crates/mu-tui/src/completion.rs:207 — "model.completion.matches = matches_at_end(model, 0);"; crates/mu-tui/tests/app.rs:5398 — "("/focus a \\u{2192} beta/bryn", "/focus beta/bryn".to_owned())"; crates/mu-tui/tests/app.rs:5415 — ""/focus beta/bryn","; crates/mu-tui/tests/app.rs:5901 — "assert_eq!(editor_row(&mut app), "/focus a \\u{2192} beta/bryn");" |  | 12 |
 | The completion menu lists the matches | MET | crates/mu-tui/src/completion.rs:292 — "matches.texts.truncate(MENU_ROWS);"; crates/mu-tui/src/completion.rs:385 — "return "command".to_owned();"; crates/mu-tui/src/view.rs:356 — "vec![Line::raw(crate::completion::NO_MATCH)]"; crates/mu-tui/tests/app.rs:5543 — "rows.iter().all(\|row\| row.starts_with("layout-")),"; crates/mu-tui/tests/app.rs:5581 — "assert_eq!(menu_rows(&app).map(\|rows\| rows.len()), Some(8));"; crates/mu-tui/tests/app.rs:6001 — "assert!(app.modal().is_none());" |  | 12 |
-| Typing in the menu edits the command | PARTIAL | crates/mu-tui/src/update.rs:691 — "if printable(&key).is_some() {"; crates/mu-tui/src/update.rs:699 — ".is_some_and(\|entry\| ["send", "send-lines"].contains(&entry.entry().name));"; crates/mu-tui/src/update.rs:1237 — "model.pose().textarea().delete_char();"; crates/mu-tui/src/update.rs:1265 — "crate::completion::replace(model, &found, index, &text, cursor);"; crates/mu-tui/tests/app.rs:5712 — "(Vec::new(), true, "/disconnect ".to_owned())"; crates/mu-tui/tests/app.rs:5881 — "prop_assert!(!sent, "{:?}", effects);"; crates/mu-tui/tests/app.rs:5696 — "let first = menu_rows(&app).and_then(\|rows\| rows.first().cloned());" | The code produces each THEN. Enter, Esc, Backspace, Backspace over the slash and the send key are asserted, and no_key_sends_while_the_menu_is_open reads the effects of the closing key. But the only test of 'Typing filters the menu' passes for a menu that is not ranked again after an edit: `layout-use` is the first row of `/la` and of `/layout-u` (ver-1). | 12 |
+| Typing in the menu edits the command | MET | crates/mu-tui/src/update.rs:693 — "return menu_edited(model);"; crates/mu-tui/src/update.rs:714 — "model.modal = crate::completion::open_menu(model, anchor).map(Modal::completion);"; crates/mu-tui/src/update.rs:1237 — "model.pose().textarea().delete_char();"; crates/mu-tui/src/update.rs:1265 — "crate::completion::replace(model, &found, index, &text, cursor);"; crates/mu-tui/src/update.rs:700 — "if sends {"; crates/mu-tui/tests/app.rs:5706 — "(before > 1, app.input(), menu_rows(&app)),"; crates/mu-tui/tests/app.rs:5724 — "(Vec::new(), true, "/disconnect ".to_owned())"; crates/mu-tui/tests/app.rs:5893 — "prop_assert!(!sent, "{:?}", effects);"; crates/mu-cli/tests/client.rs:4166 — "assert!(connected(&session, "alpha/aria").await);" |  | 13 |
 | The completion entries | MET | crates/mu-tui/src/registry.rs:291 — ""complete","; crates/mu-tui/src/keymap.rs:428 — "keymap.bind(Chord::plain(KeyCode::Tab), EntryId::of("complete"));"; crates/mu-tui/src/keymap.rs:430 — "keymap.bind(Self::ctrl_space(), EntryId::of("complete-menu"));"; crates/mu-tui/src/update.rs:1124 — "model.hint(Level::Warning, &reason);"; crates/mu-tui/tests/app.rs:1745 — "("complete", editor),"; crates/mu-cli/tests/client.rs:4182 — ".any(\|row\| support::is_warning(row) && row.contains("not a command"))"; crates/mu-cli/tests/client.rs:4195 — "client.send(b"/disc\\x1b/beta/bryn\\r");" |  | 12 |
 
 ## Coverage matrix
@@ -103,10 +100,10 @@ judge: 4 questions, 0.000 USD
 | The panes keep their place | crates/mu-tui/tests/app.rs: the_panes_keep_their_place; crates/mu-cli/tests/client.rs: the_panes_keep_their_place | covered | pass | 12 |
 | Events still show under the modal | crates/mu-cli/tests/client.rs: events_still_show_under_the_modal | covered | pass | 12 |
 | The completion menu has no backdrop | crates/mu-tui/tests/app.rs: the_completion_menu_has_no_backdrop | covered | pass | 12 |
-| A modal in the center | crates/mu-tui/tests/app.rs: a_modal_in_the_center | covered | pass | 12 |
-| A screen too small for the help | crates/mu-tui/tests/app.rs: a_screen_too_small_for_the_help | covered | pass | 12 |
-| The size follows a resize | crates/mu-tui/tests/app.rs: the_size_follows_a_resize | covered | pass | 12 |
-| A menu narrower than its title | crates/mu-tui/tests/app.rs: the_menu_shows_its_whole_title | partial | pass | 12 |
+| A modal in the center | crates/mu-tui/tests/app.rs: a_modal_in_the_center | covered | pass | 13 |
+| A screen too small for the help | crates/mu-tui/tests/app.rs: a_screen_too_small_for_the_help | covered | pass | 13 |
+| The size follows a resize | crates/mu-tui/tests/app.rs: the_size_follows_a_resize | covered | pass | 13 |
+| A menu narrower than its title | crates/mu-tui/tests/app.rs: the_menu_shows_its_whole_title | covered | pass | 13 |
 | Typed text does not reach the editor | crates/mu-tui/tests/update.rs: typed_text_does_not_reach_the_editor; crates/mu-cli/tests/client.rs: typed_text_does_not_reach_the_editor | covered | pass | 12 |
 | An entry of the panes does nothing | crates/mu-tui/tests/update.rs: an_entry_of_the_panes_does_nothing | covered | pass | 12 |
 | Above the editor | crates/mu-tui/tests/app.rs: the_menu_sits_above_the_editor | covered | pass | 12 |
@@ -157,12 +154,12 @@ judge: 4 questions, 0.000 USD
 | Only a slash | crates/mu-tui/tests/app.rs: no_menu_for_a_slash_alone | covered | pass | 12 |
 | No name | crates/mu-tui/tests/app.rs: no_menu_for_an_empty_name | covered | pass | 12 |
 | At most 8 rows | crates/mu-tui/tests/app.rs: the_menu_shows_at_most_8_rows | covered | pass | 12 |
-| Typing filters the menu | crates/mu-tui/tests/app.rs: typing_filters_the_menu | partial | pass | 12 |
-| Enter accepts and does not run | crates/mu-tui/tests/app.rs: enter_in_the_menu_accepts_and_does_not_run; crates/mu-cli/tests/client.rs: enter_in_the_menu_accepts_and_does_not_run | covered | pass | 12 |
-| Esc keeps the text | crates/mu-tui/tests/app.rs: esc_in_the_menu_keeps_the_text | covered | pass | 12 |
-| Backspace over the slash closes the menu | crates/mu-tui/tests/app.rs: backspace_over_the_slash_closes_the_menu | covered | pass | 12 |
-| A send key in the menu sends nothing | crates/mu-tui/tests/app.rs: a_send_key_in_the_menu_sends_nothing | covered | pass | 12 |
-| Backspace edits the command | crates/mu-tui/tests/app.rs: backspace_in_the_menu_edits_the_command | covered | pass | 12 |
+| Typing filters the menu | crates/mu-tui/tests/app.rs: typing_filters_the_menu | covered | pass | 13 |
+| Enter accepts and does not run | crates/mu-tui/tests/app.rs: enter_in_the_menu_accepts_and_does_not_run; crates/mu-cli/tests/client.rs: enter_in_the_menu_accepts_and_does_not_run | covered | pass | 13 |
+| Esc keeps the text | crates/mu-tui/tests/app.rs: esc_in_the_menu_keeps_the_text | covered | pass | 13 |
+| Backspace over the slash closes the menu | crates/mu-tui/tests/app.rs: backspace_over_the_slash_closes_the_menu | covered | pass | 13 |
+| A send key in the menu sends nothing | crates/mu-tui/tests/app.rs: a_send_key_in_the_menu_sends_nothing; crates/mu-tui/tests/app.rs: no_key_sends_while_the_menu_is_open | covered | pass | 13 |
+| Backspace edits the command | crates/mu-tui/tests/app.rs: backspace_in_the_menu_edits_the_command | covered | pass | 13 |
 | Not a command | crates/mu-cli/tests/client.rs: complete_is_not_a_command | covered | pass | 12 |
 | Another key | crates/mu-cli/tests/client.rs: complete_takes_another_key | covered | pass | 12 |
 | The help lists them | crates/mu-tui/tests/app.rs: the_help_lists_the_completion_entries | covered | pass | 12 |
@@ -292,21 +289,12 @@ None.
 
 ## Lens notes
 
-- verify: unlisted-edge: a printable key bound to "none" in [keys.completion], such as "q" = "none". with_bindings removes only a default binding, so the key stays unbound, and on_menu_key gives it to the editor and keeps the menu open. The client-config requirement says a key bound to none SHALL close the menu and go to the keymap of the panes, while the client-overlay requirement sends an unbound printable character to the editor. The code follows client-overlay. The spec could say which rule wins for a printable key.
-- verify: No test binds a key to "none" in [keys.completion]: no test reaches the unbind branch of Keymap::with_bindings for KeyContext::Completion (crates/mu-tui/src/keymap.rs line 323). The requirement states the behaviour in prose and gives it no scenario, so the grade rests on the scenarios alone.
-- verify: All 21 tasks are done in apply.json, and the verification runs list 0 failures. The batch-1 requirements rest on runs 19 to 25.
-- verify: unlisted-edge: a resize while the completion menu is open can leave less than 3 rows above the editor. menu_area then gives a box under 3 rows, draw_menu draws nothing, and on_menu_key still takes the keys, so Enter runs modal-run on a menu that does not show. No scenario covers it, and Not covered of design.md does not list it.
-- verify: I4 holds: menu_area in crates/mu-tui/src/modal.rs cuts the width to the screen and stops the top at the first row, and the_menu_never_covers_the_editor asserts both halves over sizes from 10 columns and over two layouts.
-- verify: I5 holds for the keys of this batch: on_menu_key looks up the completion keymap with get_exact and returns with no effect for a key that the panes bind to send or send-lines; no_key_sends_while_the_menu_is_open reads the effects of the closing key.
-- verify: D5, D6 and D8 match the code at head: the anchor is written by the view at each draw and by open_menu, the completion keymap binds exactly the seven chords of D8, and the modal keymap is unchanged.
-- verify: a_layer_sets_the_ghost_text starts from the config reply, not from clients/global.toml. The server side needs no part-specific code: to_reply and from_table iterate Part::ALL, and CompletionGhost is in Part::ALL (crates/mu-config/src/theme.rs:101).
-- verify: The 'no other field' clause of the requirement is pinned by the_built_in_values in crates/mu-config/tests/theme.rs, which compares the whole Style of each part. That test ran through mise run check.
-- verify: Two scenarios share the heading 'A match that is not a prefix': one under 'The ghost text shows the best match', one under 'Complete accepts the best match'. The matrix has one row for each, told apart by the reason.
-- verify: Prior row R-39 (fixed): design.md D4 at head records that a key bound to complete does not go through Action::Complete and that update::on_input_key holds the fallback, which matches update.rs:636-646. The defect is gone, so it is not raised again.
-- verify: R-39 (fixed): D4 of design.md now records that a key bound to `complete` goes through update::on_input_key and not Action::Complete, and the code at crates/mu-tui/src/update.rs:636 matches it. The defect is gone.
-- verify: All 21 tasks of apply.json are done, so no open-task finding.
-- verify: a_send_key_in_the_menu_sends_nothing types `/disconnect` and not the `/disc` of the scenario. It asserts the same THEN on a text that a send would run, so it is the stronger case.
-- verify: complete_is_not_a_command checks that the editor row starts with `/complete`, because a ghost text can follow it on the screen. It asserts the warning `not a command` that the scenario names.
+- verify: R-40 is closed at head: the_menu_shows_its_whole_title now asserts the width 11, the title `command` and the rows equal to exactly `quit` in one assert_eq.
+- verify: R-42 is closed at head: the requirement is MET, with each of its four scenarios asserted by a test that a verification run passed.
+- verify: R-41 and R-43 belong to the requirement 'Typing in the menu edits the command', which is graded in another batch, so this batch does not read them.
+- verify: The title and the rows are read from Menu::title and Menu::rows, which are the values that draw_menu in crates/mu-tui/src/view.rs:340 draws into the frame.
+- verify: R-41 and R-43: typing_filters_the_menu now asserts that the menu of /la held more than one row and that the menu of /layout-u holds exactly [layout-use], so a menu that menu_edited does not rank again fails it. The defect is gone; no finding is raised again.
+- verify: R-40 and R-42 belong to the requirement 'The content of a modal gives its size' of another batch and were not graded here.
 
 ## Ledger
 
@@ -351,10 +339,10 @@ None.
 | R-37 | 9 | 10 | should-fix | in-change | unmet-requirement | ["artifact",["review","not-run"],"A key hides the ghost text"] | resolved | resolved in round 10 from fixed 05904804f5e6c39af1c1f4d8aee46bb60e1f73d1 | 9 |  |  | covered row 'A key hides the ghost text' has no verification run |
 | R-38 | 9 | 10 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The ghost text waits for a pause"] | resolved | resolved in round 10 from fixed 05904804f5e6c39af1c1f4d8aee46bb60e1f73d1 | 9 |  |  | the requirement 'The ghost text waits for a pause' is PARTIAL: The code holds each scenario, and three scenarios are asserted. The only test of 'A paste hides the ghost text' passes with the paste neither changing the generation nor asking for a new pause, because the moved cursor hides the held ghost anyway (ver-1). |
 | R-39 | 11 | 12 | should-fix | in-change | drift | ["artifact",["design.md","D4: `complete` and `complete-next` are entries with a fallback"],"So the key event goes with the action into its handler."] | resolved | resolved in round 12 from fixed 22ea65336fb8b389b0c0b12555dc840f4c9f3ca2 | 11 |  |  | D4 says the key event goes with Action::Complete into its handler, which gives it to the editor when no command is found. At head Action::Complete carries no key, and its handler act_completion ignores the result of complete. The fallback lives in on_input_key, which matches the entry name string "complete". So the Action::Complete path (any caller other than a key, such as a run from the palette) has no fallback, and design.md records no deviation. |
-| R-40 | 12 | 12 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/app.rs",5685] | fixed | 5c83eacf9ea15bc31c843d4fe658374a08907aae | 12 |  |  | the_menu_shows_its_whole_title, the only test of the scenario 'A menu narrower than its title', asserts only that the menu is 11 columns wide. The scenario also names the row `quit` and the title `command`, and the test asserts neither. A menu that lists another match of at most 7 columns under `command`, or a title of 7 columns other than `command`, passes it. |
-| R-41 | 12 | 12 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/app.rs",5696] | fixed | 5c83eacf9ea15bc31c843d4fe658374a08907aae | 12 |  |  | typing_filters_the_menu passes with no filtering. It asserts only the first row, and the menu of `/la` already has `layout-use` first: it is the first `layout-` entry of the registry, and the prefix tier keeps that order on a tie. A menu that menu_edited never ranks again still shows `layout-use` first, and the test passes. It is the only test that the menu lists the matches of the new word. |
-| R-42 | 12 | 12 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The content of a modal gives its size"] | fixed | 5c83eacf9ea15bc31c843d4fe658374a08907aae | 12 |  |  | the requirement 'The content of a modal gives its size' is PARTIAL: The code counts the title as a line and gives /qui a menu of 11 columns, and the three help scenarios are asserted. The only test of 'A menu narrower than its title' asserts the width alone, not the row `quit` nor the title `command` that the scenario names (ver-1). |
-| R-43 | 12 | 12 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"Typing in the menu edits the command"] | fixed | 5c83eacf9ea15bc31c843d4fe658374a08907aae | 12 |  |  | the requirement 'Typing in the menu edits the command' is PARTIAL: The code produces each THEN. Enter, Esc, Backspace, Backspace over the slash and the send key are asserted, and no_key_sends_while_the_menu_is_open reads the effects of the closing key. But the only test of 'Typing filters the menu' passes for a menu that is not ranked again after an edit: `layout-use` is the first row of `/la` and of `/layout-u` (ver-1). |
+| R-40 | 12 | 13 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/app.rs",5685] | resolved | resolved in round 13 from fixed 5c83eacf9ea15bc31c843d4fe658374a08907aae | 12 |  |  | the_menu_shows_its_whole_title, the only test of the scenario 'A menu narrower than its title', asserts only that the menu is 11 columns wide. The scenario also names the row `quit` and the title `command`, and the test asserts neither. A menu that lists another match of at most 7 columns under `command`, or a title of 7 columns other than `command`, passes it. |
+| R-41 | 12 | 13 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/app.rs",5696] | resolved | resolved in round 13 from fixed 5c83eacf9ea15bc31c843d4fe658374a08907aae | 12 |  |  | typing_filters_the_menu passes with no filtering. It asserts only the first row, and the menu of `/la` already has `layout-use` first: it is the first `layout-` entry of the registry, and the prefix tier keeps that order on a tie. A menu that menu_edited never ranks again still shows `layout-use` first, and the test passes. It is the only test that the menu lists the matches of the new word. |
+| R-42 | 12 | 13 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The content of a modal gives its size"] | resolved | resolved in round 13 from fixed 5c83eacf9ea15bc31c843d4fe658374a08907aae | 12 |  |  | the requirement 'The content of a modal gives its size' is PARTIAL: The code counts the title as a line and gives /qui a menu of 11 columns, and the three help scenarios are asserted. The only test of 'A menu narrower than its title' asserts the width alone, not the row `quit` nor the title `command` that the scenario names (ver-1). |
+| R-43 | 12 | 13 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"Typing in the menu edits the command"] | resolved | resolved in round 13 from fixed 5c83eacf9ea15bc31c843d4fe658374a08907aae | 12 |  |  | the requirement 'Typing in the menu edits the command' is PARTIAL: The code produces each THEN. Enter, Esc, Backspace, Backspace over the slash and the send key are asserted, and no_key_sends_while_the_menu_is_open reads the effects of the closing key. But the only test of 'Typing filters the menu' passes for a menu that is not ranked again after an edit: `layout-use` is the first row of `/la` and of `/layout-u` (ver-1). |
 
 ## Reviewed files
 
@@ -385,7 +373,7 @@ None.
 | crates/mu-tui/src/update.rs | 5e3909cb0e44200db705a72ab37e6fd5aedf7745 |
 | crates/mu-tui/src/view.rs | 45b23857e4ecbb25f82bfcd39eda9cfd29941f9c |
 | crates/mu-tui/tests/app.proptest-regressions | c95be2277cc28b71b266cabc8bb42348e46c311f |
-| crates/mu-tui/tests/app.rs | 789b7c6a728c868cabbf8c1d9227d2fc8dfa3412 |
+| crates/mu-tui/tests/app.rs | 03b9627a3d0166edf15ec1a995d5163f34c557da |
 | crates/mu-tui/tests/editor.proptest-regressions | ad6773ce65eab7605a9aa7a54f442633183bded7 |
 | crates/mu-tui/tests/editor.rs | 1391e41c1b97f18cdca42d4a6b263bee532556ee |
 | crates/mu-tui/tests/keymap.rs | 2070d46fcf2012a1bc6cac71c643f03adc0ac611 |
