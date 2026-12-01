@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve
 phase: implementation
-reviewed_at: 2026-12-01T16:57:30+00:00
-head: 7fae7951dbcb2bb33e2d344843a31dbfb99af28c
-round: 3
+reviewed_at: 2026-12-01T17:02:35+00:00
+head: 794800f454ecb511b658b1b2986142f76043dd46
+round: 4
 next_id: 19
 lenses:
   spec-lint: not-applicable
@@ -19,10 +19,6 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-17 | verify | blocker | in-change | the requirement 'A modal takes the mouse while it is open' is PARTIAL: Four scenarios hold and are asserted. The scenario The completion table binds the wheel of the menu holds in the code, but its only test binds [keys.modal] and asserts row 2, so no test asserts that [keys.completion] wheel-down = none keeps the first row selected (ver-1). | review > requirement — "A modal takes the mouse while it is open" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
-| R-18 | verify | blocker | in-change | the requirement 'The default keys of arrange mode' is PARTIAL: The code holds both scenarios, and the guide test pins the default keys and the absence of a wheel step. But the only test of the scenario The wheel does nothing in arrange mode does not assert its THEN, that the scrolled-back output shows the same rows (ver-1). | review > requirement — "The default keys of arrange mode" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
-| R-15 | verify | should-fix | in-change | The only test of the scenario binds wheel-down to none in [keys.modal], not in [keys.completion], and asserts that the menu moves to row 2. It proves that the menu does not read the modal keymap, but never asserts the THEN: with the completion table set to none, the first row stays selected. A menu that ignores the wheel bindings of [keys.completion] (for example, Keymap::completion() used in place of completion_keymap) passes it. No other test binds a wheel name in [keys.completion]. | specs/client-overlay/spec.md > Scenario: The completion table binds the wheel of the menu — "**THEN** the first row of the menu is still selected" | Bind (KeyContext::Completion, [("wheel-down", "none")]) in the test and assert menu_selected is Some(0) after one ScrollDown. This test still fails while the menu reads the modal keymap, since the modal default moves to row 2. Keep the modal-none case as a second assertion if wanted. |  |  | false-test |
-| R-16 | verify | should-fix | in-change | The only test of the scenario The wheel does nothing in arrange mode never scrolls the output back and never compares its rows. It passes if the wheel in arrange mode falls through to wheel() of the panes and scrolls the output, because that path returns no effect and leaves the layout alone. | crates/mu-tui/tests/arrange.rs:697 — "fn the_wheel_does_nothing_in_arrange_mode() {" | Give the output enough lines and scroll it back before Alt+L, turn the wheel down one step in arrange mode, and assert that the rows of the output are the same as before the step. |  |  | false-test |
 
 ## Repeats
 
@@ -41,10 +37,11 @@ None.
 | 1 | plan | pass | 0a6397225c2dacb2e92b9101e4d615d7e6c8c739 | 3cd5f688cb6026822e0a671f75646d0cbf806e5133c4f8037e99c35c2738bd77 | d6c64c5487a6 | changes-requested | 14 | 0 | 0 | 0 |  |
 | 2 | plan | check | 0e46661ec4c3bd0b0ca84d18dcfe93dcda12c259 | 250f7a6181c5a839b17dc4803233f443fa263a391be5ad97051df6219590a7a2 | 78cb1fd93bd6 | approve | 0 | 0 | 0 | 0 |  |
 | 3 | implementation | pass | 7fae7951dbcb2bb33e2d344843a31dbfb99af28c | 95a19e0837bade3b47e8dae65d89d0b2ecac89324b36a2a9343ef6267db94b6c | 78cb1fd93bd6 | changes-requested | 4 | 0 | 0 | 13 |  |
+| 4 | implementation | retry | 794800f454ecb511b658b1b2986142f76043dd46 | 95a19e0837bade3b47e8dae65d89d0b2ecac89324b36a2a9343ef6267db94b6c | 78cb1fd93bd6 | approve | 0 | 0 | 0 | 4 |  |
 
 ## Judge
 
-judge: 4 questions, 0.000 USD
+judge: 0 questions, 0.000 USD
 
 ## Requirements
 
@@ -57,13 +54,13 @@ judge: 4 questions, 0.000 USD
 | A wheel name binds a step of the mouse wheel | MET | crates/mu-tui/src/keymap.rs:383 — "if let Some(step) = Wheel::of_key(name.key) {"; crates/mu-tui/src/keymap.rs:385 — "Binding::None => keymap.unbind_wheel(step),"; crates/mu-tui/src/update.rs:887 — "&model.modal_keymap"; crates/mu-cli/tests/client.rs:4061 — ".wait_top("the focus on beta/bryn", \|top\| top.contains("[beta/bryn]"))"; crates/mu-cli/tests/client.rs:4076 — "detail_shows(&client, "· send the text of the editor as one line").await;"; crates/mu-cli/tests/config_store.rs:500 — "let line = "\\n\\"wheel-up\\" = \\"scroll-page-up\\" # clients/devices/laptop.toml\\n";" |  | 3 |
 | A wheel name takes no modifier | MET | crates/mu-config/src/key.rs:172 — "if matches!(key, Key::WheelUp \| Key::WheelDown) && modifiers != Modifiers::default() {"; crates/mu-cli/tests/config_store.rs:515 — "&["clients/global.toml", "ctrl+wheel-up"],"; crates/mu-config/tests/keys.rs:394 — "for modifier in ["ctrl", "alt", "shift", "super"] {" |  | 3 |
 | The guide lists the default keys of each context | MET | docs/src/content/docs/guides/client.md:515 — "The keys of arrange mode, which `[keys.arrange]` changes. No step of the mouse wheel has a binding:"; docs/src/content/docs/guides/client.md:479 — "\| `wheel-up` \| `scroll-up` \|"; crates/mu-tui/src/keymap.rs:299 — "keymap.bind(Chord::ctrl('z'), EntryId::of("undo"));"; crates/mu-tui/tests/keymap.rs:381 — "assert!(same_pairs(table, &pairs_of(keymap)), "{table:?}");"; crates/mu-tui/tests/keymap.rs:379 — "assert_eq!(tables.len(), keymaps.len());" |  | 3 |
-| A modal takes the mouse while it is open | PARTIAL | crates/mu-tui/src/update.rs:884 — "let keymap = if open.menu().is_some() {"; crates/mu-tui/src/update.rs:885 — "&model.completion_keymap"; crates/mu-tui/src/keymap.rs:385 — "Binding::None => keymap.unbind_wheel(step),"; crates/mu-tui/src/keymap.rs:324 — "keymap.bind_wheel(Wheel::Down, EntryId::of("modal-down"));"; crates/mu-tui/tests/app.rs:5859 — "assert_eq!((after_down, menu_selected(&app)), (Some(1), Some(0)));"; crates/mu-tui/tests/update.rs:2745 — "assert_eq!((effects, open, model.input_id()), (vec![], true, first));" | Four scenarios hold and are asserted. The scenario The completion table binds the wheel of the menu holds in the code, but its only test binds [keys.modal] and asserts row 2, so no test asserts that [keys.completion] wheel-down = none keeps the first row selected (ver-1). | 3 |
+| A modal takes the mouse while it is open | MET | crates/mu-tui/src/update.rs:884 — "let keymap = if open.menu().is_some() {"; crates/mu-tui/src/update.rs:885 — "&model.completion_keymap"; crates/mu-tui/src/update.rs:889 — "return match step.and_then(\|step\| keymap.wheel(step)) {"; crates/mu-tui/src/keymap.rs:385 — "Binding::None => keymap.unbind_wheel(step),"; crates/mu-tui/src/keymap.rs:324 — "keymap.bind_wheel(Wheel::Down, EntryId::of("modal-down"));"; crates/mu-tui/src/config.rs:81 — "KeyContext::Completion => self.completion_keymap = keymap,"; crates/mu-tui/tests/app.rs:5867 — "&[(mu_config::KeyContext::Completion, &[("wheel-down", "none")])],"; crates/mu-tui/tests/app.rs:5874 — "assert_eq!(menu_selected(&app), Some(0));"; crates/mu-tui/tests/app.rs:5859 — "assert_eq!((after_down, menu_selected(&app)), (Some(1), Some(0)));"; crates/mu-tui/tests/update.rs:2745 — "assert_eq!((effects, open, model.input_id()), (vec![], true, first));"; crates/mu-tui/tests/app.rs:4492 — "before == after && !after.modifier.contains(Modifier::BOLD),"; crates/mu-tui/tests/update.rs:2753 — "selected(&model).starts_with("send-lines ")," |  | 4 |
 | Arrange mode marks each block | MET | crates/mu-tui/src/update.rs:648 — "return model.arrange_key(key);"; crates/mu-tui/src/arrange.rs:173 — "pick_key(keymap, index + 1).map(\|key\| key.to_uppercase())"; crates/mu-tui/tests/arrange.rs:138 — "rows[23].starts_with("enter save  esc cancel  a-z pick"),"; crates/mu-tui/tests/arrange.rs:151 — "assert_eq!(app.input(), "draft");" |  | 3 |
 | Arrange mode moves a block with three keys | MET | crates/mu-tui/src/arrange.rs:486 — "ArrangeAct::Place(side) => {"; crates/mu-tui/src/arrange.rs:358 — "mode.message = message;"; crates/mu-tui/tests/arrange.rs:181 — "assert!(rows[18].contains("alpha/aria]"), "{rows:?}");"; crates/mu-tui/tests/arrange.rs:191 — "assert!(rows[23].contains("editor"), "{rows:?}");" |  | 3 |
 | Arrange mode adds, hides and resizes | MET | crates/mu-tui/src/arrange.rs:457 — "if entry == EntryId::of("undo") {"; crates/mu-tui/src/arrange.rs:278 — "pick_key(keymap, count + index + 1)?,"; crates/mu-tui/tests/arrange.rs:205 — "assert_eq!(area_of(&app, "statusline"), (0, 22, 80, 1));"; crates/mu-tui/tests/arrange.rs:671 — "assert!(app.arranges() && app.layout().lines() == DEFAULT);" |  | 3 |
 | Enter saves and Esc restores | MET | crates/mu-tui/src/arrange.rs:437 — "if &mode.before == self.layout() {"; crates/mu-tui/src/arrange.rs:483 — "self.show_layout(before);"; crates/mu-tui/tests/arrange.rs:354 — "assert_eq!(key(&mut app, KeyCode::Enter, Modifiers::NONE), []);"; crates/mu-tui/tests/arrange.rs:325 — "assert_eq!(app.layout().lines(), DEFAULT);" |  | 3 |
 | Arrange mode has its own key context | MET | crates/mu-tui/src/arrange.rs:448 — "match self.arrange_keymap.get(&key) {"; crates/mu-tui/src/update.rs:896 — "return match model.arrange_keymap.wheel(step) {"; crates/mu-tui/src/update.rs:1215 — ""/{name} is not a command, because it acts only in arrange mode""; crates/mu-tui/tests/arrange.rs:661 — "assert!(app.arranges() && app.focused().map(str::to_owned) == focused);"; crates/mu-tui/tests/arrange.rs:642 — ".contains("/arrange-save is not a command, because it acts only in arrange mode")," |  | 3 |
-| The default keys of arrange mode | PARTIAL | crates/mu-tui/src/keymap.rs:300 — "keymap.bind(Chord::ctrl('c'), EntryId::of("quit"));"; crates/mu-tui/src/update.rs:898 — "None => Vec::new(),"; crates/mu-tui/tests/arrange.rs:692 — "[Effect::Quit]"; crates/mu-tui/tests/keymap.rs:381 — "assert!(same_pairs(table, &pairs_of(keymap)), "{table:?}");" | The code holds both scenarios, and the guide test pins the default keys and the absence of a wheel step. But the only test of the scenario The wheel does nothing in arrange mode does not assert its THEN, that the scrolled-back output shows the same rows (ver-1). | 3 |
+| The default keys of arrange mode | MET | crates/mu-tui/src/keymap.rs:299 — "keymap.bind(Chord::ctrl('z'), EntryId::of("undo"));"; crates/mu-tui/src/keymap.rs:300 — "keymap.bind(Chord::ctrl('c'), EntryId::of("quit"));"; crates/mu-tui/src/update.rs:896 — "return match model.arrange_keymap.wheel(step) {"; crates/mu-tui/tests/arrange.rs:691 — "key(&mut app, KeyCode::Char('c'), Modifiers::CONTROL),"; crates/mu-tui/tests/arrange.rs:702 — "key(&mut app, KeyCode::PageUp, Modifiers::NONE);"; crates/mu-tui/tests/arrange.rs:707 — "assert_eq!(rows(&mut app), before, "{kind:?}");"; crates/mu-tui/tests/keymap.rs:381 — "assert!(same_pairs(table, &pairs_of(keymap)), "{table:?}");"; docs/src/content/docs/guides/client.md:515 — "The keys of arrange mode, which `[keys.arrange]` changes. No step of the mouse wheel has a binding:" |  | 4 |
 | The marks and the last row show the keys of the arrange keymap | MET | crates/mu-tui/src/arrange.rs:167 — "pub(crate) fn marks(layout: &Layout, pane: &Placed, keymap: &Keymap) -> String {"; crates/mu-tui/src/arrange.rs:112 — "(keys_part(keymap, &["arrange-save"]), "save"),"; crates/mu-tui/tests/arrange.rs:750 — "assert!(rows[2].starts_with("F2"), "{rows:?}");"; crates/mu-tui/tests/arrange.rs:785 — "&& rebound.starts_with("s save  esc cancel  marks pick")"; crates/mu-tui/tests/arrange.rs:759 — "rows[0].starts_with('A') && rows[2].starts_with("Welcome")," |  | 3 |
 
 ## Coverage matrix
@@ -86,11 +83,11 @@ judge: 4 questions, 0.000 USD
 | Ctrl with the wheel | crates/mu-cli/tests/config_store.rs: ctrl_with_the_wheel | covered | pass | 3 |
 | The arrange table of the guide | crates/mu-tui/tests/keymap.rs: the_guide_lists_every_default_key | covered | pass | 3 |
 | The wheel rows of the guide | crates/mu-tui/tests/keymap.rs: the_guide_lists_every_default_key | covered | pass | 3 |
-| A click under the modal | crates/mu-tui/tests/update.rs: a_click_under_the_modal | covered | pass | 3 |
-| A move over a rule | crates/mu-tui/tests/app.rs: a_move_over_a_rule | covered | pass | 3 |
-| The wheel scrolls the modal | crates/mu-tui/tests/update.rs: the_wheel_scrolls_the_modal | covered | pass | 3 |
-| The wheel moves the completion menu | crates/mu-tui/tests/app.rs: the_wheel_moves_the_completion_menu | covered | pass | 3 |
-| The completion table binds the wheel of the menu | crates/mu-tui/tests/app.rs: the_completion_table_binds_the_wheel_of_the_menu | partial | pass | 3 |
+| A click under the modal | crates/mu-tui/tests/update.rs: a_click_under_the_modal | covered | pass | 4 |
+| A move over a rule | crates/mu-tui/tests/app.rs: a_move_over_a_rule | covered | pass | 4 |
+| The wheel scrolls the modal | crates/mu-tui/tests/update.rs: the_wheel_scrolls_the_modal | covered | pass | 4 |
+| The wheel moves the completion menu | crates/mu-tui/tests/app.rs: the_wheel_moves_the_completion_menu | covered | pass | 4 |
+| The completion table binds the wheel of the menu | crates/mu-tui/tests/app.rs: the_completion_table_binds_the_wheel_of_the_menu | covered | pass | 4 |
 | The letters | crates/mu-tui/tests/arrange.rs: the_letters | covered | pass | 3 |
 | Typing in arrange mode | crates/mu-tui/tests/arrange.rs: typing_in_arrange_mode | covered | pass | 3 |
 | The tabs go below the output | crates/mu-tui/tests/arrange.rs: the_tabs_go_below_the_output | covered | pass | 3 |
@@ -103,8 +100,8 @@ judge: 4 questions, 0.000 USD
 | Esc restores | crates/mu-tui/tests/arrange.rs: esc_restores | covered | pass | 3 |
 | An entry of the panes does nothing | crates/mu-tui/tests/arrange.rs: an_entry_of_the_panes_does_nothing_in_arrange_mode | covered | pass | 3 |
 | An arrange entry is no command | crates/mu-tui/tests/arrange.rs: an_arrange_entry_is_no_command | covered | pass | 3 |
-| Ctrl+C quits in arrange mode | crates/mu-tui/tests/arrange.rs: ctrl_c_quits_in_arrange_mode | covered | pass | 3 |
-| The wheel does nothing in arrange mode | crates/mu-tui/tests/arrange.rs: the_wheel_does_nothing_in_arrange_mode | partial | pass | 3 |
+| Ctrl+C quits in arrange mode | crates/mu-tui/tests/arrange.rs: ctrl_c_quits_in_arrange_mode | covered | pass | 4 |
+| The wheel does nothing in arrange mode | crates/mu-tui/tests/arrange.rs: the_wheel_does_nothing_in_arrange_mode | covered | pass | 4 |
 | A rebound pick key moves the mark | crates/mu-tui/tests/arrange.rs: a_rebound_pick_key_moves_the_mark | covered | pass | 3 |
 | The last row follows a rebind | crates/mu-tui/tests/arrange.rs: the_last_row_follows_a_rebind | covered | pass | 3 |
 
@@ -172,15 +169,11 @@ None.
 
 ## Lens notes
 
-- verify: Task 15 (5.3, this review) is open, as the review step it names; it is not an open-task finding.
-- verify: a_removed_wheel_step_in_a_modal presses Down, the wheel and Up, and reads the first entry; a wheel step that moved would leave the second entry, so the test can fail for the reason of its scenario.
-- verify: R-12 (deferred) is not raised again: the_arrange_table_is_apart_from_the_bindings still proves the round trip of key_tables and to_keys with one example.
-- verify: Task 5.3 (the implementation review) is open. It is the review itself, so it is no open-task finding.
-- verify: The code at head produces the THEN of every scenario: on_mouse picks completion_keymap for a menu and modal_keymap for the entry view (crates/mu-tui/src/update.rs:884-892), and with_bindings unbinds a wheel step bound to none in any context (crates/mu-tui/src/keymap.rs:383-386). The gap is the test of the last scenario only.
+- verify: R-15: the_completion_table_binds_the_wheel_of_the_menu now binds wheel-down = none in KeyContext::Completion and asserts menu_selected == Some(0). It fails if the menu reads modal_keymap or Keymap::completion() defaults, since both move to row 2 (the_wheel_moves_the_completion_menu asserts Some(1) on the same setup). The defect is gone.
+- verify: R-17: every scenario of the requirement now has a passing test that asserts its THEN (verification runs 31 to 35 exit 0).
+- verify: R-16 is gone at head: the_wheel_does_nothing_in_arrange_mode now writes 60 lines, scrolls the output back with PageUp, starts arrange mode, and compares the drawn rows before and after a wheel-up and a wheel-down step, so a fall-through to wheel() of the panes changes the rows and fails it.
+- verify: The default set of the arrange keymap is pinned both ways: the guide table under Default keys lists exactly the keys of the requirement and says no wheel step has a binding, and the_guide_lists_every_default_key compares it with Keymap::arrange() chords and wheels by set equality.
 - verify: Task 5.3 is open, but its only step is this review, so it is no open-task finding.
-- verify: unlisted-edge: Esc with the list of arrange-add open and no pick closes the list and keeps the mode (crates/mu-tui/src/arrange.rs:475), where the requirement Enter saves and Esc restores says no pick leaves the mode. The lines are unchanged by this change, and no scenario covers the case.
-- verify: unlisted-edge: a bracketed paste in arrange mode goes to the editor, because on_paste (crates/mu-tui/src/update.rs:609) has no check of arrange mode. The code is unchanged by this change, and no scenario or line of Not covered names a paste.
-- verify: Marks of a stack pane are joined with no separator (crates/mu-tui/src/arrange.rs:175), so two rebound marks such as F2 and F3 read F2F3. No scenario covers it.
 
 ## Ledger
 
@@ -200,10 +193,10 @@ None.
 | R-12 | 1 | 1 | suggestion | in-change |  | ["path","crates/mu-config/src/layer.rs",180] | deferred | ticket: https://github.com/seanb4t/mu-portal/issues/266; reason: A proptest that the four key tables read back through key_tables and to_keys; the plan covers each table with one example. |  |  |  | key_tables and KeyTables::to_keys form a round trip over unbounded maps of four tables, and the plan proves it with one example per table (`the_arrange_table_is_apart_from_the_bindings`). A missing arrange arm in to_keys shows only on a map that has an arrange binding. |
 | R-13 | 1 | 3 | suggestion | in-change |  | ["path","crates/mu-tui/src/keymap.rs",119] | resolved | resolved in round 3 from fixed 0e46661ec4c3bd0b0ca84d18dcfe93dcda12c259 | 1 |  | severity? should-fix 0.78 | Shift with a letter, or a letter with Caps Lock, in arrange mode: Keymap::get looks up the chord as shift+a, then falls back to plain `A`, not `a`, so nothing picks. The spec says a modified key runs the plain key. No scenario and no line of Not covered names it. |
 | R-14 | 1 | 3 | suggestion | in-change |  | ["path","crates/mu-tui/src/update.rs",1055] | resolved | resolved in round 3 from fixed 0e46661ec4c3bd0b0ca84d18dcfe93dcda12c259 | 1 |  | severity? should-fix 0.90 | A wheel step bound in [keys] to an editing entry, such as `newline` or `delete-to-line-start`, runs through wheel() and run_entry with no snapshot and no edited_since, so the ghost text and the completion undo steps go stale. Today no layer can bind the wheel, so the edge is new, and no scenario or Not covered line names it. |
-| R-15 | 3 | 3 | should-fix | in-change | false-test | ["artifact",["specs/client-overlay/spec.md","Scenario: The completion table binds the wheel of the menu"],"**THEN** the first row of the menu is still selected"] | fixed | 53b88a09dd9889a10acf5be54f1e88316dad6a4b | 3 |  |  | The only test of the scenario binds wheel-down to none in [keys.modal], not in [keys.completion], and asserts that the menu moves to row 2. It proves that the menu does not read the modal keymap, but never asserts the THEN: with the completion table set to none, the first row stays selected. A menu that ignores the wheel bindings of [keys.completion] (for example, Keymap::completion() used in place of completion_keymap) passes it. No other test binds a wheel name in [keys.completion]. |
-| R-16 | 3 | 3 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/arrange.rs",697] | fixed | 53b88a09dd9889a10acf5be54f1e88316dad6a4b | 3 |  |  | The only test of the scenario The wheel does nothing in arrange mode never scrolls the output back and never compares its rows. It passes if the wheel in arrange mode falls through to wheel() of the panes and scrolls the output, because that path returns no effect and leaves the layout alone. |
-| R-17 | 3 | 3 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A modal takes the mouse while it is open"] | fixed | 53b88a09dd9889a10acf5be54f1e88316dad6a4b | 3 |  |  | the requirement 'A modal takes the mouse while it is open' is PARTIAL: Four scenarios hold and are asserted. The scenario The completion table binds the wheel of the menu holds in the code, but its only test binds [keys.modal] and asserts row 2, so no test asserts that [keys.completion] wheel-down = none keeps the first row selected (ver-1). |
-| R-18 | 3 | 3 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The default keys of arrange mode"] | fixed | 53b88a09dd9889a10acf5be54f1e88316dad6a4b | 3 |  |  | the requirement 'The default keys of arrange mode' is PARTIAL: The code holds both scenarios, and the guide test pins the default keys and the absence of a wheel step. But the only test of the scenario The wheel does nothing in arrange mode does not assert its THEN, that the scrolled-back output shows the same rows (ver-1). |
+| R-15 | 3 | 4 | should-fix | in-change | false-test | ["artifact",["specs/client-overlay/spec.md","Scenario: The completion table binds the wheel of the menu"],"**THEN** the first row of the menu is still selected"] | resolved | resolved in round 4 from fixed 53b88a09dd9889a10acf5be54f1e88316dad6a4b | 3 |  |  | The only test of the scenario binds wheel-down to none in [keys.modal], not in [keys.completion], and asserts that the menu moves to row 2. It proves that the menu does not read the modal keymap, but never asserts the THEN: with the completion table set to none, the first row stays selected. A menu that ignores the wheel bindings of [keys.completion] (for example, Keymap::completion() used in place of completion_keymap) passes it. No other test binds a wheel name in [keys.completion]. |
+| R-16 | 3 | 4 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/arrange.rs",697] | resolved | resolved in round 4 from fixed 53b88a09dd9889a10acf5be54f1e88316dad6a4b | 3 |  |  | The only test of the scenario The wheel does nothing in arrange mode never scrolls the output back and never compares its rows. It passes if the wheel in arrange mode falls through to wheel() of the panes and scrolls the output, because that path returns no effect and leaves the layout alone. |
+| R-17 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A modal takes the mouse while it is open"] | resolved | resolved in round 4 from fixed 53b88a09dd9889a10acf5be54f1e88316dad6a4b | 3 |  |  | the requirement 'A modal takes the mouse while it is open' is PARTIAL: Four scenarios hold and are asserted. The scenario The completion table binds the wheel of the menu holds in the code, but its only test binds [keys.modal] and asserts row 2, so no test asserts that [keys.completion] wheel-down = none keeps the first row selected (ver-1). |
+| R-18 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The default keys of arrange mode"] | resolved | resolved in round 4 from fixed 53b88a09dd9889a10acf5be54f1e88316dad6a4b | 3 |  |  | the requirement 'The default keys of arrange mode' is PARTIAL: The code holds both scenarios, and the guide test pins the default keys and the absence of a wheel step. But the only test of the scenario The wheel does nothing in arrange mode does not assert its THEN, that the scrolled-back output shows the same rows (ver-1). |
 
 ## Reviewed files
 
@@ -228,8 +221,8 @@ None.
 | crates/mu-tui/src/registry.rs | da1db3afce3848c1cb1e2351ef0abb298162cc96 |
 | crates/mu-tui/src/update.rs | 10239bb6ba09e3c9686033411cc696be44089d15 |
 | crates/mu-tui/src/view.rs | 943b74d49162e4d55f72261ca6563c709b36d490 |
-| crates/mu-tui/tests/app.rs | e07b35115cb718f57e23119b363857a35ea814a9 |
-| crates/mu-tui/tests/arrange.rs | 210be5c25a9d68a716ee1262404c8cbdc9ef8a00 |
+| crates/mu-tui/tests/app.rs | c5ce7aa4528039a8115ac2bc6de78b47012f8c49 |
+| crates/mu-tui/tests/arrange.rs | 5915e333442cd310ff5b11c298d801b38b2197eb |
 | crates/mu-tui/tests/keymap.rs | 3098cb2ae2be5ad76435e5ceb58ebf51a3575dd4 |
 | crates/mu-tui/tests/snapshots/app__the_look_of_a_small_help_modal.snap | a16eb9db75e75ed728ee8be53b9c0d70f01160ab |
 | crates/mu-tui/tests/snapshots/app__the_look_of_the_help_modal.snap | 5b0e50cc3e7eaeed98eef76f790f6d9cbbfe8b0a |

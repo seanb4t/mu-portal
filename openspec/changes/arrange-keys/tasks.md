@@ -28,7 +28,7 @@
 
 - [x] 5.1 Add the tests `a_rebound_save_key`, `a_removed_arrange_key`, `the_wheel_focuses_the_next_world` and `a_removed_wheel_step_in_a_modal` to `crates/mu-cli/tests/client.rs`. Make sure that `a_rebound_save_key` reads a save request from the server. Make sure that `the_palette_on_a_key_of_a_layer` still passes. Verify with `cargo nextest run -p mu-cli --test client --locked -E 'test(/a_rebound_save_key|a_removed_arrange_key|the_wheel_focuses_the_next_world|a_removed_wheel_step_in_a_modal|the_palette_on_a_key_of_a_layer/)'`. Covers: The table keys.arrange binds the keys of arrange mode; A wheel name binds a step of the mouse wheel; The keys table holds the panes context
 - [x] 5.2 Add the part "The keys of arrange mode" and the wheel names to `docs/src/content/docs/guides/client.md`. Name `[keys.arrange]` in the merge sentence, the table of tables and the list of bad layers, and use `[keys.editor]` as the example of a bad table. Say in `docs/src/content/docs/guides/layouts.md` that `[keys.arrange]` changes the keys of arrange mode. Add one sentence on the arrange context to `docs/src/content/docs/contributing/tui-style.md`. Make sure that the text follows the simple-english rules and names no version. Verify with `rg -n 'keys.arrange' docs/src/content/docs` and `mise run check`. Covers: none
-- [ ] 5.3 Run `/sb:openspec-review arrange-keys implementation`. Make sure that the verdict is not `changes-requested`. Verify with `rg -n '^verdict' openspec/changes/arrange-keys/review.md`. Covers: none
+- [x] 5.3 Run `/sb:openspec-review arrange-keys implementation`. Make sure that the verdict is not `changes-requested`. Verify with `rg -n '^verdict' openspec/changes/arrange-keys/review.md`. Covers: none
 
 ## Workflow follow-up
 
