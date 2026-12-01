@@ -31,17 +31,19 @@ See proposal.md. The state of the code at the start of this change:
 ### D2: The store holds the applied set of worlds
 The store keeps the resolved worlds as the files give them, before the restart record of `mu-cli` changes `autoconnect`. Under the lock of the reloads, it compares the new set with this set and gives a list of changes. Values are compared without `sources`. Only the reload call applies the list. The reload at the end of a write keeps the set and the world notices.
 
+The `restart` list of the reply holds only `server.toml`. So `changed` compares only that file, and the comment of `ReloadConfigResponse.restart` in `portal.proto` changes with it. `mu-cli` gives the store the ids of the fake worlds. A reload drops a configured world with such an id from the set, and adds a notice that names the id. The dropped world never joins the applied set, so each later reload reports it again. A change of `autoconnect` from off to on in the file values marks the change. After the replace, the reload call connects that world if its state is `disconnected`.
+
 ### D3: The engine registry can change
-The command channels, states and line breaks move into one map behind a `std::sync::RwLock`. No lock is held across an await. `Portal` gets three operations: add, replace and retire. Alternative: restart the engine around the live sessions. Rejected, because the sessions, the journal and the router would all move.
+The command channels, states and line breaks move into one map behind a `std::sync::RwLock`. No lock is held across an await. `Portal` gets three operations: add, replace and retire. `Portal::start` and add run one function for each world, which makes its channels, fills its registry entry and spawns its session. One `Portal` function connects a world as the server and logs a refusal. It comes out of `connect_at_start`. The start, an add of a world with `autoconnect` and a mark of D2 all use it. Alternative: restart the engine around the live sessions. Rejected, because the sessions, the journal and the router would all move.
 
 ### D4: A session swaps its settings at a connect
-A replace sends the new `WorldSetup` to the session, which holds it. `connect` takes it before it reads the secret, so a call and an automatic attempt both use it. A session with no connection and no wait takes it at once. A retire ends a session that is not `connected`. A `connected` one gets a mark, skips the reconnect, and removes its own entry after the drop. A replace clears the mark. The session publishes its line break next to its state.
+A replace sends the new `WorldSetup` to the session, which holds it. `connect` takes it before it reads the secret, so a call and an automatic attempt both use it. A session with no connection and no wait takes it at once. A retire ends a session that is not `connected`. A `connected` one gets a mark, skips the reconnect, and removes its own entry after the drop. A replace clears the mark. One function turns a `WorldSetup` into the settings that a replace can swap, with the fixed password. The start of a session and the swap both use it. The line break has one holder: the session publishes it in the registry entry next to its state, and nothing else writes it.
 
 ### D5: mu-cli gives the server the setup of a world
 `serve` takes a function from a resolved world to a `WorldSetup`, as the store takes `ServerCheck`. So `mu-server` needs no new crate edge.
 
 ### D6: The configuration watch tells that the list changed
-`WatchConfigResponse` gets a counter of the changes of the list: an add, a removal, a line break, and the late removal of a retired world. The client asks for the list again if the counter differs from the last one it saw. Alternative: a journal event. Rejected, because each event belongs to one world, and a client replays old events.
+`WatchConfigResponse` gets a counter of the changes of the list: an add, a removal, a line break, and the late removal of a retired world. The client asks for the list again if the counter differs from the last one it saw. `Portal` holds the counter in a `tokio` watch channel. An add, a removal, the late removal by a session and a published line break each raise it. The watch stream sends a message when the client part or the counter changes. Alternative: a journal event. Rejected, because each event belongs to one world, and a client replays old events.
 
 ### D7: World notices join the client notices
 The client part holds the notices of the bad world files of the last reload, and its store hash covers them. So an attached client fetches its configuration again, and a later client gets them at attach.
@@ -83,13 +85,15 @@ The reload call starts a task, as a write does, so a caller that goes away leave
 - The counter follows the watch stream in `crates/mu-server/src/service.rs` and `crates/mu-client/src/lib.rs`.
 - The second list follows `Listing::AskedBeforeReset` in `crates/mu-tui/src/update.rs`.
 - The new binary tests are in `crates/mu-cli/tests/world_reload.rs` (new) and use `crates/mu-cli/tests/support/mod.rs`.
+- The fake TCP game is `ScriptedGame` in `crates/mu-fake-server/src/scripted.rs`.
+- The `reload` helper of `crates/mu-cli/tests/config_store.rs` and `crates/mu-cli/tests/client.rs` moves to `crates/mu-cli/tests/support/mod.rs`, so the new file makes no third copy.
 
 ## Invariants
 
 - I1: A reload closes no connected session. Enforced: `crates/mu-core/src/session.rs`. Test: `a_changed_connected_world_stays`.
-- I2: A bad or unreadable file removes no world. Enforced: `crates/mu-core/src/world/dir.rs`. Test: `an_unreadable_directory_removes_no_world`.
+- I2: A bad or unreadable file removes no world. Enforced: `crates/mu-core/src/world/dir.rs`. Test: `an_unreadable_directory_removes_no_world`, `an_unreadable_characters_directory_keeps_each_world`, `an_unreadable_character_file_keeps_its_world` and `a_prefix_sibling_does_not_keep_a_removed_world`.
 - I3: One world id has at most one session. Enforced: `crates/mu-core/src/portal.rs`. Test: `a_world_that_comes_back_keeps_one_session`.
-- I4: A retired world never connects again. Enforced: `crates/mu-core/src/session.rs`. Test: `a_removed_world_does_not_reconnect`.
+- I4: A retired world never connects again. Enforced: `crates/mu-core/src/session.rs`. Test: `a_removed_world_does_not_reconnect`, `a_removed_waiting_world_leaves` and `a_removed_connecting_world_leaves`.
 - I5: A reload applies its whole list of changes. Enforced: `crates/mu-server/src/store.rs`. Test: none: no test can end a call at a known point with no wait on the clock.
 - I6: The output and notices of a reload hold no secret. Enforced: `crates/mu-core/src/world/dir.rs`. Test: `a_bad_login_prints_no_secret`.
 

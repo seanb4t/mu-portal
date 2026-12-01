@@ -82,3 +82,4 @@ A reload SHALL NOT change or remove a fake world. IF a new configured world has 
 - **WHEN** the user adds the files of a world `alpha/aria` and runs `mu config reload`
 - **THEN** stderr holds a line that contains `alpha/aria`, and the exit status is 1
 - **AND** `ListWorlds` holds one `alpha/aria`
+- **AND** a second `mu config reload` exits with status 1 and names `alpha/aria` again

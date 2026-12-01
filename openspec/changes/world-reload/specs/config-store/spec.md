@@ -140,6 +140,11 @@ WHEN a reload finds a bad world file, the server SHALL send each attached client
 - **WHEN** the user starts `mu client`
 - **THEN** the screen shows a notice with `characters/alpha/aria.toml`
 
+#### Scenario: A good file ends the notice
+- **GIVEN** a reload found `port = 0` in `characters/alpha/aria.toml`
+- **WHEN** the user fixes the file, runs `mu config reload`, and then starts `mu client`
+- **THEN** the screen shows no notice with `characters/alpha/aria.toml`
+
 ## REMOVED Requirements
 
 ### Requirement: mu config reload reads the directory again
