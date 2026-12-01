@@ -4323,13 +4323,13 @@ async fn a_layer_moves_the_leader() {
 
 #[tokio::test]
 async fn a_sequence_of_a_layer() {
-    key_gives_focus(
-        TWO_WORLDS,
-        "\"ctrl+o w\" = \"focus-next\"",
-        b"\x0fw",
-        "beta/bryn",
-    )
-    .await;
+    let text = "[keys]\n\"ctrl+o w n\" = \"focus-next\"\n";
+    let (_session, mut client, _config) = with_layer(TWO_WORLDS, text).await;
+    client.send(b"\x0fwn");
+    client
+        .wait_top("the focus", |top| top.contains("[beta/bryn]"))
+        .await;
+    assert_eq!(editor_rows(&client.rows(), 1), [""]);
 }
 
 #[tokio::test]
@@ -4392,5 +4392,24 @@ async fn a_layer_replaces_a_clashing_default() {
     assert!(
         row.contains("ctrl+n") && !row.contains("ctrl+g f n"),
         "{row}"
+    );
+}
+
+#[tokio::test]
+async fn a_shadowed_binding_keeps_its_defaults_out() {
+    let config = ConfigDir::empty()
+        .file("clients/global.toml", "[keys]\n\"leader f\" = \"help\"\n")
+        .file(
+            "clients/devices/laptop.toml",
+            "[keys]\n\"leader f n\" = \"ignore\"\n",
+        );
+    let (_session, mut client) = attached_with(TWO_WORLDS, &config, Answers::Default).await;
+    // The default `leader f p` runs focus-prev. The `x` shows that the client read the keys.
+    client.send(b"\x07fpx");
+    editor_holds(&client, "x").await;
+    assert!(
+        client.rows()[0].contains("[alpha/aria]"),
+        "{:?}",
+        client.rows()
     );
 }

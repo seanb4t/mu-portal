@@ -37,7 +37,7 @@ fn bindings_of(context: KeyContext, pairs: &[(&str, &str)]) -> Vec<(KeySequence,
 #[test]
 fn a_wheel_name_binds_a_step() {
     let bindings = bindings_of(KeyContext::Panes, &[("wheel-down", "focus-next")]);
-    let keymap = Keymap::with_bindings(KeyContext::Panes, &bindings);
+    let keymap = Keymap::with_bindings(KeyContext::Panes, &[], &bindings);
     assert_eq!(
         [keymap.wheel(Wheel::Up), keymap.wheel(Wheel::Down)],
         [Some(named("scroll-up")), Some(named("focus-next"))]
@@ -47,7 +47,7 @@ fn a_wheel_name_binds_a_step() {
 #[test]
 fn none_removes_a_wheel_step() {
     let bindings = bindings_of(KeyContext::Modal, &[("wheel-down", "none")]);
-    let keymap = Keymap::with_bindings(KeyContext::Modal, &bindings);
+    let keymap = Keymap::with_bindings(KeyContext::Modal, &[], &bindings);
     assert_eq!(
         [keymap.wheel(Wheel::Up), keymap.wheel(Wheel::Down)],
         [Some(named("modal-up")), None]
@@ -479,7 +479,7 @@ fn a_layer_drops_a_clashing_default() {
         KeyContext::Panes,
         &[("leader f", "focus-prev"), ("ctrl+g x", "focus-next")],
     );
-    let keymap = Keymap::with_bindings(KeyContext::Panes, &bindings);
+    let keymap = Keymap::with_bindings(KeyContext::Panes, &[], &bindings);
     let texts: Vec<String> = keymap
         .sequences()
         .map(|(sequence, _)| sequence.to_string())
@@ -531,7 +531,7 @@ fn next_falls_back_to_the_plain_key() {
 #[test]
 fn a_chord_starts_a_sequence_with_no_fallback() {
     let bindings = bindings_of(KeyContext::Panes, &[("ctrl+o w", "focus-next")]);
-    let keymap = Keymap::with_bindings(KeyContext::Panes, &bindings);
+    let keymap = Keymap::with_bindings(KeyContext::Panes, &[], &bindings);
     let ctrl_o = KeyEvent::new(KeyCode::Char('o'), Modifiers::CONTROL);
     assert_eq!(
         [
@@ -557,7 +557,7 @@ fn none_removes_a_sequence() {
             ("leader w d", "none"),
         ],
     );
-    let keymap = Keymap::with_bindings(KeyContext::Panes, &bindings);
+    let keymap = Keymap::with_bindings(KeyContext::Panes, &[], &bindings);
     let texts: Vec<String> = keymap
         .sequences()
         .map(|(sequence, _)| sequence.to_string())
@@ -631,7 +631,20 @@ proptest! {
         let Ok(bindings) = check_keys(KeyContext::Panes, &keys) else {
             return Ok(());
         };
-        let keymap = Keymap::with_bindings(KeyContext::Panes, &bindings);
+        let keymap = Keymap::with_bindings(KeyContext::Panes, &[], &bindings);
         prop_assert_eq!(clashes(&keymap), Vec::<(String, String)>::new());
     }
+}
+
+#[test]
+fn a_shadowed_key_drops_its_clashing_defaults() {
+    let shadowed = [KeySequence::parse("leader f").unwrap()];
+    let bindings = bindings_of(KeyContext::Panes, &[("leader f n", "ignore")]);
+    let keymap = Keymap::with_bindings(KeyContext::Panes, &shadowed, &bindings);
+    let after_f: Vec<(String, EntryId)> = keymap
+        .sequences()
+        .filter(|(sequence, _)| sequence.to_string().starts_with("leader f"))
+        .map(|(sequence, entry)| (sequence.to_string(), entry))
+        .collect();
+    assert_eq!(after_f, [("leader f n".to_owned(), named("ignore"))]);
 }

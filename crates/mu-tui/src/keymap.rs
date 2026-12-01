@@ -503,15 +503,23 @@ impl Keymap {
         keymap
     }
 
-    /// The default keymap of `context` with each binding in place of the default of its key. A
-    /// binding first removes each default that clashes with it. In the panes, a modal and
+    /// The default keymap of `context` with each binding in place of the default of its key. Each
+    /// key of `shadowed`, a key that a later layer replaced, first removes each default that
+    /// clashes with it. A binding then removes each default that clashes with it. In the panes, a modal and
     /// arrange mode, a key bound to [`Binding::None`] runs `ignore`, so it does not fall back to
     /// the key with no modifier. In the completion menu it removes the default binding. The menu
     /// looks a key up with no fallback, so the key then acts as a key with no binding. A wheel
     /// step or a key sequence bound to [`Binding::None`] loses its binding, so it does nothing.
     #[must_use]
-    pub fn with_bindings(context: KeyContext, bindings: &[(KeySequence, Binding)]) -> Self {
+    pub fn with_bindings(
+        context: KeyContext,
+        shadowed: &[KeySequence],
+        bindings: &[(KeySequence, Binding)],
+    ) -> Self {
         let mut keymap = Self::default_of(context);
+        for sequence in shadowed {
+            keymap.unbind_clashes(sequence);
+        }
         for (sequence, binding) in bindings {
             keymap.unbind_clashes(sequence);
             let Some(name) = sequence.single() else {

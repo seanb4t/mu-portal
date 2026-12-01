@@ -47,9 +47,9 @@ Alternative: a sequence as a list of strings in TOML, such as `["ctrl+k", "w", "
 
 ### D3: The later layer wins a clash
 
-`crates/mu-config/src/layer.rs` gets `drop_shadowed(table, place_of) -> Vec<String>`. For each pair of keys of one merged table that clash, it drops the key whose layer comes earlier, and it gives the dropped keys. `store.rs` calls it on each table of `KeyContext::ALL` after `merge_layers`, with the places that `merge_layers` gives. It removes the source of each dropped path. Within one layer, `check_keys` already refused a clash, so two keys of a pair always come from two layers.
+`crates/mu-config/src/layer.rs` gets `drop_shadowed(table, place_of) -> Vec<String>`. For each pair of keys of one merged table that clash, it drops the key whose layer comes earlier, and it gives the dropped keys. `store.rs` calls it on `[keys]` after `merge_layers`, with the places that `merge_layers` gives, because only `[keys]` holds sequences. It removes the source of each dropped path, and the reply carries the dropped keys in the new field `shadowed_keys` of `GetClientConfigResponse`. Within one layer, `check_keys` already refused a clash, so two keys of a pair always come from two layers.
 
-In the client, `Keymap::with_bindings` removes each default binding that clashes with a binding of the reply before it binds it. So a layer replaces a clashing default, as it replaces the default of its key today.
+In the client, `Keymap::with_bindings` first removes each default binding that clashes with a key of `shadowed_keys`. It then removes each default binding that clashes with a binding of the reply before it binds it. So a layer replaces a clashing default, as it replaces the default of its key today. A default also stays out when a later layer replaced the binding that replaced it: with `"leader f"` in `clients/global.toml` and `"leader f n"` in a device layer, the default `leader f p` does not apply.
 
 Alternative: a clash across layers makes the later layer bad. It was refused, because one new binding then drops each other field of that layer.
 
