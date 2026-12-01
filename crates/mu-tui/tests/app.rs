@@ -5349,6 +5349,25 @@ proptest! {
 }
 
 #[test]
+fn a_pause_after_shift_tab_keeps_the_cycle() {
+    let after_tab = |pause: bool| {
+        let mut app = app(&["alpha/aria"]);
+        let generation = type_for_ghost(&mut app, "/la").expect("a pause");
+        shift_tab(&mut app);
+        if pause {
+            update(&mut app, Msg::Ghost(generation));
+        }
+        press(&mut app, key(KeyCode::Tab));
+        app.input()
+    };
+    let cycled = after_tab(false);
+    assert_eq!(
+        (after_tab(true), cycled.starts_with("/layout-")),
+        (cycled, true)
+    );
+}
+
+#[test]
 fn shift_tab_shows_the_next_match() {
     let mut app = app(&["alpha/aria", "beta/bryn"]);
     type_text(&mut app, "/focus a");
@@ -5780,8 +5799,13 @@ fn an_edit_in_the_menu_hides_the_ghost_text() {
     draw(&mut app);
     type_and_pause(&mut app, "/disc");
     ctrl_space(&mut app);
-    type_text(&mut app, "o");
-    assert_eq!(editor_row(&mut app), "/disco");
+    type_and_pause(&mut app, "o");
+    let shown = editor_row(&mut app);
+    type_text(&mut app, "n");
+    assert_eq!(
+        (shown.as_str(), editor_row(&mut app).as_str()),
+        ("/disconnect", "/discon")
+    );
 }
 
 proptest! {

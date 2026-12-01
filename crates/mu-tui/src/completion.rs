@@ -198,8 +198,9 @@ pub(crate) fn show_ghost(model: &mut Model, generation: u64) {
 
 /// Shows the next match as the ghost text, at once. With no match held, ranks the word first,
 /// with no least length, so the first press shows the second match. After the last match, shows
-/// the first again.
+/// the first again. A ghost wait that started before it shows nothing, so the cycle stays.
 pub(crate) fn show_next(model: &mut Model) {
+    model.completion.generation += 1;
     let held = command_text(model)
         .is_some_and(|(text, cursor)| model.completion.held(&text, cursor).is_some());
     if !held {
