@@ -41,7 +41,7 @@
 ## 7. Integration
 
 - [x] 7.1 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding. Make sure that `mise run check` passes after the fixes. Verify with `mise run check`. Covers: none
-- [ ] 7.2 Run the client by hand in Rex: type `/disc`, wait, press Tab, then type `/la` and press Ctrl+Space. Write in the pull request whether Ctrl+Space reached the client. Make sure that the pull request body holds the result. Verify with `gh pr view --json body -q .body`. Covers: none
+- [x] 7.2 Run the client by hand in Rex: type `/disc`, wait, press Tab, then type `/la` and press Ctrl+Space. Write in the pull request whether Ctrl+Space reached the client. Make sure that the pull request body holds the result. Verify with `gh pr view --json body -q .body`. Covers: none
 
 ## Workflow follow-up
 
