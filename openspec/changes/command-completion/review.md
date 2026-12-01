@@ -1,10 +1,10 @@
 ---
-verdict: approve
+verdict: approve-with-notes
 phase: implementation
-reviewed_at: 2026-12-01T01:57:43+00:00
-head: 7dbd7f4ac6c24e4904332544d4a4bea78da18bbe
-round: 10
-next_id: 39
+reviewed_at: 2026-12-01T12:33:00+00:00
+head: a49ee8a3f973cb29945138b7179875d612c0b2c6
+round: 11
+next_id: 40
 lenses:
   spec-lint: not-applicable
   plan-approach: not-applicable
@@ -19,6 +19,7 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
+| R-39 | verify | should-fix | in-change | D4 says the key event goes with Action::Complete into its handler, which gives it to the editor when no command is found. At head Action::Complete carries no key, and its handler act_completion ignores the result of complete. The fallback lives in on_input_key, which matches the entry name string "complete". So the Action::Complete path (any caller other than a key, such as a run from the palette) has no fallback, and design.md records no deviation. | design.md > D4: `complete` and `complete-next` are entries with a fallback — "So the key event goes with the action into its handler." | Either record in D4 that the fallback lives in on_input_key and is keyed on the entry name, or give Action::Complete the key event and move the fallback into its handler so both paths share it. |  |  | drift |
 
 ## Repeats
 
@@ -50,116 +51,117 @@ None.
 | 8 | implementation | pass | 0be2bc2ebc94f31f06c25dd60dfa3f9545b52bd7 | 1e79a359f50359059a654da48643fb847f93486d072a23f0752b63789b61c151 | 221d351ff806 | changes-requested | 4 | 0 | 0 | 0 |  |
 | 9 | implementation | pass | 6c777ce89859da1ec55dd30f02fc4a3dbe77a2a3 | 1ec5eb3ef7e10dbd0a1daf58ebafbd482afeb517a22fdfeaa8a4e38632cecd20 | b7971618e477 | changes-requested | 3 | 0 | 0 | 4 |  |
 | 10 | implementation | retry | 7dbd7f4ac6c24e4904332544d4a4bea78da18bbe | 1ec5eb3ef7e10dbd0a1daf58ebafbd482afeb517a22fdfeaa8a4e38632cecd20 | b7971618e477 | approve | 0 | 0 | 0 | 3 |  |
+| 11 | implementation | pass | a49ee8a3f973cb29945138b7179875d612c0b2c6 | df3595d6d59f3efff5a0e9b87e2b71ef401f48cec35a5b035121c4f4a88a57d5 | b7971618e477 | approve-with-notes | 1 | 0 | 0 | 0 |  |
 
 ## Judge
 
-judge: 0 questions, 0.000 USD
+judge: 2 questions, 0.000 USD
 
 ## Requirements
 
 | requirement | grade | evidence | reason | round |
 |---|---|---|---|---|
-| A bad binding of a modal key makes its layer bad | MET | crates/mu-config/src/layer.rs:398 — "if !entry.contexts.has(context) {"; crates/mu-config/src/layer.rs:220 — ""{key} is no key context: the only tables in keys are modal and completion""; crates/mu-server/src/store.rs:371 — "let tables = key_tables(keys).map_err(\|error\| notice_of(error, KeyContext::Panes))?;"; crates/mu-cli/tests/config_store.rs:418 — "&["clients/global.toml", "ctrl+n", "focus-next"],"; crates/mu-cli/tests/config_store.rs:427 — "&["clients/global.toml", "alt+x", "modal-run"],"; crates/mu-cli/tests/config_store.rs:434 — "stderr_has(&show_dir(&dir).await, &["clients/global.toml", "arrange"]);" |  | 9 |
-| The keys table holds the panes context | MET | crates/mu-config/src/layer.rs:213 — "KeyValue::Table(table) if key == COMPLETION_TABLE => {"; crates/mu-config/src/entries.rs:134 — "plain("complete"),"; crates/mu-config/src/entries.rs:64 — "\| (Self::Panes, KeyContext::Panes)"; crates/mu-cli/tests/client.rs:3986 — "rows.iter().any(\|row\| row.contains("╭Commands"))" |  | 9 |
-| The table keys.completion binds the keys of the completion menu | MET | crates/mu-config/src/entries.rs:67 — "Self::ModalAndMenu,"; crates/mu-tui/src/config.rs:80 — "KeyContext::Completion => self.completion_keymap = keymap,"; crates/mu-tui/src/update.rs:688 — "if let Some(entry) = model.completion_keymap.get_exact(&key) {"; crates/mu-tui/src/keymap.rs:323 — "Binding::None if context == KeyContext::Completion => keymap.unbind(chord),"; crates/mu-cli/src/config_verb.rs:179 — "(KeyContext::Completion, &reply.completion_bindings),"; crates/mu-cli/tests/client.rs:4216 — "client.send(b"\\x1b[B\\r\\r");"; crates/mu-cli/tests/client.rs:4220 — "assert!(connected(&session, "alpha/aria").await);"; crates/mu-cli/tests/config_store.rs:393 — "text.find(line).is_some_and(\|at\| at > table) && stderr(&output).is_empty()," |  | 9 |
-| A bad binding of a completion key makes its layer bad | MET | crates/mu-config/src/layer.rs:406 — "KeyContext::Completion => format!("; crates/mu-server/src/store.rs:375 — "let bindings = check_keys(context, table).map_err(\|error\| notice_of(error, context))?;"; crates/mu-config/src/entries.rs:181 — "modal("modal-top"),"; crates/mu-cli/tests/config_store.rs:406 — "&["clients/global.toml", "home", "modal-top"]," |  | 9 |
-| A modal draws over the panes and moves none | MET | crates/mu-tui/src/view.rs:219 — "if open.menu().is_some() {"; crates/mu-tui/src/view.rs:234 — "crate::modal::lay_backdrop(frame.buffer_mut(), backdrop);"; crates/mu-tui/src/view.rs:365 — "frame.render_widget(Clear, area);"; crates/mu-tui/tests/app.rs:5633 — ".any(\|at\| !area.contains(at) && buffer[at].modifier.contains(Modifier::DIM));"; crates/mu-tui/tests/app.rs:4324 — "before_rects == after_rects && moved.is_empty() && !area.is_empty(),"; crates/mu-cli/tests/client.rs:3850 — "rows.iter().any(\|row\| row.contains("You say, \\"later\\""))" |  | 9 |
-| The content of a modal gives its size | MET | crates/mu-tui/src/completion.rs:351 — ".chain([self.title.width()])"; crates/mu-tui/src/completion.rs:354 — "(widest, self.matches.texts.len().max(1))"; crates/mu-tui/src/modal.rs:179 — "let width = wanted_width.min(screen.width.saturating_sub(2 * MARGIN_X));"; crates/mu-tui/tests/app.rs:5669 — "assert_eq!(area.width, 11);"; crates/mu-tui/tests/app.rs:4349 — "("╭", "╯")"; crates/mu-tui/tests/app.rs:4337 — "left.abs_diff(right) <= 1 && above.abs_diff(below) <= 1," |  | 9 |
-| A modal has its own key context | MET | crates/mu-tui/src/update.rs:627 — "model.modal_keymap.get(&key)"; crates/mu-tui/src/update.rs:665 — "view.type_text(c.encode_utf8(&mut [0; 4]));"; crates/mu-tui/tests/update.rs:2575 — "(true, vec![], "> xyzpasted", "draft")"; crates/mu-tui/tests/update.rs:2587 — "(true, Some("alpha/aria"))"; crates/mu-cli/tests/client.rs:3877 — "assert_eq!(event.text, "draft");" |  | 9 |
-| The completion menu sits on the editor | MET | crates/mu-tui/src/view.rs:164 — "(editor.x, rule.unwrap_or(editor.y))"; crates/mu-tui/src/modal.rs:255 — ".min(screen.width);"; crates/mu-tui/src/modal.rs:262 — "x: x.min(screen.right() - width).max(screen.x),"; crates/mu-tui/src/modal.rs:260 — ".min(below - screen.y);"; crates/mu-tui/tests/app.rs:5589 — "(0, editor.y - 1, "─", "/disc".to_owned())"; crates/mu-tui/tests/app.rs:5603 — "(0, editor.y - 1, "/la")"; crates/mu-tui/tests/app.rs:6002 — "assert!(bottom.contains(&format!("1-{rows}/{count}")), "{bottom}");"; crates/mu-tui/tests/app.rs:5614 — "assert_eq!((area.x, area.right()), (0, 10));" |  | 9 |
-| The completion menu needs room above the editor | MET | crates/mu-tui/src/update.rs:731 — "if area.width < 3 \|\| area.height < 3 {"; crates/mu-tui/tests/app.rs:5976 — "assert!(app.modal().is_none());" |  | 9 |
-| The completion menu has its own key context | MET | crates/mu-tui/src/update.rs:688 — "if let Some(entry) = model.completion_keymap.get_exact(&key) {"; crates/mu-tui/src/update.rs:692 — "model.pose().textarea().input(input_key(key));"; crates/mu-tui/src/update.rs:703 — "on_input_key(model, key)"; crates/mu-tui/tests/app.rs:5760 — "("/disc".to_owned(), true)"; crates/mu-tui/tests/app.rs:5774 — "(true, "/disxc".to_owned())"; crates/mu-tui/tests/app.rs:5792 — "assert_eq!(after_up(true), after_up(false));" |  | 9 |
-| The default keys of the completion context | MET | crates/mu-tui/src/keymap.rs:255 — "(Chord::plain(KeyCode::Tab), "modal-down"),"; crates/mu-tui/src/keymap.rs:259 — "(Self::ctrl_space(), "modal-close"),"; crates/mu-tui/tests/app.rs:5804 — "assert_eq!((after_tab, menu_selected(&app)), (Some(1), Some(0)));"; crates/mu-tui/tests/app.rs:5816 — "(true, "/disc".to_owned())"; crates/mu-tui/tests/app.rs:5769 — "Some(before)"; crates/mu-tui/tests/keymap.rs:312 — "assert!(same_pairs(&tables[2], &completion), "{:?}", tables[2]);" |  | 9 |
-| The ghost text has a style | MET | crates/mu-config/src/theme.rs:464 — "(Part::CompletionGhost, style("#5c6370", false, false)),"; crates/mu-tui/src/view.rs:639 — "let style = model.part(Part::CompletionGhost);"; crates/mu-tui/src/editor.rs:102 — "buffer.set_stringn(x, cursor.y, cut, room, style);"; crates/mu-cli/src/config_verb.rs:163 — "for part in Part::ALL {"; crates/mu-cli/tests/config_store.rs:1453 — "let line = "theme.completion-ghost.fg = \\"#5c6370\\" # default";"; crates/mu-config/tests/theme.rs:151 — "Part::CompletionGhost,"; crates/mu-tui/tests/app.rs:5329 — "assert_eq!(looks(&cells[5..]), vec![(Color::Red, Modifier::empty()); 6]);" |  | 9 |
-| Completion offers names and then values | MET | crates/mu-tui/src/completion.rs:116 — "!entry.edits && entry.runs_in(mu_config::KeyContext::Panes)"; crates/mu-tui/src/completion.rs:143 — "rank_words(word.text, &refs)"; crates/mu-tui/src/entry_view.rs:685 — "!same_text(filter, texts[*place]),"; crates/mu-tui/tests/app.rs:5575 — "assert_eq!((menu_rows(&app), shown), (Some(Vec::new()), true));"; crates/mu-tui/tests/app.rs:5105 — "assert_eq!(app.input(), "/pane-hide scratch");"; crates/mu-tui/tests/app.rs:5875 — "assert_eq!(app.input(), "/focus ");"; crates/mu-tui/tests/update.rs:3353 — "assert_eq!(order, ["anx", "xan", "a-n"]);" |  | 9 |
-| The ghost text shows the best match | MET | crates/mu-tui/src/completion.rs:47 — ".map_or_else(\|\| format!(" \\u{2192} {text}"), str::to_owned);"; crates/mu-tui/src/view.rs:639 — "let style = model.part(Part::CompletionGhost);"; crates/mu-tui/src/editor.rs:102 — "buffer.set_stringn(x, cursor.y, cut, room, style);"; crates/mu-tui/tests/app.rs:5301 — "("/disconnect", vec![ghost_fg(); 6], 5, "/disc".to_owned())"; crates/mu-tui/tests/app.rs:5309 — "assert_eq!(editor_row(&mut app), "/fon \\u{2192} focus-next");"; crates/mu-tui/tests/app.rs:5316 — "assert_eq!(editor_row(&mut app), "/focus beta/bryn");" |  | 9 |
-| The ghost text waits for a pause | MET | crates/mu-tui/src/update.rs:594 — "edited(model)"; crates/mu-tui/src/update.rs:825 — "model.completion.generation += 1;"; crates/mu-tui/src/update.rs:755 — "after: crate::completion::GHOST_DELAY,"; crates/mu-tui/src/completion.rs:192 — "if model.completion.generation != generation {"; crates/mu-tui/src/completion.rs:19 — "const GHOST_WORD: usize = 2;"; crates/mu-tui/src/update.rs:659 — "return edited_since(model, &before);"; crates/mu-tui/tests/app.rs:5063 — "assert_eq!(after, std::time::Duration::from_millis(250));"; crates/mu-tui/tests/app.rs:5214 — "assert_eq!(editor_row(&mut app), "/disc");"; crates/mu-tui/tests/app.rs:5220 — "assert_eq!(type_for_ghost(&mut app, "/d"), None);"; crates/mu-tui/tests/app.rs:5296 — "("/disco", "/disconnect")"; crates/mu-tui/tests/app.rs:5230 — "assert_eq!(editor_row(&mut app), "/disco");"; crates/mu-tui/tests/app.rs:5239 — "assert_eq!(editor_row(&mut app), "/disc");" |  | 10 |
-| No ghost text outside a command | MET | crates/mu-tui/src/completion.rs:161 — "let [line] = area.lines() else {"; crates/mu-tui/src/completion.rs:177 — "if cursor != text.len() {"; crates/mu-tui/src/completion.rs:186 — "matches_at_end(model, GHOST_WORD).is_some_and(\|found\| !found.texts.is_empty())"; crates/mu-tui/tests/app.rs:5247 — "assert_eq!(editor_row(&mut app), "look");"; crates/mu-tui/tests/app.rs:5256 — "assert_eq!(editor_row(&mut app), "/disc");"; crates/mu-tui/tests/app.rs:5264 — "assert_eq!(editor_row(&mut app), "/quit no");"; crates/mu-tui/tests/app.rs:5273 — "assert_eq!(support::block_rows(&mut app, &id), ["x", "/disc"]);" |  | 9 |
-| A whole name shows its argument and description | MET | crates/mu-tui/src/completion.rs:423 — "format!("{}  {}", crate::entry_view::arg_text(id), entry.description),"; crates/mu-tui/src/view.rs:659 — "let (after_name, hint) = crate::completion::hint(&text, cursor)?;"; crates/mu-tui/tests/app.rs:5417 — ""/focus <world>  give the focus to a world","; crates/mu-tui/tests/app.rs:5448 — "assert_eq!(editor_row(&mut app), "/focus b");"; crates/mu-tui/tests/app.rs:5459 — "assert_eq!(row, "/connect [world]  connect a wo");"; crates/mu-tui/tests/app.rs:5467 — "assert_eq!(app.input(), "/quit");" |  | 9 |
-| Complete accepts the best match | MET | crates/mu-tui/src/completion.rs:219 — "pub(crate) fn complete(model: &mut Model) -> bool {"; crates/mu-tui/src/completion.rs:102 — "&& EntryId::named(text).is_some_and(\|id\| id.entry().arg.is_some());"; crates/mu-tui/tests/app.rs:5121 — "assert_eq!(app.input(), "/disconnect ");"; crates/mu-tui/tests/app.rs:5113 — "assert_eq!(app.input(), "/focus-next");"; crates/mu-tui/tests/app.rs:5170 — "assert_eq!(undone, ["/fon", "/disc"]);"; crates/mu-tui/tests/app.rs:5129 — "assert_eq!(app.input(), "/focus alpha/aria");"; crates/mu-cli/tests/client.rs:4149 — "assert_eq!(event.text, "hello");" |  | 9 |
-| Tab outside a command keeps its old effect | MET | crates/mu-tui/src/completion.rs:127 — "if word.name.is_empty() {"; crates/mu-tui/src/update.rs:644 — "model.pose().textarea().input(input_key(key));"; crates/mu-tui/tests/app.rs:5147 — "assert_eq!(app.input(), "a   b");"; crates/mu-tui/tests/app.rs:5155 — "assert_eq!(app.input(), "/   ");" |  | 9 |
-| Complete-next cycles the ghost text | MET | crates/mu-tui/src/completion.rs:213 — "model.completion.shown = (model.completion.shown + 1) % matches.texts.len();"; crates/mu-tui/src/update.rs:633 — "if model.modal.is_some() \|\| ["complete-next", "undo", "redo"].contains(&name) {"; crates/mu-tui/tests/app.rs:5382 — "("/focus a \\u{2192} beta/bryn", "/focus beta/bryn".to_owned())"; crates/mu-tui/tests/app.rs:5401 — ""/focus alpha/aria"," |  | 9 |
-| The completion menu lists the matches | MET | crates/mu-tui/src/completion.rs:292 — "matches.texts.truncate(MENU_ROWS);"; crates/mu-tui/src/completion.rs:385 — "return "command".to_owned();"; crates/mu-tui/src/view.rs:356 — "vec![Line::raw(crate::completion::NO_MATCH)]"; crates/mu-tui/tests/app.rs:5544 — "Some("world"),"; crates/mu-tui/tests/app.rs:5565 — "assert_eq!(menu_rows(&app).map(\|rows\| rows.len()), Some(8));"; crates/mu-tui/tests/app.rs:5556 — "assert!(app.modal().is_none());" |  | 9 |
-| Typing in the menu edits the command | MET | crates/mu-tui/src/update.rs:691 — "if printable(&key).is_some() {"; crates/mu-tui/src/update.rs:714 — "model.modal = crate::completion::open_menu(model, anchor).map(Modal::completion);"; crates/mu-tui/src/update.rs:1237 — "model.pose().textarea().delete_char();"; crates/mu-tui/src/update.rs:1265 — "crate::completion::replace(model, &found, index, &text, cursor);"; crates/mu-tui/src/update.rs:699 — ".is_some_and(\|entry\| ["send", "send-lines"].contains(&entry.entry().name));"; crates/mu-tui/tests/app.rs:5681 — "(app.input(), first),"; crates/mu-tui/tests/app.rs:5696 — "(Vec::new(), true, "/disconnect ".to_owned())"; crates/mu-tui/tests/app.rs:5734 — "assert_eq!((app.modal().is_none(), app.input()), (true, String::new()));"; crates/mu-tui/tests/app.rs:5747 — "(Vec::new(), true, "/disconnect".to_owned())"; crates/mu-tui/tests/app.rs:5865 — "prop_assert!(!sent, "{:?}", effects);" |  | 9 |
-| The completion entries | MET | crates/mu-tui/src/registry.rs:291 — ""complete","; crates/mu-tui/src/update.rs:1159 — "if entry.edits {"; crates/mu-tui/src/keymap.rs:428 — "keymap.bind(Chord::plain(KeyCode::Tab), EntryId::of("complete"));"; crates/mu-tui/src/keymap.rs:430 — "keymap.bind(Self::ctrl_space(), EntryId::of("complete-menu"));"; crates/mu-config/src/entries.rs:134 — "plain("complete"),"; crates/mu-tui/tests/app.rs:1742 — "assert_eq!("; crates/mu-cli/tests/client.rs:4182 — ".any(\|row\| support::is_warning(row) && row.contains("not a command"))"; crates/mu-cli/tests/client.rs:4192 — ""[keys]\\n\\"alt+/\\" = \\"complete\\"\\n\\"tab\\" = \\"none\\"\\n"," |  | 9 |
+| A bad binding of a modal key makes its layer bad | MET | crates/mu-config/src/layer.rs:398 — "if !entry.contexts.has(context) {"; crates/mu-config/src/layer.rs:220 — ""{key} is no key context: the only tables in keys are modal and completion""; crates/mu-server/src/store.rs:369 — "format!("{}: {}", context.path(&error.key), error.reason)"; crates/mu-cli/tests/config_store.rs:418 — "&["clients/global.toml", "ctrl+n", "focus-next"],"; crates/mu-cli/tests/config_store.rs:427 — "&["clients/global.toml", "alt+x", "modal-run"],"; crates/mu-cli/tests/config_store.rs:434 — "stderr_has(&show_dir(&dir).await, &["clients/global.toml", "arrange"]);" |  | 11 |
+| The keys table holds the panes context | MET | crates/mu-config/src/entries.rs:63 — "\| (Self::Both, KeyContext::Panes \| KeyContext::Modal)"; crates/mu-config/src/layer.rs:213 — "KeyValue::Table(table) if key == COMPLETION_TABLE => {"; crates/mu-cli/tests/client.rs:3986 — "rows.iter().any(\|row\| row.contains("╭Commands"))" |  | 11 |
+| The table keys.completion binds the keys of the completion menu | MET | crates/mu-config/src/entries.rs:68 — "KeyContext::Modal \| KeyContext::Completion"; crates/mu-server/src/store.rs:632 — "completion_bindings: keys.completion.into_iter().collect(),"; crates/mu-tui/src/config.rs:80 — "KeyContext::Completion => self.completion_keymap = keymap,"; crates/mu-tui/src/update.rs:688 — "if let Some(entry) = model.completion_keymap.get_exact(&key) {"; crates/mu-tui/src/keymap.rs:323 — "Binding::None if context == KeyContext::Completion => keymap.unbind(chord),"; crates/mu-cli/tests/client.rs:4218 — ".kind("beta/bryn", EventKind::EVENT_KIND_DISCONNECTED, 0)"; crates/mu-cli/tests/config_store.rs:391 — "let line = "\\n\\"q\\" = \\"modal-close\\" # clients/devices/laptop.toml\\n";" |  | 11 |
+| A bad binding of a completion key makes its layer bad | MET | crates/mu-config/src/layer.rs:407 — ""{value} does not run in the completion menu: keys.completion binds modal-up, modal-down, modal-run, modal-close, modal-"; crates/mu-server/src/store.rs:375 — "let bindings = check_keys(context, table).map_err(\|error\| notice_of(error, context))?;"; crates/mu-cli/tests/config_store.rs:406 — "&["clients/global.toml", "home", "modal-top"]," |  | 11 |
+| A modal draws over the panes and moves none | MET | crates/mu-tui/src/view.rs:219 — "if open.menu().is_some() {"; crates/mu-tui/src/view.rs:365 — "frame.render_widget(Clear, area);"; crates/mu-tui/src/view.rs:234 — "crate::modal::lay_backdrop(frame.buffer_mut(), backdrop);"; crates/mu-tui/tests/app.rs:5649 — ".any(\|at\| !area.contains(at) && buffer[at].modifier.contains(Modifier::DIM));"; crates/mu-tui/tests/app.rs:4324 — "before_rects == after_rects && moved.is_empty() && !area.is_empty(),"; crates/mu-cli/tests/client.rs:3850 — "rows.iter().any(\|row\| row.contains("You say, \\"later\\""))" |  | 11 |
+| The content of a modal gives its size | MET | crates/mu-tui/src/completion.rs:351 — ".chain([self.title.width()])"; crates/mu-tui/src/modal.rs:179 — "let width = wanted_width.min(screen.width.saturating_sub(2 * MARGIN_X));"; crates/mu-tui/tests/app.rs:5685 — "assert_eq!(area.width, 11);"; crates/mu-tui/tests/app.rs:4349 — "("╭", "╯")"; crates/mu-tui/tests/app.rs:4364 — "corner.is_some_and(\|(x, y)\| x < 50 - 2 && y < 14 - 1)," |  | 11 |
+| A modal has its own key context | MET | crates/mu-tui/src/update.rs:627 — "model.modal_keymap.get(&key)"; crates/mu-tui/src/update.rs:662 — "if let Some(c) = printable(&key)"; crates/mu-tui/tests/update.rs:2575 — "(true, vec![], "> xyzpasted", "draft")"; crates/mu-cli/tests/client.rs:3877 — "assert_eq!(event.text, "draft");"; crates/mu-tui/tests/update.rs:2587 — "(true, Some("alpha/aria"))" |  | 11 |
+| The completion menu sits on the editor | MET | crates/mu-tui/src/view.rs:164 — "(editor.x, rule.unwrap_or(editor.y))"; crates/mu-tui/src/modal.rs:255 — ".min(screen.width);"; crates/mu-tui/src/modal.rs:262 — "x: x.min(screen.right() - width).max(screen.x),"; crates/mu-tui/tests/app.rs:5605 — "(0, editor.y - 1, "─", "/disc".to_owned())"; crates/mu-tui/tests/app.rs:5619 — "(0, editor.y - 1, "/la")"; crates/mu-tui/tests/app.rs:6018 — "assert!(bottom.contains(&format!("1-{rows}/{count}")), "{bottom}");"; crates/mu-tui/tests/app.rs:5630 — "assert_eq!((area.x, area.right()), (0, 10));" |  | 11 |
+| The completion menu needs room above the editor | MET | crates/mu-tui/src/update.rs:731 — "if area.width < 3 \|\| area.height < 3 {"; crates/mu-tui/tests/app.rs:5992 — "assert!(app.modal().is_none());" |  | 11 |
+| The completion menu has its own key context | MET | crates/mu-tui/src/update.rs:688 — "if let Some(entry) = model.completion_keymap.get_exact(&key) {"; crates/mu-tui/src/update.rs:691 — "if printable(&key).is_some() {"; crates/mu-tui/src/update.rs:703 — "on_input_key(model, key)"; crates/mu-tui/tests/app.rs:5776 — "("/disc".to_owned(), true)"; crates/mu-tui/tests/app.rs:5790 — "(true, "/disxc".to_owned())"; crates/mu-tui/tests/app.rs:5808 — "assert_eq!(after_up(true), after_up(false));" |  | 11 |
+| The default keys of the completion context | MET | crates/mu-tui/src/keymap.rs:255 — "(Chord::plain(KeyCode::Tab), "modal-down"),"; crates/mu-tui/src/keymap.rs:259 — "(Self::ctrl_space(), "modal-close"),"; crates/mu-tui/tests/keymap.rs:312 — "assert!(same_pairs(&tables[2], &completion), "{:?}", tables[2]);"; crates/mu-tui/tests/app.rs:5820 — "assert_eq!((after_tab, menu_selected(&app)), (Some(1), Some(0)));"; crates/mu-tui/tests/app.rs:5832 — "(true, "/disc".to_owned())"; crates/mu-tui/tests/app.rs:1769 — "Some(before)" |  | 11 |
+| The ghost text has a style | MET | crates/mu-config/src/theme.rs:464 — "(Part::CompletionGhost, style("#5c6370", false, false)),"; crates/mu-tui/src/view.rs:639 — "let style = model.part(Part::CompletionGhost);"; crates/mu-tui/src/editor.rs:102 — "buffer.set_stringn(x, cursor.y, cut, room, style);"; crates/mu-cli/tests/config_store.rs:1453 — "let line = "theme.completion-ghost.fg = \\"#5c6370\\" # default";"; crates/mu-tui/tests/app.rs:5345 — "assert_eq!(looks(&cells[5..]), vec![(Color::Red, Modifier::empty()); 6]);"; crates/mu-config/tests/theme.rs:151 — "Part::CompletionGhost," |  | 11 |
+| Completion offers names and then values | MET | crates/mu-tui/src/completion.rs:116 — "!entry.edits && entry.runs_in(mu_config::KeyContext::Panes)"; crates/mu-tui/src/completion.rs:137 — ".map_or_else(Vec::new, \|arg\| candidates(model, arg.kind)),"; crates/mu-tui/src/entry_view.rs:685 — "!same_text(filter, texts[*place]),"; crates/mu-tui/tests/app.rs:5591 — "assert_eq!((menu_rows(&app), shown), (Some(Vec::new()), true));"; crates/mu-tui/tests/app.rs:5105 — "assert_eq!(app.input(), "/pane-hide scratch");"; crates/mu-tui/tests/app.rs:5891 — "assert_eq!(app.input(), "/focus ");"; crates/mu-cli/tests/client.rs:4110 — "client.send(b"/disconnect be\\t\\r");"; crates/mu-tui/tests/app.rs:5712 — "(Vec::new(), true, "/disconnect ".to_owned())" |  | 11 |
+| The ghost text shows the best match | MET | crates/mu-tui/src/completion.rs:47 — ".map_or_else(\|\| format!(" \\u{2192} {text}"), str::to_owned);"; crates/mu-tui/src/view.rs:639 — "let style = model.part(Part::CompletionGhost);"; crates/mu-tui/src/view.rs:644 — "state.draw_ghost(frame.buffer_mut(), back, &text, style);"; crates/mu-tui/tests/app.rs:5317 — "("/disconnect", vec![ghost_fg(); 6], 5, "/disc".to_owned())"; crates/mu-tui/tests/app.rs:5325 — "assert_eq!(editor_row(&mut app), "/fon \\u{2192} focus-next");"; crates/mu-tui/tests/app.rs:5332 — "assert_eq!(editor_row(&mut app), "/focus beta/bryn");" |  | 11 |
+| The ghost text waits for a pause | MET | crates/mu-tui/src/completion.rs:19 — "const GHOST_WORD: usize = 2;"; crates/mu-tui/src/update.rs:753 — "if crate::completion::wants_ghost(model) {"; crates/mu-tui/src/completion.rs:192 — "if model.completion.generation != generation {"; crates/mu-tui/src/update.rs:594 — "edited(model)"; crates/mu-tui/tests/app.rs:5063 — "assert_eq!(after, std::time::Duration::from_millis(250));"; crates/mu-tui/tests/app.rs:5220 — "assert_eq!(type_for_ghost(&mut app, "/d"), None);"; crates/mu-tui/tests/app.rs:5296 — "("/disco", "/disconnect")"; crates/mu-tui/tests/app.rs:5230 — "assert_eq!(editor_row(&mut app), "/disco");" |  | 11 |
+| No ghost text outside a command | MET | crates/mu-tui/src/completion.rs:161 — "let [line] = area.lines() else {"; crates/mu-tui/src/completion.rs:177 — "if cursor != text.len() {"; crates/mu-tui/src/completion.rs:186 — "matches_at_end(model, GHOST_WORD).is_some_and(\|found\| !found.texts.is_empty())"; crates/mu-tui/tests/app.rs:5247 — "assert_eq!(editor_row(&mut app), "look");"; crates/mu-tui/tests/app.rs:5256 — "assert_eq!(editor_row(&mut app), "/disc");"; crates/mu-tui/tests/app.rs:5264 — "assert_eq!(editor_row(&mut app), "/quit no");"; crates/mu-tui/tests/app.rs:5273 — "assert_eq!(support::block_rows(&mut app, &id), ["x", "/disc"]);" |  | 11 |
+| A whole name shows its argument and description | MET | crates/mu-tui/src/completion.rs:423 — "format!("{}  {}", crate::entry_view::arg_text(id), entry.description),"; crates/mu-tui/src/view.rs:659 — "let (after_name, hint) = crate::completion::hint(&text, cursor)?;"; crates/mu-tui/src/editor.rs:101 — "let (cut, _) = self.caps.profile.cut(text, room, false);"; crates/mu-tui/tests/app.rs:5433 — ""/focus <world>  give the focus to a world","; crates/mu-tui/tests/app.rs:5446 — ""/connect [world]  connect a world, the world in focus by default""; crates/mu-tui/tests/app.rs:5464 — "assert_eq!(editor_row(&mut app), "/focus b");"; crates/mu-tui/tests/app.rs:5475 — "assert_eq!(row, "/connect [world]  connect a wo");"; crates/mu-tui/tests/app.rs:5483 — "assert_eq!(app.input(), "/quit");" |  | 11 |
+| Complete accepts the best match | MET | crates/mu-tui/src/completion.rs:102 — "&& EntryId::named(text).is_some_and(\|id\| id.entry().arg.is_some());"; crates/mu-tui/src/completion.rs:139 — "let texts = if word.text.is_empty() {"; crates/mu-tui/src/completion.rs:243 — "let Some(replacement) = found.replacement(index) else {"; crates/mu-tui/tests/app.rs:5121 — "assert_eq!(app.input(), "/disconnect ");"; crates/mu-tui/tests/app.rs:5170 — "assert_eq!(undone, ["/fon", "/disc"]);"; crates/mu-tui/tests/app.rs:5129 — "assert_eq!(app.input(), "/focus alpha/aria");"; crates/mu-cli/tests/client.rs:4149 — "assert_eq!(event.text, "hello");" |  | 11 |
+| Tab outside a command keeps its old effect | MET | crates/mu-tui/src/completion.rs:127 — "if word.name.is_empty() {"; crates/mu-tui/src/update.rs:644 — "model.pose().textarea().input(input_key(key));"; crates/mu-tui/tests/app.rs:5155 — "assert_eq!(app.input(), "/   ");"; crates/mu-tui/tests/app.rs:5147 — "assert_eq!(app.input(), "a   b");" |  | 11 |
+| Complete-next cycles the ghost text | MET | crates/mu-tui/src/completion.rs:213 — "model.completion.shown = (model.completion.shown + 1) % matches.texts.len();"; crates/mu-tui/src/completion.rs:207 — "model.completion.matches = matches_at_end(model, 0);"; crates/mu-tui/src/update.rs:633 — "if model.modal.is_some() \|\| ["complete-next", "undo", "redo"].contains(&name) {"; crates/mu-tui/tests/app.rs:5398 — "("/focus a \\u{2192} beta/bryn", "/focus beta/bryn".to_owned())"; crates/mu-tui/tests/app.rs:5417 — ""/focus alpha/aria","; crates/mu-tui/tests/app.rs:5901 — "assert_eq!(editor_row(&mut app), "/focus a \\u{2192} beta/bryn");" |  | 11 |
+| The completion menu lists the matches | MET | crates/mu-tui/src/completion.rs:292 — "matches.texts.truncate(MENU_ROWS);"; crates/mu-tui/src/completion.rs:385 — "return "command".to_owned();"; crates/mu-tui/src/view.rs:356 — "vec![Line::raw(crate::completion::NO_MATCH)]"; crates/mu-tui/tests/app.rs:5540 — "Some("command")"; crates/mu-tui/tests/app.rs:5560 — "Some("world"),"; crates/mu-tui/tests/app.rs:6001 — "assert!(app.modal().is_none());"; crates/mu-tui/tests/app.rs:5581 — "assert_eq!(menu_rows(&app).map(\|rows\| rows.len()), Some(8));" |  | 11 |
+| Typing in the menu edits the command | MET | crates/mu-tui/src/update.rs:688 — "if let Some(entry) = model.completion_keymap.get_exact(&key) {"; crates/mu-tui/src/update.rs:691 — "if printable(&key).is_some() {"; crates/mu-tui/src/update.rs:700 — "if sends {"; crates/mu-tui/src/update.rs:714 — "model.modal = crate::completion::open_menu(model, anchor).map(Modal::completion);"; crates/mu-tui/src/update.rs:1237 — "model.pose().textarea().delete_char();"; crates/mu-tui/src/update.rs:1265 — "crate::completion::replace(model, &found, index, &text, cursor);"; crates/mu-tui/tests/app.rs:5699 — "("/layout-u".to_owned(), Some("layout-use".to_owned()))"; crates/mu-tui/tests/app.rs:5712 — "(Vec::new(), true, "/disconnect ".to_owned())"; crates/mu-tui/tests/app.rs:5750 — "assert_eq!((app.modal().is_none(), app.input()), (true, String::new()));"; crates/mu-tui/tests/app.rs:5763 — "(Vec::new(), true, "/disconnect".to_owned())"; crates/mu-cli/tests/client.rs:4166 — "assert!(connected(&session, "alpha/aria").await);" |  | 11 |
+| The completion entries | MET | crates/mu-tui/src/registry.rs:291 — ""complete","; crates/mu-tui/src/registry.rs:305 — ""complete-menu","; crates/mu-tui/src/keymap.rs:428 — "keymap.bind(Chord::plain(KeyCode::Tab), EntryId::of("complete"));"; crates/mu-tui/src/keymap.rs:430 — "keymap.bind(Self::ctrl_space(), EntryId::of("complete-menu"));"; crates/mu-tui/tests/app.rs:1745 — "("complete", editor),"; crates/mu-cli/tests/client.rs:4182 — ".any(\|row\| support::is_warning(row) && row.contains("not a command"))"; crates/mu-cli/tests/client.rs:4195 — "client.send(b"/disc\\x1b/beta/bryn\\r");" |  | 11 |
 
 ## Coverage matrix
 
 | scenario | covered by | status | verified | added |
 |---|---|---|---|---|
-| An entry of the panes in the modal table | crates/mu-cli/tests/config_store.rs: an_entry_of_the_panes_in_the_modal_table | covered | pass | 9 |
-| A modal entry in the keys table | crates/mu-cli/tests/config_store.rs: a_modal_entry_in_the_keys_table | covered | pass | 9 |
-| An unknown key context | crates/mu-cli/tests/config_store.rs: an_unknown_key_context | covered | pass | 9 |
-| The palette on a key of a layer | crates/mu-cli/tests/client.rs: the_palette_on_a_key_of_a_layer | covered | pass | 9 |
-| A rebound key of the menu | crates/mu-cli/tests/client.rs: a_rebound_key_of_the_menu | covered | pass | 9 |
-| The source of a completion key | crates/mu-cli/tests/config_store.rs: the_source_of_a_completion_key | covered | pass | 9 |
-| A modal entry that the menu does not use | crates/mu-cli/tests/config_store.rs: a_modal_entry_that_the_menu_does_not_use | covered | pass | 9 |
-| The panes keep their place | crates/mu-tui/tests/app.rs: the_panes_keep_their_place; crates/mu-cli/tests/client.rs: the_panes_keep_their_place | covered | pass | 9 |
-| Events still show under the modal | crates/mu-cli/tests/client.rs: events_still_show_under_the_modal | covered | pass | 9 |
-| The completion menu has no backdrop | crates/mu-tui/tests/app.rs: the_completion_menu_has_no_backdrop | covered | pass | 9 |
-| A modal in the center | crates/mu-tui/tests/app.rs: a_modal_in_the_center | covered | pass | 9 |
-| A screen too small for the help | crates/mu-tui/tests/app.rs: a_screen_too_small_for_the_help | covered | pass | 9 |
-| The size follows a resize | crates/mu-tui/tests/app.rs: the_size_follows_a_resize | covered | pass | 9 |
-| A menu narrower than its title | crates/mu-tui/tests/app.rs: the_menu_shows_its_whole_title | covered | pass | 9 |
-| Typed text does not reach the editor | crates/mu-tui/tests/update.rs: typed_text_does_not_reach_the_editor; crates/mu-cli/tests/client.rs: typed_text_does_not_reach_the_editor | covered | pass | 9 |
-| An entry of the panes does nothing | crates/mu-tui/tests/update.rs: an_entry_of_the_panes_does_nothing | covered | pass | 9 |
-| Above the editor | crates/mu-tui/tests/app.rs: the_menu_sits_above_the_editor | covered | pass | 9 |
-| A short screen | crates/mu-tui/tests/app.rs: the_menu_on_a_short_screen; a_short_menu_shows_the_rows_in_view; the_menu_shows_at_most_8_rows | covered | pass | 9 |
-| A narrow screen | crates/mu-tui/tests/app.rs: the_menu_on_a_narrow_screen | covered | pass | 9 |
-| No room above the editor | crates/mu-tui/tests/app.rs: no_menu_without_room_above_the_editor | covered | pass | 9 |
-| A letter reaches the editor | crates/mu-tui/tests/app.rs: a_letter_in_the_menu_reaches_the_editor | covered | pass | 9 |
-| Left closes the menu | crates/mu-tui/tests/app.rs: left_closes_the_menu | covered | pass | 9 |
-| Up closes the menu | crates/mu-tui/tests/app.rs: up_closes_the_menu | covered | pass | 9 |
-| Tab moves the selection of the menu | crates/mu-tui/tests/app.rs: tab_moves_the_selection_of_the_menu | covered | pass | 9 |
-| Ctrl+Space closes the menu | crates/mu-tui/tests/app.rs: ctrl_space_closes_the_menu | covered | pass | 9 |
-| Tab in the help does nothing | crates/mu-tui/tests/app.rs: tab_in_the_help_does_nothing | covered | pass | 9 |
-| The built-in style | crates/mu-cli/tests/config_store.rs: the_ghost_text_has_a_built_in_style | covered | pass | 9 |
-| A layer sets the ghost text | crates/mu-tui/tests/app.rs: a_layer_sets_the_ghost_text | covered | pass | 9 |
-| Names that run as a command | crates/mu-tui/tests/app.rs: undo_is_no_completion | covered | pass | 9 |
-| The values of a world argument | crates/mu-cli/tests/client.rs: tab_completes_a_world | covered | pass | 9 |
-| The values of a block argument | crates/mu-tui/tests/app.rs: tab_completes_a_block_id | covered | pass | 9 |
-| A whole name ranks first | crates/mu-tui/tests/app.rs: tab_takes_a_whole_name_first | covered | pass | 9 |
-| A prefix ranks first | crates/mu-cli/tests/client.rs: enter_in_the_menu_accepts_and_does_not_run; crates/mu-tui/tests/update.rs: a_prefix_ranks_first | covered | pass | 9 |
-| The rest of a name | crates/mu-tui/tests/app.rs: the_ghost_text_shows_the_rest_of_a_name | covered | pass | 9 |
-| A match that is not a prefix | crates/mu-tui/tests/app.rs: the_ghost_text_names_a_match_that_is_not_a_prefix | covered | pass | 9 |
-| The rest of a value | crates/mu-tui/tests/app.rs: the_ghost_text_shows_the_rest_of_a_value | covered | pass | 9 |
-| Before the pause | crates/mu-tui/tests/app.rs: no_ghost_text_before_the_pause | covered | pass | 10 |
-| One character | crates/mu-tui/tests/app.rs: no_ghost_text_for_one_character | covered | pass | 10 |
-| A paste hides the ghost text | crates/mu-tui/tests/app.rs: a_paste_hides_the_ghost_text | covered | pass | 10 |
-| A key hides the ghost text | crates/mu-tui/tests/app.rs: a_key_hides_the_ghost_text, an_old_pause_shows_nothing | covered | pass | 10 |
-| Text for the game | crates/mu-tui/tests/app.rs: no_ghost_text_for_game_text | covered | pass | 9 |
-| The cursor inside the text | crates/mu-tui/tests/app.rs: no_ghost_text_with_the_cursor_inside | covered | pass | 9 |
-| An entry with no argument | crates/mu-tui/tests/app.rs: no_ghost_text_for_an_entry_with_no_argument | covered | pass | 9 |
-| Several lines | crates/mu-tui/tests/app.rs: no_ghost_text_on_several_lines | covered | pass | 9 |
-| A required argument | crates/mu-tui/tests/app.rs: the_hint_of_a_required_argument | covered | pass | 9 |
-| An optional argument with no space yet | crates/mu-tui/tests/app.rs: the_hint_of_an_optional_argument | covered | pass | 9 |
-| No argument | crates/mu-tui/tests/app.rs: the_hint_of_an_entry_with_no_argument | covered | pass | 9 |
-| A typed argument hides the hint | crates/mu-tui/tests/app.rs: a_typed_argument_hides_the_hint | covered | pass | 9 |
-| The hint stops at the edge | crates/mu-tui/tests/app.rs: the_hint_stops_at_the_edge | covered | pass | 9 |
-| A hint is not part of the text | crates/mu-tui/tests/app.rs: a_hint_is_not_part_of_the_text | covered | pass | 9 |
-| Tab before the pause | crates/mu-tui/tests/app.rs: tab_adds_a_space_after_a_name_with_an_argument; crates/mu-cli/tests/client.rs: tab_completes_before_the_pause | covered | pass | 9 |
-| A space after a name with an argument | crates/mu-tui/tests/app.rs: tab_adds_a_space_after_a_name_with_an_argument | covered | pass | 9 |
-| A match that is not a prefix | crates/mu-tui/tests/app.rs: tab_completes_a_match_that_is_not_a_prefix; crates/mu-tui/tests/app.rs: one_undo_removes_a_completion | covered | pass | 9 |
-| An empty argument | crates/mu-tui/tests/app.rs: tab_takes_the_first_value_of_an_empty_argument | covered | pass | 9 |
-| No match | crates/mu-tui/tests/app.rs: tab_with_no_match_keeps_the_text; crates/mu-cli/tests/client.rs: tab_with_no_match_keeps_the_text | covered | pass | 9 |
-| Tab on a slash alone | crates/mu-tui/tests/app.rs: tab_on_a_slash_alone_keeps_its_effect | covered | pass | 9 |
-| Tab in text for the game | crates/mu-tui/tests/app.rs: tab_in_game_text_keeps_its_effect | covered | pass | 9 |
-| The next match | crates/mu-tui/tests/app.rs: shift_tab_shows_the_next_match | covered | pass | 9 |
-| Back to the first | crates/mu-tui/tests/app.rs: shift_tab_wraps_to_the_first | covered | pass | 9 |
-| The menu of the names | crates/mu-tui/tests/app.rs: the_menu_of_the_names; crates/mu-tui/tests/app.rs: the_menu_shows_at_most_8_rows | covered | pass | 9 |
-| The menu of the worlds | crates/mu-tui/tests/app.rs: the_menu_of_the_worlds | covered | pass | 9 |
-| Only a slash | crates/mu-tui/tests/app.rs: no_menu_for_a_slash_alone | covered | pass | 9 |
-| No name | crates/mu-tui/tests/app.rs: no_menu_for_an_empty_name | covered | pass | 9 |
-| At most 8 rows | crates/mu-tui/tests/app.rs: the_menu_shows_at_most_8_rows | covered | pass | 9 |
-| Typing filters the menu | crates/mu-tui/tests/app.rs: typing_filters_the_menu | covered | pass | 9 |
-| Enter accepts and does not run | crates/mu-tui/tests/app.rs: enter_in_the_menu_accepts_and_does_not_run; crates/mu-cli/tests/client.rs: enter_in_the_menu_accepts_and_does_not_run | covered | pass | 9 |
-| Esc keeps the text | crates/mu-tui/tests/app.rs: esc_in_the_menu_keeps_the_text | covered | pass | 9 |
-| Backspace over the slash closes the menu | crates/mu-tui/tests/app.rs: backspace_over_the_slash_closes_the_menu | covered | pass | 9 |
-| A send key in the menu sends nothing | crates/mu-tui/tests/app.rs: a_send_key_in_the_menu_sends_nothing; crates/mu-tui/tests/app.rs: no_key_sends_while_the_menu_is_open | covered | pass | 9 |
-| Backspace edits the command | crates/mu-tui/tests/app.rs: backspace_in_the_menu_edits_the_command | covered | pass | 9 |
-| Not a command | crates/mu-cli/tests/client.rs: complete_is_not_a_command | covered | pass | 9 |
-| Another key | crates/mu-cli/tests/client.rs: complete_takes_another_key | covered | pass | 9 |
-| The help lists them | crates/mu-tui/tests/app.rs: the_help_lists_the_completion_entries | covered | pass | 9 |
+| An entry of the panes in the modal table | crates/mu-cli/tests/config_store.rs: an_entry_of_the_panes_in_the_modal_table | covered | pass | 11 |
+| A modal entry in the keys table | crates/mu-cli/tests/config_store.rs: a_modal_entry_in_the_keys_table | covered | pass | 11 |
+| An unknown key context | crates/mu-cli/tests/config_store.rs: an_unknown_key_context | covered | pass | 11 |
+| The palette on a key of a layer | crates/mu-cli/tests/client.rs: the_palette_on_a_key_of_a_layer | covered | pass | 11 |
+| A rebound key of the menu | crates/mu-cli/tests/client.rs: a_rebound_key_of_the_menu | covered | pass | 11 |
+| The source of a completion key | crates/mu-cli/tests/config_store.rs: the_source_of_a_completion_key | covered | pass | 11 |
+| A modal entry that the menu does not use | crates/mu-cli/tests/config_store.rs: a_modal_entry_that_the_menu_does_not_use | covered | pass | 11 |
+| The panes keep their place | crates/mu-tui/tests/app.rs: the_panes_keep_their_place | covered | pass | 11 |
+| Events still show under the modal | crates/mu-cli/tests/client.rs: events_still_show_under_the_modal | covered | pass | 11 |
+| The completion menu has no backdrop | crates/mu-tui/tests/app.rs: the_completion_menu_has_no_backdrop | covered | pass | 11 |
+| A modal in the center | crates/mu-tui/tests/app.rs: a_modal_in_the_center | covered | pass | 11 |
+| A screen too small for the help | crates/mu-tui/tests/app.rs: a_screen_too_small_for_the_help | covered | pass | 11 |
+| The size follows a resize | crates/mu-tui/tests/app.rs: the_size_follows_a_resize | covered | pass | 11 |
+| A menu narrower than its title | crates/mu-tui/tests/app.rs: the_menu_shows_its_whole_title | covered | pass | 11 |
+| Typed text does not reach the editor | crates/mu-tui/tests/update.rs: typed_text_does_not_reach_the_editor; crates/mu-cli/tests/client.rs: typed_text_does_not_reach_the_editor | covered | pass | 11 |
+| An entry of the panes does nothing | crates/mu-tui/tests/update.rs: an_entry_of_the_panes_does_nothing | covered | pass | 11 |
+| Above the editor | crates/mu-tui/tests/app.rs: the_menu_sits_above_the_editor | covered | pass | 11 |
+| A short screen | crates/mu-tui/tests/app.rs: the_menu_on_a_short_screen; a_short_menu_shows_the_rows_in_view | covered | pass | 11 |
+| A narrow screen | crates/mu-tui/tests/app.rs: the_menu_on_a_narrow_screen | covered | pass | 11 |
+| No room above the editor | crates/mu-tui/tests/app.rs: no_menu_without_room_above_the_editor | covered | pass | 11 |
+| A letter reaches the editor | crates/mu-tui/tests/app.rs: a_letter_in_the_menu_reaches_the_editor | covered | pass | 11 |
+| Left closes the menu | crates/mu-tui/tests/app.rs: left_closes_the_menu | covered | pass | 11 |
+| Up closes the menu | crates/mu-tui/tests/app.rs: up_closes_the_menu | covered | pass | 11 |
+| Tab moves the selection of the menu | crates/mu-tui/tests/app.rs: tab_moves_the_selection_of_the_menu | covered | pass | 11 |
+| Ctrl+Space closes the menu | crates/mu-tui/tests/app.rs: ctrl_space_closes_the_menu | covered | pass | 11 |
+| Tab in the help does nothing | crates/mu-tui/tests/app.rs: tab_in_the_help_does_nothing | covered | pass | 11 |
+| The built-in style | crates/mu-cli/tests/config_store.rs: the_ghost_text_has_a_built_in_style | covered | pass | 11 |
+| A layer sets the ghost text | crates/mu-tui/tests/app.rs: a_layer_sets_the_ghost_text | covered | pass | 11 |
+| Names that run as a command | crates/mu-tui/tests/app.rs: undo_is_no_completion | covered | pass | 11 |
+| The values of a world argument | crates/mu-cli/tests/client.rs: tab_completes_a_world | covered | pass | 11 |
+| The values of a block argument | crates/mu-tui/tests/app.rs: tab_completes_a_block_id | covered | pass | 11 |
+| A whole name ranks first | crates/mu-tui/tests/app.rs: tab_takes_a_whole_name_first | covered | pass | 11 |
+| A prefix ranks first | crates/mu-tui/tests/app.rs: enter_in_the_menu_accepts_and_does_not_run; crates/mu-tui/tests/update.rs: a_prefix_ranks_first | covered | pass | 11 |
+| The rest of a name | crates/mu-tui/tests/app.rs: the_ghost_text_shows_the_rest_of_a_name | covered | pass | 11 |
+| A match that is not a prefix | crates/mu-tui/tests/app.rs: the_ghost_text_names_a_match_that_is_not_a_prefix | covered | pass | 11 |
+| The rest of a value | crates/mu-tui/tests/app.rs: the_ghost_text_shows_the_rest_of_a_value | covered | pass | 11 |
+| Before the pause | crates/mu-tui/tests/app.rs: no_ghost_text_before_the_pause | covered | pass | 11 |
+| One character | crates/mu-tui/tests/app.rs: no_ghost_text_for_one_character | covered | pass | 11 |
+| A paste hides the ghost text | crates/mu-tui/tests/app.rs: a_paste_hides_the_ghost_text | covered | pass | 11 |
+| A key hides the ghost text | crates/mu-tui/tests/app.rs: a_key_hides_the_ghost_text; an_old_pause_shows_nothing | covered | pass | 11 |
+| Text for the game | crates/mu-tui/tests/app.rs: no_ghost_text_for_game_text | covered | pass | 11 |
+| The cursor inside the text | crates/mu-tui/tests/app.rs: no_ghost_text_with_the_cursor_inside | covered | pass | 11 |
+| An entry with no argument | crates/mu-tui/tests/app.rs: no_ghost_text_for_an_entry_with_no_argument | covered | pass | 11 |
+| Several lines | crates/mu-tui/tests/app.rs: no_ghost_text_on_several_lines | covered | pass | 11 |
+| A required argument | crates/mu-tui/tests/app.rs: the_hint_of_a_required_argument | covered | pass | 11 |
+| An optional argument with no space yet | crates/mu-tui/tests/app.rs: the_hint_of_an_optional_argument | covered | pass | 11 |
+| No argument | crates/mu-tui/tests/app.rs: the_hint_of_an_entry_with_no_argument | covered | pass | 11 |
+| A typed argument hides the hint | crates/mu-tui/tests/app.rs: a_typed_argument_hides_the_hint | covered | pass | 11 |
+| The hint stops at the edge | crates/mu-tui/tests/app.rs: the_hint_stops_at_the_edge | covered | pass | 11 |
+| A hint is not part of the text | crates/mu-tui/tests/app.rs: a_hint_is_not_part_of_the_text | covered | pass | 11 |
+| Tab before the pause | crates/mu-tui/tests/app.rs: tab_adds_a_space_after_a_name_with_an_argument; crates/mu-cli/tests/client.rs: tab_completes_before_the_pause | covered | pass | 11 |
+| A space after a name with an argument | crates/mu-tui/tests/app.rs: tab_adds_a_space_after_a_name_with_an_argument | covered | pass | 11 |
+| A match that is not a prefix | crates/mu-tui/tests/app.rs: tab_completes_a_match_that_is_not_a_prefix; one_undo_removes_a_completion | covered | pass | 11 |
+| An empty argument | crates/mu-tui/tests/app.rs: tab_takes_the_first_value_of_an_empty_argument | covered | pass | 11 |
+| No match | crates/mu-tui/tests/app.rs: tab_with_no_match_keeps_the_text; crates/mu-cli/tests/client.rs: tab_with_no_match_keeps_the_text | covered | pass | 11 |
+| Tab on a slash alone | crates/mu-tui/tests/app.rs: tab_on_a_slash_alone_keeps_its_effect | covered | pass | 11 |
+| Tab in text for the game | crates/mu-tui/tests/app.rs: tab_in_game_text_keeps_its_effect | covered | pass | 11 |
+| The next match | crates/mu-tui/tests/app.rs: shift_tab_shows_the_next_match | covered | pass | 11 |
+| Back to the first | crates/mu-tui/tests/app.rs: shift_tab_wraps_to_the_first | covered | pass | 11 |
+| The menu of the names | crates/mu-tui/tests/app.rs: the_menu_of_the_names | covered | pass | 11 |
+| The menu of the worlds | crates/mu-tui/tests/app.rs: the_menu_of_the_worlds | covered | pass | 11 |
+| Only a slash | crates/mu-tui/tests/app.rs: no_menu_for_a_slash_alone | covered | pass | 11 |
+| No name | crates/mu-tui/tests/app.rs: no_menu_for_an_empty_name | covered | pass | 11 |
+| At most 8 rows | crates/mu-tui/tests/app.rs: the_menu_shows_at_most_8_rows | covered | pass | 11 |
+| Typing filters the menu | crates/mu-tui/tests/app.rs: typing_filters_the_menu | covered | pass | 11 |
+| Enter accepts and does not run | crates/mu-tui/tests/app.rs: enter_in_the_menu_accepts_and_does_not_run; crates/mu-cli/tests/client.rs: enter_in_the_menu_accepts_and_does_not_run | covered | pass | 11 |
+| Esc keeps the text | crates/mu-tui/tests/app.rs: esc_in_the_menu_keeps_the_text | covered | pass | 11 |
+| Backspace over the slash closes the menu | crates/mu-tui/tests/app.rs: backspace_over_the_slash_closes_the_menu | covered | pass | 11 |
+| A send key in the menu sends nothing | crates/mu-tui/tests/app.rs: a_send_key_in_the_menu_sends_nothing; crates/mu-tui/tests/app.rs: no_key_sends_while_the_menu_is_open | covered | pass | 11 |
+| Backspace edits the command | crates/mu-tui/tests/app.rs: backspace_in_the_menu_edits_the_command | covered | pass | 11 |
+| Not a command | crates/mu-cli/tests/client.rs: complete_is_not_a_command | covered | pass | 11 |
+| Another key | crates/mu-cli/tests/client.rs: complete_takes_another_key | covered | pass | 11 |
+| The help lists them | crates/mu-tui/tests/app.rs: the_help_lists_the_completion_entries | covered | pass | 11 |
 
 ### Not run
 
@@ -286,10 +288,21 @@ None.
 
 ## Lens notes
 
-- verify: R-36: a_paste_hides_the_ghost_text now requires the paste to return exactly one Effect::Wait of Timer::Ghost, checks that the old pause shows nothing, and checks that the new pause shows /disconnect. It fails if on_paste drops edited or if forget_ghost stops adding to the generation. The defect is gone.
-- verify: R-37: verification-runs.txt line 57 records a_key_hides_the_ghost_text with exit 0. The defect is gone.
-- verify: R-38: every scenario of 'The ghost text waits for a pause' holds at head and is asserted by a passing run, so the requirement is MET.
-- verify: a_key_hides_the_ghost_text by itself would still pass if the key did not hide the ghost text, because Completion::held fails once the cursor moves past the word. an_old_pause_shows_nothing covers the key path: it fails if a typed key leaves the generation unchanged. no_ghost_text_before_the_pause covers the 250 ms wait that a key asks for.
+- verify: The clause of 'The table keys.completion binds the keys of the completion menu' that a key bound to none closes the menu and goes to the panes keymap has no scenario and no test. The code holds it: Keymap::with_bindings unbinds the chord for the completion context (crates/mu-tui/src/keymap.rs:323), and on_menu_key then closes the menu and calls on_input_key (crates/mu-tui/src/update.rs:695-703).
+- verify: No test merges [keys.completion] from two layers. The merge is the generic one that already merges [keys.modal] key by key (the_source_of_a_modal_key), and store.rs merge_paths walks KeyContext::ALL, so the completion table takes the same path.
+- verify: The clause 'A paste SHALL close the menu and go to the editor' of 'The completion menu has its own key context' has no scenario and no test; on_paste in crates/mu-tui/src/update.rs:582 closes the menu and inserts the paste, so the code holds it.
+- verify: unlisted-edge: a resize that leaves fewer than 3 rows above the editor while the menu is open keeps the menu open, but draw_menu (crates/mu-tui/src/view.rs:334) draws nothing, so an unseen menu still takes Enter, Tab and Backspace. No scenario or Not covered entry names it.
+- verify: The geometry tests read Modal::area after a draw, which is the box draw_menu uses; the_menu_sits_above_the_editor also reads the rule cell from the buffer.
+- verify: The completion table of the guide matches the requirement key for key, and the_guide_lists_every_default_key compares it with Keymap::completion as a set, so a key past the six bindings fails it.
+- verify: D9 holds: theme.rs adds Part::CompletionGhost with the built-in style fg #5c6370 and no other field, and the_built_in_values in crates/mu-config/tests/theme.rs pins the whole Style, which covers 'and no other field'.
+- verify: D7 holds: draw_editor takes model.part(Part::CompletionGhost) and Editor::draw_ghost writes the ghost text with that style after the cursor, cut at the right edge.
+- verify: The test of 'A layer sets the ghost text' drives the client through GetClientConfigResponse with red, where the scenario names a layer file and green; Theme::from_table accepts the part through Part::named over Part::ALL, as for every other part.
+- verify: unlisted-edge: complete-menu on a command whose name is no entry, with the cursor in the argument (such as `/zzz ab`), opens a menu titled `value` with `no match` (menu_title fallback in crates/mu-tui/src/completion.rs:390). No scenario covers it and no requirement gives it a different result.
+- verify: The scenario 'A space after a name with an argument' is asserted through /disc and not /conn; both entries take an optional world argument and share one branch of Matches::replacement.
+- verify: The decision drift of ver-1 has no effect on a key press: the key path in on_input_key gives Tab to the editor outside a command, as the requirement asks.
+- verify: complete_is_not_a_command in crates/mu-cli/tests/client.rs checks that the editor row starts with /complete, not that it holds exactly /complete; no ghost text or hint can follow /complete, so the check is near exact and no finding is raised.
+- verify: All tasks of apply.json are done; the open-task rows R-21 and R-22 of prior.json do not recur.
+- verify: Every test named in the matrix has a passing verification run (lines 5, 48, 81 to 90 of verification-runs.txt).
 
 ## Ledger
 
@@ -333,6 +346,7 @@ None.
 | R-36 | 9 | 10 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/app.rs",5280] | resolved | resolved in round 10 from fixed 05904804f5e6c39af1c1f4d8aee46bb60e1f73d1 | 9 |  |  | a_paste_hides_the_ghost_text passes with the call to edited removed from on_paste. After the paste the cursor is past the held word, so Completion::held hides the ghost anyway. The test reads no Wait effect of the paste and sends no old pause, so it cannot see the generation that I7 names it for, nor the ghost text coming back after the next pause. The paste helper of tests/editor.rs also accepts an empty effect list. |
 | R-37 | 9 | 10 | should-fix | in-change | unmet-requirement | ["artifact",["review","not-run"],"A key hides the ghost text"] | resolved | resolved in round 10 from fixed 05904804f5e6c39af1c1f4d8aee46bb60e1f73d1 | 9 |  |  | covered row 'A key hides the ghost text' has no verification run |
 | R-38 | 9 | 10 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The ghost text waits for a pause"] | resolved | resolved in round 10 from fixed 05904804f5e6c39af1c1f4d8aee46bb60e1f73d1 | 9 |  |  | the requirement 'The ghost text waits for a pause' is PARTIAL: The code holds each scenario, and three scenarios are asserted. The only test of 'A paste hides the ghost text' passes with the paste neither changing the generation nor asking for a new pause, because the moved cursor hides the held ghost anyway (ver-1). |
+| R-39 | 11 | 11 | should-fix | in-change | drift | ["artifact",["design.md","D4: `complete` and `complete-next` are entries with a fallback"],"So the key event goes with the action into its handler."] |  |  |  |  |  | D4 says the key event goes with Action::Complete into its handler, which gives it to the editor when no command is found. At head Action::Complete carries no key, and its handler act_completion ignores the result of complete. The fallback lives in on_input_key, which matches the entry name string "complete". So the Action::Complete path (any caller other than a key, such as a run from the palette) has no fallback, and design.md records no deviation. |
 
 ## Reviewed files
 
@@ -376,7 +390,7 @@ None.
 | docs/src/content/docs/guides/client.md | a0f51941bfeab8a497d26fc516bd251420c0e12a |
 | openspec/changes/command-completion/.openspec.yaml | c8c839a405e5634b92ccec2e6350d3c9cc9b3950 |
 | openspec/changes/command-completion/clarify.md | 9d8b2a13c54378ceee207573b7e747b2a8320990 |
-| openspec/changes/command-completion/design.md | 2874f10f29f268177b3e8581bd7a9c2df70a5dc3 |
+| openspec/changes/command-completion/design.md | acb9a4c0669e331522cea4624e57a0d0fa077ce5 |
 | openspec/changes/command-completion/proposal.md | 7d5c6f40b955d93f494d76eed64376bb242548f7 |
 | openspec/changes/command-completion/specs/client-config/spec.md | 46dd28514a421b5b6e00937345381a3b2f5da0e5 |
 | openspec/changes/command-completion/specs/client-overlay/spec.md | 863abb7b132e0983ffc1979f44475c7ac1ebaf77 |
