@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve
 phase: implementation
-reviewed_at: 2026-12-01T15:44:44+00:00
-head: f9bc1d57e1ac1ee3d8994ec9276457f35e20fc39
-round: 3
+reviewed_at: 2026-12-01T15:48:06+00:00
+head: 38b0bcafadb679e919093c6fe1a5d1c0c6b53e2d
+round: 4
 next_id: 25
 lenses:
   spec-lint: not-applicable
@@ -19,10 +19,6 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-21 | verify | blocker | in-change | Task 4.1 is not done: apply.json lists it as not done, and docs/src/content/docs/guides/server.md does not exist at head. | tasks.md > 4. Documentation and checks — "- [ ] 4.1 Write the guide `docs/src/content/docs/guides/server.md` with the verbs, `--force`, the exit statuses, the bui" | Write the guide docs/src/content/docs/guides/server.md as task 4.1 states, run `mise run docs:check`, and tick the box. |  | severity? should-fix 0.70 | unmet-requirement |
-| R-22 | verify | blocker | in-change | ver-1.2: Task 4.2 is not done: apply.json lists it as not done. Its step is a run of every check, not this review or the archive.; ver-2.2: Task 4.2 is not done: its box is open in tasks.md. | tasks.md > 4. Documentation and checks — "- [ ] 4.2 Run every check of the workspace. Make sure that it passes. Verify with `mise run check`. Covers: none" | ver-1.2: After task 4.1, run `mise run check`, and tick the box of 4.2 when it exits 0.; ver-2.2: Run mise run check after the guide is written and tick 4.2 when it exits 0. |  | severity? should-fix 0.78 | unmet-requirement |
-| R-23 | verify | blocker | in-change | Task 4.1 is not done: the guide docs/src/content/docs/guides/server.md does not exist at head. | tasks.md > 4. Documentation and checks — "- [ ] 4.1 Write the guide `docs/src/content/docs/guides/server.md` with the verbs, `--force`, the exit statuses" | Write the guide with the verbs, --force, the exit statuses, the build lines and what a restart keeps and loses, run mise run docs:check, and tick 4.1. |  |  | unmet-requirement |
-| R-24 | verify | blocker | in-change | I4 names server_control.rs as its Enforced path, but that file filters only the status values. The refusal and the check reason reach stderr unfiltered from server_control.rs and are filtered by report in lib.rs. | design.md > Invariants — "I4: No text from the server reaches the terminal with a control character other than a line break or a tab" | Name both enforcement points in the Enforced line of I4: report in crates/mu-cli/src/lib.rs for error text, and Running::lines in crates/mu-cli/src/server_control.rs for status values. |  | severity? should-fix 0.67 | wrong-behaviour |
 
 ## Repeats
 
@@ -39,10 +35,11 @@ None.
 | 1 | plan | pass | 97f912765d1a49997b2432f7c570db1fc6f30a90 | e01ddf7759177e46a9243acb29cc0ff8d36e5d2c6d8712609ed7cc4904ec9b67 | b3adea689f77 | changes-requested | 20 | 0 | 0 | 0 |  |
 | 2 | plan | check | 09910650ca215464674f6f740a9e426459f6c195 | d5de7ee2a6e4356322fc0e9001bac564e0876790cea17e724c7e43ddde0f87a9 | 55948f1ae18d | approve | 0 | 0 | 0 | 0 |  |
 | 3 | implementation | pass | f9bc1d57e1ac1ee3d8994ec9276457f35e20fc39 | e3f0a95cf1787a7a92cea375fdcaf3e8e8f358fb699c2fe87338afc27e34200c | 55948f1ae18d | changes-requested | 4 | 0 | 0 | 20 |  |
+| 4 | implementation | retry | 38b0bcafadb679e919093c6fe1a5d1c0c6b53e2d | 65a0ed88dfd0e95db19f44883323685a3b4b870e84158da188c2137a79ecb8af | 55948f1ae18d | approve | 0 | 0 | 0 | 4 |  |
 
 ## Judge
 
-judge: 8 questions, 0.000 USD
+judge: 0 questions, 0.000 USD
 
 ## Requirements
 
@@ -119,12 +116,6 @@ None.
 
 ## Verification runs
 
-- exit 0: `openspec validate server-verbs --strict`
-- exit 0: `mise run check`
-- exit 0: `cargo nextest run -p mu-cli --locked`
-- exit 0: `cargo nextest run -p mu-server --locked`
-- exit 0: `cargo nextest run -p mu-cli --test server_control --locked`
-- exit 0: `mise run docs:check`
 - exit 0: `cargo nextest run -p mu-cli --lib --locked -E 'test(=build_info::tests::build_without_git)'`
 - exit 0: `cargo nextest run -p mu-cli --lib --locked -E 'test(=build_info::tests::dirty_build_line)'`
 - exit 0: `cargo nextest run -p mu-cli --test cli --locked -E 'test(=version_flag_matches_verb)'`
@@ -169,6 +160,12 @@ None.
 - exit 0: `cargo nextest run -p mu-cli --test server_control --locked -E 'test(=stop_with_waiting_world)'`
 - exit 0: `cargo nextest run -p mu-cli --test server_control --locked -E 'test(=waiting_world_comes_back)'`
 - exit 0: `cargo nextest run -p mu-server --lib --locked -E 'test(=control::tests::second_request_is_refused)'`
+- exit 0: `openspec validate server-verbs --strict`
+- exit 0: `mise run check`
+- exit 0: `cargo nextest run -p mu-cli --locked`
+- exit 0: `cargo nextest run -p mu-server --locked`
+- exit 0: `cargo nextest run -p mu-cli --test server_control --locked`
+- exit 0: `mise run docs:check`
 
 ## Dropped
 
@@ -176,13 +173,10 @@ None.
 
 ## Lens notes
 
-- verify: The pinned vergen-gitcl 10.1.0 builder takes `.sha(true)` as the short flag and `.dirty(false)` as include_untracked=false, so VERGEN_GIT_SHA is short and VERGEN_GIT_DIRTY is emitted; its placeholders are VERGEN_UNAVAILABLE and VERGEN_IDEMPOTENT_OUTPUT, the two in PLACEHOLDERS of build_info.rs. It emits rerun-if-changed for .git/HEAD and the ref, which agrees with D9.
-- verify: unlisted-edge: a build that records the commit but not the commit date renders `(<commit>)` with no date (build_info.rs line 53). No scenario covers it, and it shows no placeholder, so no requirement gives a wrong result.
-- verify: The recorded runs show `mise run check` and `mise run docs:check` at exit 0, but the boxes of 4.1 and 4.2 stay open and the guide file is absent. The instruction of apply.json places this review before the final task group, so ver-1 and ver-2 are expected at this point of the workflow; they stay blockers by the rule of completeness.
-- verify: Open-task findings are raised in batch 1 only, since they belong to no requirement.
-- verify: Tasks 4.1 and 4.2 form the final task group, which the apply instruction runs after this review; ver-1 and ver-2 record them as open, as the completeness rule asks.
-- verify: waiting_world_comes_back asserts that the state is not Some(Disconnected), so a state_of that returns None (the world missing or the list failing) also passes. Asserting Connecting or Reconnecting would close that hole.
-- verify: All six verification runs exited 0, including cargo nextest run -p mu-cli --test server_control --locked and cargo nextest run -p mu-server --locked.
+- verify: Retry with no requirements to grade: only the rows R-21, R-22, R-23 and R-24 were checked again.
+- verify: R-21 and R-23 are gone: docs/src/content/docs/guides/server.md exists at head with the verbs, --force, the exit statuses, the build lines and what a restart keeps and loses; task 4.1 is checked and the run of mise run docs:check exited 0.
+- verify: R-22 is gone: task 4.2 is checked in tasks.md and apply.json, and the run of mise run check exited 0.
+- verify: R-24 is gone: I4 now names crates/mu-cli/src/lib.rs for error text and crates/mu-cli/src/server_control.rs for status values. server_control.rs run sends every Err through crate::fail, whose report filters with mu_config::REPORT, and Running::lines filters each status value with STORE. The test restart_reason_filters_control_characters exists in crates/mu-cli/tests/server_control.rs.
 
 ## Ledger
 
@@ -208,10 +202,10 @@ None.
 | R-18 | 1 | 3 | should-fix | in-change | drift | ["artifact",["design.md","D10: The size and time of the binary file tell two builds apart"],"At its start, the server reads the size and the modification time of its binary file."] | resolved | resolved in round 3 from fixed 09910650ca215464674f6f740a9e426459f6c195 | 1 |  |  | The file mark is read twice, by the server at its start and by `status` for its own file, and D10 names no single function for it. A difference in unit or path lookup makes one binary read as `different`. |
 | R-19 | 1 | 3 | suggestion | in-change |  | ["artifact",["design.md","Risks / Trade-offs"],"[The binary goes away between the check and the exec] \\u2192 The server exits 1 and writes the path."] | resolved | resolved in round 3 from fixed 09910650ca215464674f6f740a9e426459f6c195 | 1 |  | severity? should-fix 0.64 | The mitigation of a binary that goes away before the exec names an exit 1 with the path, but no task builds or tests that path. |
 | R-20 | 1 | 3 | suggestion | in-change |  | ["artifact",["design.md","D7: The world states travel in one environment variable"],"The exec sets `MU_RESTART_WORLDS` to one line for each world."] | resolved | resolved in round 3 from fixed 09910650ca215464674f6f740a9e426459f6c195 | 1 |  |  | MU_RESTART_WORLDS is a codec over an unbounded domain, any set of world ids each marked up or down. Its encode and decode must round trip, and the example tests pin only a handful of ids. |
-| R-21 | 3 | 3 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","4. Documentation and checks"],"- [ ] 4.1 Write the guide `docs/src/content/docs/guides/server.md` with the verbs, `--force`, the exit statuses, the build lines"] | fixed | ab201adf075d1a90a25cf52b422e3d44270b4e90 | 3 |  | severity? should-fix 0.70 | Task 4.1 is not done: apply.json lists it as not done, and docs/src/content/docs/guides/server.md does not exist at head. |
-| R-22 | 3 | 3 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","4. Documentation and checks"],"- [ ] 4.2 Run every check of the workspace. Make sure that it passes. Verify with `mise run check`. Covers: none"] | fixed | ab201adf075d1a90a25cf52b422e3d44270b4e90 | 3 |  | severity? should-fix 0.78 | ver-1.2: Task 4.2 is not done: apply.json lists it as not done. Its step is a run of every check, not this review or the archive.; ver-2.2: Task 4.2 is not done: its box is open in tasks.md. |
-| R-23 | 3 | 3 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","4. Documentation and checks"],"- [ ] 4.1 Write the guide `docs/src/content/docs/guides/server.md` with the verbs, `--force`, the exit statuses"] | fixed | ab201adf075d1a90a25cf52b422e3d44270b4e90 | 3 |  |  | Task 4.1 is not done: the guide docs/src/content/docs/guides/server.md does not exist at head. |
-| R-24 | 3 | 3 | blocker | in-change | wrong-behaviour | ["artifact",["design.md","Invariants"],"I4: No text from the server reaches the terminal with a control character other than a line break or a tab"] | fixed | ab201adf075d1a90a25cf52b422e3d44270b4e90 | 3 |  | severity? should-fix 0.67 | I4 names server_control.rs as its Enforced path, but that file filters only the status values. The refusal and the check reason reach stderr unfiltered from server_control.rs and are filtered by report in lib.rs. |
+| R-21 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","4. Documentation and checks"],"- [ ] 4.1 Write the guide `docs/src/content/docs/guides/server.md` with the verbs, `--force`, the exit statuses, the build lines"] | resolved | resolved in round 4 from fixed ab201adf075d1a90a25cf52b422e3d44270b4e90 | 3 |  | severity? should-fix 0.70 | Task 4.1 is not done: apply.json lists it as not done, and docs/src/content/docs/guides/server.md does not exist at head. |
+| R-22 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","4. Documentation and checks"],"- [ ] 4.2 Run every check of the workspace. Make sure that it passes. Verify with `mise run check`. Covers: none"] | resolved | resolved in round 4 from fixed ab201adf075d1a90a25cf52b422e3d44270b4e90 | 3 |  | severity? should-fix 0.78 | ver-1.2: Task 4.2 is not done: apply.json lists it as not done. Its step is a run of every check, not this review or the archive.; ver-2.2: Task 4.2 is not done: its box is open in tasks.md. |
+| R-23 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","4. Documentation and checks"],"- [ ] 4.1 Write the guide `docs/src/content/docs/guides/server.md` with the verbs, `--force`, the exit statuses"] | resolved | resolved in round 4 from fixed ab201adf075d1a90a25cf52b422e3d44270b4e90 | 3 |  |  | Task 4.1 is not done: the guide docs/src/content/docs/guides/server.md does not exist at head. |
+| R-24 | 3 | 4 | blocker | in-change | wrong-behaviour | ["artifact",["design.md","Invariants"],"I4: No text from the server reaches the terminal with a control character other than a line break or a tab"] | resolved | resolved in round 4 from fixed ab201adf075d1a90a25cf52b422e3d44270b4e90 | 3 |  | severity? should-fix 0.67 | I4 names server_control.rs as its Enforced path, but that file filters only the status values. The refusal and the check reason reach stderr unfiltered from server_control.rs and are filtered by report in lib.rs. |
 
 ## Reviewed files
 
@@ -238,9 +232,12 @@ None.
 | crates/mu-server/src/lib.rs | f2b1899a45539bae9aeffd3580a78f349a9aea0f |
 | crates/mu-server/src/serve.rs | 6a91952f8bedeee5515b778c88a37d019acf8bd7 |
 | crates/mu-server/src/service.rs | 24609382098abef9e0bbb333125bc64f38996905 |
+| docs/src/content/docs/guides/client.md | 9522cc36f9b45b8d80d4740bc4588a484bc2138b |
+| docs/src/content/docs/guides/configuration.md | d2c10b7fb706d923ecd1a5f7e033ffafbe66b479 |
+| docs/src/content/docs/guides/server.md | 5e2644ff28f80f7700a6f101e9a2f188ddc51d7f |
 | openspec/changes/server-verbs/.openspec.yaml | 11fb20ade5bc4990180ecccd8274ee137daa9b54 |
 | openspec/changes/server-verbs/clarify.md | 739383c7b86158be0cff360694f13756e07428c6 |
-| openspec/changes/server-verbs/design.md | 5edd5c9f817bfd2d61fb8a742a9408b219b16d4a |
+| openspec/changes/server-verbs/design.md | 39ac74e07045992e3c39f190a0099f810a6bcd70 |
 | openspec/changes/server-verbs/proposal.md | 42c21222c944ce021af31c5725c99f051a80aebb |
 | openspec/changes/server-verbs/specs/cli-entrypoint/spec.md | 15e1f6d978f91d8027e61e5fe91ec2715d4dc51f |
 | openspec/changes/server-verbs/specs/server-process/spec.md | cf06ff4978afb8fe78fcc86c6f1b97aa7c98b947 |
