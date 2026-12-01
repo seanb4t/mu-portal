@@ -2,12 +2,12 @@
 
 ## 0. Start
 
-- [ ] 0.1 Set #247 to In progress with the milestone of Phase 1, and compare design.md with the code. Make sure that each cited path and name still exists. Verify with `openspec validate world-add --strict`. Covers: none
-- [ ] 0.2 Read the current documentation of four tools. These are `toml_edit` for the quoting of a string, clap for `requires` and `value_parser`, the proto3 `optional` field in the generated Rust code, and `std::fs::remove_file` on a link. Make sure that D2, D4, D6 and D7 agree with it. Fix the design where they do not. Verify with `openspec validate world-add --strict`. Covers: none
+- [x] 0.1 Set #247 to In progress with the milestone of Phase 1, and compare design.md with the code. Make sure that each cited path and name still exists. Verify with `openspec validate world-add --strict`. Covers: none
+- [x] 0.2 Read the current documentation of four tools. These are `toml_edit` for the quoting of a string, clap for `requires` and `value_parser`, the proto3 `optional` field in the generated Rust code, and `std::fs::remove_file` on a link. Make sure that D2, D4, D6 and D7 agree with it. Fix the design where they do not. Verify with `openspec validate world-add --strict`. Covers: none
 
 ## 1. Core
 
-- [ ] 1.1 Add the copy of a `DirSnapshot` with one more file. Add the text of a new game file and of a new character file in `crates/mu-core/src/world/new_files.rs`. Add `toml_edit` to `crates/mu-core/Cargo.toml` and to `ALLOWED_CRATES` for `mu-core` in `crates/mu-cli/tests/workspace_boundary.rs`. Add the tests `a_game_file_round_trips` (host, port, tls and extends resolve to the same values), `a_character_file_with_a_login_round_trips`, `a_character_file_with_no_login_is_empty` and `a_quote_in_a_value_stays_one_string` in `crates/mu-core/tests/world_config.rs`. Make sure that they pass. Verify with `cargo nextest run -p mu-core --locked` and `cargo nextest run -p mu-cli --test workspace_boundary --locked`. Covers: mu world add writes a new world
+- [x] 1.1 Add the copy of a `DirSnapshot` with one more file. Add the text of a new game file and of a new character file in `crates/mu-core/src/world/new_files.rs`. Build the text with the `toml` crate, so `mu-core` needs no new dependency. Add the tests `a_game_file_round_trips` (host, port, tls and extends resolve to the same values), `a_character_file_with_a_login_round_trips`, `a_character_file_with_no_login_is_empty` and `a_quote_in_a_value_stays_one_string` in `crates/mu-core/tests/world_config.rs`. Make sure that they pass. Verify with `cargo nextest run -p mu-core --locked`. Covers: mu world add writes a new world
 
 ## 2. Store and API
 

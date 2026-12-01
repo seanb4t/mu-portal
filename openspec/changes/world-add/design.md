@@ -29,7 +29,7 @@ See proposal.md. The state of the code at the start of this change:
 `DirSnapshot` gets a method that returns a copy with one more file. The add takes a snapshot, adds the planned game file and character file as bytes, and runs `WorldLoad::of` on it. The new world must be in `worlds()`, and no error must name the new files or the new id. An error of another file that the new world uses, such as `global.toml` or a type file, also refuses the add. So the add runs every check of `mu world list`, with no second copy of the rules. A new game with no `type` is refused before the snapshot, with an error that names `--type` and the built-in types, because the file check refuses a game with no `extends`. Alternative: write the files and reload, then undo on an error. Rejected, because a refused call must write nothing.
 
 ### D2: mu-core makes the text of the new files
-A function in `crates/mu-core/src/world/` makes the text of a game file from `host`, `port`, `tls` and `extends`. A second function makes the text of a character file from an optional login. It uses `toml_edit`, as `write.rs` does, so each value is quoted as TOML needs. `toml_edit` becomes a dependency of `mu-core`, so `ALLOWED_CRATES` in `crates/mu-cli/tests/workspace_boundary.rs` names it for `mu-core`. The same text goes into the snapshot of D1 and to the disk.
+A function in `crates/mu-core/src/world/` makes the text of a game file from `host`, `port`, `tls` and `extends`. A second function makes the text of a character file from an optional login. It builds a `toml::Table` and prints it with the `toml` crate, which `mu-core` already uses, so each value is quoted as TOML needs. Alternative: `toml_edit`, as `write.rs` does. Rejected, because a new file has no comments to keep, and `mu-core` would need a new dependency. The same text goes into the snapshot of D1 and to the disk.
 
 ### D3: The game flags of an existing game
 With a game file, the add compares each game flag with the world that D1 resolves with no game flag. `--host`, `--port` and `--tls` compare with the resolved values. `--type` compares with the `extends` of the game file. A difference refuses the call with the path and the field. Alternative: compare with the game file alone. Rejected, because a type or `global.toml` can set `tls` and `port`, and the user sees the resolved value in `mu world show`.
@@ -78,7 +78,7 @@ A part of `client::run` moves to its own function in `crates/mu-cli/src/client.r
 
 - The snapshot copy follows `DirSnapshot` in `crates/mu-core/src/world/snapshot.rs`.
 - The check uses `WorldLoad` in `crates/mu-core/src/world/dir.rs`.
-- The file text follows `layout_text` in `crates/mu-server/src/write.rs`, with `toml_edit`.
+- The file text uses `toml::Table`, as the entries of `crates/mu-core/src/world/mod.rs` do.
 - The new text functions are in `crates/mu-core/src/world/new_files.rs` (new).
 - The writes use `write_whole` and `ensure_dir` in `crates/mu-server/src/write.rs`.
 - The calls follow `Store::write` and `Store::apply` in `crates/mu-server/src/store.rs`.

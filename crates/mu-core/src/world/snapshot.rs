@@ -109,6 +109,14 @@ impl DirSnapshot {
         self.entries.get(path)
     }
 
+    /// A copy with the file `path` that holds `bytes`, in place of any entry at that path.
+    #[must_use]
+    pub fn with_file(&self, path: &str, bytes: Vec<u8>) -> Self {
+        let mut copy = self.clone();
+        copy.entries.insert(path.to_owned(), SnapEntry::File(bytes));
+        copy
+    }
+
     /// Each entry of the directory of the client layers, the directory itself included.
     pub fn clients(&self) -> impl Iterator<Item = (&str, &SnapEntry)> {
         self.entries().filter(|(path, _)| is_under_clients(path))
