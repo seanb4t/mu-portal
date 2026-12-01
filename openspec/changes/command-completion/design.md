@@ -64,7 +64,7 @@ The fork has no edit that replaces a range. `insert_str` after a selection recor
 
 `Modal` gets private fields and a content enum: `Entries(EntryView)` or `Completion(Menu)`. `ModalKind` gets the value `Completion`, and `Modal::kind` reads the content. `Menu` (new, in `crates/mu-tui/src/completion.rs`) holds the word kind, the ranked matches, the selection and the offset. Its selection moves with `ModalMove`, as the entry view moves.
 
-`Modal::area` takes the editor rectangle. For `Entries`, it centers the box as today. For `Completion`, the width is first cut to the width of the screen. The bottom row of the frame is the row above the rule over the editor pane, if the solve has a rule there, and the row above the editor pane if not. The top stops at row 0. The box starts at the column of the `/`. If the box passes the right edge, it moves left.
+`Modal::area` takes the screen, as today. `Menu` holds an anchor: the column of the `/` and the row above the rule over the editor pane, or above the editor pane with no rule. The view writes the anchor at each draw, before it reads the area, because only the solve of that draw knows the editor rectangle. The update code also sets the anchor when it opens the menu, so the menu has a place before the next draw. For `Entries`, it centers the box as today. For `Completion`, the width is first cut to the width of the screen. The bottom row of the frame is on the row of the anchor. The top stops at row 0. The box starts at the column of the anchor. If the box passes the right edge, it moves left.
 
 The view does not lay the backdrop for a `Completion` modal.
 
