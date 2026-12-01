@@ -2937,11 +2937,11 @@ fn up_at_the_first_entry() {
 
 #[test]
 fn a_modal_that_fits_does_not_scroll() {
-    let mut model = help_at(200, 100);
+    let mut model = help_at(200, 150);
     for code in [KeyCode::Down, KeyCode::PageDown, KeyCode::End] {
         press(&mut model, code, Modifiers::NONE);
     }
-    let buffer = draw_at(&mut model, 200, 100);
+    let buffer = draw_at(&mut model, 200, 150);
     let area = model.modal().unwrap().area(buffer.area);
     let bottom = support::row_of(&buffer, area.bottom() - 1, area.x..area.right());
     assert!(offset(&model) == 0 && !bottom.contains('/'), "{bottom}");
@@ -3027,7 +3027,8 @@ fn the_groups_are_in_order() {
     assert_eq!(
         headings,
         [
-            "Editor", "History", "Scroll", "Focus", "Worlds", "Panes", "Layouts", "Modal", "Client"
+            "Editor", "History", "Scroll", "Focus", "Worlds", "Panes", "Layouts", "Arrange",
+            "Modal", "Client"
         ]
     );
 }
@@ -3091,9 +3092,12 @@ fn the_palette_lists_no_modal_entry() {
     open_help(&mut model);
     let help = row_texts(&model);
     assert!(
-        !palette.iter().any(|row| row.starts_with("modal-"))
+        !palette
+            .iter()
+            .any(|row| row.starts_with("modal-") || row.starts_with("arrange-"))
             && closed
-            && help.iter().any(|row| row.starts_with("modal-run")),
+            && help.iter().any(|row| row.starts_with("modal-run"))
+            && help.iter().any(|row| row.starts_with("arrange-save")),
         "{palette:?}"
     );
 }
@@ -3547,7 +3551,7 @@ fn a_wheel_bind_is_a_key() {
         .into_iter()
         .find(|text| text.starts_with("scroll-up "))
         .unwrap_or_default();
-    assert!(row.contains("wheel up"), "{row}");
+    assert!(row.contains("wheel-up"), "{row}");
 }
 
 #[test]
@@ -3555,7 +3559,12 @@ fn a_mark_on_a_combined_character() {
     use mu_tui::entry_view::{EntryView, Styles};
     use mu_tui::{EntryId, Keymap};
     use ratatui::style::{Modifier, Style};
-    let mut view = EntryView::new(ViewLayout::Palette, &Keymap::default(), &Keymap::modal());
+    let mut view = EntryView::new(
+        ViewLayout::Palette,
+        &Keymap::default(),
+        &Keymap::modal(),
+        &Keymap::arrange(),
+    );
     // The second value holds `e` and a combining acute accent: two characters, one grapheme.
     view.open_step(
         EntryId::named("connect").expect("connect"),

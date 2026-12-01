@@ -430,8 +430,90 @@ async fn a_modal_entry_in_the_keys_table() {
 
 #[tokio::test]
 async fn an_unknown_key_context() {
-    let dir = ConfigDir::empty().file("clients/global.toml", "[keys.arrange]\n\"q\" = \"quit\"\n");
-    stderr_has(&show_dir(&dir).await, &["clients/global.toml", "arrange"]);
+    let dir = ConfigDir::empty().file("clients/global.toml", "[keys.editor]\n\"q\" = \"quit\"\n");
+    stderr_has(&show_dir(&dir).await, &["clients/global.toml", "editor"]);
+}
+
+#[tokio::test]
+async fn the_source_of_an_arrange_key() {
+    let dir = ConfigDir::empty().file(
+        "clients/devices/laptop.toml",
+        "[keys.arrange]\n\"q\" = \"arrange-cancel\"\n",
+    );
+    let output = show_dir(&dir).await;
+    let text = stdout(&output);
+    let table = text.find("\n[keys.arrange]\n").unwrap_or(usize::MAX);
+    let line = "\n\"q\" = \"arrange-cancel\" # clients/devices/laptop.toml\n";
+    assert!(
+        text.find(line).is_some_and(|at| at > table)
+            && text.parse::<toml::Table>().is_ok()
+            && stderr(&output).is_empty(),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn an_arrange_entry_in_the_keys_table() {
+    let dir = ConfigDir::empty().file(
+        "clients/global.toml",
+        "[keys]\n\"alt+s\" = \"arrange-save\"\n",
+    );
+    stderr_has(
+        &show_dir(&dir).await,
+        &["clients/global.toml", "alt+s", "arrange-save"],
+    );
+}
+
+#[tokio::test]
+async fn an_entry_of_the_panes_in_the_arrange_table() {
+    let dir = ConfigDir::empty().file(
+        "clients/global.toml",
+        "[keys.arrange]\n\"ctrl+n\" = \"focus-next\"\n",
+    );
+    stderr_has(
+        &show_dir(&dir).await,
+        &["clients/global.toml", "ctrl+n", "focus-next"],
+    );
+}
+
+#[tokio::test]
+async fn an_arrange_entry_in_the_modal_table() {
+    let dir = ConfigDir::empty().file(
+        "clients/global.toml",
+        "[keys.modal]\n\"q\" = \"arrange-cancel\"\n",
+    );
+    stderr_has(
+        &show_dir(&dir).await,
+        &["clients/global.toml", "q", "arrange-cancel"],
+    );
+}
+
+#[tokio::test]
+async fn the_source_of_a_wheel_binding() {
+    let dir = ConfigDir::empty().file(
+        "clients/devices/laptop.toml",
+        "[keys]\n\"wheel-up\" = \"scroll-page-up\"\n",
+    );
+    let output = show_dir(&dir).await;
+    let text = stdout(&output);
+    let table = text.find("\n[keys]\n").unwrap_or(usize::MAX);
+    let line = "\n\"wheel-up\" = \"scroll-page-up\" # clients/devices/laptop.toml\n";
+    assert!(
+        text.find(line).is_some_and(|at| at > table) && stderr(&output).is_empty(),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn ctrl_with_the_wheel() {
+    let dir = ConfigDir::empty().file(
+        "clients/global.toml",
+        "[keys]\n\"ctrl+wheel-up\" = \"scroll-top\"\n",
+    );
+    stderr_has(
+        &show_dir(&dir).await,
+        &["clients/global.toml", "ctrl+wheel-up"],
+    );
 }
 
 #[tokio::test]

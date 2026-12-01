@@ -401,12 +401,14 @@ async fn line_in_two_reads() {
 }
 
 /// The bytes of an SGR mouse report at the cell `col`, `row`, counted from 0: a press, a drag or
-/// a release of the left button, or a move with no button down.
+/// a release of the left button, a move with no button down, or a step of the wheel.
 fn mouse(kind: &str, col: usize, row: usize) -> Vec<u8> {
     let (button, end) = match kind {
         "press" => (0, 'M'),
         "drag" => (32, 'M'),
         "move" => (35, 'M'),
+        "wheel-up" => (64, 'M'),
+        "wheel-down" => (65, 'M'),
         _ => (0, 'm'),
     };
     format!("\x1b[<{button};{};{}{end}", col + 1, row + 1).into_bytes()
@@ -2622,7 +2624,7 @@ async fn arrange_mode_saves_through_the_server() {
     // Alt+L starts the mode, and its last row shows the keys.
     client.send(b"\x1bl");
     wait_row(&client, 24, "the keys of arrange mode", |row| {
-        row.contains("Enter") && row.contains("Esc")
+        row.starts_with("enter save  esc cancel")
     })
     .await;
     // The tabs are block A, and the output is block B: A, B and Down put the tabs below it.
@@ -3986,6 +3988,92 @@ async fn the_palette_on_a_key_of_a_layer() {
             rows.iter().any(|row| row.contains("╭Commands"))
         })
         .await;
+}
+
+#[tokio::test]
+async fn a_rebound_save_key() {
+    let (session, mut client, config) = with_layer(
+        &["alpha/aria"],
+        "[keys.arrange]\n\"s\" = \"arrange-save\"\n",
+    )
+    .await;
+    client.send(b"\x1bl");
+    // With `s` bound to save, slot 19 has no key, so the last row names the pick keys `marks`.
+    wait_row(&client, 24, "the keys of arrange mode", |row| {
+        row.contains("marks pick")
+    })
+    .await;
+    // The tabs are block A: A and `-` hide them.
+    client.send(b"a-");
+    wait_row(&client, 1, "the output on the first row", |row| {
+        !row.contains("alpha/aria]")
+    })
+    .await;
+    after_save(
+        &session,
+        &mut client,
+        b"s",
+        "the layout of the device",
+        |shown| has_config_line(shown, "layout = \"laptop\" # clients/devices/laptop.toml"),
+    )
+    .await;
+    assert_eq!(
+        place_of(config.path(), "laptop"),
+        ["output", "editor below main", "statusline below editor"]
+    );
+    wait_row(&client, 24, "the end of arrange mode", |row| {
+        !row.contains("save")
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_removed_arrange_key() {
+    let (_session, mut client, _config) =
+        with_layer(&["alpha/aria"], "[keys.arrange]\n\"esc\" = \"none\"\n").await;
+    client.send(b"\x1bl");
+    wait_row(&client, 24, "the keys of arrange mode", |row| {
+        row.starts_with("enter save")
+    })
+    .await;
+    // Esc does nothing, so the mode is still on and `a` picks the tabs. Esc goes as the CSI
+    // form of the kitty keyboard protocol, so that it and `a` cannot arrive as Alt+a.
+    client.send(b"\x1b[27u");
+    client.send(b"a");
+    wait_row(&client, 24, "the pick of the tabs", |row| {
+        row.starts_with("tabs: ")
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn the_wheel_focuses_the_next_world() {
+    let (_session, mut client, _config) = with_layer(
+        &["alpha/aria", "beta/bryn"],
+        "[keys]\n\"wheel-down\" = \"focus-next\"\n",
+    )
+    .await;
+    client
+        .wait_top("the mark of beta/bryn", |top| top.contains("beta/bryn*"))
+        .await;
+    client.send(&mouse("wheel-down", 10, 10));
+    client
+        .wait_top("the focus on beta/bryn", |top| top.contains("[beta/bryn]"))
+        .await;
+}
+
+#[tokio::test]
+async fn a_removed_wheel_step_in_a_modal() {
+    let (_session, mut client, _config) =
+        with_layer(&["alpha/aria"], "[keys.modal]\n\"wheel-down\" = \"none\"\n").await;
+    open_help(&mut client).await;
+    client.send(DOWN);
+    detail_shows(&client, "· send each line of the editor as its own line").await;
+    // The wheel step does nothing, so one Up from the second entry reaches the first. A step
+    // that moved would leave the Up on the second entry.
+    client.send(&mouse("wheel-down", 40, 10));
+    client.send(UP);
+    detail_shows(&client, "· send the text of the editor as one line").await;
 }
 
 #[tokio::test]

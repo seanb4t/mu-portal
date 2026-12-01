@@ -135,7 +135,7 @@ fn the_letters() {
     assert!(rows[20].starts_with('C'), "{rows:?}");
     assert!(rows[22].starts_with('D'), "{rows:?}");
     assert!(
-        rows[23].contains("Enter") && rows[23].contains("Esc"),
+        rows[23].starts_with("enter save  esc cancel  a-z pick"),
         "{rows:?}"
     );
 }
@@ -623,4 +623,180 @@ fn a_place_command_keeps_the_streams() {
         app.layout().lines()[2],
         "output as comms of all worlds showing chan-* right of main"
     );
+}
+
+#[test]
+fn an_arrange_entry_is_no_command() {
+    let mut app = laptop();
+    let effects = run_command(&mut app, "/arrange-save");
+    let warning = rows(&mut app)
+        .into_iter()
+        .rev()
+        .find(|row| support::is_warning(row))
+        .unwrap_or_default();
+    assert!(
+        app.input() == "/arrange-save"
+            && effects.is_empty()
+            && !app.arranges()
+            && warning
+                .contains("/arrange-save is not a command, because it acts only in arrange mode"),
+        "{warning}"
+    );
+}
+
+/// Two worlds on the device `laptop`, with the bindings `pairs` in `[keys.arrange]`.
+fn laptop_keys(pairs: &[(&str, &str)]) -> Model {
+    let mut app = laptop();
+    support::bind_keys(&mut app, &[(mu_config::KeyContext::Arrange, pairs)]);
+    draw(&mut app);
+    app
+}
+
+#[test]
+fn an_entry_of_the_panes_does_nothing_in_arrange_mode() {
+    let mut app = laptop();
+    let focused = app.focused().map(str::to_owned);
+    arrange(&mut app);
+    assert_eq!(key(&mut app, KeyCode::Char('n'), Modifiers::CONTROL), []);
+    assert!(app.arranges() && app.focused().map(str::to_owned) == focused);
+}
+
+#[test]
+fn undo_on_another_key() {
+    let mut app = laptop_keys(&[("u", "undo")]);
+    arrange(&mut app);
+    keys(&mut app, "a-");
+    assert_eq!(app.layout().lines().len(), 3);
+    keys(&mut app, "u");
+    assert!(app.arranges() && app.layout().lines() == DEFAULT);
+}
+
+#[test]
+fn undo_keeps_the_editor_text() {
+    let mut app = laptop();
+    keys(&mut app, "draft");
+    arrange(&mut app);
+    keys(&mut app, "a-");
+    key(&mut app, KeyCode::Char('z'), Modifiers::CONTROL);
+    assert_eq!(app.layout().lines(), DEFAULT);
+    key(&mut app, KeyCode::Escape, Modifiers::NONE);
+    assert_eq!((app.input().as_str(), app.arranges()), ("draft", false));
+}
+
+#[test]
+fn ctrl_c_quits_in_arrange_mode() {
+    let mut app = laptop();
+    arrange(&mut app);
+    assert_eq!(
+        key(&mut app, KeyCode::Char('c'), Modifiers::CONTROL),
+        [Effect::Quit]
+    );
+}
+
+#[test]
+fn the_wheel_does_nothing_in_arrange_mode() {
+    let mut app = laptop();
+    for number in 0..60 {
+        update(&mut app, game("alpha/aria", &format!("line {number}")));
+    }
+    key(&mut app, KeyCode::PageUp, Modifiers::NONE);
+    arrange(&mut app);
+    let before = rows(&mut app);
+    for kind in [MouseEventKind::ScrollUp, MouseEventKind::ScrollDown] {
+        assert_eq!(mouse(&mut app, kind, 10, 10), []);
+        assert_eq!(rows(&mut app), before, "{kind:?}");
+    }
+}
+
+#[test]
+fn a_wheel_binding_in_arrange_mode() {
+    let mut app = laptop_keys(&[("wheel-up", "undo")]);
+    arrange(&mut app);
+    keys(&mut app, "a-");
+    assert_eq!(mouse(&mut app, MouseEventKind::ScrollUp, 10, 10), []);
+    assert!(app.arranges() && app.layout().lines() == DEFAULT);
+}
+
+#[test]
+fn a_removed_arrange_key_does_nothing() {
+    let mut app = laptop_keys(&[("esc", "none")]);
+    arrange(&mut app);
+    assert_eq!(key(&mut app, KeyCode::Escape, Modifiers::NONE), []);
+    assert!(app.arranges());
+}
+
+#[test]
+fn ctrl_with_a_letter_picks() {
+    let mut app = laptop();
+    arrange(&mut app);
+    key(&mut app, KeyCode::Char('a'), Modifiers::CONTROL);
+    keys(&mut app, "-");
+    assert_eq!(
+        app.layout().lines(),
+        ["output", "editor below main", "statusline below editor"]
+    );
+}
+
+#[test]
+fn none_on_a_modified_key_does_not_fall_back() {
+    let mut app = laptop_keys(&[("ctrl+a", "none")]);
+    arrange(&mut app);
+    key(&mut app, KeyCode::Char('a'), Modifiers::CONTROL);
+    keys(&mut app, "-");
+    assert_eq!(app.layout().lines(), DEFAULT);
+}
+
+#[test]
+fn a_rebound_pick_key_moves_the_mark() {
+    let mut app = laptop_keys(&[("f2", "arrange-pick-2"), ("b", "none")]);
+    arrange(&mut app);
+    let rows = rows(&mut app);
+    assert!(rows[2].starts_with("F2"), "{rows:?}");
+}
+
+#[test]
+fn a_slot_with_no_key_shows_no_mark() {
+    let mut app = laptop_keys(&[("b", "none")]);
+    arrange(&mut app);
+    let rows = rows(&mut app);
+    assert!(
+        rows[0].starts_with('A') && rows[2].starts_with("Welcome"),
+        "{rows:?}"
+    );
+}
+
+#[test]
+fn the_last_row_follows_a_rebind() {
+    let mut app = laptop();
+    arrange(&mut app);
+    let default = rows(&mut app)[23].clone();
+    key(&mut app, KeyCode::Escape, Modifiers::NONE);
+    support::bind_keys(
+        &mut app,
+        &[(
+            mu_config::KeyContext::Arrange,
+            &[
+                ("s", "arrange-save"),
+                ("enter", "none"),
+                ("f2", "arrange-pick-2"),
+            ],
+        )],
+    );
+    arrange(&mut app);
+    let rebound = rows(&mut app)[23].clone();
+    assert!(
+        default.contains("a-z pick")
+            && rebound.starts_with("s save  esc cancel  marks pick")
+            && !rebound.contains("enter"),
+        "{default} / {rebound}"
+    );
+}
+
+#[test]
+fn the_pick_row_follows_a_rebind() {
+    let mut app = laptop_keys(&[("q", "arrange-cancel"), ("esc", "none")]);
+    arrange(&mut app);
+    keys(&mut app, "a");
+    let row = rows(&mut app)[23].clone();
+    assert!(row.contains("q drops") && !row.contains("esc"), "{row}");
 }

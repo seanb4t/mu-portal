@@ -131,13 +131,20 @@ pub struct EntryView {
 }
 
 impl EntryView {
-    /// The view in `layout` with an empty filter. The keys of a modal entry come from `modal`,
-    /// and the keys of each other entry from `panes`.
+    /// The view in `layout` with an empty filter. The keys of an entry that runs in the panes
+    /// come from `panes`, the keys of an arrange entry from `arrange`, and the keys of each other
+    /// entry from `modal`.
     #[must_use]
-    pub fn new(layout: Layout, panes: &Keymap, modal: &Keymap) -> Self {
+    pub fn new(layout: Layout, panes: &Keymap, modal: &Keymap, arrange: &Keymap) -> Self {
         let keys: Vec<String> = EntryId::all()
             .map(|id| {
-                let keymap = if is_modal(id) { modal } else { panes };
+                let keymap = if !is_modal(id) {
+                    panes
+                } else if id.entry().runs_in(KeyContext::Arrange) {
+                    arrange
+                } else {
+                    modal
+                };
                 let chords = keymap.keys_of(id).into_iter().map(|chord| {
                     // Each chord of a keymap comes from a key name of the configuration.
                     let name = Chord::name(chord);
@@ -720,7 +727,7 @@ fn same_text(filter: &str, text: &str) -> bool {
     }
 }
 
-/// Whether `id` is a modal entry: one that runs only in a modal.
+/// Whether `id` does not run in the panes: a modal entry or an arrange entry.
 fn is_modal(id: EntryId) -> bool {
     !id.entry().runs_in(KeyContext::Panes)
 }

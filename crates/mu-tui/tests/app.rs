@@ -4289,6 +4289,19 @@ fn help_on(app: &mut Model, width: u16, height: u16) -> Buffer {
     draw_at(app, width, height)
 }
 
+#[test]
+fn the_help_lists_the_keys_of_arrange_mode() {
+    let mut app = two_worlds();
+    help_on(&mut app, 120, 30);
+    let texts = app.modal().unwrap().view().expect("the entry view").texts();
+    let row = texts
+        .iter()
+        .find(|text| text.starts_with("arrange-save "))
+        .cloned()
+        .unwrap_or_default();
+    assert!(row.contains("enter"), "{row}");
+}
+
 /// The box of the frame of the open modal on `buffer`.
 fn modal_area(app: &Model, buffer: &Buffer) -> ratatui::layout::Rect {
     app.modal().expect("a modal").area(buffer.area)
@@ -4371,7 +4384,7 @@ fn a_resize_after_the_end() {
     let mut app = two_worlds();
     help_on(&mut app, 80, 24);
     assert_eq!(press(&mut app, key(KeyCode::End)), []);
-    let buffer = draw_at(&mut app, 200, 100);
+    let buffer = draw_at(&mut app, 200, 150);
     let area = modal_area(&app, &buffer);
     // The last row of the list is above the rule and the two rows of the detail.
     let last = support::row_of(&buffer, area.bottom() - 5, area.x + 2..area.right() - 2);
@@ -4498,6 +4511,7 @@ proptest! {
             layout,
             &mu_tui::Keymap::default(),
             &mu_tui::Keymap::modal(),
+            &mu_tui::Keymap::arrange(),
         );
         let full = mu_tui::modal::Modal::new(view.clone());
         view.type_text(&filter);
@@ -4692,6 +4706,7 @@ proptest! {
             mu_tui::entry_view::Layout::Help,
             &mu_tui::Keymap::default(),
             &mu_tui::Keymap::modal(),
+            &mu_tui::Keymap::arrange(),
         );
         let styles = mu_tui::entry_view::Styles::default();
         for row in view.rows() {
@@ -5830,6 +5845,57 @@ fn tab_moves_the_selection_of_the_menu() {
     let after_tab = menu_selected(&app);
     shift_tab(&mut app);
     assert_eq!((after_tab, menu_selected(&app)), (Some(1), Some(0)));
+}
+
+#[test]
+fn the_wheel_moves_the_completion_menu() {
+    let mut app = app(&["alpha/aria"]);
+    draw(&mut app);
+    type_text(&mut app, "/la");
+    ctrl_space(&mut app);
+    wheel(&mut app, MouseEventKind::ScrollDown);
+    let after_down = menu_selected(&app);
+    wheel(&mut app, MouseEventKind::ScrollUp);
+    assert_eq!((after_down, menu_selected(&app)), (Some(1), Some(0)));
+}
+
+#[test]
+fn the_completion_table_binds_the_wheel_of_the_menu() {
+    let mut app = app(&["alpha/aria"]);
+    support::bind_keys(
+        &mut app,
+        &[(mu_config::KeyContext::Completion, &[("wheel-down", "none")])],
+    );
+    draw(&mut app);
+    type_text(&mut app, "/la");
+    ctrl_space(&mut app);
+    // With no binding, the default of the modal or of the menu moves the selection to the second
+    // row.
+    wheel(&mut app, MouseEventKind::ScrollDown);
+    assert_eq!(menu_selected(&app), Some(0));
+}
+
+#[test]
+fn a_wheel_bound_to_newline() {
+    let mut app = app(&["alpha/aria"]);
+    support::bind_keys(
+        &mut app,
+        &[(mu_config::KeyContext::Panes, &[("wheel-down", "newline")])],
+    );
+    draw(&mut app);
+    type_and_pause(&mut app, "/disc");
+    press(&mut app, key(KeyCode::Left));
+    press(&mut app, key(KeyCode::Tab));
+    wheel(&mut app, MouseEventKind::ScrollDown);
+    let after_wheel = app.input();
+    press(
+        &mut app,
+        KeyEvent::new(KeyCode::Char('z'), Modifiers::CONTROL),
+    );
+    assert_eq!(
+        (after_wheel.as_str(), app.input().as_str()),
+        ("/disconnect \n", "/disconnect ")
+    );
 }
 
 #[test]

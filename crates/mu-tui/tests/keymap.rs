@@ -1,5 +1,8 @@
 //! The keymap binds keys and wheel steps to the entries of the registry.
 
+use std::collections::BTreeMap;
+
+use mu_config::{Binding, KeyContext, check_keys};
 use mu_tui::{Action, ENTRIES, EntryId, Keymap, Wheel};
 
 fn named(name: &str) -> EntryId {
@@ -20,6 +23,47 @@ fn wheel_binding_replaces_the_default() {
     let mut keymap = Keymap::default();
     keymap.bind_wheel(Wheel::Up, named("scroll-page-up"));
     assert_eq!(keymap.wheel(Wheel::Up), Some(named("scroll-page-up")));
+}
+
+/// The bindings of `pairs`, each a key name and an entry, checked as a table of `context`.
+fn bindings_of(context: KeyContext, pairs: &[(&str, &str)]) -> Vec<(mu_config::KeyName, Binding)> {
+    let keys: BTreeMap<String, String> = pairs
+        .iter()
+        .map(|(key, entry)| ((*key).to_owned(), (*entry).to_owned()))
+        .collect();
+    check_keys(context, &keys).unwrap_or_else(|error| panic!("{error}"))
+}
+
+#[test]
+fn a_wheel_name_binds_a_step() {
+    let bindings = bindings_of(KeyContext::Panes, &[("wheel-down", "focus-next")]);
+    let keymap = Keymap::with_bindings(KeyContext::Panes, &bindings);
+    assert_eq!(
+        [keymap.wheel(Wheel::Up), keymap.wheel(Wheel::Down)],
+        [Some(named("scroll-up")), Some(named("focus-next"))]
+    );
+}
+
+#[test]
+fn none_removes_a_wheel_step() {
+    let bindings = bindings_of(KeyContext::Modal, &[("wheel-down", "none")]);
+    let keymap = Keymap::with_bindings(KeyContext::Modal, &bindings);
+    assert_eq!(
+        [keymap.wheel(Wheel::Up), keymap.wheel(Wheel::Down)],
+        [Some(named("modal-up")), None]
+    );
+}
+
+#[test]
+fn each_arrange_entry_has_a_default_key() {
+    let keymap = Keymap::arrange();
+    let unbound: Vec<&str> = ENTRIES
+        .iter()
+        .map(|entry| entry.name)
+        .filter(|name| name.starts_with("arrange-"))
+        .filter(|name| keymap.keys_of(named(name)).is_empty())
+        .collect();
+    assert_eq!(unbound, Vec::<&str>::new());
 }
 
 #[test]
@@ -117,6 +161,7 @@ use termina::event::{KeyCode, KeyEvent, Modifiers};
 
 fn parse(name: &str) -> Chord {
     Chord::of_name(KeyName::parse(name).unwrap_or_else(|error| panic!("{error}")))
+        .unwrap_or_else(|| panic!("{name} is no chord"))
 }
 
 #[test]
@@ -221,6 +266,7 @@ fn code_of(key: Key, shift: bool) -> KeyCode {
         Key::Insert => KeyCode::Insert,
         Key::Delete => KeyCode::Delete,
         Key::F(n) => KeyCode::Function(n),
+        Key::WheelUp | Key::WheelDown => panic!("a step of the wheel has no key code"),
     }
 }
 
@@ -247,15 +293,22 @@ proptest! {
             }
         }
         let event = KeyEvent::new(code_of(key, shift), modifiers);
-        prop_assert_eq!(Chord::of_name(name), Chord::of_key(&event));
+        prop_assert_eq!(Chord::of_name(name), Some(Chord::of_key(&event)));
     }
 }
 
 // The guide lists each default key of each key context.
 
+/// A key of a row of the guide: a chord, or a step of the mouse wheel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Bound {
+    Chord(Chord),
+    Wheel(Wheel),
+}
+
 /// The rows of the tables after the heading `### Default keys` of the client guide, one list
-/// for each table, as pairs of the chord of a key name and an entry.
-fn guide_tables() -> Vec<Vec<(Chord, EntryId)>> {
+/// for each table, as pairs of the key of a key name and an entry.
+fn guide_tables() -> Vec<Vec<(Bound, EntryId)>> {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../docs/src/content/docs/guides/client.md"
@@ -266,7 +319,7 @@ fn guide_tables() -> Vec<Vec<(Chord, EntryId)>> {
         .expect("the part Default keys")
         .1;
     let part = part.split("\n#").next().unwrap_or(part);
-    let mut tables: Vec<Vec<(Chord, EntryId)>> = Vec::new();
+    let mut tables: Vec<Vec<(Bound, EntryId)>> = Vec::new();
     let mut in_table = false;
     for line in part.lines() {
         let Some(row) = line.strip_prefix('|') else {
@@ -285,38 +338,62 @@ fn guide_tables() -> Vec<Vec<(Chord, EntryId)>> {
             continue;
         }
         let key = KeyName::parse(cells[0]).unwrap_or_else(|error| panic!("{error}"));
-        tables
-            .last_mut()
-            .unwrap()
-            .push((Chord::of_name(key), named(cells[1])));
+        let bound = match Wheel::of_key(key.key) {
+            Some(step) => Bound::Wheel(step),
+            None => Bound::Chord(Chord::of_name(key).expect("a chord")),
+        };
+        tables.last_mut().unwrap().push((bound, named(cells[1])));
     }
     tables
 }
 
 /// Whether `a` and `b` hold the same pairs.
-fn same_pairs(a: &[(Chord, EntryId)], b: &[(Chord, EntryId)]) -> bool {
+fn same_pairs(a: &[(Bound, EntryId)], b: &[(Bound, EntryId)]) -> bool {
     a.len() == b.len()
         && a.iter().all(|pair| b.contains(pair))
         && b.iter().all(|pair| a.contains(pair))
 }
 
+/// Each chord and each wheel step of `keymap`, with its entry.
+fn pairs_of(keymap: &Keymap) -> Vec<(Bound, EntryId)> {
+    keymap
+        .chords()
+        .map(|(chord, entry)| (Bound::Chord(chord), entry))
+        .chain(
+            keymap
+                .wheels()
+                .map(|(step, entry)| (Bound::Wheel(step), entry)),
+        )
+        .collect()
+}
+
 #[test]
 fn the_guide_lists_every_default_key() {
     let tables = guide_tables();
-    let panes: Vec<_> = Keymap::default().chords().collect();
-    let modal: Vec<_> = Keymap::modal().chords().collect();
-    let completion: Vec<_> = Keymap::completion().chords().collect();
-    assert_eq!(tables.len(), 3);
-    assert!(same_pairs(&tables[0], &panes), "{:?}", tables[0]);
-    assert!(same_pairs(&tables[1], &modal), "{:?}", tables[1]);
-    assert!(same_pairs(&tables[2], &completion), "{:?}", tables[2]);
+    let keymaps = [
+        Keymap::default(),
+        Keymap::modal(),
+        Keymap::completion(),
+        Keymap::arrange(),
+    ];
+    assert_eq!(tables.len(), keymaps.len());
+    for (table, keymap) in tables.iter().zip(&keymaps) {
+        assert!(same_pairs(table, &pairs_of(keymap)), "{table:?}");
+    }
 }
 
 #[test]
 fn a_chord_names_each_key_of_the_guide() {
-    for (chord, _) in guide_tables().into_iter().flatten() {
+    let chords = guide_tables()
+        .into_iter()
+        .flatten()
+        .filter_map(|(bound, _)| match bound {
+            Bound::Chord(chord) => Some(chord),
+            Bound::Wheel(_) => None,
+        });
+    for chord in chords {
         let name = chord.name().expect("a key name");
-        assert_eq!(Chord::of_name(name), chord, "{name}");
+        assert_eq!(Chord::of_name(name), Some(chord), "{name}");
     }
 }
 

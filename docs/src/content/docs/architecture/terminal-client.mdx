@@ -17,7 +17,7 @@ The registry is one table of the entries that the player can run. An entry has a
 
 A client command is a send whose text starts with `/`, such as `/focus beta/bryn`. `update` reads the name and the argument of the command, and runs its entry. A text that starts with `//` goes to the game with one `/`. An entry that edits the text of the pose editor, such as `send`, is not a command.
 
-The keymaps come from the server. The client has one keymap for each key context: one for the panes, one for an open entry view, and one for the completion menu. The client calls `GetClientConfig` before it opens the screen. It builds the keymap of the panes from the field `bindings` of the reply, the keymap of the entry view from the field `modal_bindings`, and the keymap of the completion menu from the field `completion_bindings`. A binding names an entry that needs no argument and that runs in its key context. After a reload that gives the client a new revision, the client replaces its keymaps with no restart. The guide [The client configuration](/guides/client/) describes the bindings, and the page [Server and clients](/architecture/server-and-clients/) shows the start and the reload.
+The keymaps come from the server. The client has one keymap for each key context: one for the panes, one for an open entry view, one for the completion menu, and one for arrange mode. The client calls `GetClientConfig` before it opens the screen. It builds the keymap of the panes from the field `bindings` of the reply, the keymap of the entry view from the field `modal_bindings`, the keymap of the completion menu from the field `completion_bindings`, and the keymap of arrange mode from the field `arrange_bindings`. A binding names an entry that needs no argument and that runs in its key context. After a reload that gives the client a new revision, the client replaces its keymaps with no restart. The guide [The client configuration](/guides/client/) describes the bindings, and the page [Server and clients](/architecture/server-and-clients/) shows the start and the reload.
 
 ## The layout
 
@@ -31,7 +31,7 @@ The solver also gives the rule between each two panes. `view` draws each rule wi
 
 Each change of the layout is one operation of `mu-config` on the plan: place, hide, resize, or an edit of one line. A command, a drag of a border and arrange mode all call these operations. `update` shows the new plan at once and returns an effect that saves it. The page [Server and clients](/architecture/server-and-clients/) shows the save.
 
-In arrange mode, `update` sends each key and each mouse event to the mode, and no key reaches the editor or the keymap. The mode keeps the layout from before it started and a list of the layouts for the undo. Enter saves the layout on the screen, and Esc puts the first layout back.
+In arrange mode, `update` looks up each key and each wheel step in the arrange keymap, and sends each other mouse event to the mode. No key reaches the editor or the keymap of the panes. The mode keeps the layout from before it started and a list of the layouts for the undo. `arrange-save` saves the layout on the screen, and `arrange-cancel` puts the first layout back.
 
 ## The editors and the history
 

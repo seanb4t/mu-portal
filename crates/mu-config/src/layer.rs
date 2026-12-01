@@ -6,7 +6,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::entries::{COMPLETION_TABLE, EntryName, KeyContext, MODAL_TABLE};
+use crate::entries::{ARRANGE_TABLE, COMPLETION_TABLE, EntryName, KeyContext, MODAL_TABLE};
 use crate::key::KeyName;
 use crate::label::{FieldError, LABEL_DEFAULT, Label, Segment};
 use crate::layout::DEFAULT_LAYOUT;
@@ -120,7 +120,9 @@ impl<'de> Deserialize<'de> for KeyValue {
 
             fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
                 formatter
-                    .write_str("the name of an entry, or the table keys.modal or keys.completion")
+                    .write_str(
+                    "the name of an entry, or the table keys.modal, keys.completion or keys.arrange",
+                )
             }
 
             fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<KeyValue, E> {
@@ -143,7 +145,7 @@ impl<'de> Deserialize<'de> for KeyValue {
     }
 }
 
-/// The bindings of `[keys]`, of `[keys.modal]` and of `[keys.completion]`, apart.
+/// The bindings of `[keys]` and of each table of a key context in it, apart.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct KeyTables {
     /// The bindings of the panes, from `[keys]`.
@@ -152,6 +154,8 @@ pub struct KeyTables {
     pub modal: BTreeMap<String, String>,
     /// The bindings of the completion menu, from `[keys.completion]`.
     pub completion: BTreeMap<String, String>,
+    /// The bindings of arrange mode, from `[keys.arrange]`.
+    pub arrange: BTreeMap<String, String>,
 }
 
 impl KeyTables {
@@ -162,6 +166,7 @@ impl KeyTables {
             KeyContext::Panes => &self.panes,
             KeyContext::Modal => &self.modal,
             KeyContext::Completion => &self.completion,
+            KeyContext::Arrange => &self.arrange,
         }
     }
 
@@ -171,11 +176,12 @@ impl KeyTables {
             KeyContext::Panes => &mut self.panes,
             KeyContext::Modal => &mut self.modal,
             KeyContext::Completion => &mut self.completion,
+            KeyContext::Arrange => &mut self.arrange,
         }
     }
 
-    /// The table `[keys]` that holds these bindings, with `[keys.modal]` and `[keys.completion]`
-    /// in it if they have a binding.
+    /// The table `[keys]` that holds these bindings, with the table of each other key context in
+    /// it if that table has a binding.
     #[must_use]
     pub fn to_keys(&self) -> BTreeMap<String, KeyValue> {
         let mut keys: BTreeMap<String, KeyValue> = self
@@ -183,25 +189,26 @@ impl KeyTables {
             .iter()
             .map(|(key, value)| (key.clone(), KeyValue::Binding(value.clone())))
             .collect();
-        if !self.modal.is_empty() {
-            keys.insert(MODAL_TABLE.to_owned(), KeyValue::Table(self.modal.clone()));
-        }
-        if !self.completion.is_empty() {
-            keys.insert(
-                COMPLETION_TABLE.to_owned(),
-                KeyValue::Table(self.completion.clone()),
-            );
+        for (name, table) in [
+            (MODAL_TABLE, &self.modal),
+            (COMPLETION_TABLE, &self.completion),
+            (ARRANGE_TABLE, &self.arrange),
+        ] {
+            if !table.is_empty() {
+                keys.insert(name.to_owned(), KeyValue::Table(table.clone()));
+            }
         }
         keys
     }
 }
 
-/// Splits a `[keys]` table into its bindings and the bindings of `[keys.modal]` and
-/// `[keys.completion]`.
+/// Splits a `[keys]` table into its bindings and the bindings of `[keys.modal]`,
+/// `[keys.completion]` and `[keys.arrange]`.
 ///
 /// # Errors
 ///
-/// A [`KeyError`] whose key is the name of the first table other than `modal` and `completion`.
+/// A [`KeyError`] whose key is the name of the first table other than `modal`, `completion` and
+/// `arrange`.
 pub fn key_tables(keys: &BTreeMap<String, KeyValue>) -> Result<KeyTables, KeyError> {
     let mut tables = KeyTables::default();
     for (key, value) in keys {
@@ -213,11 +220,12 @@ pub fn key_tables(keys: &BTreeMap<String, KeyValue>) -> Result<KeyTables, KeyErr
             KeyValue::Table(table) if key == COMPLETION_TABLE => {
                 table.clone_into(&mut tables.completion);
             }
+            KeyValue::Table(table) if key == ARRANGE_TABLE => table.clone_into(&mut tables.arrange),
             KeyValue::Table(_) => {
                 return Err(KeyError {
                     key: key.clone(),
                     reason: format!(
-                        "{key} is no key context: the only tables in keys are modal and completion"
+                        "{key} is no key context: the only tables in keys are modal, completion and arrange"
                     ),
                 });
             }
@@ -397,6 +405,9 @@ pub fn check_keys(
             }
             if !entry.contexts.has(context) {
                 return Err(error(match context {
+                    KeyContext::Panes if entry.contexts.has(KeyContext::Arrange) => {
+                        format!("{value} runs only in arrange mode, so bind it in keys.arrange")
+                    }
                     KeyContext::Panes => {
                         format!("{value} runs only in a modal, so bind it in keys.modal")
                     }
@@ -405,6 +416,9 @@ pub fn check_keys(
                     ),
                     KeyContext::Completion => format!(
                         "{value} does not run in the completion menu: keys.completion binds modal-up, modal-down, modal-run, modal-close, modal-erase and quit"
+                    ),
+                    KeyContext::Arrange => format!(
+                        "{value} does not run in arrange mode: keys.arrange binds the arrange entries, undo and quit"
                     ),
                 }));
             }

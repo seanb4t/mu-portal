@@ -103,6 +103,31 @@ pub enum ControlError {
     Failed(String),
 }
 
+/// A step of arrange mode, which an arrange entry runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArrangeAct {
+    /// Leave the mode and save the layout.
+    Save,
+    /// Drop the pick, or leave the mode and restore the layout.
+    Cancel,
+    /// Pick the block of this slot, from 1, or name it as the second block.
+    Pick(u8),
+    /// Place the pick on this side of the second block.
+    Place(mu_config::layout::Side),
+    /// Stack the pick with the second block.
+    Stack,
+    /// Make the pick larger by one step.
+    Grow,
+    /// Make the pick smaller by one step.
+    Shrink,
+    /// Hide the pick.
+    Hide,
+    /// List the blocks that the layout can take.
+    Add,
+    /// Undo the last change of the mode.
+    Undo,
+}
+
 /// What an entry of the registry does. [`Entry::build`](crate::registry::Entry::build) of each
 /// entry makes the action of that entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -145,6 +170,8 @@ pub enum Action {
     LayoutHere(Option<String>),
     /// Start arrange mode.
     Arrange,
+    /// A step of arrange mode.
+    ArrangeStep(ArrangeAct),
     /// Close the modal.
     ModalClose,
     /// Move the selection of the modal.
@@ -608,6 +635,10 @@ fn on_paste(model: &mut Model, text: &str) -> Vec<Effect> {
     }
 }
 
+/// The entries of the panes that keep the ghost text and the undo steps of completion
+/// themselves, so a key or a wheel step runs them with no snapshot of the editor.
+const UNTRACKED: [&str; 3] = ["complete-next", "undo", "redo"];
+
 /// Arrange mode takes a key first. Else the keymap of an open modal applies, or the keymap of the
 /// panes with no modal. A key that the keymap does not bind cancels a quit that waits for a second
 /// press. With no modal, the pose editor then takes that key. With a modal, a printable character
@@ -630,7 +661,7 @@ fn on_input_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
     };
     if let Some(entry) = entry {
         let name = entry.entry().name;
-        if model.modal.is_some() || ["complete-next", "undo", "redo"].contains(&name) {
+        if model.modal.is_some() || UNTRACKED.contains(&name) {
             return run_entry(model, entry, None);
         }
         if name == "complete" {
@@ -841,25 +872,39 @@ fn fit_modal(model: &mut Model) {
 /// input focus. Any other drag of the left button selects in the pane of the press, and its
 /// release copies the selection. A press on no position clears the selection.
 ///
-/// An open modal takes each report first: a step of the wheel moves it, and any other report
-/// does nothing, so no rule lights and no pane takes a press.
+/// An open modal takes each report first: a step of the wheel runs its entry in the keymap of the
+/// completion menu or of the modal, and any other report does nothing, so no rule lights and no
+/// pane takes a press. In arrange mode, a step of the wheel runs its entry in the arrange keymap
+/// and records no cell, and each other report goes to the mode.
 fn on_mouse(model: &mut Model, mouse: MouseEvent) -> Vec<Effect> {
-    if model.modal.is_some() {
-        let step = match mouse.kind {
-            MouseEventKind::ScrollUp => Wheel::Up,
-            MouseEventKind::ScrollDown => Wheel::Down,
-            _ => return Vec::new(),
+    let step = match mouse.kind {
+        MouseEventKind::ScrollUp => Some(Wheel::Up),
+        MouseEventKind::ScrollDown => Some(Wheel::Down),
+        _ => None,
+    };
+    if let Some(open) = &model.modal {
+        let keymap = if open.menu().is_some() {
+            &model.completion_keymap
+        } else {
+            &model.modal_keymap
         };
-        return match model.modal_keymap.wheel(step) {
+        return match step.and_then(|step| keymap.wheel(step)) {
             Some(entry) => run_entry(model, entry, None),
             None => Vec::new(),
         };
     }
-    model.hover = Some((mouse.column, mouse.row));
     if model.arrange.is_some() {
+        if let Some(step) = step {
+            return match model.arrange_keymap.wheel(step) {
+                Some(entry) => model.arrange_entry(entry),
+                None => Vec::new(),
+            };
+        }
+        model.hover = Some((mouse.column, mouse.row));
         model.arrange_mouse(mouse);
         return Vec::new();
     }
+    model.hover = Some((mouse.column, mouse.row));
     match mouse.kind {
         MouseEventKind::ScrollUp => wheel(model, Wheel::Up),
         MouseEventKind::ScrollDown => wheel(model, Wheel::Down),
@@ -1051,16 +1096,22 @@ fn click_title(model: &mut Model, column: u16, row: u16) {
 }
 
 fn wheel(model: &mut Model, step: Wheel) -> Vec<Effect> {
-    match model.keymap.wheel(step) {
-        Some(entry) => run_entry(model, entry, None),
-        None => Vec::new(),
+    let Some(entry) = model.keymap.wheel(step) else {
+        return Vec::new();
+    };
+    if UNTRACKED.contains(&entry.entry().name) {
+        return run_entry(model, entry, None);
     }
+    let before = snapshot(model);
+    let mut effects = run_entry(model, entry, None);
+    effects.extend(edited_since(model, &before));
+    effects
 }
 
 /// Builds the action of `entry` with `arg` and runs it. An entry that needs an argument and has
 /// none, or that takes none and has one, runs nothing and gives a hint. Every action but a quit
 /// cancels a quit that a key armed.
-fn run_entry(model: &mut Model, entry: EntryId, arg: Option<String>) -> Vec<Effect> {
+pub(crate) fn run_entry(model: &mut Model, entry: EntryId, arg: Option<String>) -> Vec<Effect> {
     let name = entry.entry().name;
     let arg = match arity(entry, arg, name) {
         Ok(arg) => arg,
@@ -1159,6 +1210,11 @@ fn check_command(model: &Model, parse: &Parse<'_>) -> Result<(EntryId, Option<St
     if entry.edits {
         return Err(format!(
             "/{name} is not a command, because it edits the text"
+        ));
+    }
+    if entry.runs_in(KeyContext::Arrange) && !entry.runs_in(KeyContext::Panes) {
+        return Err(format!(
+            "/{name} is not a command, because it acts only in arrange mode"
         ));
     }
     if !entry.runs_in(KeyContext::Panes) {
@@ -1335,6 +1391,7 @@ fn act_layout(model: &mut Model, action: &Action) -> Vec<Effect> {
             model.start_arrange();
             Vec::new()
         }
+        Action::ArrangeStep(step) => model.arrange_act(*step),
         _ => Vec::new(),
     }
 }
@@ -1538,7 +1595,12 @@ fn open_view(model: &mut Model, layout: Layout) {
             open.scroll_to_top();
         }
         _ => {
-            let view = EntryView::new(layout, &model.keymap, &model.modal_keymap);
+            let view = EntryView::new(
+                layout,
+                &model.keymap,
+                &model.modal_keymap,
+                &model.arrange_keymap,
+            );
             model.modal = Some(Modal::new(view));
         }
     }

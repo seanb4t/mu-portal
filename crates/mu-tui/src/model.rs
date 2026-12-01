@@ -333,6 +333,8 @@ pub struct Model {
     pub(crate) modal_keymap: Keymap,
     /// The keymap of the completion context, which applies while the completion menu is open.
     pub(crate) completion_keymap: Keymap,
+    /// The keymap of the arrange context, which applies while arrange mode is on.
+    pub(crate) arrange_keymap: Keymap,
     /// The open modal.
     pub(crate) modal: Option<crate::modal::Modal>,
     /// The ghost text and the undo steps of completion.
@@ -489,6 +491,7 @@ impl Model {
             keymap: Keymap::default(),
             modal_keymap: Keymap::modal(),
             completion_keymap: Keymap::completion(),
+            arrange_keymap: Keymap::arrange(),
             modal: None,
             completion: crate::completion::Completion::default(),
             layout: default_layout(),

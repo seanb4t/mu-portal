@@ -38,9 +38,10 @@ impl Chord {
     }
 
     /// The chord of a neutral key name. Tab with Shift is [`KeyCode::BackTab`] with Shift, as
-    /// the terminal reports it.
+    /// the terminal reports it. A step of the wheel is no chord, so it has none: see
+    /// [`Wheel::of_key`].
     #[must_use]
-    pub fn of_name(name: KeyName) -> Self {
+    pub fn of_name(name: KeyName) -> Option<Self> {
         let held = name.modifiers;
         let mut modifiers = Modifiers::NONE;
         for (on, modifier) in [
@@ -71,8 +72,9 @@ impl Chord {
             Key::Insert => KeyCode::Insert,
             Key::Delete => KeyCode::Delete,
             Key::F(n) => KeyCode::Function(n),
+            Key::WheelUp | Key::WheelDown => return None,
         };
-        Self { code, modifiers }
+        Some(Self { code, modifiers })
     }
 
     /// The key name of the chord, the inverse of [`Chord::of_name`]. A key that no key name
@@ -147,18 +149,29 @@ pub enum Wheel {
 }
 
 impl Wheel {
-    /// The name that the entry view shows for the step.
+    /// The step of the key `key`, if it is a key of the wheel.
+    #[must_use]
+    pub const fn of_key(key: Key) -> Option<Self> {
+        match key {
+            Key::WheelUp => Some(Self::Up),
+            Key::WheelDown => Some(Self::Down),
+            _ => None,
+        }
+    }
+
+    /// The key name of the step, which the entry view shows.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
-            Self::Up => "wheel up",
-            Self::Down => "wheel down",
+            Self::Up => "wheel-up",
+            Self::Down => "wheel-down",
         }
     }
 }
 
-/// The table from a [`Chord`] or a [`Wheel`] step to an [`EntryId`]. A key for which
-/// [`Keymap::get`] gives no entry goes to the pose editor.
+/// The table from a [`Chord`] or a [`Wheel`] step to an [`EntryId`]. In the panes, a key for
+/// which [`Keymap::get`] gives no entry goes to the pose editor. In arrange mode, it does
+/// nothing.
 #[derive(Clone, Debug)]
 pub struct Keymap {
     entries: Vec<(Chord, EntryId)>,
@@ -181,6 +194,16 @@ impl Keymap {
             Some(bound) => bound.1 = entry,
             None => self.wheel.push((step, entry)),
         }
+    }
+
+    /// Removes the binding of the wheel step `step`, so that the step does nothing.
+    fn unbind_wheel(&mut self, step: Wheel) {
+        self.wheel.retain(|(each, _)| *each != step);
+    }
+
+    /// Each wheel step and its entry, in the order of the binds.
+    pub fn wheels(&self) -> impl Iterator<Item = (Wheel, EntryId)> + '_ {
+        self.wheel.iter().copied()
     }
 
     /// The entry of the wheel step `step`.
@@ -234,20 +257,56 @@ impl Keymap {
     }
 
     /// The default keymap of `context`: [`Keymap::default`] for the panes, [`Keymap::modal`]
-    /// for a modal and [`Keymap::completion`] for the completion menu.
+    /// for a modal, [`Keymap::completion`] for the completion menu and [`Keymap::arrange`] for
+    /// arrange mode.
     #[must_use]
     pub fn default_of(context: KeyContext) -> Self {
         match context {
             KeyContext::Panes => Self::default(),
             KeyContext::Modal => Self::modal(),
             KeyContext::Completion => Self::completion(),
+            KeyContext::Arrange => Self::arrange(),
         }
+    }
+
+    /// The default keymap of arrange mode. Enter saves and Esc cancels. The letters `a` to `z`
+    /// pick the blocks of the slots 1 to 26, and the arrow keys place the pick beside the second
+    /// block. `=` stacks, `>` and `<` resize, `-` hides and `+` adds. Ctrl+Z undoes the last
+    /// change of the mode, and Ctrl+C quits. No wheel step has a binding.
+    #[must_use]
+    pub fn arrange() -> Self {
+        let mut keymap = Self::empty();
+        for (code, entry) in [
+            (KeyCode::Enter, "arrange-save"),
+            (KeyCode::Escape, "arrange-cancel"),
+            (KeyCode::Up, "arrange-above"),
+            (KeyCode::Down, "arrange-below"),
+            (KeyCode::Left, "arrange-left"),
+            (KeyCode::Right, "arrange-right"),
+            (KeyCode::Char('='), "arrange-stack"),
+            (KeyCode::Char('>'), "arrange-grow"),
+            (KeyCode::Char('<'), "arrange-shrink"),
+            (KeyCode::Char('-'), "arrange-hide"),
+            (KeyCode::Char('+'), "arrange-add"),
+        ] {
+            keymap.bind(Chord::plain(code), EntryId::of(entry));
+        }
+        for (slot, letter) in ('a'..='z').enumerate() {
+            keymap.bind(
+                Chord::plain(KeyCode::Char(letter)),
+                EntryId::of(&format!("arrange-pick-{}", slot + 1)),
+            );
+        }
+        keymap.bind(Chord::ctrl('z'), EntryId::of("undo"));
+        keymap.bind(Chord::ctrl('c'), EntryId::of("quit"));
+        keymap
     }
 
     /// The default keymap of the completion menu. Tab and Shift+Tab move the selection, Enter
     /// puts the selected match in the editor, Esc and Ctrl+Space close the menu, Backspace
-    /// deletes the character before the cursor of the editor, and Ctrl+C quits. A printable
-    /// character goes to the editor, and the menu ranks again. Each other key closes the menu.
+    /// deletes the character before the cursor of the editor, and Ctrl+C quits. Each step of the
+    /// mouse wheel moves the selection one row. A printable character goes to the editor, and
+    /// the menu ranks again. Each other key closes the menu.
     #[must_use]
     pub fn completion() -> Self {
         let mut keymap = Self::empty();
@@ -262,6 +321,8 @@ impl Keymap {
         ] {
             keymap.bind(chord, EntryId::of(entry));
         }
+        keymap.bind_wheel(Wheel::Up, EntryId::of("modal-up"));
+        keymap.bind_wheel(Wheel::Down, EntryId::of("modal-down"));
         keymap
     }
 
@@ -311,14 +372,25 @@ impl Keymap {
     }
 
     /// The default keymap of `context` with each binding in place of the default of its key. In
-    /// the panes and a modal, a key bound to [`Binding::None`] runs `ignore`, so it does not fall
-    /// back to the key with no modifier. In the completion menu it removes the default binding.
-    /// The menu looks a key up with no fallback, so the key then acts as a key with no binding.
+    /// the panes, a modal and arrange mode, a key bound to [`Binding::None`] runs `ignore`, so it
+    /// does not fall back to the key with no modifier. In the completion menu it removes the
+    /// default binding. The menu looks a key up with no fallback, so the key then acts as a key
+    /// with no binding. A wheel step bound to [`Binding::None`] loses its binding, so it does
+    /// nothing.
     #[must_use]
     pub fn with_bindings(context: KeyContext, bindings: &[(KeyName, Binding)]) -> Self {
         let mut keymap = Self::default_of(context);
         for (name, binding) in bindings {
-            let chord = Chord::of_name(*name);
+            if let Some(step) = Wheel::of_key(name.key) {
+                match binding {
+                    Binding::None => keymap.unbind_wheel(step),
+                    Binding::Entry(entry) => keymap.bind_wheel(step, EntryId::of(entry)),
+                }
+                continue;
+            }
+            let Some(chord) = Chord::of_name(*name) else {
+                continue;
+            };
             match binding {
                 Binding::None if context == KeyContext::Completion => keymap.unbind(chord),
                 Binding::None => keymap.bind(chord, EntryId::of("ignore")),

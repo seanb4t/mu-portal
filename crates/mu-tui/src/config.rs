@@ -66,6 +66,7 @@ impl Model {
             (KeyContext::Panes, &reply.bindings),
             (KeyContext::Modal, &reply.modal_bindings),
             (KeyContext::Completion, &reply.completion_bindings),
+            (KeyContext::Arrange, &reply.arrange_bindings),
         ] {
             let keys: BTreeMap<String, String> = bindings
                 .iter()
@@ -78,6 +79,7 @@ impl Model {
                         KeyContext::Panes => self.keymap = keymap,
                         KeyContext::Modal => self.modal_keymap = keymap,
                         KeyContext::Completion => self.completion_keymap = keymap,
+                        KeyContext::Arrange => self.arrange_keymap = keymap,
                     }
                 }
                 Err(error) => self.notice(

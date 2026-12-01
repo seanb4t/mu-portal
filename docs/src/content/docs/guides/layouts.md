@@ -285,7 +285,7 @@ A drag inside a pane still selects text. A size from a drag is a whole percent, 
 
 ### Arrange mode
 
-Alt+L, or the command `/arrange`, starts arrange mode. Each block shows a letter at its top left corner, and the last row shows the keys of the mode. Typed text does not reach the editor, and the editor keeps its text.
+Alt+L, or the command `/arrange`, starts arrange mode. Each block shows its mark at its top left corner, and the last row shows the keys of the mode. The mark is the key that picks the block, a letter by default. Typed text does not reach the editor, and the editor keeps its text.
 
 | Key | Result |
 |---|---|
@@ -295,9 +295,11 @@ Alt+L, or the command `/arrange`, starts arrange mode. Each block shows a letter
 | `>` and `<` | Make the picked block 5 percent larger or smaller |
 | `-` | Hides the picked block |
 | `+` | Lists the blocks that the layout can take. A letter of the list picks one |
-| The undo key | Takes back the last change of the mode |
+| Ctrl+Z | Takes back the last change of the mode |
 | Enter | Saves the layout and leaves the mode |
 | Esc | Drops the pick. With no pick, it restores the layout and leaves the mode |
+
+These are the default keys. The table `[keys.arrange]` of a client layer changes them. The guide [The client configuration](/guides/client/) describes the table and its entries.
 
 You can also drag a block onto another block. A release near an edge places it on that side, and a release in the middle makes a stack. The part where the block lands shows a mark while the button is down.
 
