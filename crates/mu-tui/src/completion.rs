@@ -8,6 +8,7 @@ use ratatui_textarea::CursorMove;
 
 use crate::command::{self, WordKind};
 use crate::entry_view::rank_words;
+use crate::modal::ModalMove;
 use crate::model::Model;
 use crate::registry::{EntryId, candidates};
 
@@ -191,8 +192,16 @@ pub(crate) fn complete(model: &mut Model) -> bool {
             None => return false,
         },
     };
+    replace(model, &found, index, &text, cursor);
+    true
+}
+
+/// Puts match `index` of `found` in place of its word in `text`, with the cursor at the byte
+/// `cursor`, and records the undo steps of the edit. A match that starts with the word, with the
+/// cursor at its end, takes one step. Another match takes two.
+pub(crate) fn replace(model: &mut Model, found: &Matches, index: usize, text: &str, cursor: usize) {
     let Some(replacement) = found.replacement(index) else {
-        return true;
+        return;
     };
     let area = model.pose().textarea();
     let column = |byte: usize| text[..byte].chars().count();
@@ -210,9 +219,139 @@ pub(crate) fn complete(model: &mut Model) -> bool {
         }
     };
     model.completion.generation += 1;
+    model.completion.matches = None;
+    model.completion.shown = 0;
     model.completion.steps = steps;
     model.completion.redo = 0;
-    true
+}
+
+/// The most rows that the completion menu shows.
+pub const MENU_ROWS: usize = 8;
+
+/// The text of the one row of a menu with no match.
+pub const NO_MATCH: &str = "no match";
+
+/// The completion menu: at most 8 matches of the word under the cursor, with a selection.
+#[derive(Clone, Debug)]
+pub struct Menu {
+    matches: Matches,
+    title: String,
+    selected: usize,
+    /// The column of the left edge, and the row under the bottom row of the frame.
+    anchor: (u16, u16),
+}
+
+impl Menu {
+    /// The menu of `matches` with the first row selected. Its title is `command` for names and
+    /// the word of the argument kind for values.
+    #[must_use]
+    pub fn new(mut matches: Matches, title: &str, anchor: (u16, u16)) -> Self {
+        matches.texts.truncate(MENU_ROWS);
+        Self {
+            matches,
+            title: title.to_owned(),
+            selected: 0,
+            anchor,
+        }
+    }
+
+    /// The title, on the top row of the frame.
+    #[must_use]
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    /// The matches in the rows, best first.
+    #[must_use]
+    pub fn rows(&self) -> &[String] {
+        &self.matches.texts
+    }
+
+    /// The place of the selected row, or `None` with no match.
+    #[must_use]
+    pub const fn selected(&self) -> Option<usize> {
+        if self.matches.texts.is_empty() {
+            None
+        } else {
+            Some(self.selected)
+        }
+    }
+
+    /// The matches and the word that they replace.
+    #[must_use]
+    pub const fn matches(&self) -> &Matches {
+        &self.matches
+    }
+
+    /// The column of the left edge, and the row under the bottom row of the frame.
+    #[must_use]
+    pub const fn anchor(&self) -> (u16, u16) {
+        self.anchor
+    }
+
+    /// Puts the menu above the editor at `anchor`.
+    pub(crate) const fn set_anchor(&mut self, anchor: (u16, u16)) {
+        self.anchor = anchor;
+    }
+
+    /// The columns and the rows of the content: the longest row, or `no match`, and the count of
+    /// the rows.
+    #[must_use]
+    pub fn size(&self) -> (usize, usize) {
+        use unicode_width::UnicodeWidthStr;
+        let widest = self
+            .matches
+            .texts
+            .iter()
+            .map(|text| text.width())
+            .chain([NO_MATCH.width(), self.title.width()])
+            .max()
+            .unwrap_or(0);
+        (widest, self.matches.texts.len().max(1))
+    }
+
+    /// Moves the selection by `step`. A move of one row past an end goes to the other end.
+    pub(crate) fn move_selection(&mut self, step: ModalMove, rows: usize) {
+        let count = self.matches.texts.len();
+        if count == 0 {
+            return;
+        }
+        let last = count - 1;
+        let page = i64::try_from(rows.saturating_sub(1).max(1)).unwrap_or(1);
+        let at = i64::try_from(self.selected).unwrap_or(0);
+        let count = i64::try_from(count).unwrap_or(1);
+        self.selected = match step {
+            ModalMove::Lines(lines) => {
+                usize::try_from((at + i64::from(lines)).rem_euclid(count)).unwrap_or(0)
+            }
+            ModalMove::Pages(pages) => {
+                usize::try_from((at + i64::from(pages) * page).clamp(0, count - 1)).unwrap_or(0)
+            }
+            ModalMove::Top => 0,
+            ModalMove::Bottom => last,
+        };
+    }
+}
+
+/// The title of the menu of `found`: `command` for names, and the word of the argument kind for
+/// values.
+fn menu_title(found: &Matches, text: &str, cursor: usize) -> String {
+    if found.kind == WordKind::Name {
+        return "command".to_owned();
+    }
+    command::word(text, cursor)
+        .and_then(|word| command_entries().find(|id| id.entry().name == word.name))
+        .and_then(|id| id.entry().arg)
+        .map_or_else(|| "value".to_owned(), |arg| arg.kind.word().to_owned())
+}
+
+/// The menu of the word under the cursor of the editor with the input focus, above the editor
+/// at `anchor`. `None` if the text is no command, or its name is empty.
+pub(crate) fn open_menu(model: &mut Model, anchor: (u16, u16)) -> Option<Menu> {
+    let (text, cursor) = command_text(model)?;
+    let found = matches(model, &text, cursor)?;
+    let title = menu_title(&found, &text, cursor);
+    Some(Menu::new(found, &title, anchor))
 }
 
 /// `value` as a `u16`, or the largest `u16`.

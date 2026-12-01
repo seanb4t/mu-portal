@@ -10,6 +10,7 @@ use proptest::prelude::*;
 use ratatui::Terminal;
 use ratatui::backend::{Backend, TestBackend};
 use ratatui::buffer::{Buffer, Cell};
+use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use termina::Event as TermEvent;
 use termina::event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -1673,8 +1674,13 @@ fn a_command_with_no_world_in_focus() {
 /// Whether the open help modal has a line that holds `text`.
 fn help_has(app: &Model, text: &str) -> bool {
     app.modal().is_some_and(|modal| {
-        modal.view().layout() == mu_tui::entry_view::Layout::Help
-            && modal.view().texts().iter().any(|row| row.contains(text))
+        modal.view().expect("the entry view").layout() == mu_tui::entry_view::Layout::Help
+            && modal
+                .view()
+                .expect("the entry view")
+                .texts()
+                .iter()
+                .any(|row| row.contains(text))
     })
 }
 
@@ -1717,7 +1723,13 @@ fn the_help_lists_the_completion_entries() {
     );
     let mut group = None;
     let mut found = Vec::new();
-    for row in app.modal().expect("the help").view().rows() {
+    for row in app
+        .modal()
+        .expect("the help")
+        .view()
+        .expect("the entry view")
+        .rows()
+    {
         match row {
             Row::Heading(heading) => group = Some(*heading),
             Row::Entry { id, .. } if id.entry().name.starts_with("complete") => {
@@ -1742,11 +1754,18 @@ fn tab_in_the_help_does_nothing() {
     let mut app = two_worlds();
     draw(&mut app);
     press(&mut app, key(KeyCode::Function(1)));
-    let before = app.modal().expect("the help").view().selected();
+    let before = app
+        .modal()
+        .expect("the help")
+        .view()
+        .expect("the entry view")
+        .selected();
     press(&mut app, key(KeyCode::Tab));
     assert!(before.is_some());
     assert_eq!(
-        app.modal().map(|modal| modal.view().selected()),
+        app.modal().map(|modal| modal
+            .view()
+            .and_then(mu_tui::entry_view::EntryView::selected)),
         Some(before)
     );
 }
@@ -4357,7 +4376,7 @@ fn a_resize_after_the_end() {
     // The last row of the list is above the rule and the two rows of the detail.
     let last = support::row_of(&buffer, area.bottom() - 5, area.x + 2..area.right() - 2);
     let first = support::row_of(&buffer, area.y + 2, area.x + 2..area.right() - 2);
-    let texts = app.modal().unwrap().view().texts();
+    let texts = app.modal().unwrap().view().expect("the entry view").texts();
     assert!(
         app.modal().unwrap().offset() == 0
             && first.starts_with(texts[0].as_str())
@@ -5421,4 +5440,354 @@ fn a_hint_is_not_part_of_the_text() {
     type_text(&mut app, "/quit");
     draw(&mut app);
     assert_eq!(app.input(), "/quit");
+}
+
+// The completion menu.
+
+fn ctrl_space(app: &mut Model) -> Vec<Effect> {
+    press(app, KeyEvent::new(KeyCode::Char(' '), Modifiers::CONTROL))
+}
+
+/// The rows of the open completion menu, or `None` with no menu.
+fn menu_rows(app: &Model) -> Option<Vec<String>> {
+    app.modal()
+        .and_then(mu_tui::modal::Modal::menu)
+        .map(|menu| menu.rows().to_vec())
+}
+
+/// The selected row of the open completion menu.
+fn menu_selected(app: &Model) -> Option<usize> {
+    app.modal()
+        .and_then(mu_tui::modal::Modal::menu)
+        .and_then(mu_tui::completion::Menu::selected)
+}
+
+/// A screen of `width` by `height`, after a draw that sets the size of the screen in the model.
+fn sized(app: &mut Model, width: u16, height: u16) -> Terminal<TestBackend> {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+    terminal.draw(|frame| view(app, frame)).unwrap();
+    terminal
+}
+
+/// The box of the open modal and the area of the editor with the input focus, after a draw on
+/// `terminal`.
+fn menu_and_editor(app: &mut Model, terminal: &mut Terminal<TestBackend>) -> (Rect, Rect) {
+    terminal.draw(|frame| view(app, frame)).unwrap();
+    let screen = terminal.backend().buffer().area;
+    let area = app.modal().expect("a modal").area(screen);
+    let size = terminal.backend().buffer().area;
+    let solved = mu_tui::solved(app, size.width, size.height);
+    let editor = solved
+        .pane_of(&app.input_id())
+        .expect("the editor pane")
+        .area;
+    (
+        area,
+        Rect::new(editor.x, editor.y, editor.width, editor.height),
+    )
+}
+
+#[test]
+fn the_menu_of_the_names() {
+    let mut app = app(&["alpha/aria"]);
+    type_text(&mut app, "/la");
+    ctrl_space(&mut app);
+    let rows = menu_rows(&app).expect("a menu");
+    assert_eq!(
+        app.modal().map(mu_tui::modal::Modal::title),
+        Some("command")
+    );
+    assert!(
+        rows.iter().all(|row| row.starts_with("layout-")),
+        "{rows:?}"
+    );
+}
+
+#[test]
+fn the_menu_of_the_worlds() {
+    let mut app = app(&["alpha/aria", "beta/bryn"]);
+    type_text(&mut app, "/focus ");
+    ctrl_space(&mut app);
+    assert_eq!(
+        (
+            app.modal().map(mu_tui::modal::Modal::title),
+            menu_rows(&app)
+        ),
+        (
+            Some("world"),
+            Some(vec!["alpha/aria".to_owned(), "beta/bryn".to_owned()])
+        )
+    );
+}
+
+#[test]
+fn no_menu_for_a_slash_alone() {
+    let mut app = app(&["alpha/aria"]);
+    type_text(&mut app, "/");
+    ctrl_space(&mut app);
+    assert!(app.modal().is_none());
+}
+
+#[test]
+fn the_menu_shows_at_most_8_rows() {
+    let mut app = app(&["alpha/aria"]);
+    type_text(&mut app, "/la");
+    ctrl_space(&mut app);
+    assert_eq!(menu_rows(&app).map(|rows| rows.len()), Some(8));
+}
+
+#[test]
+fn undo_is_no_completion() {
+    let mut app = app(&["alpha/aria"]);
+    type_text(&mut app, "/und");
+    ctrl_space(&mut app);
+    let shown = screen(&mut app).iter().any(|row| row.contains("no match"));
+    assert_eq!((menu_rows(&app), shown), (Some(Vec::new()), true));
+}
+
+#[test]
+fn the_menu_sits_above_the_editor() {
+    let mut app = app(&["alpha/aria"]);
+    let mut terminal = sized(&mut app, 80, 24);
+    type_text(&mut app, "/disc");
+    ctrl_space(&mut app);
+    let (area, editor) = menu_and_editor(&mut app, &mut terminal);
+    let buffer = terminal.backend().buffer().clone();
+    let rule = buffer[(editor.x, editor.y - 1)].symbol().to_owned();
+    assert_eq!(
+        (area.x, area.bottom(), rule.as_str(), editor_row(&mut app)),
+        (0, editor.y - 1, "─", "/disc".to_owned())
+    );
+}
+
+#[test]
+fn the_menu_on_a_short_screen() {
+    let mut app = app(&["alpha/aria"]);
+    let mut terminal = sized(&mut app, 80, 8);
+    type_text(&mut app, "/la");
+    ctrl_space(&mut app);
+    let (area, editor) = menu_and_editor(&mut app, &mut terminal);
+    let row = support::row_of(terminal.backend().buffer(), editor.y, 0..80);
+    assert_eq!(
+        (area.y, area.bottom(), row.as_str()),
+        (0, editor.y - 1, "/la")
+    );
+}
+
+#[test]
+fn the_menu_on_a_narrow_screen() {
+    let mut app = app(&["alpha/aria"]);
+    let mut terminal = sized(&mut app, 10, 24);
+    type_text(&mut app, "/layout-i");
+    ctrl_space(&mut app);
+    let (area, _) = menu_and_editor(&mut app, &mut terminal);
+    assert_eq!((area.x, area.right()), (0, 10));
+}
+
+#[test]
+fn the_completion_menu_has_no_backdrop() {
+    let mut app = app(&["alpha/aria"]);
+    let mut reply = config_with(TWO_EDITORS, &[], "{world}", &[], &[]);
+    reply
+        .theme
+        .insert("modal-backdrop.dim".to_owned(), "true".to_owned());
+    app.apply_config(reply);
+    type_text(&mut app, "/disc");
+    ctrl_space(&mut app);
+    let buffer = draw(&mut app);
+    let area = app.modal().expect("a modal").area(buffer.area);
+    let dim = buffer
+        .area
+        .positions()
+        .any(|at| !area.contains(at) && buffer[at].modifier.contains(Modifier::DIM));
+    assert!(!dim);
+}
+
+proptest! {
+    #[test]
+    fn the_menu_never_covers_the_editor(width in 10u16..120, height in 6u16..40) {
+        let mut app = app(&["alpha/aria"]);
+        let mut terminal = sized(&mut app, width, height);
+        type_text(&mut app, "/la");
+        ctrl_space(&mut app);
+        let (area, editor) = menu_and_editor(&mut app, &mut terminal);
+        prop_assert!(area.intersection(editor).is_empty(), "{:?} {:?}", area, editor);
+    }
+}
+
+#[test]
+fn typing_filters_the_menu() {
+    let mut app = app(&["alpha/aria"]);
+    type_text(&mut app, "/la");
+    ctrl_space(&mut app);
+    type_text(&mut app, "you");
+    type_text(&mut app, "t-u");
+    let first = menu_rows(&app).and_then(|rows| rows.first().cloned());
+    assert_eq!(
+        (app.input(), first),
+        ("/layout-u".to_owned(), Some("layout-use".to_owned()))
+    );
+}
+
+#[test]
+fn enter_in_the_menu_accepts_and_does_not_run() {
+    let mut app = app(&["alpha/aria"]);
+    type_text(&mut app, "/disc");
+    ctrl_space(&mut app);
+    let effects = press(&mut app, key(KeyCode::Enter));
+    assert_eq!(
+        (effects, app.modal().is_none(), app.input()),
+        (Vec::new(), true, "/disconnect ".to_owned())
+    );
+}
+
+#[test]
+fn esc_in_the_menu_keeps_the_text() {
+    let mut app = app(&["alpha/aria"]);
+    type_text(&mut app, "/disc");
+    ctrl_space(&mut app);
+    press(&mut app, key(KeyCode::Escape));
+    assert_eq!(
+        (app.modal().is_none(), app.input()),
+        (true, "/disc".to_owned())
+    );
+}
+
+#[test]
+fn backspace_in_the_menu_edits_the_command() {
+    let mut app = app(&["alpha/aria"]);
+    type_text(&mut app, "/disc");
+    ctrl_space(&mut app);
+    press(&mut app, key(KeyCode::Backspace));
+    assert_eq!(
+        (app.input(), app.modal().is_some()),
+        ("/dis".to_owned(), true)
+    );
+}
+
+#[test]
+fn backspace_over_the_slash_closes_the_menu() {
+    let mut app = app(&["alpha/aria"]);
+    type_text(&mut app, "/d");
+    ctrl_space(&mut app);
+    press(&mut app, key(KeyCode::Backspace));
+    press(&mut app, key(KeyCode::Backspace));
+    assert_eq!((app.modal().is_none(), app.input()), (true, String::new()));
+}
+
+#[test]
+fn a_send_key_in_the_menu_sends_nothing() {
+    // A whole command, so a send would disconnect the world.
+    let mut app = app(&["alpha/aria"]);
+    type_text(&mut app, "/disconnect");
+    ctrl_space(&mut app);
+    let effects = press(&mut app, ctrl('m'));
+    assert_eq!(
+        (effects, app.modal().is_none(), app.input()),
+        (Vec::new(), true, "/disconnect".to_owned())
+    );
+}
+
+#[test]
+fn a_letter_in_the_menu_reaches_the_editor() {
+    let mut app = app(&["alpha/aria"]);
+    type_text(&mut app, "/dis");
+    ctrl_space(&mut app);
+    type_text(&mut app, "c");
+    assert_eq!(
+        (app.input(), app.modal().is_some()),
+        ("/disc".to_owned(), true)
+    );
+}
+
+#[test]
+fn left_closes_the_menu() {
+    let mut app = app(&["alpha/aria"]);
+    type_text(&mut app, "/disc");
+    ctrl_space(&mut app);
+    press(&mut app, key(KeyCode::Left));
+    type_text(&mut app, "x");
+    assert_eq!(
+        (app.modal().is_none(), app.input()),
+        (true, "/disxc".to_owned())
+    );
+}
+
+#[test]
+fn up_closes_the_menu() {
+    let after_up = |menu: bool| {
+        let mut app = app(&["alpha/aria"]);
+        run_command(&mut app, "say hi");
+        type_text(&mut app, "/disc");
+        if menu {
+            ctrl_space(&mut app);
+        }
+        press(&mut app, key(KeyCode::Up));
+        (app.modal().is_none(), app.input())
+    };
+    assert_eq!(after_up(true), after_up(false));
+}
+
+#[test]
+fn tab_moves_the_selection_of_the_menu() {
+    let mut app = app(&["alpha/aria"]);
+    type_text(&mut app, "/la");
+    ctrl_space(&mut app);
+    press(&mut app, key(KeyCode::Tab));
+    let after_tab = menu_selected(&app);
+    shift_tab(&mut app);
+    assert_eq!((after_tab, menu_selected(&app)), (Some(1), Some(0)));
+}
+
+#[test]
+fn ctrl_space_closes_the_menu() {
+    let mut app = app(&["alpha/aria"]);
+    type_text(&mut app, "/disc");
+    ctrl_space(&mut app);
+    ctrl_space(&mut app);
+    assert_eq!(
+        (app.modal().is_none(), app.input()),
+        (true, "/disc".to_owned())
+    );
+}
+
+#[test]
+fn an_edit_in_the_menu_hides_the_ghost_text() {
+    let mut app = app(&["alpha/aria"]);
+    type_and_pause(&mut app, "/disc");
+    ctrl_space(&mut app);
+    type_text(&mut app, "o");
+    assert_eq!(editor_row(&mut app), "/disco");
+}
+
+proptest! {
+    #[test]
+    fn no_key_sends_while_the_menu_is_open(
+        code in prop::sample::select(vec![
+            KeyCode::Enter,
+            KeyCode::Char('m'),
+            KeyCode::Char('j'),
+            KeyCode::Char('x'),
+            KeyCode::Left,
+            KeyCode::Up,
+            KeyCode::Escape,
+            KeyCode::Tab,
+            KeyCode::Backspace,
+        ]),
+        modifiers in prop::sample::select(vec![
+            Modifiers::NONE,
+            Modifiers::CONTROL,
+            Modifiers::ALT,
+            Modifiers::SHIFT,
+        ]),
+    ) {
+        let mut app = app(&["alpha/aria"]);
+        type_text(&mut app, "/disconnect");
+        ctrl_space(&mut app);
+        let effects = press(&mut app, KeyEvent::new(code, modifiers));
+        let sent = effects.iter().any(|effect| {
+            matches!(effect, Effect::Send { .. } | Effect::Connect { .. } | Effect::Disconnect { .. })
+        });
+        prop_assert!(!sent, "{:?}", effects);
+    }
 }

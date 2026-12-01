@@ -5,6 +5,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 
+use crate::completion::Menu;
 use crate::entry_view::{DETAIL_ROWS, EntryView, Row};
 use crate::text::PLACEHOLDER;
 
@@ -22,6 +23,17 @@ const CHROME_Y: u16 = 2;
 pub enum ModalKind {
     /// The entry view: the help or the list of commands.
     Entries,
+    /// The completion menu above the editor.
+    Completion,
+}
+
+/// The content of a modal.
+#[derive(Clone, Debug)]
+enum Content {
+    /// The entry view.
+    Entries(EntryView),
+    /// The completion menu.
+    Completion(Menu),
 }
 
 /// A move of the selection of a modal.
@@ -37,12 +49,12 @@ pub enum ModalMove {
     Bottom,
 }
 
-/// The open modal: the entry view, the row of the list on its first row, and the size of its
-/// content.
+/// The open modal: its content, the row of the list on its first row, and the size of the
+/// entry view.
 #[derive(Clone, Debug)]
 pub struct Modal {
-    pub(crate) view: EntryView,
-    pub(crate) offset: usize,
+    content: Content,
+    offset: usize,
     width: usize,
     height: usize,
 }
@@ -54,29 +66,95 @@ impl Modal {
     pub fn new(view: EntryView) -> Self {
         let (width, height) = view.full_size();
         Self {
-            view,
+            content: Content::Entries(view),
             offset: 0,
             width,
             height,
         }
     }
 
+    /// The modal of the completion menu `menu`, at its first row.
+    #[must_use]
+    pub const fn completion(menu: Menu) -> Self {
+        Self {
+            content: Content::Completion(menu),
+            offset: 0,
+            width: 0,
+            height: 0,
+        }
+    }
+
     /// What the modal shows.
     #[must_use]
     pub const fn kind(&self) -> ModalKind {
-        ModalKind::Entries
+        match self.content {
+            Content::Entries(_) => ModalKind::Entries,
+            Content::Completion(_) => ModalKind::Completion,
+        }
     }
 
     /// The title, on the top row of the frame.
     #[must_use]
     pub fn title(&self) -> &str {
-        self.view.title()
+        match &self.content {
+            Content::Entries(view) => view.title(),
+            Content::Completion(menu) => menu.title(),
+        }
     }
 
-    /// The entry view.
+    /// The entry view, if the modal shows one.
     #[must_use]
-    pub const fn view(&self) -> &EntryView {
-        &self.view
+    pub const fn view(&self) -> Option<&EntryView> {
+        match &self.content {
+            Content::Entries(view) => Some(view),
+            Content::Completion(_) => None,
+        }
+    }
+
+    /// The entry view, to change.
+    pub(crate) const fn view_mut(&mut self) -> Option<&mut EntryView> {
+        match &mut self.content {
+            Content::Entries(view) => Some(view),
+            Content::Completion(_) => None,
+        }
+    }
+
+    /// The completion menu, if the modal shows one.
+    #[must_use]
+    pub const fn menu(&self) -> Option<&Menu> {
+        match &self.content {
+            Content::Completion(menu) => Some(menu),
+            Content::Entries(_) => None,
+        }
+    }
+
+    /// The completion menu, to change.
+    pub(crate) const fn menu_mut(&mut self) -> Option<&mut Menu> {
+        match &mut self.content {
+            Content::Completion(menu) => Some(menu),
+            Content::Entries(_) => None,
+        }
+    }
+
+    /// Shows the first row of the list on the first row of the box.
+    pub(crate) const fn scroll_to_top(&mut self) {
+        self.offset = 0;
+    }
+
+    /// The count of the rows of the list.
+    fn row_count(&self) -> usize {
+        match &self.content {
+            Content::Entries(view) => view.rows().len(),
+            Content::Completion(menu) => menu.rows().len(),
+        }
+    }
+
+    /// The place of the selected row of the list.
+    fn selected(&self) -> Option<usize> {
+        match &self.content {
+            Content::Entries(view) => view.selected(),
+            Content::Completion(menu) => menu.selected(),
+        }
     }
 
     /// The place of the row of the list on the first row under the filter row, from 0.
@@ -85,10 +163,13 @@ impl Modal {
         self.offset
     }
 
-    /// The box of the frame on a screen of `screen`: the size of the content, inside the
-    /// margin, in the center.
+    /// The box of the frame on a screen of `screen`. The entry view takes the size of its
+    /// content, inside the margin, in the center. The completion menu sits above its editor.
     #[must_use]
     pub fn area(&self, screen: Rect) -> Rect {
+        if let Content::Completion(menu) = &self.content {
+            return menu_area(menu, screen);
+        }
         let wanted_width = u16::try_from(self.width)
             .unwrap_or(u16::MAX)
             .saturating_add(CHROME_X);
@@ -109,6 +190,9 @@ impl Modal {
     /// list beside it has none.
     #[must_use]
     pub fn detail_rows(&self, screen: Rect) -> usize {
+        if self.kind() == ModalKind::Completion {
+            return 0;
+        }
         let inner = usize::from(self.area(screen).height.saturating_sub(CHROME_Y));
         if inner >= 1 + DETAIL_ROWS + 2 {
             DETAIL_ROWS
@@ -122,30 +206,62 @@ impl Modal {
     #[must_use]
     pub fn rows_in_view(&self, screen: Rect) -> usize {
         let inner = usize::from(self.area(screen).height.saturating_sub(CHROME_Y));
+        if self.kind() == ModalKind::Completion {
+            return inner.max(1);
+        }
         inner.saturating_sub(1 + self.detail_rows(screen)).max(1)
     }
 
     /// Moves the offset by the fewest rows that bring the selected row into `rows` rows, then
     /// keeps it in the range from 0 to the last offset.
     pub(crate) fn fit(&mut self, rows: usize) {
-        if let Some(selected) = self.view.selected() {
+        if let Some(selected) = self.selected() {
             if selected < self.offset {
                 // The heading of a group shows with its first entry, if two rows fit.
                 let heading = selected.checked_sub(1).filter(|&above| {
-                    rows > 1 && matches!(self.view.rows()[above], Row::Heading(_))
+                    rows > 1
+                        && self
+                            .view()
+                            .is_some_and(|view| matches!(view.rows()[above], Row::Heading(_)))
                 });
                 self.offset = heading.unwrap_or(selected);
             } else if selected >= self.offset + rows {
                 self.offset = selected + 1 - rows;
             }
         }
-        self.offset = self.offset.min(self.view.rows().len().saturating_sub(rows));
+        self.offset = self.offset.min(self.row_count().saturating_sub(rows));
     }
 
     /// Moves the selection by `step` with `rows` rows in view, and the offset with it.
     pub(crate) fn move_selection(&mut self, step: ModalMove, rows: usize) {
-        self.view.move_selection(step, rows);
+        match &mut self.content {
+            Content::Entries(view) => view.move_selection(step, rows),
+            Content::Completion(menu) => menu.move_selection(step, rows),
+        }
         self.fit(rows);
+    }
+}
+
+/// The box of the completion menu on a screen of `screen`. The bottom row of the frame is the
+/// row above the anchor of the menu, and the left edge is its column. The box is at most the
+/// width of the screen, moves left to stay on it, and stops at the first row of the screen.
+fn menu_area(menu: &Menu, screen: Rect) -> Rect {
+    let (columns, rows) = menu.size();
+    let (x, below) = menu.anchor();
+    let width = u16::try_from(columns)
+        .unwrap_or(u16::MAX)
+        .saturating_add(CHROME_X)
+        .min(screen.width);
+    let below = below.clamp(screen.y, screen.bottom());
+    let height = u16::try_from(rows)
+        .unwrap_or(u16::MAX)
+        .saturating_add(CHROME_Y)
+        .min(below - screen.y);
+    Rect {
+        x: x.min(screen.right() - width).max(screen.x),
+        y: below - height,
+        width,
+        height,
     }
 }
 

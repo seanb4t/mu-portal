@@ -2439,14 +2439,20 @@ fn draw_at(model: &mut Model, width: u16, height: u16) -> ratatui::buffer::Buffe
 
 /// The entry view of the open modal.
 fn entry_view(model: &Model) -> &mu_tui::entry_view::EntryView {
-    model.modal().expect("a modal").view()
+    model
+        .modal()
+        .expect("a modal")
+        .view()
+        .expect("the entry view")
 }
 
 /// Presses F1 and checks that the view opens in the help layout.
 fn open_help(model: &mut Model) {
     assert_eq!(press(model, KeyCode::Function(1), Modifiers::NONE), []);
     assert_eq!(
-        model.modal().map(|open| open.view().layout()),
+        model
+            .modal()
+            .map(|open| open.view().expect("the entry view").layout()),
         Some(ViewLayout::Help)
     );
 }
@@ -2464,7 +2470,9 @@ fn ctrl_shift_p(model: &mut Model) -> Vec<Effect> {
 fn open_palette(model: &mut Model) {
     assert_eq!(ctrl_shift_p(model), []);
     assert_eq!(
-        model.modal().map(|open| open.view().layout()),
+        model
+            .modal()
+            .map(|open| open.view().expect("the entry view").layout()),
         Some(ViewLayout::Palette)
     );
 }
@@ -2770,7 +2778,7 @@ fn page_down_in_the_help() {
     let open = model.modal().unwrap();
     let area = open.area(buffer.area);
     let rows = open.rows_in_view(buffer.area);
-    let at = open.view().selected().unwrap();
+    let at = open.view().expect("the entry view").selected().unwrap();
     let bottom = support::row_of(&buffer, area.bottom() - 1, area.x..area.right());
     assert!(
         offset(&model) > 0
@@ -2968,8 +2976,8 @@ proptest! {
         for code in inputs {
             press(&mut model, code, Modifiers::NONE);
             let open = model.modal().unwrap();
-            let rows = open.view().rows();
-            match open.view().selected() {
+            let rows = open.view().expect("the entry view").rows();
+            match open.view().expect("the entry view").selected() {
                 None => prop_assert_eq!(rows, &[Row::NoMatch][..]),
                 Some(at) => {
                     prop_assert!(matches!(rows[at], Row::Entry { .. }), "row {}", at);
