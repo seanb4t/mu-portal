@@ -696,12 +696,16 @@ fn ctrl_c_quits_in_arrange_mode() {
 #[test]
 fn the_wheel_does_nothing_in_arrange_mode() {
     let mut app = laptop();
+    for number in 0..60 {
+        update(&mut app, game("alpha/aria", &format!("line {number}")));
+    }
+    key(&mut app, KeyCode::PageUp, Modifiers::NONE);
     arrange(&mut app);
-    keys(&mut app, "a-");
+    let before = rows(&mut app);
     for kind in [MouseEventKind::ScrollUp, MouseEventKind::ScrollDown] {
         assert_eq!(mouse(&mut app, kind, 10, 10), []);
+        assert_eq!(rows(&mut app), before, "{kind:?}");
     }
-    assert!(app.arranges() && app.layout().lines().len() == 3);
 }
 
 #[test]

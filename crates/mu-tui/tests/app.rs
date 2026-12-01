@@ -5864,13 +5864,14 @@ fn the_completion_table_binds_the_wheel_of_the_menu() {
     let mut app = app(&["alpha/aria"]);
     support::bind_keys(
         &mut app,
-        &[(mu_config::KeyContext::Modal, &[("wheel-down", "none")])],
+        &[(mu_config::KeyContext::Completion, &[("wheel-down", "none")])],
     );
     draw(&mut app);
     type_text(&mut app, "/la");
     ctrl_space(&mut app);
+    // The defaults of the modal and of the menu both move the selection to the second row.
     wheel(&mut app, MouseEventKind::ScrollDown);
-    assert_eq!(menu_selected(&app), Some(1));
+    assert_eq!(menu_selected(&app), Some(0));
 }
 
 #[test]
