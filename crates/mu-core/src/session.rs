@@ -581,13 +581,16 @@ impl Session {
         self.settings = *settings;
         self.password = self.settings.fixed_password();
         let line_break = &self.settings.line_break;
-        self.parts.line_break.send_if_modified(|published| {
+        let new = self.parts.line_break.send_if_modified(|published| {
             let changed = published != line_break;
             if changed {
                 published.clone_from(line_break);
             }
             changed
         });
+        if new {
+            self.parts.router.changed();
+        }
     }
 
     /// Ends a connect and a wait of a retired world. A connected world stays, which gives true.

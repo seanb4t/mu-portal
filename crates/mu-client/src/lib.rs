@@ -464,17 +464,18 @@ impl EventStream {
 pub struct HashStream(Hashes);
 
 impl HashStream {
-    /// The next store hash. None means a clean end.
+    /// The next message: the store hash and the count of the changes of the list of the
+    /// worlds. None means a clean end.
     ///
     /// # Errors
     ///
     /// A [`ClientError`] if the stream ends with an error.
-    pub async fn next(&mut self) -> Result<Option<String>, ClientError> {
+    pub async fn next(&mut self) -> Result<Option<proto::WatchConfigResponse>, ClientError> {
         Ok(self
             .0
             .message()
             .await?
-            .map(|message| message.to_owned_message().store_hash))
+            .map(|message| message.to_owned_message()))
     }
 
     /// The hashes as a stream that ends after a clean end or an error.
@@ -482,7 +483,7 @@ impl HashStream {
         Box::pin(futures::stream::unfold(Some(self), |hashes| async move {
             let mut hashes = hashes?;
             match hashes.next().await {
-                Ok(Some(hash)) => Some((Ok(hash), Some(hashes))),
+                Ok(Some(message)) => Some((Ok(message.store_hash), Some(hashes))),
                 Ok(None) => None,
                 Err(error) => Some((Err(error), None)),
             }

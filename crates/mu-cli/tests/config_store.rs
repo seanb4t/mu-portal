@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use support::process::{ServerBuilder, ServerProcess, server_url};
-use support::{BARE, BASE_GAME, ConfigDir, layout_file, mu_async, stderr, stdout};
+use support::{BARE, BASE_GAME, ConfigDir, layout_file, mu_async, reload, stderr, stdout};
 
 mod support;
 
@@ -248,11 +248,6 @@ async fn show(server: &ServerProcess, device: &str) -> Output {
         &[],
     )
     .await
-}
-
-/// Runs `mu config reload` on `server`.
-async fn reload(server: &ServerProcess) -> Output {
-    mu_async(&["config", "reload", "--server", &url(server)], &[]).await
 }
 
 /// Whether stdout of `output` holds the line `line`.
@@ -631,7 +626,7 @@ async fn a_changed_layer_gives_a_new_revision() {
     let server = start(dir.path()).await;
     let before = show(&server, "laptop").await;
     let dir = dir.file("clients/devices/laptop.toml", "echo = \"hide\"\n");
-    reload(&server).await;
+    reload(server.socket()).await;
     let after = show(&server, "laptop").await;
     assert_ne!(first_line(&before), first_line(&after));
     drop(dir);
@@ -643,7 +638,7 @@ async fn a_layer_of_another_device_leaves_the_revision() {
     let server = start(dir.path()).await;
     let before = show(&server, "laptop").await;
     let dir = dir.file("clients/devices/desk.toml", "echo = \"hide\"\n");
-    reload(&server).await;
+    reload(server.socket()).await;
     let after = show(&server, "laptop").await;
     assert_eq!(first_line(&before), first_line(&after));
     drop(dir);
@@ -740,7 +735,7 @@ async fn a_reload_applies_a_client_layer() {
     let dir = ConfigDir::base();
     let server = start(dir.path()).await;
     let dir = dir.file("clients/global.toml", "echo = \"hide\"\n");
-    let reloaded = reload(&server).await;
+    let reloaded = reload(server.socket()).await;
     let output = show(&server, "laptop").await;
     assert!(
         reloaded.status.code() == Some(0)
@@ -789,7 +784,7 @@ async fn a_reload_of_a_removed_directory_keeps_the_layers() {
     let server = start(dir.path()).await;
     let moved = dir.path().with_extension("moved");
     fs::rename(dir.path(), &moved).unwrap();
-    let reloaded = reload(&server).await;
+    let reloaded = reload(server.socket()).await;
     let output = show(&server, "laptop").await;
     fs::rename(&moved, dir.path()).unwrap();
     assert!(
@@ -807,7 +802,7 @@ async fn the_server_logs_each_notice_of_a_reload() {
     let dir = ConfigDir::base();
     let server = start(dir.path()).await;
     let dir = dir.file("clients/devices/laptop.toml", "echo = \"loud\"\n");
-    reload(&server).await;
+    reload(server.socket()).await;
     server.signal(rustix::process::Signal::TERM);
     let line = server
         .wait_stderr(|line| line.contains("clients/devices/laptop.toml") && line.contains("echo"))
@@ -823,7 +818,7 @@ async fn a_reload_with_a_bad_layer() {
     let dir = dir
         .file("clients/global.toml", "echo = \"show\"\n")
         .file("clients/devices/laptop.toml", "echo = \"loud\"\n");
-    let reloaded = reload(&server).await;
+    let reloaded = reload(server.socket()).await;
     let output = show(&server, "laptop").await;
     let lines: Vec<String> = stderr(&reloaded)
         .lines()
@@ -842,7 +837,7 @@ async fn a_reload_with_a_bad_layer() {
 }
 
 #[tokio::test]
-async fn a_reload_does_not_apply_a_world_change() {
+async fn a_reload_applies_a_new_world() {
     let dir = ConfigDir::base();
     let server = start(dir.path()).await;
     let dir = dir
@@ -851,17 +846,12 @@ async fn a_reload_does_not_apply_a_world_change() {
             "extends = \"tinymux\"\nhost = \"localhost\"\nport = 4201\n",
         )
         .file("characters/beta/bryn.toml", "");
-    let reloaded = reload(&server).await;
+    let reloaded = reload(server.socket()).await;
     let worlds = server.client().list_worlds().await.unwrap();
     let ids: Vec<&str> = worlds.iter().map(|world| world.id.as_str()).collect();
-    assert!(
-        reloaded.status.code() == Some(0)
-            && stdout(&reloaded)
-                .lines()
-                .any(|line| line.contains("characters/beta/bryn.toml") && line.contains("restart"))
-            && ids == ["alpha/aria"],
-        "{}{ids:?}",
-        stdout(&reloaded)
+    assert_eq!(
+        (reloaded.status.code(), ids),
+        (Some(0), vec!["alpha/aria", "beta/bryn"])
     );
     drop(dir);
 }
@@ -871,7 +861,7 @@ async fn a_reload_with_a_bad_world_file() {
     let dir = ConfigDir::base();
     let server = start(dir.path()).await;
     let dir = dir.file("characters/alpha/aria.toml", "port = 0\n");
-    let reloaded = reload(&server).await;
+    let reloaded = reload(server.socket()).await;
     let worlds = server.client().list_worlds().await.unwrap();
     assert!(
         reloaded.status.code() == Some(1)
@@ -894,7 +884,7 @@ async fn a_reload_with_two_bad_world_files() {
     let dir = dir
         .file("characters/alpha/aria.toml", "port = 0\n")
         .file("characters/beta/bryn.toml", "port = 0\n");
-    let reloaded = reload(&server).await;
+    let reloaded = reload(server.socket()).await;
     assert_eq!(reloaded.status.code(), Some(1));
     stderr_has(
         &reloaded,
@@ -908,7 +898,7 @@ async fn a_reload_with_a_bad_game_of_two_worlds() {
     let dir = ConfigDir::base().file("characters/alpha/ann.toml", "");
     let server = start(dir.path()).await;
     let dir = dir.file("games/alpha.toml", "extends = \"tinymux\"\nport = 0\n");
-    let reloaded = reload(&server).await;
+    let reloaded = reload(server.socket()).await;
     let lines = stderr(&reloaded)
         .lines()
         .filter(|line| line.contains("games/alpha.toml"))
@@ -928,7 +918,7 @@ async fn a_bad_game_does_not_hide_a_bad_character_of_another_game() {
     let dir = dir
         .file("games/alpha.toml", "extends = \"nothing\"\n")
         .file("characters/gamma/gil.toml", "");
-    let reloaded = reload(&server).await;
+    let reloaded = reload(server.socket()).await;
     let text = stderr(&reloaded);
     assert!(
         reloaded.status.code() == Some(1)
@@ -945,7 +935,7 @@ async fn a_reload_with_two_stray_files() {
     let dir = ConfigDir::base();
     let server = start(dir.path()).await;
     let dir = dir.file("worlds.toml", "").file("games/Beta.toml", "");
-    let reloaded = reload(&server).await;
+    let reloaded = reload(server.socket()).await;
     assert_eq!(reloaded.status.code(), Some(1));
     stderr_has(&reloaded, &["worlds.toml", "games/Beta.toml"]);
     drop(dir);
@@ -961,7 +951,7 @@ async fn a_reload_with_a_link_to_nothing_in_games() {
     )
     .unwrap();
     let dir = dir.file("clients/global.toml", "echo = \"hide\"\n");
-    let reloaded = reload(&server).await;
+    let reloaded = reload(server.socket()).await;
     let output = show(&server, "laptop").await;
     assert!(
         reloaded.status.code() == Some(1)
@@ -979,7 +969,7 @@ async fn a_reload_lists_a_changed_server_file() {
     let dir = ConfigDir::base().file("server.toml", "");
     let server = start(dir.path()).await;
     let dir = dir.file("server.toml", "[telemetry]\n");
-    let reloaded = reload(&server).await;
+    let reloaded = reload(server.socket()).await;
     assert!(
         reloaded.status.code() == Some(0)
             && stdout(&reloaded)
@@ -993,43 +983,36 @@ async fn a_reload_lists_a_changed_server_file() {
 }
 
 #[tokio::test]
-async fn a_second_reload_lists_the_world_change_again() {
-    let dir = ConfigDir::base();
+async fn a_second_reload_lists_a_changed_server_file_again() {
+    let dir = ConfigDir::base().file("server.toml", "");
     let server = start(dir.path()).await;
     let dir = dir
-        .file(
-            "games/beta.toml",
-            "extends = \"tinymux\"\nhost = \"localhost\"\nport = 4201\n",
-        )
-        .file("characters/beta/bryn.toml", "");
-    reload(&server).await;
-    let second = reload(&server).await;
+        .file("server.toml", "[telemetry]\n")
+        .file("characters/alpha/aria.toml", "columns = 72\n");
+    reload(server.socket()).await;
+    let second = reload(server.socket()).await;
+    let restart: Vec<String> = stdout(&second)
+        .lines()
+        .filter(|line| line.contains("restart"))
+        .map(str::to_owned)
+        .collect();
     assert!(
-        stdout(&second)
-            .lines()
-            .any(|line| line.contains("characters/beta/bryn.toml") && line.contains("restart")),
-        "{}",
-        stdout(&second)
+        restart.len() == 1 && restart[0].contains("server.toml"),
+        "{restart:?}"
     );
     drop(dir);
 }
 
 #[tokio::test]
-async fn a_reload_filters_a_control_character_in_a_restart_line() {
+async fn a_reload_filters_a_control_character_in_a_world_path() {
     let dir = ConfigDir::base();
     let server = start(dir.path()).await;
     let dir = dir.file("characters/alpha/a\u{1b}\nb.toml", "");
-    let reloaded = reload(&server).await;
-    let stdout = stdout(&reloaded);
-    let lines: Vec<&str> = stdout
-        .lines()
-        .filter(|line| line.contains("restart"))
-        .collect();
+    let reloaded = reload(server.socket()).await;
+    let stderr = stderr(&reloaded);
     assert!(
-        !stdout.contains('\u{1b}')
-            && lines.len() == 1
-            && lines[0].contains("characters/alpha/a\u{fffd}\u{fffd}b.toml"),
-        "{stdout:?}"
+        !stderr.contains('\u{1b}') && stderr.contains("characters/alpha/a\u{fffd}\u{fffd}b.toml"),
+        "{stderr:?}"
     );
     drop(dir);
 }
@@ -1267,7 +1250,7 @@ async fn a_change_to_a_layout_file_changes_the_revision() {
         "clients/layouts/mine.toml",
         &layout_file(&["output", "editor below main", "tabs above main"]),
     );
-    reload(&server).await;
+    reload(server.socket()).await;
     let after = show(&server, "laptop").await;
     assert_ne!(first_line(&before), first_line(&after));
     drop(dir);
@@ -1486,7 +1469,7 @@ async fn a_change_to_the_layout_file_of_an_entry_changes_the_revision() {
         "clients/layouts/mine.toml",
         &layout_file(&["output", "editor below main", "tabs above main"]),
     );
-    reload(&server).await;
+    reload(server.socket()).await;
     let after = show(&server, "laptop").await;
     assert_ne!(first_line(&before), first_line(&after));
     drop(dir);

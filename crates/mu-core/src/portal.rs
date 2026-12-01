@@ -235,6 +235,7 @@ impl Portal {
             let entry = self.spawn(world.clone(), settings);
             entries.insert(world.clone(), entry);
         }
+        self.router.changed();
         if autoconnect {
             self.connect_as_server(&world).await;
         }
@@ -282,6 +283,13 @@ impl Portal {
             Ok(true) => Retired::Stays,
             Ok(false) | Err(_) => Retired::Left,
         })
+    }
+
+    /// The number of changes of the list of the worlds since the start: an added world, a
+    /// removed one and a new line break of a session.
+    #[must_use]
+    pub fn list_changes(&self) -> watch::Receiver<u64> {
+        self.router.changes()
     }
 
     /// The line break that the session of `world` uses, or none for a world that has none or

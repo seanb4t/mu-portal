@@ -103,6 +103,12 @@ pub async fn mu_async(args: &[&str], env: &[(&str, Option<&str>)]) -> Output {
     command.output().await.expect("the mu binary runs")
 }
 
+/// Runs `mu config reload` on the server of `socket`.
+pub async fn reload(socket: &Path) -> Output {
+    let url = process::server_url(socket);
+    mu_async(&["config", "reload", "--server", &url], &[]).await
+}
+
 /// The game file of the base directory of the world-config spec.
 pub const BASE_GAME: &str = "extends = \"tinymux\"\nhost = \"mux.example.org\"\nport = 4201\n";
 

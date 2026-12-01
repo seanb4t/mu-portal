@@ -500,7 +500,7 @@ async fn a_reload_with_no_change_sends_no_value() {
 }
 
 #[tokio::test]
-async fn a_reload_keeps_the_worlds() {
+async fn a_reload_with_no_engine_lists_no_world() {
     let dir = world_dir();
     let store = open(dir.path());
     write(
@@ -511,14 +511,8 @@ async fn a_reload_keeps_the_worlds() {
     write(dir.path(), "characters/beta/bryn.toml", "");
     let reloaded = store.reload().await;
     assert_eq!(
-        (reloaded.notices.len(), reloaded.restart),
-        (
-            0,
-            vec![
-                "characters/beta/bryn.toml".to_owned(),
-                "games/beta.toml".to_owned()
-            ]
-        )
+        (reloaded.notices.len(), reloaded.restart, reloaded.worlds),
+        (0, vec![], vec![])
     );
 }
 
@@ -625,12 +619,14 @@ async fn a_reload_lists_a_changed_server_file() {
 }
 
 #[tokio::test]
-async fn a_second_reload_lists_the_world_change_again() {
+async fn a_second_reload_lists_a_changed_server_file_again() {
     let dir = world_dir();
+    write(dir.path(), "server.toml", "");
     let store = open(dir.path());
+    write(dir.path(), "server.toml", "[telemetry]\n");
     write(dir.path(), "characters/alpha/aria.toml", "port = 4202\n");
     store.reload().await;
-    assert_eq!(store.reload().await.restart, ["characters/alpha/aria.toml"]);
+    assert_eq!(store.reload().await.restart, ["server.toml"]);
 }
 
 // The writes of the store.

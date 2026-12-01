@@ -28,22 +28,33 @@ impl Entry {
     }
 }
 
-/// The entry of each listed world. Only the session of a world removes its entry, and it does so
+/// The entry of each listed world, and the count of the changes of the list. Only the session of a world removes its entry, and it does so
 /// only while the entry is retired, so one id never has two sessions. No lock is held across an
 /// await.
-#[derive(Default)]
-pub(crate) struct Registry(RwLock<BTreeMap<WorldId, Entry>>);
+pub(crate) struct Registry {
+    worlds: RwLock<BTreeMap<WorldId, Entry>>,
+    changes: watch::Sender<u64>,
+}
+
+impl Default for Registry {
+    fn default() -> Self {
+        Self {
+            worlds: RwLock::default(),
+            changes: watch::Sender::new(0),
+        }
+    }
+}
 
 /// The registry that the engine and each session share.
 pub(crate) type Router = Arc<Registry>;
 
 impl Registry {
     pub(crate) fn read(&self) -> RwLockReadGuard<'_, BTreeMap<WorldId, Entry>> {
-        self.0.read().unwrap_or_else(PoisonError::into_inner)
+        self.worlds.read().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub(crate) fn write(&self) -> RwLockWriteGuard<'_, BTreeMap<WorldId, Entry>> {
-        self.0.write().unwrap_or_else(PoisonError::into_inner)
+        self.worlds.write().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The command channel of `world`, or none for a world that is not listed.
@@ -62,7 +73,19 @@ impl Registry {
         let retired = worlds.get(world).is_some_and(|entry| entry.retired);
         if retired {
             worlds.remove(world);
+            drop(worlds);
+            self.changed();
         }
         retired
+    }
+
+    /// Counts one change of the list.
+    pub(crate) fn changed(&self) {
+        self.changes.send_modify(|count| *count += 1);
+    }
+
+    /// The count of the changes of the list, and each later one.
+    pub(crate) fn changes(&self) -> watch::Receiver<u64> {
+        self.changes.subscribe()
     }
 }

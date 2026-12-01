@@ -12,7 +12,7 @@ use support::process::{
     Answers, BOUND, Look, PtyClient, PtyOn, Reaper, Relay, SERVING, ServerBuilder, ServerProcess,
     Session, TWO_WORLDS, greeting, mu_on_pty, private_tempdir, server_url,
 };
-use support::{BARE, ConfigDir, layout_file, mode, mu_async, place_of, rule, stderr};
+use support::{BARE, ConfigDir, layout_file, mode, mu_async, place_of, reload, rule, stderr};
 
 mod support;
 
@@ -1438,11 +1438,6 @@ fn write_layer(config: &ConfigDir, path: &str, text: &str) {
     let path = config.path().join(path);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();
-}
-
-/// Runs `mu config reload` on the server of `socket`.
-async fn reload(socket: &std::path::Path) {
-    support::mu_async(&["config", "reload", "--server", &server_url(socket)], &[]).await;
 }
 
 /// Waits until the screen, with no whitespace, holds each of `texts`.

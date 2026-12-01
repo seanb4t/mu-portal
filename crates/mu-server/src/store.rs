@@ -15,12 +15,12 @@ use mu_config::{
     WORLD_LAYOUTS_TABLE, WorldId, WorldKey, check_fields, check_keys, filter, key_tables,
     keyed_path, layout_for, save_target,
 };
-use mu_core::ResolvedWorld;
 use mu_core::rules::Rules;
 use mu_core::world::{
-    CLIENTS_DIR, ConfigError, DirSnapshot, Hidden, SnapEntry, WorldLoad, is_under_clients,
-    merge_layers, parse_toml, resolve_with_global,
+    CLIENTS_DIR, ConfigError, DirSnapshot, Hidden, SnapEntry, WorldLoad, merge_layers, parse_toml,
+    resolve_with_global,
 };
+use mu_core::{Portal, ResolvedWorld, Retired, WorldSetup, WorldState};
 use sha2::{Digest as _, Sha256};
 use tokio::sync::{Mutex, watch};
 
@@ -30,6 +30,9 @@ use crate::write;
 /// file in the snapshot, or none when the directory holds no such file, and gives the text of
 /// the error.
 pub type ServerCheck = Box<dyn Fn(Option<&SnapEntry>) -> Result<(), String> + Send + Sync>;
+
+/// The setup of a configured world, as the start of `mu-cli` also makes it.
+pub type NewWorld = Box<dyn Fn(ResolvedWorld) -> WorldSetup + Send + Sync>;
 
 /// Writes one notice of the store where the server reports its warnings.
 pub type NoticeSink = Box<dyn Fn(&Notice) + Send + Sync>;
@@ -711,9 +714,11 @@ pub struct Opened {
 pub struct Reloaded {
     /// One notice for each bad file.
     pub notices: Vec<Notice>,
-    /// The path of each world file and of `server.toml` that differs from the snapshot of the
-    /// start. The change applies at the next start. No path holds a control character.
+    /// `server.toml`, if it differs from the snapshot of the start. The change applies at the
+    /// next start. No path holds a control character.
     pub restart: Vec<String>,
+    /// Each world that the reload changed in the engine, in the order of the ids.
+    pub worlds: Vec<(WorldId, WorldChange)>,
     /// Whether the reload read the directory. If not, the store serves what it served before.
     pub read: bool,
 }
@@ -724,8 +729,67 @@ impl Reloaded {
         Self {
             notices: vec![notice],
             restart: Vec::new(),
+            worlds: Vec::new(),
             read: false,
         }
+    }
+}
+
+/// What a reload did with a world.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorldChange {
+    /// The world is new.
+    Added,
+    /// The new settings apply at the next connect of the world.
+    Changed,
+    /// The world left the list.
+    Removed,
+    /// The world is connected, so it leaves the list when it disconnects.
+    RemovedAfterDisconnect,
+}
+
+/// One change that a reload makes in the engine.
+enum WorldEdit {
+    Add(ResolvedWorld),
+    /// New settings, and whether the change of `autoconnect` asks for a connect.
+    Change(ResolvedWorld, bool),
+    Remove(WorldId),
+}
+
+impl WorldEdit {
+    fn id(&self) -> &WorldId {
+        match self {
+            Self::Add(world) | Self::Change(world, _) => &world.id,
+            Self::Remove(id) => id,
+        }
+    }
+
+    /// Makes the change in `portal`.
+    async fn apply(self, portal: &Portal, new_world: &NewWorld) -> (WorldId, WorldChange) {
+        let id = self.id().clone();
+        let change = match self {
+            Self::Add(world) => {
+                portal.add(new_world(world)).await;
+                WorldChange::Added
+            }
+            Self::Change(world, connect) => {
+                // `add` gives a listed world its new settings.
+                portal.add(new_world(world)).await;
+                let down = portal
+                    .state(&id)
+                    .is_ok_and(|status| status.borrow().state == WorldState::Disconnected);
+                if connect && down {
+                    portal.connect_as_server(&id).await;
+                }
+                WorldChange::Changed
+            }
+            // A world that is not listed left before.
+            Self::Remove(_) => match portal.retire(&id).await {
+                Ok(Retired::Stays) => WorldChange::RemovedAfterDisconnect,
+                Ok(Retired::Left) | Err(_) => WorldChange::Removed,
+            },
+        };
+        (id, change)
     }
 }
 
@@ -734,7 +798,11 @@ pub struct Store {
     root: Option<PathBuf>,
     start: DirSnapshot,
     client: watch::Sender<Arc<ClientPart>>,
-    reload: Mutex<()>,
+    /// The lock of the reloads and the writes. It holds the worlds that the engine has from the
+    /// directory, with the values of the files.
+    reload: Mutex<BTreeMap<WorldId, ResolvedWorld>>,
+    /// The ids of the fake worlds, which no configured world can take.
+    fake_worlds: BTreeSet<WorldId>,
     server_check: ServerCheck,
     report: NoticeSink,
 }
@@ -758,11 +826,16 @@ impl Store {
         for notice in &notices {
             report(notice);
         }
+        let applied = worlds
+            .iter()
+            .map(|world| (world.id.clone(), world.clone()))
+            .collect();
         let store = Self {
             root: root.map(Path::to_path_buf),
             start: snapshot,
             client: watch::Sender::new(Arc::new(part)),
-            reload: Mutex::new(()),
+            reload: Mutex::new(applied),
+            fake_worlds: BTreeSet::new(),
             server_check,
             report,
         };
@@ -772,6 +845,11 @@ impl Store {
             global_rules,
             notices,
         })
+    }
+
+    /// Keeps each id of `ids`, the fake worlds of the server, from the configured worlds.
+    pub fn reserve(&mut self, ids: impl IntoIterator<Item = WorldId>) {
+        self.fake_worlds.extend(ids);
     }
 
     /// The current client part.
@@ -787,15 +865,89 @@ impl Store {
     }
 
     /// Reads the directory again. A new client part replaces the current one if its store hash
-    /// differs. A change to a world file or to `server.toml` is listed, and applies at the next
-    /// start.
+    /// differs. A change to `server.toml` is listed, and applies at the next start. The worlds
+    /// of the engine do not change: [`Store::apply`] changes them.
     pub async fn reload(&self) -> Reloaded {
         let _one = self.reload.lock().await;
-        self.reload_locked().await
+        self.reload_locked().await.0
     }
 
-    /// The reload, for a caller that holds the lock of the reloads.
-    async fn reload_locked(&self) -> Reloaded {
+    /// Reads the directory again as [`Store::reload`] does, and makes each change of the worlds
+    /// in `portal`, with `new_world` for the setup of a world. A bad world keeps its last good
+    /// configuration.
+    ///
+    /// The lock, the reload and the changes run in a task of their own. So a caller that goes
+    /// away in the middle leaves no change half made.
+    pub async fn apply(self: &Arc<Self>, portal: Portal, new_world: Arc<NewWorld>) -> Reloaded {
+        let store = Arc::clone(self);
+        let task = tokio::spawn(async move {
+            let mut applied = store.reload.lock().await;
+            let (mut reloaded, snapshot) = store.reload_locked().await;
+            let Some(snapshot) = snapshot else {
+                return reloaded;
+            };
+            let (edits, notices) = store.world_edits(&mut applied, &snapshot);
+            for notice in &notices {
+                (store.report)(notice);
+            }
+            reloaded.notices.extend(notices);
+            for edit in edits {
+                reloaded.worlds.push(edit.apply(&portal, &new_world).await);
+            }
+            reloaded
+        });
+        task.await.unwrap_or_else(|error| {
+            tracing::error!("the reload failed: {error}");
+            Reloaded::failed(Notice::new("reload", &error.to_string()))
+        })
+    }
+
+    /// The changes from `applied` to the worlds of `snapshot`, in the order of the ids, and a
+    /// notice for each configured world with the id of a fake world. `applied` then holds the
+    /// new set.
+    fn world_edits(
+        &self,
+        applied: &mut BTreeMap<WorldId, ResolvedWorld>,
+        snapshot: &DirSnapshot,
+    ) -> (Vec<WorldEdit>, Vec<Notice>) {
+        let load = WorldLoad::of(snapshot);
+        let mut edits = Vec::new();
+        let mut notices = Vec::new();
+        let gone: Vec<WorldId> = applied
+            .keys()
+            .filter(|id| !load.keeps(id) && !load.worlds().iter().any(|world| world.id == **id))
+            .cloned()
+            .collect();
+        for id in gone {
+            applied.remove(&id);
+            edits.push(WorldEdit::Remove(id));
+        }
+        for world in load.worlds() {
+            if self.fake_worlds.contains(&world.id) {
+                let id = &world.id;
+                let path = format!("characters/{}/{}.toml", id.game(), id.character());
+                notices.push(Notice::new(
+                    &path,
+                    &format!("a fake world has the id {id}, so the server ignores this world"),
+                ));
+                continue;
+            }
+            match applied.insert(world.id.clone(), world.clone()) {
+                None => edits.push(WorldEdit::Add(world.clone())),
+                Some(old) if !old.same_values(world) => {
+                    let connect = !old.autoconnect && world.autoconnect;
+                    edits.push(WorldEdit::Change(world.clone(), connect));
+                }
+                Some(_) => {}
+            }
+        }
+        edits.sort_by(|a, b| a.id().cmp(b.id()));
+        (edits, notices)
+    }
+
+    /// The reload, for a caller that holds the lock of the reloads. It also gives the snapshot,
+    /// if it read the directory.
+    async fn reload_locked(&self) -> (Reloaded, Option<DirSnapshot>) {
         let root = self.root.clone();
         let taken = tokio::task::spawn_blocking(move || match root {
             Some(root) if matches!(root.try_exists(), Ok(false)) => {
@@ -810,18 +962,19 @@ impl Store {
             None => Ok(DirSnapshot::default()),
         })
         .await;
-        let reloaded = match taken {
-            Ok(Ok(snapshot)) => self.reload_from(&snapshot),
-            Ok(Err(notice)) => Reloaded::failed(notice),
+        let (reloaded, snapshot) = match taken {
+            Ok(Ok(snapshot)) => (self.reload_from(&snapshot), Some(snapshot)),
+            Ok(Err(notice)) => (Reloaded::failed(notice), None),
             Err(error) => {
                 tracing::error!("the reload failed: {error}");
-                Reloaded::failed(Notice::new("reload", &error.to_string()))
+                let notice = Notice::new("reload", &error.to_string());
+                (Reloaded::failed(notice), None)
             }
         };
         for notice in &reloaded.notices {
             (self.report)(notice);
         }
-        reloaded
+        (reloaded, snapshot)
     }
 
     /// The reload of `snapshot`.
@@ -846,7 +999,8 @@ impl Store {
         });
         Reloaded {
             notices,
-            restart: changed(&self.start, snapshot),
+            restart: changed_server_file(&self.start, snapshot),
+            worlds: Vec::new(),
             read: true,
         }
     }
@@ -1027,7 +1181,7 @@ impl Store {
         let done = tokio::task::spawn_blocking(move || work(&root, &part))
             .await
             .map_err(|error| WriteError::Failed(error.to_string()));
-        let reloaded = self.reload_locked().await;
+        let (reloaded, _) = self.reload_locked().await;
         let done = done??;
         if reloaded.read {
             Ok(done)
@@ -1191,22 +1345,10 @@ impl Store {
     }
 }
 
-/// The path of each entry outside `clients/` that differs between `before` and `after`.
-fn changed(before: &DirSnapshot, after: &DirSnapshot) -> Vec<String> {
-    let outside = |snapshot: &DirSnapshot| -> BTreeMap<String, SnapEntry> {
-        snapshot
-            .entries()
-            .filter(|(path, _)| !is_under_clients(path))
-            .map(|(path, entry)| (path.to_owned(), entry.clone()))
-            .collect()
-    };
-    let (before, after) = (outside(before), outside(after));
-    before
-        .keys()
-        .chain(after.keys())
-        .collect::<BTreeSet<_>>()
+/// The path of `server.toml`, if its entry differs between `before` and `after`.
+fn changed_server_file(before: &DirSnapshot, after: &DirSnapshot) -> Vec<String> {
+    (before.server_file() != after.server_file())
+        .then(|| mu_core::world::SERVER_FILE.to_owned())
         .into_iter()
-        .filter(|path| before.get(*path) != after.get(*path))
-        .map(|path| filter(path, &STORE))
         .collect()
 }

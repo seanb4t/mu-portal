@@ -238,6 +238,10 @@ message WatchConfigRequest {}
 
 message WatchConfigResponse {
   string store_hash = 1;
+  // The number of changes of the list of the worlds since the start of the server: an added
+  // world, a removed one and a new line break. A client asks for the list again when the
+  // number differs from the last one that it saw.
+  uint64 list_changes = 2;
 }
 
 message ListLayoutsRequest {}
@@ -366,9 +370,26 @@ message ReloadConfigRequest {}
 message ReloadConfigResponse {
   // One notice for each bad file.
   repeated Notice notices = 1;
-  // The path of each world file and of `server.toml` that differs from the snapshot of the
-  // start of the server. The change applies at the next start.
+  // `server.toml`, if it differs from the snapshot of the start of the server. The change
+  // applies at the next start.
   repeated string restart = 2;
+  // Each world that the reload changed, in the order of the ids.
+  repeated WorldChange worlds = 3;
+}
+
+enum WorldChangeKind {
+  WORLD_CHANGE_KIND_UNSPECIFIED = 0;
+  WORLD_CHANGE_KIND_ADDED = 1;
+  // The new settings apply at the next connect of the world.
+  WORLD_CHANGE_KIND_CHANGED = 2;
+  WORLD_CHANGE_KIND_REMOVED = 3;
+  // The world is connected, so it leaves the list when it disconnects.
+  WORLD_CHANGE_KIND_REMOVED_AFTER_DISCONNECT = 4;
+}
+
+message WorldChange {
+  string world = 1;
+  WorldChangeKind kind = 2;
 }
 
 message GetServerStatusRequest {}
