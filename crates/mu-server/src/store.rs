@@ -18,8 +18,8 @@ use mu_config::{
 use mu_core::ResolvedWorld;
 use mu_core::rules::Rules;
 use mu_core::world::{
-    CLIENTS_DIR, ConfigError, DirSnapshot, Hidden, SnapEntry, is_under_clients, merge_layers,
-    parse_toml, resolve_with_global, world_errors,
+    CLIENTS_DIR, ConfigError, DirSnapshot, Hidden, SnapEntry, WorldLoad, is_under_clients,
+    merge_layers, parse_toml, resolve_with_global,
 };
 use sha2::{Digest as _, Sha256};
 use tokio::sync::{Mutex, watch};
@@ -826,7 +826,8 @@ impl Store {
 
     /// The reload of `snapshot`.
     fn reload_from(&self, snapshot: &DirSnapshot) -> Reloaded {
-        let mut notices: Vec<Notice> = world_errors(snapshot)
+        let mut notices: Vec<Notice> = WorldLoad::of(snapshot)
+            .errors()
             .iter()
             .map(|error| Notice::whole(error.path(), &error.to_string()))
             .collect();
