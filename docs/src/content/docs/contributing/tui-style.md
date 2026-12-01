@@ -46,7 +46,7 @@ The content of a modal gives its size, inside a margin of 2 columns and 1 row on
 
 The client has two modals: the entry view and the completion menu. The completion menu sits above the editor with the input focus, with no backdrop. Its keys come from `[keys.completion]`. A typed character goes to the editor, a paste closes it, and each other key that it does not bind closes it and then acts as it does with no menu. The guide [The client configuration](/guides/client/) describes it.
 
-Arrange mode is not a modal, but it has its own key context too. While the mode is on, each key and each step of the mouse wheel goes to the keymap of `[keys.arrange]`, and no key reaches the editor.
+Arrange mode is not a modal, but it has its own key context too. While the mode is on, each key and each wheel step goes to the keymap of `[keys.arrange]`. No key reaches the editor.
 
 The entry view has two layouts: the help, which is for reading, and the list of commands, which runs an entry. From the top, the view holds a filter row, the list, and a detail area under a rule. The list keeps one selected row, and the view scrolls to keep it in view. The detail area shows the keys and the full description of the selected entry, wrapped to two rows. A screen with too few rows for 2 rows of the list has no detail area. The help has three columns: the name and the argument, the keys, and the description. The list of commands has no keys column, so the descriptions get the room. In the help, the heading of a group is a rule across the list, such as `── Editor ───`. An empty row comes before each heading but the first. A filter shows no heading and no empty row. The size of the view comes from the full help layout, so a filter does not change it.
 

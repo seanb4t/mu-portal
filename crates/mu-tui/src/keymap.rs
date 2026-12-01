@@ -169,8 +169,9 @@ impl Wheel {
     }
 }
 
-/// The table from a [`Chord`] or a [`Wheel`] step to an [`EntryId`]. A key for which
-/// [`Keymap::get`] gives no entry goes to the pose editor.
+/// The table from a [`Chord`] or a [`Wheel`] step to an [`EntryId`]. In the panes, a key for
+/// which [`Keymap::get`] gives no entry goes to the pose editor. In arrange mode, it does
+/// nothing.
 #[derive(Clone, Debug)]
 pub struct Keymap {
     entries: Vec<(Chord, EntryId)>,

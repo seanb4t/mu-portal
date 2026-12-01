@@ -105,8 +105,9 @@ fn picks_part(keymap: &Keymap) -> Option<&'static str> {
     }
 }
 
-/// The last row of the mode with no pick: the first key of each step and the word of the step.
-/// A step with no key is left out.
+/// The last row of the mode with no pick: the keys and the word of each part. A part with
+/// several entries, such as place, joins their first keys with `/`. The pick part says `a-z` or
+/// `marks`. A part with no key is left out.
 fn keys_row(keymap: &Keymap) -> String {
     let parts = [
         (keys_part(keymap, &["arrange-save"]), "save"),
