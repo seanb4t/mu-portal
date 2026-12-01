@@ -2,7 +2,7 @@
 
 use mu_config::stream::Streams;
 use std::borrow::Cow;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 use std::io;
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -24,6 +24,7 @@ use crate::event::{Event, EventKind, NewEvent, Seq, Source};
 use crate::framer::{Framer, Inbound, NewFramer, has_line_break};
 use crate::id::WorldId;
 use crate::journal::Journal;
+use crate::registry::Router;
 use crate::rules::{RuleState, Rules};
 use crate::script::{DEPTH_LIMIT, Handler, Hook, RATE_PER_SECOND, run_hooks};
 use crate::secret::{MASK, Secret, SecretSource};
@@ -109,6 +110,11 @@ pub(crate) enum Request {
     /// A control frame. The session answers it after each request before it and, if the
     /// world is up, after the game answers a mark. It is not a command and no event records it.
     Frame(oneshot::Sender<Reply>),
+    /// New settings, which the session holds until it has no connection or starts one.
+    Replace(Box<Settings>),
+    /// The world left the configuration. The answer tells whether the session stays, because
+    /// it is connected.
+    Retire(oneshot::Sender<bool>),
 }
 
 impl Request {
@@ -154,13 +160,10 @@ impl WaitingFrames {
     }
 }
 
-/// The command channel of each world.
-pub(crate) type Router = Arc<BTreeMap<WorldId, mpsc::UnboundedSender<Request>>>;
-
 /// Routes handler commands of the event at `depth` to their worlds.
 pub(crate) fn route(router: &Router, commands: Vec<Command>, depth: u8) {
     for command in commands {
-        let Some(sender) = router.get(command.world()) else {
+        let Some(sender) = router.sender(command.world()) else {
             tracing::warn!(mu.world = %command.world(), "a handler named an unknown world");
             continue;
         };
@@ -229,9 +232,8 @@ fn end_span(span: &Span, cause: Cause) {
     }
 }
 
-/// Everything a session needs, given by the `Portal`.
-pub(crate) struct SessionParts {
-    pub(crate) world: WorldId,
+/// The settings of a session that a replace can change.
+pub(crate) struct Settings {
     pub(crate) login: Option<Login>,
     /// The source of the password, or none when the setup gave none. A world with a login and
     /// no source fails its connect with `NoSecret`.
@@ -252,9 +254,26 @@ pub(crate) struct SessionParts {
     /// streams.
     pub(crate) rules: Rules,
     pub(crate) handlers: Vec<Arc<dyn Handler>>,
+}
+
+impl Settings {
+    /// The password of a fixed source, which the session keeps.
+    fn fixed_password(&self) -> Option<Secret> {
+        match &self.secret {
+            Some(SecretSource::Fixed(password)) => Some(password.clone()),
+            _ => None,
+        }
+    }
+}
+
+/// Everything else that a session needs, given by the `Portal`.
+pub(crate) struct SessionParts {
+    pub(crate) world: WorldId,
     pub(crate) journal: Arc<dyn Journal>,
     pub(crate) router: Router,
     pub(crate) state: watch::Sender<WorldStatus>,
+    /// Where the session publishes the line break that it uses.
+    pub(crate) line_break: watch::Sender<Option<LineBreak>>,
     pub(crate) requests: mpsc::UnboundedReceiver<Request>,
     /// Set by [`crate::Portal::stop`]. After it, the session refuses each connect.
     pub(crate) stopped: Arc<AtomicBool>,
@@ -396,6 +415,9 @@ enum Step {
 
 struct Session {
     parts: SessionParts,
+    settings: Settings,
+    /// The settings of a replace that the next connect takes.
+    pending: Option<Box<Settings>>,
     conn: Conn,
     limiter: Limiter,
     last_script_error: Option<tokio::time::Instant>,
@@ -412,21 +434,21 @@ struct Session {
     route: RuleState,
 }
 
-/// Runs the session of one world until the `Portal` drops its channel.
-pub(crate) async fn run(parts: SessionParts) {
+/// Runs the session of one world until it leaves the registry or the `Portal` drops its
+/// channel.
+pub(crate) async fn run(parts: SessionParts, settings: Settings) {
     let mut session = Session {
+        password: settings.fixed_password(),
         parts,
+        settings,
+        pending: None,
         conn: Conn::Down,
         limiter: RateLimiter::direct_with_clock(Quota::per_second(RATE), TokioClock),
         last_script_error: None,
-        password: None,
         failed: 0,
         attempt: false,
         route: RuleState::default(),
     };
-    if let Some(SecretSource::Fixed(password)) = &session.parts.secret {
-        session.password = Some(password.clone());
-    }
     let start = session.parts.state.borrow().state;
     state_gauge(&session.parts.world, start, 1);
     let mut buffer = vec![0_u8; 4096];
@@ -435,8 +457,8 @@ pub(crate) async fn run(parts: SessionParts) {
             request = session.parts.requests.recv() => Step::Request(request),
             step = progress(
                 &mut session.conn,
-                &*session.parts.login_moment,
-                session.parts.keepalive.as_ref(),
+                &*session.settings.login_moment,
+                session.settings.keepalive.as_ref(),
                 &mut buffer,
             ) => step,
         };
@@ -466,6 +488,17 @@ pub(crate) async fn run(parts: SessionParts) {
                 }
             }
             Step::Request(Some(Request::Frame(frame))) => session.on_frame(frame).await,
+            Step::Request(Some(Request::Replace(settings))) => session.pending = Some(settings),
+            Step::Request(Some(Request::Retire(reply))) => {
+                let stays = session.on_retire();
+                // The world leaves the list before the answer.
+                let left = session.settle();
+                let _ = reply.send(stays);
+                if left {
+                    return;
+                }
+                continue;
+            }
             Step::Connected(result, depth) => {
                 let span = session.conn.span();
                 session.on_connect(result, depth).instrument(span).await;
@@ -489,6 +522,9 @@ pub(crate) async fn run(parts: SessionParts) {
                 session.on_keepalive(at).instrument(span).await;
             }
             Step::Timer(Timer::Attempt, _) => session.on_attempt(),
+        }
+        if session.settle() {
+            return;
         }
     }
 }
@@ -521,6 +557,49 @@ async fn progress(
 impl Session {
     fn world(&self) -> &WorldId {
         &self.parts.world
+    }
+
+    /// With no connection and no wait, a retired session leaves the registry, which gives true,
+    /// and any other session takes the settings that wait.
+    fn settle(&mut self) -> bool {
+        if !matches!(self.conn, Conn::Down) {
+            return false;
+        }
+        if self.parts.router.leave(self.world()) {
+            state_gauge(self.world(), WorldState::Disconnected, 0);
+            return true;
+        }
+        self.take_pending();
+        false
+    }
+
+    /// Takes the settings of a replace, if they wait.
+    fn take_pending(&mut self) {
+        let Some(settings) = self.pending.take() else {
+            return;
+        };
+        self.settings = *settings;
+        self.password = self.settings.fixed_password();
+        let line_break = &self.settings.line_break;
+        self.parts.line_break.send_if_modified(|published| {
+            let changed = published != line_break;
+            if changed {
+                published.clone_from(line_break);
+            }
+            changed
+        });
+    }
+
+    /// Ends a connect and a wait of a retired world. A connected world stays, which gives true.
+    fn on_retire(&mut self) -> bool {
+        if self.conn.is_connected() {
+            return true;
+        }
+        if !matches!(self.conn, Conn::Down) {
+            let cause = Cause::Requested(Origin::System);
+            self.down(cause, "the world left the configuration", 0);
+        }
+        false
     }
 
     /// `text` with the password of the world masked.
@@ -562,7 +641,7 @@ impl Session {
             "monotonic_counter.mu.journal.events" = 1_u64,
             mu.event.kind = kind.name(),
         );
-        run_handlers(&self.parts.handlers, &self.parts.router, &event);
+        run_handlers(&self.settings.handlers, &self.parts.router, &event);
         event
     }
 
@@ -618,7 +697,7 @@ impl Session {
     /// its next attempt, or stays down.
     fn down(&mut self, cause: Cause, reason: &str, depth: u8) {
         self.route.reset();
-        if matches!(self.parts.secret, Some(SecretSource::Store(..))) {
+        if matches!(self.settings.secret, Some(SecretSource::Store(..))) {
             self.password = None;
         }
         let (mut frames, opened) = match std::mem::replace(&mut self.conn, Conn::Down) {
@@ -666,9 +745,12 @@ impl Session {
     /// counts the drop as a failed attempt when the last connect was a reconnect attempt, or
     /// starts the count again after a stable connection.
     fn after_drop(&mut self, cause: Cause, opened: Option<Instant>) -> AfterDrop {
-        let Reconnect::Backoff(backoff) = self.parts.reconnect else {
+        let Reconnect::Backoff(backoff) = self.settings.reconnect else {
             return AfterDrop::Rest;
         };
+        if self.parts.router.is_retired(self.world()) {
+            return AfterDrop::Rest;
+        }
         if !cause.reconnects() || self.parts.stopped.load(Ordering::Acquire) {
             return AfterDrop::Rest;
         }
@@ -773,15 +855,19 @@ impl Session {
         }
     }
 
-    /// Starts each connect of the world: refuses a stopped server and a world with no
-    /// transport, reads the secret, opens the `world.connection` span, and starts the connect of
+    /// Starts each connect of the world: refuses a stopped server and a retired world, takes the
+    /// settings that wait, refuses a world with no transport, reads the secret, opens the `world.connection` span, and starts the connect of
     /// the transport under [`CONNECT_TIMEOUT`]. A refusal or a failed read starts nothing. A
     /// connect that is not an `attempt` sets the count of failed attempts to 0.
     fn connect(&mut self, depth: u8, attempt: bool) -> Result<(), PortalError> {
         if self.parts.stopped.load(Ordering::Acquire) {
             return Err(PortalError::Stopped);
         }
-        let Some(transport) = self.parts.transport.clone() else {
+        if self.parts.router.is_retired(self.world()) {
+            return Err(PortalError::UnknownWorld(self.world().clone()));
+        }
+        self.take_pending();
+        let Some(transport) = self.settings.transport.clone() else {
             return Err(PortalError::TlsNotSupported(self.world().clone()));
         };
         if let Some(password) = self.read_secret()? {
@@ -819,11 +905,11 @@ impl Session {
 
     /// The password of a connect, read from its source. None for a world with no login.
     fn read_secret(&self) -> Result<Option<Secret>, PortalError> {
-        if self.parts.login.is_none() {
+        if self.settings.login.is_none() {
             return Ok(None);
         }
         let no_secret = |reason: String| PortalError::NoSecret(self.world().clone(), reason);
-        let Some(source) = &self.parts.secret else {
+        let Some(source) = &self.settings.secret else {
             return Err(no_secret("the world has no secret".to_owned()));
         };
         source
@@ -842,7 +928,7 @@ impl Session {
 
     /// Writes the login line of the world, if it has one, and gives the text of its event.
     async fn write_login(&mut self, depth: u8) -> Result<Option<String>, PortalError> {
-        let Some(login) = self.parts.login.clone() else {
+        let Some(login) = self.settings.login.clone() else {
             return Ok(None);
         };
         // A connect reads the password, so a world with no password never connected.
@@ -866,12 +952,12 @@ impl Session {
                     }
                 };
                 let connect = Instant::now();
-                let waits = self.parts.login.is_some()
-                    && self.parts.login_moment.deadline(connect, None) > connect;
+                let waits = self.settings.login.is_some()
+                    && self.settings.login_moment.deadline(connect, None) > connect;
                 self.conn = Conn::Up {
                     read,
                     write,
-                    framer: (self.parts.framer)(),
+                    framer: (self.settings.framer)(),
                     opened: connect,
                     phase: Phase::Login(PendingLogin {
                         last_byte: None,
@@ -911,7 +997,7 @@ impl Session {
     /// Sends the keepalive line at its deadline `at`, with no event.
     async fn on_keepalive(&mut self, at: Instant) {
         let Some(command) = self
-            .parts
+            .settings
             .keepalive
             .as_ref()
             .map(|k| k.command().to_owned())
@@ -983,12 +1069,12 @@ impl Session {
         for inbound in framer.feed(bytes) {
             match inbound {
                 Inbound::Line(line) => {
-                    let hooked = run_hooks(&self.parts.hooks, &line, Hook::on_game_line);
+                    let hooked = run_hooks(&self.settings.hooks, &line, Hook::on_game_line);
                     // The rules see the masked line, so no stream name and no error holds the
                     // password.
                     let masked = self.masked(&hooked.text);
                     // A capture counts each line from the game, a gagged one too.
-                    let mut route = self.route.route(&self.parts.rules, &masked);
+                    let mut route = self.route.route(&self.settings.rules, &masked);
                     if let Some(streams) = hooked.streams {
                         let checked = self.route.hooked(streams);
                         route.errors.extend(checked.errors);
@@ -1054,12 +1140,12 @@ impl Session {
         }
         match command {
             Command::Send { text, .. } => {
-                let text =
-                    joined(text, self.parts.line_break.as_ref()).map_err(PortalError::LineBreak)?;
+                let text = joined(text, self.settings.line_break.as_ref())
+                    .map_err(PortalError::LineBreak)?;
                 if !self.conn.is_connected() {
                     return Err(PortalError::NotConnected(self.world().clone()));
                 }
-                let hooked = run_hooks(&self.parts.hooks, &text, Hook::on_player_line);
+                let hooked = run_hooks(&self.settings.hooks, &text, Hook::on_player_line);
                 if hooked.gagged {
                     return Ok(None);
                 }

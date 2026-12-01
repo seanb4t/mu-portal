@@ -460,7 +460,7 @@ impl proto::PortalService for PortalApi {
             .portal
             .worlds()
             .into_iter()
-            .map(|(id, status)| convert::world(&id, status, self.portal.line_break(&id)))
+            .map(|(id, status)| convert::world(&id, status, self.portal.line_break(&id).as_ref()))
             .collect();
         ready(Response::ok(proto::ListWorldsResponse {
             worlds,

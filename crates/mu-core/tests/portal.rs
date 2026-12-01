@@ -3,9 +3,11 @@
 
 use std::sync::Arc;
 
+use mu_core::world::Backoff;
 use mu_core::{
-    EventKind, Journal, LineBreakError, MemoryJournal, NewEvent, Portal, PortalError,
-    ResolvedWorld, Source, WorldId, WorldSetup, WorldState, WorldStatus,
+    EventKind, Journal, LineBreak, LineBreakError, MemoryJournal, NewEvent, Portal, PortalError,
+    Reconnect, ResolvedWorld, Retired, Secret, Source, WorldId, WorldSetup, WorldState,
+    WorldStatus,
 };
 use mu_fake_server::{ConnectGate, FakeGame, FakeTransport};
 
@@ -481,4 +483,159 @@ async fn wait_on_journal_with_events_at_start() {
     let (aria, _) = world("alpha/aria", PW);
     let portal = Portal::start(journal, vec![aria], vec![on(|_| Vec::new())]);
     assert_eq!(try_idle(&portal).await, Ok(()));
+}
+
+// A change of the worlds while the engine runs.
+
+/// `alpha/aria` on `transport`, with reconnect on and the line break `line_break`.
+fn reconnecting(transport: FakeTransport, line_break: Option<&str>) -> (WorldSetup, FakeGame) {
+    let game = transport.game();
+    let world = ResolvedWorld {
+        autoconnect: true,
+        reconnect: Reconnect::Backoff(Backoff::new(1, 60, 0).unwrap()),
+        line_break: line_break.map(|text| LineBreak::new(text).unwrap()),
+        ..ResolvedWorld::with_default_login(id("alpha/aria"), "env:PW".parse().unwrap())
+    };
+    let password = Some(Secret::new(PW.to_owned()));
+    (WorldSetup::new(world, password, Arc::new(transport)), game)
+}
+
+fn fresh() -> FakeTransport {
+    FakeTransport::new("aria", PW)
+}
+
+/// Waits until the session of `alpha/aria` ends, which it does after it left the list.
+async fn gone(portal: &Portal) {
+    let Ok(mut status) = portal.state(&id("alpha/aria")) else {
+        return;
+    };
+    tokio::time::timeout(BOUND, async { while status.changed().await.is_ok() {} })
+        .await
+        .expect("the world never left");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_changed_connected_world_stays() {
+    let (aria, old) = reconnecting(fresh(), None);
+    let (changed, new) = reconnecting(fresh(), None);
+    let portal = started(vec![aria]).await;
+    portal.replace(changed).unwrap();
+    portal.send(&id("alpha/aria"), "one").await.unwrap();
+    idle(&portal).await;
+    assert_eq!(
+        (old.lines().last().cloned(), new.lines()),
+        (Some("one".to_owned()), Vec::<String>::new())
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reconnect_takes_the_new_setup() {
+    let (aria, _) = reconnecting(fresh(), None);
+    let (changed, new) = reconnecting(fresh(), None);
+    let portal = started(vec![aria]).await;
+    portal.replace(changed).unwrap();
+    portal.send(&id("alpha/aria"), "@drop").await.unwrap();
+    let lines = tokio::time::timeout(BOUND, new.wait_for_lines(1))
+        .await
+        .expect("the new game got no login");
+    assert_eq!(lines, [format!("connect aria {PW}")]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_line_break_follows_the_session() {
+    let (aria, _) = reconnecting(fresh(), Some("%r"));
+    let (changed, _) = reconnecting(fresh(), Some("%n"));
+    let portal = started(vec![aria]).await;
+    let line_break = |portal: &Portal| {
+        portal
+            .line_break(&id("alpha/aria"))
+            .map(|line_break| line_break.as_str().to_owned())
+    };
+    portal.replace(changed).unwrap();
+    idle(&portal).await;
+    let open = line_break(&portal);
+    portal.disconnect(&id("alpha/aria")).await.unwrap();
+    portal.connect(&id("alpha/aria")).await.unwrap();
+    wait_state(&portal, &id("alpha/aria"), WorldState::Connected).await;
+    assert_eq!(
+        (open, line_break(&portal)),
+        (Some("%r".to_owned()), Some("%n".to_owned()))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_removed_world_does_not_reconnect() {
+    let (aria, game) = reconnecting(fresh(), None);
+    let portal = started(vec![aria]).await;
+    let retired = portal.retire(&id("alpha/aria")).await;
+    portal.send(&id("alpha/aria"), "@drop").await.unwrap();
+    gone(&portal).await;
+    assert_eq!(
+        (retired, portal.worlds(), game.lines()),
+        (
+            Ok(Retired::Stays),
+            vec![],
+            vec![format!("connect aria {PW}"), "@drop".to_owned()]
+        )
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_removed_waiting_world_leaves() {
+    let (aria, _) = reconnecting(fresh(), None);
+    let portal = started(vec![aria]).await;
+    portal.send(&id("alpha/aria"), "@drop").await.unwrap();
+    wait_state(&portal, &id("alpha/aria"), WorldState::Reconnecting).await;
+    assert_eq!(
+        (portal.retire(&id("alpha/aria")).await, portal.worlds()),
+        (Ok(Retired::Left), vec![])
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_removed_connecting_world_leaves() {
+    let (transport, held) = fresh().held();
+    let (aria, game) = reconnecting(transport, None);
+    let portal = portal(vec![aria], Vec::new());
+    portal.connect_at_start().await;
+    wait_state(&portal, &id("alpha/aria"), WorldState::Connecting).await;
+    let retired = portal.retire(&id("alpha/aria")).await;
+    held.open();
+    idle(&portal).await;
+    assert_eq!(
+        (retired, portal.worlds(), game.say("anyone?")),
+        (Ok(Retired::Left), vec![], false)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_world_that_comes_back_keeps_one_session() {
+    let (aria, _) = reconnecting(fresh(), None);
+    let (back, new) = reconnecting(fresh(), None);
+    let portal = started(vec![aria]).await;
+    portal.retire(&id("alpha/aria")).await.unwrap();
+    portal.add(back).await;
+    portal.disconnect(&id("alpha/aria")).await.unwrap();
+    idle(&portal).await;
+    assert_eq!(
+        (portal.worlds(), new.lines()),
+        (
+            vec![(id("alpha/aria"), WorldStatus::of(WorldState::Disconnected))],
+            Vec::<String>::new()
+        )
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_removed_disconnected_world_is_unknown() {
+    let (aria, _) = reconnecting(fresh(), None);
+    let portal = portal(vec![aria], Vec::new());
+    let retired = portal.retire(&id("alpha/aria")).await;
+    assert_eq!(
+        (retired, portal.connect(&id("alpha/aria")).await),
+        (
+            Ok(Retired::Left),
+            Err(PortalError::UnknownWorld(id("alpha/aria")))
+        )
+    );
 }
