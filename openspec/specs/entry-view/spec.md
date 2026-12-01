@@ -20,11 +20,11 @@ The command `/help` and the entry `help` SHALL open the entry view in the help l
 #### Scenario: The groups are in order
 - **GIVEN** the client runs on a screen of 120 columns and 200 rows
 - **WHEN** the user presses F1
-- **THEN** the view has nine headings
-- **AND** from top to bottom they are `Editor`, `History`, `Scroll`, `Focus`, `Worlds`, `Panes`, `Layouts`, `Modal` and `Client`
+- **THEN** the view has ten headings
+- **AND** from top to bottom they are `Editor`, `History`, `Scroll`, `Focus`, `Worlds`, `Panes`, `Layouts`, `Arrange`, `Modal` and `Client`
 
 ### Requirement: Palette opens the entry view in the palette layout
-The command `/commands` and the entry `commands` SHALL open the entry view in the palette layout. By default, Ctrl+Shift+P SHALL run `commands` in the panes and in a modal. The title of the view SHALL be `Commands`. The palette layout SHALL list each entry except the modal entries, in one flat list, in the order of the registry, with no heading.
+The command `/commands` and the entry `commands` SHALL open the entry view in the palette layout. By default, Ctrl+Shift+P SHALL run `commands` in the panes and in a modal. The title of the view SHALL be `Commands`. The palette layout SHALL list each entry except the modal entries and the arrange entries, in one flat list, in the order of the registry, with no heading.
 
 #### Scenario: Ctrl+Shift+P opens the palette
 - **GIVEN** the client runs with the fake world `alpha/aria`
@@ -36,8 +36,8 @@ The command `/commands` and the entry `commands` SHALL open the entry view in th
 #### Scenario: The palette lists no modal entry
 - **GIVEN** the client runs on a screen of 120 columns and 200 rows
 - **WHEN** the user presses Ctrl+Shift+P
-- **THEN** no row of the list starts with `modal-`
-- **AND** after Ctrl+Shift+P closes it and F1 opens the help, a row starts with `modal-run`
+- **THEN** no row of the list starts with `modal-` or `arrange-`
+- **AND** after Ctrl+Shift+P closes it and F1 opens the help, a row starts with `modal-run` and a row starts with `arrange-save`
 
 ### Requirement: Help and palette close or switch the view
 IF the view is open in the layout of `help` or `commands`, THEN that entry SHALL close it. IF the view is open in the other layout, THEN the entry SHALL switch the view to its own layout and keep the filter. In the argument step, `help` SHALL leave the step and switch to the help layout with the filter of the list. In the argument step, `commands` SHALL close the view. Arrange mode SHALL keep its keys, so `help` and `commands` SHALL do nothing while it is on.
@@ -113,13 +113,18 @@ In the argument step, the detail area SHALL show the entry of the step. With no 
 - **THEN** the modal holds no rule row under the list
 
 ### Requirement: The keys of an entry come from the keymaps in use
-The keys of an entry SHALL be every key that binds the entry in the keymap in use. They SHALL show in its row of the help layout and in the detail area. That keymap includes the layers of the player. They SHALL show in the key names of the configuration, joined by `, `, in the style of `modal-key`. The keys of a modal entry SHALL come from the keymap of the modal context. The keys of every other entry SHALL come from the keymap of the panes.
+The keys of an entry SHALL be every key that binds it in the keymap of its context: the modal context for a modal entry, the arrange context for an arrange entry, and the panes for every other entry. That keymap includes the layers of the player. The keys SHALL show in the row of the help layout and in the detail area, in the key names of the configuration, joined by `, `, in the style of `modal-key`.
 
 #### Scenario: The keys of an entry
 - **GIVEN** the client runs with the built-in keys
 - **WHEN** the user presses F1
 - **THEN** the row of `send` holds `enter, ctrl+m`
 - **AND** the row of `focus-next` holds `ctrl+n`
+
+#### Scenario: The keys of an arrange entry
+- **GIVEN** the client runs with the built-in keys
+- **WHEN** the user presses F1
+- **THEN** the row of `arrange-save` holds `enter`
 
 #### Scenario: The keys of a layer
 - **GIVEN** `clients/global.toml` holds `[keys]` with `"alt+n" = "focus-next"`, and a server serves that directory with the fake world `alpha/aria`
