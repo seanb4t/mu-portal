@@ -170,7 +170,7 @@ The help and the list of commands are one view in two layouts. The view is a mod
 - Press F1, or run `/help`, to open the help. The help is for reading. It lists each entry of the client under its group, such as Editor, History or Layouts. The heading of a group is a rule with its name, and an empty row separates two groups. Each row shows the name and the argument of the entry, its keys, and what it does. Enter opens the page of the entry and runs nothing.
 - Press Ctrl+Shift+P, or run `/commands`, to open the list of commands. It lists each entry in one flat list, with no keys column. Enter runs the selected entry, as its key or its command does.
 
-The same key closes its layout, and the other key changes the layout. The view keeps its size while it is open, so a filter does not make it smaller. In arrange mode, F1 and Ctrl+Shift+P do nothing.
+The same key closes its layout, and the other key changes the layout. The view keeps its size while it is open, so a filter does not make it smaller. In arrange mode, F1 does nothing, and Ctrl+Shift+P picks as `p` does, unless `[keys.arrange]` binds it to `none`.
 
 ### The filter
 
