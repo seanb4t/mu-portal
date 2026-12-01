@@ -23,14 +23,15 @@ impl Entry {
     /// Gives the session `settings` for its next connect, and ends a retire.
     pub(crate) fn take(&mut self, settings: Settings) {
         self.retired = false;
-        // A closed channel means the server stops.
+        // The channel closes only when the session ends, and a listed session ends only when the
+        // server stops.
         let _ = self.requests.send(Request::Replace(Box::new(settings)));
     }
 }
 
-/// The entry of each listed world, and the count of the changes of the list. Only the session of a world removes its entry, and it does so
-/// only while the entry is retired, so one id never has two sessions. No lock is held across an
-/// await.
+/// The entry of each listed world, and the count of the changes of the list. Only the session of
+/// a world removes its entry, and it does so only while the entry is retired, so one id never
+/// has two sessions. No lock is held across an await.
 pub(crate) struct Registry {
     worlds: RwLock<BTreeMap<WorldId, Entry>>,
     changes: watch::Sender<u64>,

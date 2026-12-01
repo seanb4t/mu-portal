@@ -162,10 +162,9 @@ pub struct WorldLoad<'a> {
 impl<'a> WorldLoad<'a> {
     /// Loads the worlds of `snapshot`. It reports each entry that cannot be read, each stray file
     /// and each name outside the id rule, and parses each world file once. It resolves the shared
-    /// files without a character and drops each one that fails, so a later shared file gets its
-    /// own check. Then it resolves each character on its own with the good shared files. A
-    /// character of a bad game gives no error of its own, so a bad game of two worlds gives one
-    /// error. A bad `global.toml` gives no world, because each world takes values from it.
+    /// files without a character, drops each one that fails, and resolves the next one. Then it
+    /// resolves each character on its own with the good shared files. A character of a bad game
+    /// gives no error of its own. A bad `global.toml` gives no world.
     #[must_use]
     pub fn of(snapshot: &'a DirSnapshot) -> Self {
         let mut errors: BTreeMap<String, ConfigError> = BTreeMap::new();

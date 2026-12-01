@@ -32,10 +32,11 @@ service PortalService {
   // Returns the configuration of one client: its layers merged from the defaults to the device.
   rpc GetClientConfig(GetClientConfigRequest) returns (GetClientConfigResponse);
 
-  // Streams the current store hash, then each new store hash after a reload that changes it.
+  // Streams the current store hash and count of the changes of the list of the worlds, then
+  // both again after a change of either. A value can repeat.
   rpc WatchConfig(WatchConfigRequest) returns (stream WatchConfigResponse);
 
-  // Reads the configuration directory again and applies the new client layers.
+  // Reads the configuration directory again, and applies the new client layers and the worlds.
   rpc ReloadConfig(ReloadConfigRequest) returns (ReloadConfigResponse);
 
   // Returns each built-in layout and each good layout file, and the notice of each bad one.
@@ -370,8 +371,8 @@ message ReloadConfigRequest {}
 message ReloadConfigResponse {
   // One notice for each bad file.
   repeated Notice notices = 1;
-  // `server.toml`, if it differs from the snapshot of the start of the server. The change
-  // applies at the next start.
+  // The path `server.toml`, if the file differs from the snapshot of the start of the server.
+  // The change applies at the next start.
   repeated string restart = 2;
   // Each world that the reload changed, in the order of the ids.
   repeated WorldChange worlds = 3;

@@ -45,12 +45,11 @@ pub enum ClientEvent {
     Event(proto::Event),
     /// The stream ended. The client subscribes again by itself.
     Lost,
-    /// The store hash of the client layers, from the watch of the configuration: the current
-    /// hash at each open of the watch, then each new one.
+    /// The store hash of the client layers, from each message of the watch of the
+    /// configuration. A hash can repeat.
     StoreHash(String),
-    /// The number of changes of the list of the worlds, from the watch of the configuration:
-    /// the number at each open of the watch, then each new one. It starts at 0 with each start
-    /// of the server.
+    /// The number of changes of the list of the worlds, from each message of the watch of the
+    /// configuration. A number can repeat. It starts at 0 with each start of the server.
     ListChanges(u64),
 }
 
@@ -326,7 +325,8 @@ impl PortalClient {
         Ok(self.inner.edit_layout(request).await?.into_owned())
     }
 
-    /// One watch of the store hash, with no resume: the current hash, then each new one.
+    /// One watch of the configuration, with no resume: the current store hash and count of the
+    /// changes of the list, then both again after a change of either.
     ///
     /// # Errors
     ///
@@ -391,7 +391,7 @@ impl PortalClient {
 type HashItems =
     std::pin::Pin<Box<dyn Stream<Item = Result<proto::WatchConfigResponse, ClientError>> + Send>>;
 
-/// Each hash of the streams that `open` gives, with no end. A failed open, an error and a clean
+/// Each message of the streams that `open` gives, with no end. A failed open, an error and a clean
 /// end each open again after a wait by [`backoff`].
 fn watch<O, F>(open: O) -> impl Stream<Item = proto::WatchConfigResponse> + Send
 where

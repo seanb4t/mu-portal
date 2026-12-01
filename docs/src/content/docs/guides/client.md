@@ -622,7 +622,7 @@ mu config reload
 
 `mu config reload` takes the flag `--server` with the same rules as `mu client`. It never starts a server. The server applies the new client layers, and each attached client gets its new keys, echo line, layout, tab label and statusline.
 
-The server also applies the worlds, and each attached client follows its list. A new world gets a tab. A removed world loses its tab, and the focus moves from it to the next world. The client keeps the lines, the editor text and the history of that world, and shows them if the world comes back. The page [Configuration](/guides/configuration/) tells what a reload does with each world, and the lines that the command prints.
+The server also applies the worlds, and each attached client follows its list. A new world gets a tab. A removed world loses its tab, and the focus moves from it to the next world. A notice names the world that left and the world that has the focus. The client keeps the lines, the editor text and the history of that world, and shows them if the world comes back. The page [Configuration](/guides/configuration/) tells what a reload does with each world, and the lines that the command prints.
 
 The server does not apply a change to `server.toml`. If that file changed after the start of the server, the command prints one line on stdout: `server.toml: the change applies at the restart of the server`. To apply the change, run `mu server restart`. The guide [The server process](/guides/server/) tells what a restart keeps.
 

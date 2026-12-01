@@ -91,8 +91,9 @@ fn clear(socket: &Path) -> Result<(), ServeError> {
 
 /// Runs steps 3 to 7 of the server: lock, clear, bind with mode 0600, write the line on
 /// stderr, build the `Portal` and connect each world. The configuration calls of the API read
-/// `store`, and a reload makes the setup of a world with `new_world`. It serves until `shutdown` resolves or the API
-/// accepts a stop or a restart through `control`, and returns which ending that is.
+/// `store`, and a reload makes the setup of a world with `new_world`. It serves until `shutdown`
+/// resolves or the API accepts a stop or a restart through `control`, and returns which ending
+/// that is.
 /// Then it stops each world, ends each stream and removes the socket file. `ListWorlds`
 /// returns `config_dir`.
 ///

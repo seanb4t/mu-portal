@@ -264,7 +264,7 @@ A world with the same values gets no line. A value that moves to another file of
 
 A reload never closes a session. It connects a disconnected world only when a new world sets `autoconnect = true`, or when a change turns `autoconnect` from off to on. So a world that you disconnected by hand stays disconnected.
 
-If a file of a world is bad, the world keeps its last good values, and the server adds no new world that takes values from that file. The other worlds apply. A bad `global.toml` holds back each world. A file or a directory that the server cannot read removes no world. The command writes one line to stderr for each bad file and exits with status 1. Each client shows a notice for each bad world file, until a reload finds the file good.
+If a file of a world is bad, the world keeps its last good values. The server adds no new world that takes values from that file. The other worlds apply. A bad `global.toml` holds back each world. A file or a directory that the server cannot read removes no world. The command writes one line to stderr for each bad file and exits with status 1. Each client shows a notice for each bad world file, until a reload finds the file good. If a world that the reload connects refuses the connect, for example because its secret is missing, the command writes a line to stderr that names the world and exits with status 1.
 
 A reload does not change a fake world. If a new world has the id of a fake world, the server ignores it, and the command says so.
 
