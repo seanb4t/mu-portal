@@ -743,6 +743,9 @@ pub struct Reloaded {
     pub restart: Vec<String>,
     /// Each world that the reload changed in the engine, in the order of the ids.
     pub worlds: Vec<(WorldId, WorldChange)>,
+    /// One notice for each change of a world that the engine could not make: a refused connect
+    /// or a failed retire.
+    pub failures: Vec<Notice>,
     /// Whether the reload read the directory. If not, the store serves what it served before.
     pub read: bool,
 }
@@ -754,6 +757,7 @@ impl Reloaded {
             notices: vec![notice],
             restart: Vec::new(),
             worlds: Vec::new(),
+            failures: Vec::new(),
             read: false,
         }
     }
@@ -935,8 +939,7 @@ impl Store {
                     reloaded.worlds.push((id, change));
                 }
                 if let Some(notice) = notice {
-                    (store.report)(&notice);
-                    reloaded.notices.push(notice);
+                    reloaded.failures.push(notice);
                 }
             }
             reloaded
@@ -1052,6 +1055,7 @@ impl Store {
             notices,
             restart: changed_server_file(&self.start, snapshot),
             worlds: Vec::new(),
+            failures: Vec::new(),
             read: true,
         }
     }
