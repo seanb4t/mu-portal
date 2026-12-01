@@ -21,7 +21,7 @@
 ## 4. Documentation and checks
 
 - [x] 4.1 Update `docs/src/content/docs/guides/configuration.md`, `client.md` and `server.md`, the page `docs/src/content/docs/decisions/configuration-ownership.md`, the page `server-and-clients.mdx`, and `architecture/model.c4` and `views.c4`. Make sure that no page says that a world applies only at restart. Verify with `mise run docs:check`. Covers: none
-- [ ] 4.2 Run every check of the workspace. Make sure that it passes. Verify with `mise run check`. Covers: none
+- [x] 4.2 Run every check of the workspace. Make sure that it passes. Verify with `mise run check`. Covers: none
 
 ## Workflow follow-up
 
