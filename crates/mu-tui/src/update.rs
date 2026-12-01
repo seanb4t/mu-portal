@@ -174,7 +174,8 @@ pub enum Action {
     /// Bring back the edit that the last undo removed.
     Redo,
     /// In a command, put the best match, or the match that the ghost text shows, in place of
-    /// the word under the cursor. Outside a command, give the key to the pose editor.
+    /// the word under the cursor. On a key outside a command, the key goes to the pose editor
+    /// (see `on_input_key`).
     Complete,
     /// In a command, show the next match as the ghost text, after the last match the first.
     CompleteNext,
@@ -682,7 +683,7 @@ fn printable(key: &KeyEvent) -> Option<char> {
 /// A key while the completion menu is open. The completion keymap runs its entry. A printable
 /// character goes to the editor, and the menu ranks again. Any other key closes the menu. A key
 /// that the panes bind to `send` or `send-lines` does no more. Each other key then goes to the
-/// keymap of the panes.
+/// keymap of the panes. So a key that closes the menu never sends the command that is half typed.
 fn on_menu_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
     if let Some(entry) = model.completion_keymap.get_exact(&key) {
         return run_entry(model, entry, None);
@@ -716,30 +717,39 @@ fn menu_edited(model: &mut Model) -> Vec<Effect> {
 }
 
 /// Opens the completion menu of the word under the cursor, above the editor with the input
-/// focus. With no command, or an empty name, it does nothing.
+/// focus. With no command, an empty name, or no room for the frame and one row above the editor,
+/// it does nothing.
 fn open_menu(model: &mut Model) {
     if model.arrange.is_some() || model.modal.is_some() {
         return;
     }
     let anchor = crate::view::menu_anchor(model);
-    if let Some(menu) = crate::completion::open_menu(model, anchor) {
-        forget_ghost(model);
-        model.modal = Some(Modal::completion(menu));
-        fit_modal(model);
+    let Some(menu) = crate::completion::open_menu(model, anchor).map(Modal::completion) else {
+        return;
+    };
+    let area = menu.area(model.screen_rect());
+    if area.width < 3 || area.height < 3 {
+        return;
     }
+    forget_ghost(model);
+    model.modal = Some(menu);
+    fit_modal(model);
 }
 
 /// Records a change of the text or the cursor of the editor: hides the ghost text, ends a cycle
 /// of `complete-next`, and forgets the undo steps of the last completion. Asks for the pause
 /// before the ghost text if a match can show.
 pub(crate) fn edited(model: &mut Model) -> Vec<Effect> {
-    let completion = &mut model.completion;
-    completion.generation += 1;
-    completion.matches = None;
-    completion.shown = 0;
-    completion.steps = 0;
-    completion.redo = 0;
-    let generation = completion.generation;
+    model.completion.steps = 0;
+    model.completion.redo = 0;
+    ghost_wait(model)
+}
+
+/// Hides the ghost text and ends a cycle, and keeps the undo steps. Asks for the pause before the
+/// ghost text if a match can show.
+fn ghost_wait(model: &mut Model) -> Vec<Effect> {
+    forget_ghost(model);
+    let generation = model.completion.generation;
     if crate::completion::wants_ghost(model) {
         vec![Effect::Wait {
             after: crate::completion::GHOST_DELAY,
@@ -750,38 +760,45 @@ pub(crate) fn edited(model: &mut Model) -> Vec<Effect> {
     }
 }
 
-/// Shows the ghost text of the pause of `generation`.
+/// After the pause of `generation`, shows the ghost text, unless the editor changed in the pause.
 fn on_ghost(model: &mut Model, generation: u64) -> Vec<Effect> {
     crate::completion::show_ghost(model, generation);
     Vec::new()
 }
 
-/// Runs undo, redo, `complete` or `complete-next`. Undo and redo take the steps of the last
-/// completion at once.
-fn act_completion(model: &mut Model, action: &Action) {
+/// Runs undo, redo, `complete`, `complete-next` or `complete-menu`. Undo and redo take the steps
+/// of the last completion at once, and then wait for the pause before the ghost text.
+fn act_completion(model: &mut Model, action: &Action) -> Vec<Effect> {
     match action {
         Action::Undo => {
             let steps = std::mem::take(&mut model.completion.steps);
             for _ in 0..steps.max(1) {
                 model.pose().textarea().undo();
             }
-            forget_ghost(model);
             model.completion.redo = steps;
+            ghost_wait(model)
         }
         Action::Redo => {
             let steps = std::mem::take(&mut model.completion.redo);
             for _ in 0..steps.max(1) {
                 model.pose().textarea().redo();
             }
-            forget_ghost(model);
             model.completion.steps = steps;
+            ghost_wait(model)
         }
         Action::Complete => {
             crate::completion::complete(model);
+            Vec::new()
         }
-        Action::CompleteMenu => open_menu(model),
-        Action::CompleteNext => crate::completion::show_next(model),
-        _ => {}
+        Action::CompleteMenu => {
+            open_menu(model);
+            Vec::new()
+        }
+        Action::CompleteNext => {
+            crate::completion::show_next(model);
+            Vec::new()
+        }
+        _ => Vec::new(),
     }
 }
 
@@ -921,7 +938,12 @@ fn press_left(model: &mut Model, column: u16, row: u16) {
         return;
     };
     match block.kind {
-        BlockKind::Editor => model.input = block.id,
+        BlockKind::Editor => {
+            if model.input_id() != block.id {
+                model.completion.reset();
+            }
+            model.input = block.id;
+        }
         BlockKind::Output => {
             let Some(id) = model.pane_of_block(&block.id) else {
                 return;
@@ -1174,7 +1196,11 @@ fn editor_next(model: &mut Model) {
     let editors: Vec<&BlockId> = model.layout().ids_of(BlockKind::Editor).collect();
     let place = editors.iter().position(|id| **id == now).unwrap_or(0);
     if let Some(next) = editors.get((place + 1) % editors.len().max(1)) {
-        model.input = (*next).clone();
+        let next = (*next).clone();
+        if next != now {
+            model.completion.reset();
+        }
+        model.input = next;
     }
 }
 
@@ -1365,10 +1391,7 @@ fn act(model: &mut Model, action: &Action) -> Vec<Effect> {
         | Action::Redo
         | Action::Complete
         | Action::CompleteNext
-        | Action::CompleteMenu => {
-            act_completion(model, action);
-            Vec::new()
-        }
+        | Action::CompleteMenu => act_completion(model, action),
         Action::Ignore => Vec::new(),
         Action::ScrollPage(pages) => in_pane(model, |state| state.scroll_pages(pages)),
         Action::ScrollRows(rows) => in_pane(model, |state| state.scroll_rows(rows)),

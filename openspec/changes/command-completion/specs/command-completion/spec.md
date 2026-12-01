@@ -166,7 +166,7 @@ WHEN `complete` runs in a command, the client SHALL put the best match in place 
 - **AND** the server records no player event
 
 ### Requirement: Tab outside a command keeps its old effect
-IF the text is not a command, THEN `complete` SHALL give its key to the editor, as if no entry bound the key. The same SHALL hold for the text `/` alone.
+IF the text is not a command, THEN `complete` SHALL give its key to the editor, as if no entry bound the key. The same SHALL hold for a command with no name, such as `/` alone or `/ x`.
 
 #### Scenario: Tab on a slash alone
 - **GIVEN** the client runs with the fake world `alpha/aria`
@@ -194,7 +194,7 @@ WHEN `complete-next` runs in a command with a match, the ghost text SHALL show t
 - **AND** after the fourth it holds `beta/bryn`
 
 ### Requirement: The completion menu lists the matches
-WHEN `complete-menu` runs in a command of at least 2 characters, the client SHALL open a modal of the kind `completion`. The modal SHALL list at most 8 matches of the word under the cursor, in rank order, with the first selected. Its title SHALL be `command` for names and the word of the argument kind for values. With no match, it SHALL show `no match`. Otherwise `complete-menu` SHALL do nothing.
+WHEN `complete-menu` runs in a command with a name of at least 1 character, the client SHALL open a modal of the kind `completion`. The modal SHALL list at most 8 matches of the word under the cursor, in rank order, with the first selected. Its title SHALL be `command` for names and the word of the argument kind for values. With no match, it SHALL show `no match`. Otherwise `complete-menu` SHALL do nothing.
 
 #### Scenario: The menu of the names
 - **GIVEN** the client runs with the fake world `alpha/aria`
@@ -209,6 +209,11 @@ WHEN `complete-menu` runs in a command of at least 2 characters, the client SHAL
 #### Scenario: Only a slash
 - **GIVEN** the client runs with the fake world `alpha/aria`
 - **WHEN** the user types `/` and presses Ctrl+Space
+- **THEN** no modal shows
+
+#### Scenario: No name
+- **GIVEN** the client runs with the fake world `alpha/aria`
+- **WHEN** the user types `/ x` and presses Ctrl+Space
 - **THEN** no modal shows
 
 #### Scenario: At most 8 rows

@@ -3635,3 +3635,34 @@ fn a_whole_name_ranks_first() {
         .collect();
     assert_eq!(ranked.first(), Some(&"focus"));
 }
+
+#[test]
+fn a_click_into_another_editor_forgets_the_completion() {
+    let two = &[
+        "output",
+        "editor below main",
+        "editor as scratch right of editor",
+    ];
+    let after_tab = |held: bool| {
+        let mut model = model();
+        configure(&mut model, layout_config(two, &[], &["world"], &[]));
+        if held {
+            type_text(&mut model, "/focus be");
+            for generation in 0..64 {
+                update(&mut model, Msg::Ghost(generation));
+            }
+        }
+        draw_at(&mut model, 80, 24);
+        let (left, _, top, _) = support::rect_of(&model, "scratch");
+        mouse(
+            &mut model,
+            MouseEventKind::Down(MouseButton::Left),
+            left - 1,
+            top - 1,
+        );
+        assert_eq!(model.input_id().to_string(), "scratch");
+        press(&mut model, KeyCode::Tab, Modifiers::NONE);
+        (model.input(), block_rows(&mut model, "scratch"))
+    };
+    assert_eq!(after_tab(true), after_tab(false));
+}

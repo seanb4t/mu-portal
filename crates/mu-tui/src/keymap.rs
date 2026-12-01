@@ -246,8 +246,8 @@ impl Keymap {
 
     /// The default keymap of the completion menu. Tab and Shift+Tab move the selection, Enter
     /// puts the selected match in the editor, Esc and Ctrl+Space close the menu, Backspace
-    /// deletes the character before the cursor of the editor, and Ctrl+C quits. Each other key
-    /// closes the menu.
+    /// deletes the character before the cursor of the editor, and Ctrl+C quits. A printable
+    /// character goes to the editor, and the menu ranks again. Each other key closes the menu.
     #[must_use]
     pub fn completion() -> Self {
         let mut keymap = Self::empty();
@@ -276,7 +276,7 @@ impl Keymap {
         Chord::ctrl(' ')
     }
 
-    /// Removes the binding of `chord`.
+    /// Removes the binding of `chord`, so that the key acts as a key with no binding.
     fn unbind(&mut self, chord: Chord) {
         self.entries.retain(|(each, _)| *each != chord);
     }
@@ -312,8 +312,8 @@ impl Keymap {
 
     /// The default keymap of `context` with each binding in place of the default of its key. In
     /// the panes and a modal, a key bound to [`Binding::None`] runs `ignore`, so it does not fall
-    /// back to the key with no modifier. In the completion menu it has no binding, so it closes
-    /// the menu as each key with no binding does.
+    /// back to the key with no modifier. In the completion menu it removes the default binding.
+    /// The menu looks a key up with no fallback, so the key then acts as a key with no binding.
     #[must_use]
     pub fn with_bindings(context: KeyContext, bindings: &[(KeyName, Binding)]) -> Self {
         let mut keymap = Self::default_of(context);

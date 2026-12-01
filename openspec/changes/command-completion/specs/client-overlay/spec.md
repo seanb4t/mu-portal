@@ -41,6 +41,22 @@ The width of a modal SHALL be its longest line, plus 2 columns of frame and 1 co
 - **WHEN** the screen becomes 50 columns and 14 rows
 - **THEN** the frame of the modal ends at least 2 columns before the right edge and at least 1 row before the bottom edge
 
+### Requirement: A modal has its own key context
+While the entry view is open, each key SHALL go to the modal context, and not to the keymap of the panes. A key that the context binds SHALL run its entry. An unbound printable character with no modifier or only Shift, and a paste, SHALL go to the filter. Every other unbound key SHALL do nothing. The editor SHALL keep its text, and no key SHALL send a text to a world.
+
+#### Scenario: Typed text does not reach the editor
+- **GIVEN** the editor holds `draft`, and the view is open in the help layout
+- **WHEN** the user types `xyz`, pastes `pasted`, and presses Enter
+- **THEN** the modal is still open
+- **AND** the filter row holds `> xyzpasted`
+- **AND** after Esc the editor holds `draft`
+- **AND** the server records no player event
+
+#### Scenario: An entry of the panes does nothing
+- **GIVEN** the fake worlds `alpha/aria` and `beta/bryn`, `alpha/aria` has the focus, and the view is open in the help layout
+- **WHEN** the user presses Ctrl+N
+- **THEN** after Esc `alpha/aria` still has the focus
+
 ## ADDED Requirements
 
 ### Requirement: The completion menu sits on the editor
@@ -57,12 +73,21 @@ A modal of the kind `completion` SHALL put the bottom row of its frame on the ro
 - **GIVEN** the layout `default` is in use on a screen of 80 columns and 8 rows, and the user typed `/la`
 - **WHEN** the user presses Ctrl+Space
 - **THEN** the frame of the modal starts in row 1 and ends above the rule of the editor
+- **AND** the bottom row of the frame shows the rows in view as `1-<rows>/8`
 - **AND** the editor row still shows `/la`
 
 #### Scenario: A narrow screen
 - **GIVEN** the client runs on a screen of 10 columns and 24 rows, and the user typed `/layout-i`
 - **WHEN** the user presses Ctrl+Space
 - **THEN** the frame of the modal starts in column 1 and ends in column 10
+
+### Requirement: The completion menu needs room above the editor
+IF the frame and one row of the completion menu do not fit above the editor, THEN `complete-menu` SHALL do nothing.
+
+#### Scenario: No room above the editor
+- **GIVEN** the client runs on a screen of 80 columns and 3 rows, and the user typed `/disc`
+- **WHEN** the user presses Ctrl+Space
+- **THEN** no modal shows
 
 ### Requirement: The completion menu has its own key context
 WHILE a modal of the kind `completion` is open, each key SHALL go to the completion context and not to the modal context. A key that the completion context binds SHALL run its entry. A printable character that it does not bind SHALL go to the editor. A paste SHALL close the menu and go to the editor. Each other key SHALL close the menu and then go to the keymap of the panes. A key that the panes bind to `send` or `send-lines` SHALL only close the menu.

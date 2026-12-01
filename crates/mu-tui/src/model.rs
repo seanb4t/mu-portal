@@ -886,6 +886,9 @@ impl Model {
             self.take_edits(true)
         };
         let had_focus = self.focus.is_some();
+        if self.focus != Some(index) {
+            self.completion.reset();
+        }
         self.focus = Some(index);
         let world = &mut self.worlds[index];
         world.unseen = false;

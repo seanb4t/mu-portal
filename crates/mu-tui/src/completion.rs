@@ -21,7 +21,8 @@ const GHOST_WORD: usize = 2;
 /// The completion state of the editor with the input focus.
 #[derive(Clone, Debug, Default)]
 pub struct Completion {
-    /// The count of the changes of the editor. A ghost wait of an older change shows nothing.
+    /// A count that goes up each time the ghost text resets. A ghost wait of an older count shows
+    /// nothing.
     pub(crate) generation: u64,
     /// The ranked matches that the ghost text shows.
     pub(crate) matches: Option<Matches>,
@@ -34,16 +35,33 @@ pub struct Completion {
 }
 
 impl Completion {
-    /// The ghost text: the rest of the shown match if it starts with the word, else an arrow and
-    /// the match. `None` with no match, or with an empty rest.
+    /// The ghost text of `text` with its cursor at the byte `cursor`: the rest of the shown match
+    /// if it starts with the word, else an arrow and the match. `None` with no match, with an
+    /// empty rest, or with matches of another text or another cursor.
     #[must_use]
-    pub fn ghost(&self) -> Option<String> {
-        let matches = self.matches.as_ref()?;
+    pub fn ghost(&self, text: &str, cursor: usize) -> Option<String> {
+        let matches = self.held(text, cursor)?;
         let text = matches.texts.get(self.shown)?;
         let ghost = text
             .strip_prefix(matches.word.as_str())
             .map_or_else(|| format!(" \u{2192} {text}"), str::to_owned);
         (!ghost.is_empty()).then_some(ghost)
+    }
+
+    /// The held matches, if they are of `text` with its cursor at the end of the word.
+    fn held(&self, text: &str, cursor: usize) -> Option<&Matches> {
+        self.matches
+            .as_ref()
+            .filter(|found| found.fits(text) && cursor == found.range.end)
+    }
+
+    /// Forgets the matches, the cycle and the undo steps. A move of the input focus to another
+    /// editor makes them wrong.
+    pub(crate) fn reset(&mut self) {
+        *self = Self {
+            generation: self.generation + 1,
+            ..Self::default()
+        };
     }
 }
 
@@ -51,22 +69,36 @@ impl Completion {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Matches {
     /// The name or the argument.
-    pub kind: WordKind,
+    kind: WordKind,
     /// The bytes of the word in the text.
-    pub range: Range<usize>,
+    range: Range<usize>,
     /// The text of the word.
-    pub word: String,
+    word: String,
+    /// Whether text follows the word.
+    followed: bool,
     /// The matches, best first.
-    pub texts: Vec<String>,
+    texts: Vec<String>,
 }
 
 impl Matches {
-    /// The text that puts match `index` in place of the word in `text`. After a name whose entry
-    /// takes an argument, with no text after the word, it adds one space.
+    /// The matches, best first.
+    #[must_use]
+    pub fn texts(&self) -> &[String] {
+        &self.texts
+    }
+
+    /// Whether the word of these matches is still at its bytes in `text`.
+    fn fits(&self, text: &str) -> bool {
+        text.get(self.range.clone()) == Some(self.word.as_str())
+    }
+
+    /// The text that replaces the word with match `index`. A name whose entry takes an argument,
+    /// with no text after the word, gets one space after it.
     #[must_use]
     pub fn replacement(&self, index: usize) -> Option<String> {
         let text = self.texts.get(index)?;
         let space = self.kind == WordKind::Name
+            && !self.followed
             && EntryId::named(text).is_some_and(|id| id.entry().arg.is_some());
         Some(if space {
             format!("{text} ")
@@ -92,7 +124,7 @@ pub fn command_entries() -> impl Iterator<Item = EntryId> {
 #[must_use]
 pub fn matches(model: &Model, text: &str, cursor: usize) -> Option<Matches> {
     let word = command::word(text, cursor)?;
-    if word.name.is_empty() && word.kind == WordKind::Name && word.text.is_empty() {
+    if word.name.is_empty() {
         return None;
     }
     let values: Vec<String> = match word.kind {
@@ -115,6 +147,7 @@ pub fn matches(model: &Model, text: &str, cursor: usize) -> Option<Matches> {
     };
     Some(Matches {
         kind: word.kind,
+        followed: word.range.end < text.len(),
         range: word.range,
         word: word.text.to_owned(),
         texts,
@@ -148,7 +181,7 @@ fn matches_at_end(model: &mut Model, least: usize) -> Option<Matches> {
 }
 
 /// Whether a ghost wait can show a match: a command of one line with the cursor at its end and
-/// a word of at least 2 characters.
+/// a word of at least `GHOST_WORD` characters.
 pub(crate) fn wants_ghost(model: &mut Model) -> bool {
     matches_at_end(model, GHOST_WORD).is_some_and(|found| !found.texts.is_empty())
 }
@@ -164,9 +197,12 @@ pub(crate) fn show_ghost(model: &mut Model, generation: u64) {
 }
 
 /// Shows the next match as the ghost text, at once. With no match held, ranks the word first,
-/// with no least length. After the last match, shows the first again.
+/// with no least length, so the first press shows the second match. After the last match, shows
+/// the first again.
 pub(crate) fn show_next(model: &mut Model) {
-    if model.completion.matches.is_none() {
+    let held = command_text(model)
+        .is_some_and(|(text, cursor)| model.completion.held(&text, cursor).is_some());
+    if !held {
         model.completion.matches = matches_at_end(model, 0);
         model.completion.shown = 0;
     }
@@ -183,10 +219,11 @@ pub(crate) fn complete(model: &mut Model) -> bool {
     let Some((text, cursor)) = command_text(model) else {
         return false;
     };
-    let held = model.completion.matches.take();
+    let held = model.completion.held(&text, cursor).is_some();
+    let found = model.completion.matches.take();
     let shown = std::mem::take(&mut model.completion.shown);
-    let (found, index) = match held {
-        Some(held) => (held, shown),
+    let (found, index) = match found.filter(|_| held) {
+        Some(found) => (found, shown),
         None => match matches(model, &text, cursor) {
             Some(found) => (found, 0),
             None => return false,
@@ -198,24 +235,30 @@ pub(crate) fn complete(model: &mut Model) -> bool {
 
 /// Puts match `index` of `found` in place of its word in `text`, with the cursor at the byte
 /// `cursor`, and records the undo steps of the edit. A match that starts with the word, with the
-/// cursor at its end, takes one step. Another match takes two.
+/// cursor at its end, inserts the rest. Another match deletes the word and inserts the match.
+/// Each delete and each insert that changes the text is one step. It does nothing if the word of
+/// `found` is not at its bytes in `text`.
 pub(crate) fn replace(model: &mut Model, found: &Matches, index: usize, text: &str, cursor: usize) {
     let Some(replacement) = found.replacement(index) else {
         return;
     };
+    if !found.fits(text) {
+        return;
+    }
     let area = model.pose().textarea();
+    area.cancel_selection();
     let column = |byte: usize| text[..byte].chars().count();
     let steps = match replacement.strip_prefix(found.word.as_str()) {
         Some(rest) if cursor == found.range.end => {
             area.insert_str(rest);
-            1
+            usize::from(!rest.is_empty())
         }
         _ => {
             area.move_cursor(CursorMove::Jump(0, to_u16(column(found.range.start))));
             area.start_selection();
             area.move_cursor(CursorMove::Jump(0, to_u16(column(found.range.end))));
-            area.insert_str(replacement);
-            2
+            area.insert_str(&replacement);
+            usize::from(!found.range.is_empty()) + usize::from(!replacement.is_empty())
         }
     };
     model.completion.generation += 1;
@@ -231,7 +274,7 @@ pub const MENU_ROWS: usize = 8;
 /// The text of the one row of a menu with no match.
 pub const NO_MATCH: &str = "no match";
 
-/// The completion menu: at most 8 matches of the word under the cursor, with a selection.
+/// The completion menu: at most `MENU_ROWS` matches of the word under the cursor, with a selection.
 #[derive(Clone, Debug)]
 pub struct Menu {
     matches: Matches,
@@ -242,8 +285,7 @@ pub struct Menu {
 }
 
 impl Menu {
-    /// The menu of `matches` with the first row selected. Its title is `command` for names and
-    /// the word of the argument kind for values.
+    /// The menu of `matches` with the title `title` and the first row selected.
     #[must_use]
     pub fn new(mut matches: Matches, title: &str, anchor: (u16, u16)) -> Self {
         matches.texts.truncate(MENU_ROWS);
@@ -311,7 +353,8 @@ impl Menu {
         (widest, self.matches.texts.len().max(1))
     }
 
-    /// Moves the selection by `step`. A move of one row past an end goes to the other end.
+    /// Moves the selection by `step`. A line move past an end goes to the other end. A page move
+    /// stops at the end.
     pub(crate) fn move_selection(&mut self, step: ModalMove, rows: usize) {
         let count = self.matches.texts.len();
         if count == 0 {

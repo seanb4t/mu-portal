@@ -140,7 +140,7 @@ pub fn view(model: &mut Model, frame: &mut Frame) {
     draw_modal(model, frame);
 }
 
-/// The area of the pane of the block `id` in `solved`.
+/// The area of the pane whose first block is `id` in `solved`.
 fn model_input(solved: &Solved, id: &BlockId) -> Option<Area> {
     solved
         .panes
@@ -322,7 +322,8 @@ fn mark_selected(frame: &mut Frame, list: Rect, at: Option<usize>, offset: usize
 }
 
 /// The completion menu in `area`: a rounded frame with the title, and the matches from the row
-/// `offset`, or `no match`. The selected row takes the style `modal-selected`. No backdrop.
+/// `offset`, or `no match`. The selected row takes the style `modal-selected`. If the rows do not
+/// fit, the bottom row of the frame shows the rows in view. No backdrop.
 fn draw_menu(
     frame: &mut Frame,
     menu: &crate::completion::Menu,
@@ -333,10 +334,18 @@ fn draw_menu(
     if area.width < 3 || area.height < 3 {
         return;
     }
-    let block = Boxed::bordered()
+    let mut block = Boxed::bordered()
         .border_type(BorderType::Rounded)
         .border_style(border)
         .title(Line::styled(menu.title().to_owned(), title));
+    let count = menu.rows().len();
+    let rows = usize::from(area.height.saturating_sub(2));
+    if count > rows {
+        let last = (offset + rows).min(count);
+        block = block.title_bottom(
+            Line::styled(format!("{}-{last}/{count}", offset + 1), border).right_aligned(),
+        );
+    }
     let inner = block.inner(area);
     let list = Rect {
         x: inner.x + 1,
@@ -643,10 +652,10 @@ fn draw_editor(model: &mut Model, pane: &Placed, frame: &mut Frame) {
 /// The ghost text of completion, or else the argument hint, with the count of columns before the
 /// cursor where it starts.
 fn ghost_text(model: &mut Model) -> Option<(usize, String)> {
-    if let Some(ghost) = model.completion.ghost() {
+    let (text, cursor) = crate::completion::command_text(model)?;
+    if let Some(ghost) = model.completion.ghost(&text, cursor) {
         return Some((0, ghost));
     }
-    let (text, cursor) = crate::completion::command_text(model)?;
     let (after_name, hint) = crate::completion::hint(&text, cursor)?;
     let back = model.caps.profile.width_of(&text[after_name..]);
     Some((back, hint))

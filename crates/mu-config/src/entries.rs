@@ -18,7 +18,7 @@ pub const MODAL_TABLE: &str = "modal";
 pub const COMPLETION_TABLE: &str = "completion";
 
 impl KeyContext {
-    /// Every key context, in the order of its table.
+    /// Every key context, in the order of the tables in `[keys]`.
     pub const ALL: [Self; 3] = [Self::Panes, Self::Modal, Self::Completion];
 
     /// The path of the table of the context, such as `keys.modal`.

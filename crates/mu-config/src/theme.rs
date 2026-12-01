@@ -65,7 +65,8 @@ pub enum Part {
     ModalArgument,
     /// The description of an entry.
     ModalDescription,
-    /// The ghost text of completion and the hint of an argument, after the cursor of the editor.
+    /// The ghost text of completion, after the cursor of the editor, and the hint of an argument,
+    /// after the name.
     CompletionGhost,
 }
 

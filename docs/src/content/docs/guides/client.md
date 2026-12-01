@@ -211,24 +211,24 @@ The table `[keys.modal]` changes these keys. A mouse click does nothing.
 
 ## Completion of a command
 
-A command is a line that starts with `/`, such as `/focus beta/bryn`. While you type a command, the client can complete the name and the argument. The word under the cursor is the name, or the argument if the cursor is after the name. A name matches the entries that run as a command. An argument matches the worlds, the block ids of the layout in use, or the layout names, as the entry takes. The client ranks the matches as the list of commands does: a name equal to the word first, then the matches that hold the word, with the prefixes first, then the loose matches.
+A command is a line that starts with `/`, such as `/focus beta/bryn`. While you type a command, the client can complete the name and the argument. The word under the cursor is the name, or the argument if the cursor is after the name. A name matches the entries that run as a command. An argument matches the worlds, the block ids of the layout in use, or the layout names, as the entry takes. The client ranks the matches as the list of commands does. A name equal to the word comes first. Then come the matches that hold the word, with the prefixes first. The loose matches come last.
 
 ### The ghost text
 
 If you stop typing for 250 ms, the editor shows the best match after the cursor in dim text. This ghost text is not part of the text of the editor, and Enter does not send it. If the match starts with the word, the ghost text is the rest of the match. Otherwise it is an arrow and the match, such as `/fon → focus-next`. The ghost text needs the cursor at the end of a command of one line, and 2 or more characters in the word. The next key hides it.
 
-When the name is the whole name of an entry and no argument is typed, the editor shows the argument and the description of the entry at once, with no pause. For example, `/focus ` shows `<world>  give the focus to a world`. An argument in angle brackets is required, and an argument in square brackets is optional.
+If the name is the whole name of an entry and you typed no argument, the editor shows at once the argument and the description of the entry. For example, `/focus ` shows `<world>  give the focus to a world`. An argument in angle brackets is required, and an argument in square brackets is optional.
 
 ### Tab and Shift+Tab
 
 - Tab puts the best match in place of the word. If the ghost text shows a match, Tab takes that match. After a name whose entry takes an argument, Tab adds one space. For an empty argument, Tab takes the first value. If nothing matches, the text does not change.
 - Shift+Tab shows the next match as the ghost text at once. After the last match, it shows the first again. Tab then takes the match that the ghost text shows.
 
-Outside a command, and on the text `/` alone, Tab does what it does with no binding: it adds spaces to the next column that is a multiple of 4. One Ctrl+Z takes back a completion.
+Outside a command, and in a command with no name such as `/` alone, Tab does what it does with no binding. It adds spaces to the next column that is a multiple of 4. One Ctrl+Z takes back a completion.
 
 ### The completion menu
 
-Press Ctrl+Space to open the completion menu. It is a modal above the editor that lists at most 8 matches of the word, best first, with the first match selected. Its title is `command` for names, and the kind of the argument for values, such as `world`. With no match, it shows `no match`. The menu needs a name of at least 1 character, so Ctrl+Space on `/` alone does nothing. The panes outside the menu keep their look.
+Press Ctrl+Space to open the completion menu. It is a modal above the editor that lists at most 8 matches of the word, best first, with the first match selected. Its title is `command` for names, and the kind of the argument for values, such as `world`. With no match, it shows `no match`. The menu needs a name of at least 1 character, so Ctrl+Space on `/` alone does nothing. It also needs room for its frame and one row above the editor. If more matches exist than rows fit, the bottom row of the frame shows the rows in view. The panes outside the menu keep their look.
 
 While the menu is open, the table `[keys.completion]` binds its keys:
 

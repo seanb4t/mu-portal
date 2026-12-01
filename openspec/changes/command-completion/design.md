@@ -107,7 +107,7 @@ A terminal can send Ctrl+Space as the NUL byte. The parser of termina (`parse_ev
 
 ## Risks / Trade-offs
 
-- [Up in the menu walks the history and replaces the command] → The owner chose it. The guide says that Up closes the menu.
+- [Up in the menu walks the history and replaces the command] → The owner chose it. The guide says that Up closes the menu. So Up, then Enter, sends the last history line again. A layer can bind Up and Down in `[keys.completion]` to `modal-up` and `modal-down`.
 - [The palette lists values in a new order] → The prefixes come first, which is the order of the names. The test of the argument step pins it.
 - [The menu covers rows of `main`] → It opens only on Ctrl+Space and holds at most 8 rows. Esc, Ctrl+Space and each other key that is not printable close it.
 - [A ghost text after a slow terminal round trip] → The delay counts from the key message, not from the frame. A late frame shows a correct ghost text, late.
@@ -157,7 +157,7 @@ A terminal can send Ctrl+Space as the NUL byte. The parser of termina (`parse_ev
 
 - I1: The ghost text and the argument hint are never part of the text of the editor, so a send never holds them. Enforced: `crates/mu-tui/src/view.rs`. Test: `a_send_never_holds_the_ghost_text` (property test over typed texts and pauses).
 - I2: An old timer message never shows a ghost text. Enforced: `crates/mu-tui/src/update.rs`. Test: `an_old_pause_shows_nothing`.
-- I3: A completion edit changes only the word under the cursor and, after a name, adds at most one space. Enforced: `crates/mu-tui/src/completion.rs`. Test: `a_completion_changes_only_the_word` (property test over commands and cursor places).
+- I3: A completion edit changes only the word under the cursor and, after a name, adds at most one space. It first drops a selection, and it does nothing with matches of another text. Enforced: `crates/mu-tui/src/completion.rs`. Test: `a_completion_changes_only_the_word` (property test over commands and cursor places), `tab_over_a_selection_completes_the_whole_word` and `a_click_into_another_editor_forgets_the_completion`.
 - I4: The completion menu never covers the editor and stays inside the screen. Enforced: `crates/mu-tui/src/modal.rs`. Test: `the_menu_never_covers_the_editor` (property test over screen sizes, also narrower than the menu, and layouts).
 - I5: No key sends a text to a world while the completion menu is open, the key that closes it included. Enforced: `crates/mu-tui/src/update.rs`. Test: `no_key_sends_while_the_menu_is_open` (property test that reads the effects of each key, also of the key that closes the menu).
 - I7: Each change of the text or the cursor, apart from `complete` and `complete-next`, adds 1 to the generation. Enforced: `crates/mu-tui/src/update.rs`. Test: `a_paste_hides_the_ghost_text` and `an_edit_in_the_menu_hides_the_ghost_text`.

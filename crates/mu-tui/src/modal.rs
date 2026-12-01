@@ -202,7 +202,8 @@ impl Modal {
     }
 
     /// The rows of the list that the modal shows on a screen of `screen`: the rows inside the
-    /// frame less the filter row and the detail area, and at least 1.
+    /// frame less the filter row and the detail area, and at least 1. The completion menu has no
+    /// filter row and no detail area.
     #[must_use]
     pub fn rows_in_view(&self, screen: Rect) -> usize {
         let inner = usize::from(self.area(screen).height.saturating_sub(CHROME_Y));
