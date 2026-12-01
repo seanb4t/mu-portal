@@ -2,7 +2,7 @@
 
 ## Why
 
-A binding of the client is one chord. Each printable key goes to the editor, so only Ctrl, Alt and the function keys are free, and the defaults use much of that space. Several entries have no key at all, and the entries of Lua scripts (#228) will need more keys. A key sequence (a binding of two to four keys pressed one after the other) opens a large key space with no new chord. GitHub issue #230 tracks this change. It builds on the key contexts of `client-overlay` (#231) and `arrange-keys` (#232).
+GitHub issue #230 tracks this change. A binding of the client is one chord. Each printable key goes to the editor, so only Ctrl, Alt and the function keys are free, and the defaults use much of that space. Several entries have no key at all, and the entries of Lua scripts (#228) will need more keys. A key sequence (a binding of two to four keys pressed one after the other) opens a large key space with no new chord. It builds on the key contexts of `client-overlay` (#231) and `arrange-keys` (#232).
 
 ## What Changes
 
