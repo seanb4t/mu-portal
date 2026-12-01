@@ -5200,6 +5200,10 @@ proptest! {
         let text = app.input();
         prop_assert!(text.starts_with(&typed[..range.start]), "{:?} -> {:?}", typed, text);
         prop_assert!(!text.contains('\n'), "{:?}", text);
+        // The new word holds no space, except one at its end.
+        let word = &text[range.start..];
+        let word = word.strip_suffix(' ').unwrap_or(word);
+        prop_assert!(!word.contains(' '), "{:?} -> {:?}", typed, text);
     }
 }
 
@@ -5330,6 +5334,7 @@ proptest! {
         if let Some(generation) = generation {
             update(&mut app, Msg::Ghost(generation));
         }
+        prop_assert_eq!(app.input(), typed.clone());
         let sent = press(&mut app, key(KeyCode::Enter));
         let texts: Vec<String> = sent
             .iter()
@@ -5790,4 +5795,57 @@ proptest! {
         });
         prop_assert!(!sent, "{:?}", effects);
     }
+}
+
+#[test]
+fn tab_takes_a_whole_name_first() {
+    // `focus` is the whole name of an entry, and `focus-next` and `focus-prev` also start with it.
+    let mut app = app(&["alpha/aria"]);
+    type_text(&mut app, "/focus");
+    press(&mut app, key(KeyCode::Tab));
+    assert_eq!(app.input(), "/focus ");
+}
+
+#[test]
+fn a_key_with_no_edit_ends_the_cycle() {
+    let mut app = app(&["alpha/aria", "beta/bryn"]);
+    type_text(&mut app, "/focus a");
+    shift_tab(&mut app);
+    press(&mut app, key(KeyCode::PageUp));
+    shift_tab(&mut app);
+    assert_eq!(editor_row(&mut app), "/focus a \u{2192} beta/bryn");
+}
+
+#[test]
+fn ctrl_enter_in_the_menu_only_closes_it() {
+    let mut app = app(&["alpha/aria"]);
+    type_text(&mut app, "/disc");
+    ctrl_space(&mut app);
+    let effects = press(&mut app, KeyEvent::new(KeyCode::Enter, Modifiers::CONTROL));
+    assert_eq!(
+        (effects, app.modal().is_none(), app.input()),
+        (Vec::new(), true, "/disc".to_owned())
+    );
+}
+
+#[test]
+fn shift_enter_in_the_menu_closes_it_and_breaks_the_line() {
+    let mut app = app(&["alpha/aria"]);
+    type_text(&mut app, "/disc");
+    ctrl_space(&mut app);
+    press(&mut app, KeyEvent::new(KeyCode::Enter, Modifiers::SHIFT));
+    assert_eq!(
+        (app.modal().is_none(), app.input()),
+        (true, "/disc\n".to_owned())
+    );
+}
+
+#[test]
+fn the_menu_is_its_longest_line_and_4_columns_wide() {
+    let mut app = app(&["abc/def"]);
+    let mut terminal = sized(&mut app, 80, 24);
+    type_text(&mut app, "/focus ");
+    ctrl_space(&mut app);
+    let (area, _) = menu_and_editor(&mut app, &mut terminal);
+    assert_eq!(area.width, 7 + 4);
 }

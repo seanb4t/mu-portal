@@ -684,7 +684,7 @@ fn printable(key: &KeyEvent) -> Option<char> {
 /// that the panes bind to `send` or `send-lines` does no more. Each other key then goes to the
 /// keymap of the panes.
 fn on_menu_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
-    if let Some(entry) = model.completion_keymap.get(&key) {
+    if let Some(entry) = model.completion_keymap.get_exact(&key) {
         return run_entry(model, entry, None);
     }
     if printable(&key).is_some() {
@@ -793,9 +793,10 @@ fn snapshot(model: &mut Model) -> (String, (usize, usize)) {
 }
 
 /// [`edited`], if the text or the cursor of the editor with the input focus differs from
-/// `before`.
+/// `before`. Otherwise the key still hides the ghost text and ends a cycle.
 fn edited_since(model: &mut Model, before: &(String, (usize, usize))) -> Vec<Effect> {
     if snapshot(model) == *before {
+        forget_ghost(model);
         Vec::new()
     } else {
         edited(model)

@@ -294,8 +294,8 @@ impl Menu {
         self.anchor = anchor;
     }
 
-    /// The columns and the rows of the content: the longest row, or `no match`, and the count of
-    /// the rows.
+    /// The columns and the rows of the content: the longest of the rows and the title, or of
+    /// `no match` and the title with no rows, and the count of the rows.
     #[must_use]
     pub fn size(&self) -> (usize, usize) {
         use unicode_width::UnicodeWidthStr;
@@ -304,7 +304,8 @@ impl Menu {
             .texts
             .iter()
             .map(|text| text.width())
-            .chain([NO_MATCH.width(), self.title.width()])
+            .chain(self.matches.texts.is_empty().then(|| NO_MATCH.width()))
+            .chain([self.title.width()])
             .max()
             .unwrap_or(0);
         (widest, self.matches.texts.len().max(1))

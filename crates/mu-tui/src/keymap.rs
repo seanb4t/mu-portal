@@ -339,6 +339,13 @@ impl Keymap {
         })
     }
 
+    /// The entry of exactly `key`, with no fallback to the same key with no modifier. An
+    /// uppercase letter and Shift+Tab are read as in [`Keymap::get`].
+    #[must_use]
+    pub fn get_exact(&self, key: &KeyEvent) -> Option<EntryId> {
+        self.find(Chord::of_key(key))
+    }
+
     /// Ctrl+Shift+P, the default key of `commands` in both contexts.
     const fn palette_chord() -> Chord {
         Chord::with(
