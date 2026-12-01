@@ -49,6 +49,8 @@ After a restart, each world that was live connects again. A world that was disco
 
 So a restart does not apply a changed `autoconnect` to a world that the server already has. For that change, run `stop` and then `start`.
 
+To apply a change of a world with no restart, run `mu config reload`, as [Configuration](/guides/configuration/) tells.
+
 A restart loses these things:
 
 - the sessions with the games, which start again with a new login

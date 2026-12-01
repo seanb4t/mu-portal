@@ -245,4 +245,29 @@ If a file has an error, `mu world` and `mu server` print the file, the field and
 
 ## A change while the server runs
 
-The server reads the worlds and `server.toml` once, at its start. A change to one of these files applies at the next start of the server, for example with `mu server restart`. A restart does not apply a changed `autoconnect`, as [The server process](/guides/server/) tells. The command `mu config reload` applies only the files in `clients/`. It prints one line for each changed world file and for a changed `server.toml`. The line says that the change applies at the restart of the server.
+To make the server apply a change of its worlds, run:
+
+```bash
+mu config reload
+```
+
+The command applies the client layers and the worlds. It prints one line on stdout for each world that it changed:
+
+| Line | What happened |
+|---|---|
+| `<id>: added` | The world is new. With `autoconnect = true`, it connects. Otherwise it waits for a client to ask it to connect |
+| `<id>: changed, applies at the next connect` | The world keeps its open session. The new values apply at its next connect, which you ask for or which the reconnect makes |
+| `<id>: removed` | The character file is gone, and the world left the list. A connect or a wait of it stopped |
+| `<id>: removed, stays until it disconnects` | The character file is gone, and the world is connected. It does not reconnect, and it leaves the list when it disconnects |
+
+A world with the same values gets no line. A value that moves to another file of the same world is no change.
+
+A reload never closes a session. It connects a disconnected world only when a new world sets `autoconnect = true`, or when a change turns `autoconnect` from off to on. So a world that you disconnected by hand stays disconnected.
+
+If a file of a world is bad, the world keeps its last good values, and the server adds no new world that takes values from that file. The other worlds apply. A bad `global.toml` holds back each world. A file or a directory that the server cannot read removes no world. The command writes one line to stderr for each bad file and exits with status 1. Each client shows a notice for each bad world file, until a reload finds the file good.
+
+A reload does not change a fake world. If a new world has the id of a fake world, the server ignores it, and the command says so.
+
+A save of a layout does not apply a change of a world. Only `mu config reload` does.
+
+The server reads `server.toml` once, at its start. If that file changed, `mu config reload` prints a line that says that the change applies at the restart of the server. To apply it, run `mu server restart`. A restart does not apply a changed `autoconnect`, as [The server process](/guides/server/) tells.
