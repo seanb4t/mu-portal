@@ -800,3 +800,17 @@ fn the_pick_row_follows_a_rebind() {
     let row = rows(&mut app)[23].clone();
     assert!(row.contains("q drops") && !row.contains("esc"), "{row}");
 }
+
+#[test]
+fn the_leader_starts_arrange_mode() {
+    let mut app = laptop();
+    draw(&mut app);
+    for (code, modifiers) in [
+        (KeyCode::Char('g'), Modifiers::CONTROL),
+        (KeyCode::Char('l'), Modifiers::NONE),
+        (KeyCode::Char('a'), Modifiers::NONE),
+    ] {
+        assert_eq!(key(&mut app, code, modifiers), []);
+    }
+    assert!(app.arranges());
+}
