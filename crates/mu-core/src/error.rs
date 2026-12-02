@@ -40,9 +40,14 @@ pub enum PortalError {
     PastEnd {
         /// The first number that the subscriber asked for.
         from: Seq,
+        /// The oldest number that the journal holds, or 0 for an empty journal.
+        first: Seq,
         /// The last number in the journal.
         last: Seq,
     },
+    /// The journal failed. The text says why.
+    #[error("the journal failed: {0}")]
+    Journal(String),
     /// The engine stopped.
     #[error("the server is stopping")]
     Stopped,

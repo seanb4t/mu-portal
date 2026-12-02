@@ -6,8 +6,9 @@ use std::time::Duration;
 use futures::StreamExt as _;
 use mu_cli::telemetry::Providers;
 use mu_core::{
-    Backoff, Command, Event, EventKind, Journal, Keepalive, KeepaliveMode, MemoryJournal, NewEvent,
-    Portal, Reconnect, ResolvedWorld, Seq, Source, WorldSetup, WorldState,
+    Backoff, Command, Event, EventKind, Journal, JournalError, Keepalive, KeepaliveMode,
+    MemoryJournal, NewEvent, Opened, Page, Portal, Reconnect, ResolvedWorld, Seq, Source,
+    Subscription, WorldId, WorldSetup, WorldState,
 };
 use mu_fake_server::{Script, ScriptedGame};
 use opentelemetry::KeyValue;
@@ -219,14 +220,16 @@ fn crate_with_a_longer_name_makes_no_span() {
 }
 
 fn line(journal: &MemoryJournal, text: &str) -> Event {
-    journal.append(NewEvent {
-        world: id("alpha/aria"),
-        kind: EventKind::Line,
-        source: Source::Game,
-        text: text.to_owned(),
-        depth: 0,
-        streams: mu_config::stream::Streams::main(),
-    })
+    journal
+        .append(&NewEvent {
+            world: id("alpha/aria"),
+            kind: EventKind::Line,
+            source: Source::Game,
+            text: text.to_owned(),
+            depth: 0,
+            streams: mu_config::stream::Streams::main(),
+        })
+        .unwrap()
 }
 
 /// A journal of `capacity` events, the sender of the stop, and an event stream from the first
@@ -252,7 +255,7 @@ async fn stream_of(
     connectrpc::ServiceStream<mu_proto::SubscribeResponse>,
 ) {
     let (stop, stopping) = watch::channel(false);
-    let subscription = journal.subscribe(Seq(1)).unwrap();
+    let subscription = Subscription::open(&journal, Seq(1)).unwrap();
     let mut stream = mu_server::service::event_stream(subscription, journal, "id", stopping);
     stream.next().await.unwrap().unwrap();
     (stop, stream)
@@ -265,12 +268,25 @@ struct Counted {
 }
 
 impl Journal for Counted {
-    fn append(&self, event: NewEvent) -> Event {
+    fn append(&self, event: &NewEvent) -> Result<Event, JournalError> {
         self.journal.append(event)
     }
 
-    fn subscribe(&self, from: Seq) -> Result<mu_core::Subscription, mu_core::PortalError> {
-        self.journal.subscribe(from)
+    fn read(&self, from: Seq, limit: usize) -> Result<Page, JournalError> {
+        self.journal.read(from, limit)
+    }
+
+    fn read_world(
+        &self,
+        world: &WorldId,
+        from: Seq,
+        limit: usize,
+    ) -> Result<Vec<Event>, JournalError> {
+        self.journal.read_world(world, from, limit)
+    }
+
+    fn open(&self, from: Seq, limit: usize) -> Result<Opened, JournalError> {
+        self.journal.open(from, limit)
     }
 
     fn last(&self) -> Seq {

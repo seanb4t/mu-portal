@@ -11,7 +11,7 @@ use crate::error::PortalError;
 use crate::event::Seq;
 use crate::framer::{LineFramer, NewFramer};
 use crate::id::WorldId;
-use crate::journal::{Journal, Subscription};
+use crate::journal::{Journal, RETRY, StreamError, Subscription};
 use crate::registry::{Entry, Router};
 use crate::script::{Handler, Hook};
 use crate::secret::{Secret, SecretSource};
@@ -178,11 +178,17 @@ impl Portal {
             // The subscription starts here, so the handlers see each event after the start.
             let last = portal.journal.last();
             let next = last.next();
-            portal.handled = portal.journal.subscribe(next).ok().map(|subscription| {
+            // A journal that fails to open now makes the task open again after a wait.
+            let first = match Subscription::open(&portal.journal, next) {
+                Ok(subscription) => Some(Some(subscription)),
+                Err(PortalError::Journal(_)) => Some(None),
+                Err(_) => None,
+            };
+            portal.handled = first.map(|first| {
                 let (progress, handled) = watch::channel(last);
                 tokio::spawn(run_server_handlers(
                     Arc::clone(&portal.journal),
-                    subscription,
+                    first,
                     next,
                     Arc::clone(&portal.router),
                     server_handlers,
@@ -337,13 +343,14 @@ impl Portal {
             .ok_or_else(|| PortalError::UnknownWorld(world.clone()))
     }
 
-    /// The events from `from`, then each new event. See [`Journal::subscribe`].
+    /// The events from `from`, then each new event. See [`Subscription::open`].
     ///
     /// # Errors
     ///
-    /// [`PortalError::PastEnd`] for a `from` past the next number.
+    /// [`PortalError::PastEnd`] for a `from` past the next number, and
+    /// [`PortalError::Journal`] when the journal fails.
     pub fn subscribe(&self, from: Seq) -> Result<Subscription, PortalError> {
-        self.journal.subscribe(from)
+        Subscription::open(&self.journal, from)
     }
 
     /// Runs one command and returns the sequence number of its event, if it made one.
@@ -507,25 +514,51 @@ impl Portal {
 }
 
 /// Runs the server handlers on each event of every world, from the next event on.
+///
+/// With no `first` subscription, it opens one. After a lag or a gap, it subscribes again from its
+/// next number at once, and it starts at the oldest event that the journal holds. After a failed
+/// open or read, it waits by [`RETRY`] and tries again, so a journal that keeps failing does not
+/// make it spin.
 async fn run_server_handlers(
     journal: Arc<dyn Journal>,
-    mut subscription: Subscription,
+    first: Option<Subscription>,
     mut next: Seq,
     router: Router,
     handlers: Vec<Arc<dyn Handler>>,
     progress: watch::Sender<Seq>,
 ) {
-    while let Some(item) = subscription.next().await {
-        let Ok(event) = item else {
-            // The journal keeps every event, so a subscribe from the next number loses none.
-            let Ok(again) = journal.subscribe(next) else {
-                return;
-            };
-            subscription = again;
+    let mut subscription = first;
+    let mut failures = 0_u32;
+    loop {
+        if subscription.is_none() {
+            match Subscription::open(&journal, next) {
+                Ok(opened) => subscription = Some(opened),
+                Err(PortalError::Journal(_)) => {
+                    failures = failures.saturating_add(1);
+                    tokio::time::sleep(RETRY.wait(failures, 0)).await;
+                    continue;
+                }
+                // A subscribe past the end means that the journal restarted under the handlers.
+                Err(_) => return,
+            }
+        }
+        let Some(current) = subscription.as_mut() else {
             continue;
         };
-        next = event.seq.next();
-        session::run_handlers(&handlers, &router, &event);
-        progress.send_replace(event.seq);
+        match current.next().await {
+            None => return,
+            Some(Ok(event)) => {
+                failures = 0;
+                next = event.seq.next();
+                session::run_handlers(&handlers, &router, &event);
+                progress.send_replace(event.seq);
+            }
+            Some(Err(StreamError::Lagged(_) | StreamError::Gap { .. })) => subscription = None,
+            Some(Err(StreamError::Journal(_))) => {
+                subscription = None;
+                failures = failures.saturating_add(1);
+                tokio::time::sleep(RETRY.wait(failures, 0)).await;
+            }
+        }
     }
 }

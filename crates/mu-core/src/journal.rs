@@ -1,15 +1,22 @@
 //! The journal: one sequence of events for all worlds, and its subscribers.
 
 use std::collections::VecDeque;
+use std::error::Error;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
-use futures::Stream;
 use thiserror::Error;
-use tokio::sync::broadcast::{self, error::RecvError, error::TryRecvError};
+use tokio::sync::broadcast;
 
-use crate::error::PortalError;
 use crate::event::{Event, NewEvent, Seq};
+use crate::id::WorldId;
+use crate::world::Exponential;
+
+#[cfg(any(test, feature = "contract"))]
+pub mod contract;
+mod subscription;
+
+pub use subscription::{StreamError, Subscription};
 
 /// The capacity of the live channel of the server.
 pub const DEFAULT_CAPACITY: usize = 1024;
@@ -17,138 +24,184 @@ pub const DEFAULT_CAPACITY: usize = 1024;
 /// The largest capacity that [`MemoryJournal::new`] accepts.
 pub const MAX_CAPACITY: usize = 65_536;
 
+/// The number of events that the memory journal of the server keeps.
+pub const MEMORY_LIMIT: usize = 100_000;
+
+/// The wait before a new try of a failed record or read: 100 ms first, doubling up to 10 s, with
+/// no extra time.
+pub(crate) const RETRY: Exponential =
+    Exponential::new(Duration::from_millis(100), Duration::from_secs(10));
+
+/// The longest time that a session retries a failed record: it stops before the sum of its waits
+/// passes this.
+pub(crate) const RETRY_TOTAL: Duration = Duration::from_secs(30);
+
+/// A journal that cannot do what it was asked.
+#[derive(Debug, Error)]
+pub enum JournalError {
+    /// A write or a read failed. The cause is the error of the store behind the journal.
+    #[error("the journal failed: {0}")]
+    Failed(#[source] Box<dyn Error + Send + Sync>),
+}
+
+/// A page of events, with the bounds of the journal at the read.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Page {
+    /// At most `limit` events, in order, from the first number that the journal still holds at
+    /// or after `from`.
+    pub events: Vec<Event>,
+    /// The oldest number that the journal holds, or 0 for an empty journal.
+    pub first: Seq,
+    /// The last number in the journal, or 0 for an empty journal.
+    pub last: Seq,
+}
+
+/// What a journal gives when a subscriber opens, all taken under one lock.
+#[derive(Debug)]
+pub struct Opened {
+    /// The oldest number that the journal holds, or 0 for an empty journal.
+    pub first: Seq,
+    /// The last number in the journal, or 0 for an empty journal.
+    pub last: Seq,
+    /// A receiver that gets exactly the events after `last`.
+    pub live: broadcast::Receiver<Event>,
+    /// The first page from `max(from, first)`, at most `limit` events, none past `last`.
+    pub events: Vec<Event>,
+}
+
 /// The record of every event of the server, in order.
 pub trait Journal: Send + Sync + 'static {
     /// Numbers the event, records it and sends it to each live subscriber.
-    fn append(&self, event: NewEvent) -> Event;
-
-    /// The recorded events from `from`, then each new event.
-    ///
-    /// 0 and 1 both mean the first event. A `from` past the last number plus 1 fails with
-    /// [`PortalError::PastEnd`], which carries the last number.
     ///
     /// # Errors
     ///
-    /// [`PortalError::PastEnd`] for a `from` past the next number.
-    fn subscribe(&self, from: Seq) -> Result<Subscription, PortalError>;
+    /// [`JournalError`] when the journal cannot record the event. The event is not recorded.
+    fn append(&self, event: &NewEvent) -> Result<Event, JournalError>;
+
+    /// At most `limit` events from `max(from, first)`, in order. A `from` past the last number
+    /// gives no event.
+    ///
+    /// # Errors
+    ///
+    /// [`JournalError`] when the journal cannot read.
+    fn read(&self, from: Seq, limit: usize) -> Result<Page, JournalError>;
+
+    /// At most `limit` events of `world` from `max(from, first)`, in order. A `from` past the
+    /// last number gives no event.
+    ///
+    /// # Errors
+    ///
+    /// [`JournalError`] when the journal cannot read.
+    fn read_world(
+        &self,
+        world: &WorldId,
+        from: Seq,
+        limit: usize,
+    ) -> Result<Vec<Event>, JournalError>;
+
+    /// The bounds, a live receiver and the first page from `from`, taken under the lock of
+    /// `append`. So no event falls between the page and the receiver, and no drop falls between
+    /// the bounds and the page.
+    ///
+    /// # Errors
+    ///
+    /// [`JournalError`] when the journal cannot read.
+    fn open(&self, from: Seq, limit: usize) -> Result<Opened, JournalError>;
 
     /// The last sequence number, or 0 for an empty journal.
     fn last(&self) -> Seq;
 }
 
-/// A subscriber fell more live events behind than the channel holds.
+/// A capacity or a limit that [`MemoryJournal`] refuses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
-#[error("the subscriber fell {0} events behind")]
-pub struct Lagged(pub u64);
-
-/// The events of one subscriber: the backlog at the call, then the live events.
-#[derive(Debug)]
-pub struct Subscription {
-    last: Seq,
-    backlog: VecDeque<Event>,
-    live: broadcast::Receiver<Event>,
+pub enum BadJournal {
+    /// The capacity of the live channel is not a power of two from 1 to [`MAX_CAPACITY`].
+    #[error("the capacity {0} is not a power of two from 1 to {MAX_CAPACITY}")]
+    Capacity(usize),
+    /// The limit of kept events is 0.
+    #[error("the limit {0} is not 1 or more")]
+    Limit(usize),
 }
-
-impl Subscription {
-    /// The last sequence number in the journal when the subscription started.
-    #[must_use]
-    pub fn last(&self) -> Seq {
-        self.last
-    }
-
-    /// The next event. `None` means the journal closed.
-    ///
-    /// # Errors
-    ///
-    /// [`Lagged`] if the subscriber fell behind the live channel.
-    pub async fn next(&mut self) -> Option<Result<Event, Lagged>> {
-        if let Some(event) = self.backlog.pop_front() {
-            return Some(Ok(event));
-        }
-        match self.live.recv().await {
-            Ok(event) => Some(Ok(event)),
-            Err(RecvError::Lagged(n)) => Some(Err(Lagged(n))),
-            Err(RecvError::Closed) => None,
-        }
-    }
-
-    /// The next event if one is ready now.
-    ///
-    /// # Errors
-    ///
-    /// [`Lagged`] if the subscriber fell behind the live channel.
-    pub fn try_next(&mut self) -> Option<Result<Event, Lagged>> {
-        if let Some(event) = self.backlog.pop_front() {
-            return Some(Ok(event));
-        }
-        match self.live.try_recv() {
-            Ok(event) => Some(Ok(event)),
-            Err(TryRecvError::Lagged(n)) => Some(Err(Lagged(n))),
-            Err(TryRecvError::Empty | TryRecvError::Closed) => None,
-        }
-    }
-
-    /// The subscription as a stream. The stream ends after a lag.
-    pub fn into_stream(self) -> impl Stream<Item = Result<Event, Lagged>> + Send + 'static {
-        futures::stream::unfold(Some(self), |state| async move {
-            let mut subscription = state?;
-            let item = subscription.next().await?;
-            let state = item.is_ok().then_some(subscription);
-            Some((item, state))
-        })
-    }
-}
-
-/// A capacity that [`MemoryJournal::new`] refuses.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
-#[error("the capacity {0} is not a power of two from 1 to {MAX_CAPACITY}")]
-pub struct BadCapacity(pub usize);
 
 struct Inner {
-    events: Vec<Event>,
+    events: VecDeque<Event>,
     live: broadcast::Sender<Event>,
     /// The maker of the ids, which keeps them in the order of the events.
     ids: ulid::Generator,
 }
 
-/// A journal in memory. A restart of the server loses it.
+impl Inner {
+    fn first(&self) -> Seq {
+        self.events.front().map_or(Seq(0), |event| event.seq)
+    }
+
+    fn last(&self) -> Seq {
+        self.events.back().map_or(Seq(0), |event| event.seq)
+    }
+
+    /// The events from `max(from, first)`, at most `limit`, that pass `keep`.
+    fn from(&self, from: Seq, limit: usize, keep: impl Fn(&Event) -> bool) -> Vec<Event> {
+        let skip = usize::try_from(from.0.saturating_sub(self.first().0)).unwrap_or(usize::MAX);
+        self.events
+            .iter()
+            .skip(skip)
+            .filter(|event| keep(event))
+            .take(limit)
+            .cloned()
+            .collect()
+    }
+}
+
+/// A journal in memory that keeps the last events, up to a limit. A restart of the server
+/// loses it.
 pub struct MemoryJournal {
     inner: Mutex<Inner>,
+    limit: usize,
 }
 
 impl MemoryJournal {
-    /// A journal whose live channel holds `capacity` events.
+    /// A journal that keeps [`MEMORY_LIMIT`] events, whose live channel holds `capacity` events.
     ///
     /// # Errors
     ///
-    /// [`BadCapacity`] for 0, a capacity that is not a power of two, or one above
+    /// [`BadJournal::Capacity`] for 0, a capacity that is not a power of two, or one above
     /// [`MAX_CAPACITY`].
-    pub fn new(capacity: usize) -> Result<Self, BadCapacity> {
+    pub fn new(capacity: usize) -> Result<Self, BadJournal> {
+        Self::with_limit(capacity, MEMORY_LIMIT)
+    }
+
+    /// A journal that keeps the last `limit` events, whose live channel holds `capacity` events.
+    ///
+    /// # Errors
+    ///
+    /// [`BadJournal::Capacity`] as for [`MemoryJournal::new`], and [`BadJournal::Limit`] for a
+    /// `limit` of 0.
+    pub fn with_limit(capacity: usize, limit: usize) -> Result<Self, BadJournal> {
         if !capacity.is_power_of_two() || capacity > MAX_CAPACITY {
-            return Err(BadCapacity(capacity));
+            return Err(BadJournal::Capacity(capacity));
+        }
+        if limit == 0 {
+            return Err(BadJournal::Limit(limit));
         }
         let (live, _) = broadcast::channel(capacity);
         Ok(Self {
             inner: Mutex::new(Inner {
-                events: Vec::new(),
+                events: VecDeque::new(),
                 live,
                 ids: ulid::Generator::new(),
             }),
+            limit,
         })
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
-        // A panic under the lock leaves the Vec whole, so the data stays usable.
+        // A panic under the lock leaves the deque whole, so the data stays usable.
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
-fn last_of(events: &[Event]) -> Seq {
-    events.last().map_or(Seq(0), |event| event.seq)
-}
-
 impl Journal for MemoryJournal {
-    fn append(&self, event: NewEvent) -> Event {
+    fn append(&self, event: &NewEvent) -> Result<Event, JournalError> {
         let mut inner = self.lock();
         let time = SystemTime::now();
         let id = match inner.ids.generate_from_datetime(time) {
@@ -156,41 +209,55 @@ impl Journal for MemoryJournal {
             Err(overflow) => overflow.commit_overflow_increment(),
         };
         let event = Event {
-            seq: last_of(&inner.events).next(),
+            seq: inner.last().next(),
             id,
-            world: event.world,
+            world: event.world.clone(),
             kind: event.kind,
             source: event.source,
-            text: event.text,
+            text: event.text.clone(),
             time,
             depth: event.depth,
-            streams: event.streams,
+            streams: event.streams.clone(),
         };
-        inner.events.push(event.clone());
+        if inner.events.len() == self.limit {
+            inner.events.pop_front();
+        }
+        inner.events.push_back(event.clone());
         // No receiver is not an error: the event stays in the journal.
         let _ = inner.live.send(event.clone());
-        event
+        Ok(event)
     }
 
-    fn subscribe(&self, from: Seq) -> Result<Subscription, PortalError> {
+    fn read(&self, from: Seq, limit: usize) -> Result<Page, JournalError> {
         let inner = self.lock();
-        let last = last_of(&inner.events);
-        let from = from.max(Seq(1));
-        if from > last.next() {
-            return Err(PortalError::PastEnd { from, last });
-        }
-        // The backlog and the receiver come from one lock, so no event falls between them.
-        let start = usize::try_from(from.0 - 1).unwrap_or(usize::MAX);
-        let backlog = inner.events.get(start..).unwrap_or_default().to_vec();
-        Ok(Subscription {
-            last,
-            backlog: backlog.into(),
+        Ok(Page {
+            events: inner.from(from, limit, |_| true),
+            first: inner.first(),
+            last: inner.last(),
+        })
+    }
+
+    fn read_world(
+        &self,
+        world: &WorldId,
+        from: Seq,
+        limit: usize,
+    ) -> Result<Vec<Event>, JournalError> {
+        Ok(self.lock().from(from, limit, |event| event.world == *world))
+    }
+
+    fn open(&self, from: Seq, limit: usize) -> Result<Opened, JournalError> {
+        let inner = self.lock();
+        Ok(Opened {
+            first: inner.first(),
+            last: inner.last(),
             live: inner.live.subscribe(),
+            events: inner.from(from, limit, |_| true),
         })
     }
 
     fn last(&self) -> Seq {
-        last_of(&self.lock().events)
+        self.lock().last()
     }
 }
 
@@ -198,24 +265,10 @@ impl Journal for MemoryJournal {
 mod tests {
     use std::sync::Arc;
 
-    use futures::StreamExt as _;
     use proptest::prelude::*;
 
+    use super::contract::new_event;
     use super::*;
-    use crate::event::{EventKind, Source};
-    use crate::id::WorldId;
-    use mu_config::stream::Streams;
-
-    fn new_event(world: &str, text: &str) -> NewEvent {
-        NewEvent {
-            world: world.parse::<WorldId>().unwrap(),
-            kind: EventKind::Line,
-            source: Source::Game,
-            text: text.to_owned(),
-            depth: 0,
-            streams: Streams::main(),
-        }
-    }
 
     /// A source of random bits that gives only one bits.
     struct Ones;
@@ -237,11 +290,39 @@ mod tests {
         }
     }
 
+    fn make() -> Arc<dyn Journal> {
+        Arc::new(MemoryJournal::new(DEFAULT_CAPACITY).unwrap())
+    }
+
+    crate::journal_contract!(make);
+
+    fn ring(capacity: usize, limit: usize) -> Arc<MemoryJournal> {
+        Arc::new(MemoryJournal::with_limit(capacity, limit).unwrap())
+    }
+
+    fn fill(journal: &dyn Journal, world: &str, count: u64) {
+        for i in 1..=count {
+            journal.append(&new_event(world, &i.to_string())).unwrap();
+        }
+    }
+
+    fn seqs(events: &[Event]) -> Vec<u64> {
+        events.iter().map(|event| event.seq.0).collect()
+    }
+
+    /// Every event that is ready now, as sequence numbers.
+    fn ready(subscription: &mut Subscription) -> Vec<u64> {
+        std::iter::from_fn(|| subscription.try_next())
+            .map(|item| item.expect("no error").seq.0)
+            .collect()
+    }
+
     #[test]
     fn an_id_has_the_time_of_its_event() {
         let event = MemoryJournal::new(DEFAULT_CAPACITY)
             .unwrap()
-            .append(new_event("alpha/aria", "one"));
+            .append(&new_event("alpha/aria", "one"))
+            .unwrap();
         let millis = event
             .time
             .duration_since(SystemTime::UNIX_EPOCH)
@@ -259,81 +340,9 @@ mod tests {
             .ids
             .generate_from_datetime_with_source(later, &mut Ones)
             .unwrap();
-        let first = journal.append(new_event("alpha/aria", "one")).id;
-        let second = journal.append(new_event("alpha/aria", "two")).id;
+        let first = journal.append(&new_event("alpha/aria", "one")).unwrap().id;
+        let second = journal.append(&new_event("alpha/aria", "two")).unwrap().id;
         assert!(full < first && first < second, "{full} {first} {second}");
-    }
-
-    fn journal_of(n: u64) -> MemoryJournal {
-        let journal = MemoryJournal::new(DEFAULT_CAPACITY).unwrap();
-        for i in 1..=n {
-            journal.append(new_event("alpha/aria", &i.to_string()));
-        }
-        journal
-    }
-
-    /// Every event that is ready now, as sequence numbers.
-    fn ready(subscription: &mut Subscription) -> Vec<u64> {
-        std::iter::from_fn(|| subscription.try_next())
-            .map(|item| item.expect("no lag").seq.0)
-            .collect()
-    }
-
-    #[test]
-    fn sequence_has_no_gap() {
-        let journal = MemoryJournal::new(DEFAULT_CAPACITY).unwrap();
-        let seqs: Vec<u64> = (0..10)
-            .map(|i| {
-                let world = if i % 2 == 0 {
-                    "alpha/aria"
-                } else {
-                    "beta/bryn"
-                };
-                journal.append(new_event(world, "x")).seq.0
-            })
-            .collect();
-        assert_eq!(seqs, (1..=10).collect::<Vec<_>>());
-        assert_eq!(journal.last(), Seq(10));
-    }
-
-    #[test]
-    fn subscribe_from_middle() {
-        let journal = journal_of(6);
-        let mut subscription = journal.subscribe(Seq(4)).unwrap();
-        assert_eq!(subscription.last(), Seq(6));
-        assert_eq!(ready(&mut subscription), [4, 5, 6]);
-        journal.append(new_event("alpha/aria", "7"));
-        assert_eq!(ready(&mut subscription), [7]);
-        assert_eq!(subscription.last(), Seq(6));
-    }
-
-    #[test]
-    fn subscribe_from_zero() {
-        let journal = journal_of(6);
-        let mut subscription = journal.subscribe(Seq(0)).unwrap();
-        assert_eq!(ready(&mut subscription), [1, 2, 3, 4, 5, 6]);
-    }
-
-    #[test]
-    fn subscribe_from_next() {
-        let journal = journal_of(6);
-        let mut subscription = journal.subscribe(Seq(7)).unwrap();
-        assert_eq!(subscription.last(), Seq(6));
-        assert_eq!(ready(&mut subscription), Vec::<u64>::new());
-        journal.append(new_event("alpha/aria", "7"));
-        assert_eq!(ready(&mut subscription), [7]);
-    }
-
-    #[test]
-    fn subscribe_past_end() {
-        let journal = journal_of(6);
-        assert_eq!(
-            journal.subscribe(Seq(8)).unwrap_err(),
-            PortalError::PastEnd {
-                from: Seq(8),
-                last: Seq(6)
-            }
-        );
     }
 
     #[test]
@@ -353,122 +362,151 @@ mod tests {
         }
     }
 
-    /// A subscription from 1 that read nothing while `events` events went in.
-    fn unread_after(events: u64) -> Subscription {
-        let journal = MemoryJournal::new(4).unwrap();
-        let subscription = journal.subscribe(Seq(1)).unwrap();
-        for i in 0..events {
-            journal.append(new_event("alpha/aria", &i.to_string()));
-        }
-        subscription
+    #[test]
+    fn a_limit_of_zero_is_refused() {
+        assert_eq!(
+            MemoryJournal::with_limit(4, 0).err(),
+            Some(BadJournal::Limit(0))
+        );
+    }
+
+    #[test]
+    fn a_full_journal_drops_its_oldest_event() {
+        let journal = ring(4, 4);
+        fill(&*journal, "alpha/aria", 6);
+        let page = journal.read(Seq(0), 10).unwrap();
+        assert_eq!(seqs(&page.events), [3, 4, 5, 6]);
+        assert_eq!((page.first, page.last), (Seq(3), Seq(6)));
+        let next = journal.append(&new_event("alpha/aria", "7")).unwrap();
+        assert_eq!(next.seq, Seq(7));
+    }
+
+    #[test]
+    fn a_read_of_one_world_below_the_oldest_kept_event() {
+        let journal = ring(4, 4);
+        fill(&*journal, "alpha/aria", 6);
+        let events = journal.read_world(&"alpha/aria".parse().unwrap(), Seq(1), 10);
+        assert_eq!(seqs(&events.unwrap()), [3, 4, 5, 6]);
+    }
+
+    #[test]
+    fn the_limit_of_the_server_journal() {
+        let journal = MemoryJournal::new(DEFAULT_CAPACITY).unwrap();
+        fill(&journal, "alpha/aria", 100_001);
+        let page = journal.read(Seq(1), 1).unwrap();
+        assert_eq!((page.first, page.last), (Seq(2), Seq(100_001)));
     }
 
     #[test]
     fn receiver_at_capacity_is_not_cut() {
-        let mut subscription = unread_after(4);
-        let items: Vec<_> = std::iter::from_fn(|| subscription.try_next()).collect();
-        let seqs: Vec<Seq> = items.into_iter().map(|item| item.unwrap().seq).collect();
-        assert_eq!(seqs, [Seq(1), Seq(2), Seq(3), Seq(4)]);
+        let journal: Arc<dyn Journal> = ring(4, 100);
+        let mut subscription = Subscription::open(&journal, Seq(1)).unwrap();
+        fill(&*journal, "alpha/aria", 4);
+        assert_eq!(ready(&mut subscription), [1, 2, 3, 4]);
     }
 
     #[test]
     fn receiver_past_capacity_is_cut() {
-        assert_eq!(unread_after(5).try_next().unwrap().unwrap_err(), Lagged(1));
+        let journal: Arc<dyn Journal> = ring(4, 100);
+        let mut subscription = Subscription::open(&journal, Seq(1)).unwrap();
+        fill(&*journal, "alpha/aria", 5);
+        assert!(matches!(
+            subscription.try_next(),
+            Some(Err(StreamError::Lagged(1)))
+        ));
     }
 
     #[test]
     fn stream_ends_after_a_lag() {
-        let journal = MemoryJournal::new(4).unwrap();
-        let subscription = journal.subscribe(Seq(1)).unwrap();
-        for i in 0..5 {
-            journal.append(new_event("alpha/aria", &i.to_string()));
-        }
+        let journal: Arc<dyn Journal> = ring(4, 100);
+        let subscription = Subscription::open(&journal, Seq(1)).unwrap();
+        fill(&*journal, "alpha/aria", 5);
         drop(journal);
-        let items: Vec<_> = futures::executor::block_on(subscription.into_stream().collect());
-        assert_eq!(items, [Err(Lagged(1))]);
+        let items: Vec<_> =
+            futures::executor::block_on(futures::StreamExt::collect(subscription.into_stream()));
+        assert!(matches!(items.as_slice(), [Err(StreamError::Lagged(1))]));
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn subscribe_takes_backlog_and_live_under_one_lock() {
-        const TOTAL: u64 = 2_000;
-        let journal = Arc::new(MemoryJournal::new(4_096).unwrap());
-        let writer = {
-            let journal = Arc::clone(&journal);
-            tokio::task::spawn_blocking(move || {
-                for i in 0..TOTAL {
-                    journal.append(new_event("alpha/aria", &i.to_string()));
-                }
-            })
-        };
-        let mut subscriptions = Vec::new();
-        while subscriptions.len() < 64 && !writer.is_finished() {
-            subscriptions.push(journal.subscribe(Seq(1)).unwrap());
-            tokio::task::yield_now().await;
-        }
-        // The writer can finish first. A subscription after the end still checks the backlog.
-        subscriptions.push(journal.subscribe(Seq(1)).unwrap());
-        writer.await.unwrap();
-        for mut subscription in subscriptions {
-            assert_eq!(ready(&mut subscription), (1..=TOTAL).collect::<Vec<_>>());
-        }
+    #[test]
+    fn a_subscribe_below_the_oldest_kept_event() {
+        let journal: Arc<dyn Journal> = ring(4, 4);
+        fill(&*journal, "alpha/aria", 6);
+        let mut subscription = Subscription::open(&journal, Seq(1)).unwrap();
+        assert_eq!(
+            (subscription.first(), subscription.last()),
+            (Seq(3), Seq(6))
+        );
+        assert_eq!(ready(&mut subscription), [3, 4, 5, 6]);
     }
 
-    #[derive(Clone, Debug)]
-    enum Op {
-        Append,
-        Subscribe(u64),
+    #[test]
+    fn the_journal_drops_the_next_number() {
+        let journal: Arc<dyn Journal> = ring(4, 4);
+        fill(&*journal, "alpha/aria", 4);
+        let page = std::num::NonZeroUsize::new(2).unwrap();
+        let mut subscription = Subscription::open_paged(&journal, Seq(1), page).unwrap();
+        assert_eq!(subscription.try_next().unwrap().unwrap().seq, Seq(1));
+        fill(&*journal, "alpha/aria", 3);
+        assert_eq!(subscription.try_next().unwrap().unwrap().seq, Seq(2));
+        assert!(matches!(
+            subscription.try_next(),
+            Some(Err(StreamError::Gap {
+                expected: Seq(3),
+                found: Seq(4)
+            }))
+        ));
+        let mut again = Subscription::open(&journal, Seq(3)).unwrap();
+        assert_eq!(again.first(), Seq(4));
+        assert_eq!(ready(&mut again)[0], 4);
+    }
+
+    #[test]
+    fn a_backlog_page_past_last_is_cut() {
+        let journal: Arc<dyn Journal> = ring(DEFAULT_CAPACITY, 100);
+        fill(&*journal, "alpha/aria", 3);
+        let page = std::num::NonZeroUsize::new(2).unwrap();
+        let mut subscription = Subscription::open_paged(&journal, Seq(1), page).unwrap();
+        fill(&*journal, "alpha/aria", 2);
+        assert_eq!(ready(&mut subscription), [1, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn streams_never_skip_on_a_small_ring() {
+        let mut runner = proptest::test_runner::TestRunner::default();
+        runner
+            .run(
+                &(1_usize..=8, 1_usize..=4, contract::operations()),
+                |(limit, page, operations)| {
+                    contract::streams_never_skip_with(
+                        &|| ring(4, limit),
+                        std::num::NonZeroUsize::new(page).unwrap(),
+                        &operations,
+                    );
+                    Ok(())
+                },
+            )
+            .unwrap();
     }
 
     proptest! {
         #[test]
-        fn ids_sort_in_the_order_of_seq(count in 1_u64..2000) {
-            let journal = journal_of(count);
-            let events = journal.lock().events.clone();
-            prop_assert!(events.windows(2).all(|pair| pair[0].id < pair[1].id));
+        fn ring_never_passes_its_limit(limit in 1_usize..20, count in 0_u64..100) {
+            let journal = ring(4, limit);
+            fill(&*journal, "alpha/aria", count);
+            let page = journal.read(Seq(0), usize::MAX).unwrap();
+            let kept = usize::try_from(count).unwrap().min(limit);
+            prop_assert_eq!(page.events.len(), kept);
+            prop_assert_eq!(page.last, Seq(count));
         }
 
         #[test]
-        fn resume_has_no_gap_for_any_cut(total in 0_u64..60, cut in 0_u64..60, later in 0_u64..10) {
-            let cut = cut.min(total);
-            let journal = journal_of(total);
-            let mut first = journal.subscribe(Seq(1)).unwrap();
-            let mut seen: Vec<u64> = ready(&mut first).into_iter().take(usize::try_from(cut).unwrap()).collect();
-            drop(first);
-            for i in 0..later {
-                journal.append(new_event("beta/bryn", &i.to_string()));
-            }
-            let mut second = journal.subscribe(Seq(seen.last().copied().unwrap_or(0) + 1)).unwrap();
-            seen.extend(ready(&mut second));
-            prop_assert_eq!(seen, (1..=total + later).collect::<Vec<_>>());
-        }
-
-        #[test]
-        fn interleaved_appends_and_subscribes_keep_order(
-            ops in prop::collection::vec(
-                prop_oneof![Just(Op::Append), (0_u64..40).prop_map(Op::Subscribe)],
-                0..120,
-            )
-        ) {
-            let journal = MemoryJournal::new(DEFAULT_CAPACITY).unwrap();
-            let mut subscriptions = Vec::new();
-            for op in ops {
-                match op {
-                    Op::Append => {
-                        journal.append(new_event("alpha/aria", "x"));
-                    }
-                    Op::Subscribe(from) => {
-                        if let Ok(subscription) = journal.subscribe(Seq(from)) {
-                            subscriptions.push((from.max(1), subscription));
-                        } else {
-                            prop_assert!(from > journal.last().0 + 1);
-                        }
-                    }
-                }
-            }
-            let last = journal.last().0;
-            for (from, mut subscription) in subscriptions {
-                prop_assert_eq!(ready(&mut subscription), (from..=last).collect::<Vec<_>>());
-            }
+        fn ring_reads_any_number(limit in 1_usize..20, count in 0_u64..60, from in 0_u64..90) {
+            let journal = ring(4, limit);
+            fill(&*journal, "alpha/aria", count);
+            let page = journal.read(Seq(from), 8).unwrap();
+            let world = journal.read_world(&"alpha/aria".parse().unwrap(), Seq(from), 8).unwrap();
+            prop_assert!(page.events.windows(2).all(|pair| pair[1].seq == pair[0].seq.next()));
+            prop_assert_eq!(page.events, world);
         }
     }
 }

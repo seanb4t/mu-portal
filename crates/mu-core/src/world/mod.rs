@@ -284,6 +284,36 @@ pub enum ReconnectMode {
     Off,
 }
 
+/// A wait that doubles with each attempt up to a cap, with an extra time that grows with the
+/// attempt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Exponential {
+    first: Duration,
+    cap: Duration,
+}
+
+impl Exponential {
+    /// A wait that starts at `first` and never passes `cap`.
+    #[must_use]
+    pub const fn new(first: Duration, cap: Duration) -> Self {
+        Self { first, cap }
+    }
+
+    /// The wait before the attempt `attempt`, from 1: `min(first * 2^(attempt-1), cap)`, plus an
+    /// extra time. `draw` sets the extra time, from 0 for none to `u32::MAX` for
+    /// `min(0.05 * attempt, 0.20)` times the wait. Attempt 0 counts as attempt 1.
+    #[must_use]
+    pub fn wait(&self, attempt: u32, draw: u32) -> Duration {
+        let base = 1_u32
+            .checked_shl(attempt.saturating_sub(1))
+            .and_then(|power| self.first.checked_mul(power))
+            .map_or(self.cap, |wait| wait.min(self.cap));
+        let share = (0.05 * f64::from(attempt.max(1))).min(0.20);
+        let extra = share * f64::from(draw) / f64::from(u32::MAX);
+        base.mul_f64(1.0 + extra)
+    }
+}
+
 /// The waits of a reconnect: the first wait and the cap, in seconds, and the number of failed
 /// attempts in a row before the world stops. The first wait is from 1 to 3600 and not greater
 /// than the cap, the cap is from 1 to 86400, and the attempts are from 0 to 10000. With 0
@@ -329,19 +359,14 @@ impl Backoff {
         self.attempts
     }
 
-    /// The wait before the attempt `attempt`, from 1: `min(initial * 2^(attempt-1), max)`
-    /// seconds, plus an extra time. `draw` sets the extra time, from 0 for none to `u32::MAX`
-    /// for `min(0.05 * attempt, 0.20)` times the wait. Attempt 0 counts as attempt 1.
+    /// The wait before the attempt `attempt`, from 1: see [`Exponential::wait`].
     #[must_use]
     pub fn wait(&self, attempt: u32, draw: u32) -> Duration {
-        let max = u64::from(self.max);
-        let base = 1_u64
-            .checked_shl(attempt.saturating_sub(1))
-            .and_then(|power| power.checked_mul(u64::from(self.initial)))
-            .map_or(max, |wait| wait.min(max));
-        let share = (0.05 * f64::from(attempt.max(1))).min(0.20);
-        let extra = share * f64::from(draw) / f64::from(u32::MAX);
-        Duration::from_secs(base).mul_f64(1.0 + extra)
+        Exponential::new(
+            Duration::from_secs(u64::from(self.initial)),
+            Duration::from_secs(u64::from(self.max)),
+        )
+        .wait(attempt, draw)
     }
 
     /// Whether a connection that stayed up for `up` starts the count of attempts again.
@@ -599,6 +624,18 @@ mod tests {
             .map(|attempt| backoff(1, 60).wait(attempt, 0).as_secs())
             .collect();
         assert_eq!(waits, [1, 2, 4, 8, 16, 32, 60, 60]);
+    }
+
+    #[test]
+    fn the_retry_schedule() {
+        let retry = Exponential::new(Duration::from_millis(100), Duration::from_secs(10));
+        let waits: Vec<u128> = (1..=9)
+            .map(|attempt| retry.wait(attempt, 0).as_millis())
+            .collect();
+        assert_eq!(
+            waits,
+            [100, 200, 400, 800, 1600, 3200, 6400, 10_000, 10_000]
+        );
     }
 
     #[test]

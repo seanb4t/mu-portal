@@ -7,7 +7,7 @@ use connectrpc::{
     ConnectError, RequestContext, Response, Router, ServiceRequest, ServiceResult, ServiceStream,
 };
 use futures::StreamExt as _;
-use mu_core::{Journal, Lagged, Portal, PortalError, Seq, Subscription, WorldId};
+use mu_core::{Journal, Portal, PortalError, Seq, StreamError, Subscription, WorldId};
 use mu_proto as proto;
 use proto::__buffa::oneof::subscribe_response::Message;
 use proto::PortalServiceExt as _;
@@ -80,11 +80,12 @@ impl PortalApi {
     }
 }
 
-fn hello(instance_id: &str, last: Seq) -> proto::SubscribeResponse {
+fn hello(instance_id: &str, first: Seq, last: Seq) -> proto::SubscribeResponse {
     proto::SubscribeResponse {
         message: Some(Message::Hello(Box::new(proto::Hello {
             instance_id: instance_id.to_owned(),
             last_seq: last.0,
+            first_seq: first.0,
             ..Default::default()
         }))),
         ..Default::default()
@@ -109,7 +110,11 @@ pub fn event_stream(
     instance_id: &str,
     stopping: watch::Receiver<bool>,
 ) -> ServiceStream<proto::SubscribeResponse> {
-    let head = futures::stream::once(ready(Ok(hello(instance_id, subscription.last()))));
+    let head = futures::stream::once(ready(Ok(hello(
+        instance_id,
+        subscription.first(),
+        subscription.last(),
+    ))));
     let events = subscription.into_stream().map(move |item| match item {
         Ok(event) => {
             if tracing::enabled!(target: mu_core::METRICS_TARGET, tracing::Level::INFO) {
@@ -122,7 +127,7 @@ pub fn event_stream(
             }
             Ok(event_message(&event))
         }
-        Err(Lagged(n)) => {
+        Err(StreamError::Lagged(n)) => {
             tracing::event!(
                 target: mu_core::METRICS_TARGET,
                 tracing::Level::INFO,
@@ -132,6 +137,10 @@ pub fn event_stream(
                 "the subscriber fell {n} events behind; subscribe again from the next number"
             )))
         }
+        Err(StreamError::Gap { expected, .. }) => Err(ConnectError::resource_exhausted(format!(
+            "the journal dropped event {expected}, so subscribe again"
+        ))),
+        Err(error @ StreamError::Journal(_)) => Err(ConnectError::internal(error.to_string())),
     });
     // The stop ends the stream only when no event is ready, so the events that the server
     // recorded before the stop, for example the disconnect of each world, still go out.
@@ -510,10 +519,10 @@ impl proto::PortalService for PortalApi {
                     &self.instance_id,
                     self.stopping.clone(),
                 )),
-                Err(error @ PortalError::PastEnd { last, .. }) => {
+                Err(error @ PortalError::PastEnd { first, last, .. }) => {
                     let status = convert::status(&error);
                     failed(&span, &status);
-                    let items = [Ok(hello(&self.instance_id, last)), Err(status)];
+                    let items = [Ok(hello(&self.instance_id, first, last)), Err(status)];
                     Response::stream_ok(Box::pin(futures::stream::iter(items)))
                 }
                 Err(error) => Err(convert::status(&error)),
@@ -834,14 +843,21 @@ mod tests {
     use super::*;
 
     fn append(journal: &MemoryJournal, text: &str) {
-        journal.append(NewEvent {
-            world: "alpha/aria".parse().unwrap(),
-            kind: EventKind::Line,
-            source: Source::Game,
-            text: text.to_owned(),
-            depth: 0,
-            streams: mu_config::stream::Streams::main(),
-        });
+        journal
+            .append(&NewEvent {
+                world: "alpha/aria".parse().unwrap(),
+                kind: EventKind::Line,
+                source: Source::Game,
+                text: text.to_owned(),
+                depth: 0,
+                streams: mu_config::stream::Streams::main(),
+            })
+            .unwrap();
+    }
+
+    fn open(journal: &Arc<MemoryJournal>) -> Subscription {
+        let journal: Arc<dyn Journal> = journal.clone();
+        Subscription::open(&journal, Seq(1)).unwrap()
     }
 
     fn text(item: &Result<proto::SubscribeResponse, ConnectError>) -> &str {
@@ -855,18 +871,8 @@ mod tests {
     async fn lagged_stream_ends_with_resource_exhausted() {
         let journal = Arc::new(MemoryJournal::new(4).unwrap());
         let (_stop, stopping) = watch::channel(false);
-        let mut slow = event_stream(
-            journal.subscribe(Seq(1)).unwrap(),
-            journal.clone(),
-            "id",
-            stopping.clone(),
-        );
-        let mut fast = event_stream(
-            journal.subscribe(Seq(1)).unwrap(),
-            journal.clone(),
-            "id",
-            stopping,
-        );
+        let mut slow = event_stream(open(&journal), journal.clone(), "id", stopping.clone());
+        let mut fast = event_stream(open(&journal), journal.clone(), "id", stopping);
         assert!(matches!(
             slow.next().await.unwrap().unwrap().message,
             Some(Message::Hello(_))
@@ -888,12 +894,7 @@ mod tests {
     async fn stop_sends_the_ready_events_first() {
         let journal = Arc::new(MemoryJournal::new(4).unwrap());
         let (stop, stopping) = watch::channel(false);
-        let mut stream = event_stream(
-            journal.subscribe(Seq(1)).unwrap(),
-            journal.clone(),
-            "id",
-            stopping,
-        );
+        let mut stream = event_stream(open(&journal), journal.clone(), "id", stopping);
         assert!(stream.next().await.is_some());
         append(&journal, "the last line");
         stop.send_replace(true);
@@ -905,12 +906,7 @@ mod tests {
     async fn stopping_ends_the_stream() {
         let journal = Arc::new(MemoryJournal::new(4).unwrap());
         let (stop, stopping) = watch::channel(false);
-        let mut stream = event_stream(
-            journal.subscribe(Seq(1)).unwrap(),
-            journal.clone(),
-            "id",
-            stopping,
-        );
+        let mut stream = event_stream(open(&journal), journal.clone(), "id", stopping);
         assert!(stream.next().await.is_some());
         stop.send_replace(true);
         assert!(stream.next().await.is_none());

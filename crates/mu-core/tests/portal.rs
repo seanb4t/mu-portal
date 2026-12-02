@@ -2,6 +2,7 @@
 //! with the fake game.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use mu_core::world::Backoff;
 use mu_core::{
@@ -472,14 +473,16 @@ async fn two_waits_on_one_world() {
 #[tokio::test(start_paused = true)]
 async fn wait_on_journal_with_events_at_start() {
     let journal = Arc::new(MemoryJournal::new(mu_core::journal::DEFAULT_CAPACITY).unwrap());
-    journal.append(NewEvent {
-        world: id("alpha/aria"),
-        kind: EventKind::Custom,
-        source: Source::Script,
-        text: "early".to_owned(),
-        depth: 0,
-        streams: mu_config::stream::Streams::main(),
-    });
+    journal
+        .append(&NewEvent {
+            world: id("alpha/aria"),
+            kind: EventKind::Custom,
+            source: Source::Script,
+            text: "early".to_owned(),
+            depth: 0,
+            streams: mu_config::stream::Streams::main(),
+        })
+        .unwrap();
     let (aria, _) = world("alpha/aria", PW);
     let portal = Portal::start(journal, vec![aria], vec![on(|_| Vec::new())]);
     assert_eq!(try_idle(&portal).await, Ok(()));
@@ -677,4 +680,211 @@ async fn a_removed_disconnected_world_is_unknown() {
             Err(PortalError::UnknownWorld(id("alpha/aria")))
         )
     );
+}
+
+// A journal that fails.
+
+/// The seq and the text of each line of `world` that the game sent.
+fn game_lines(journal: &FlakyJournal, world: &str) -> Vec<(u64, String)> {
+    journal
+        .events()
+        .into_iter()
+        .filter(|event| event.world == id(world) && event.kind == EventKind::Line)
+        .map(|event| (event.seq.0, event.text))
+        .collect()
+}
+
+fn state_of(portal: &Portal, world: &str) -> WorldState {
+    let world = id(world);
+    portal
+        .worlds()
+        .into_iter()
+        .find(|(id, _)| *id == world)
+        .unwrap()
+        .1
+        .state
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_journal_recovers_during_the_wait() {
+    let journal = FlakyJournal::new();
+    let (aria, game) = world("alpha/aria", PW);
+    let portal = started_on(journal.clone(), vec![aria]).await;
+    journal.fail_next(3);
+    game.say("one");
+    game.say("two");
+    wait_event(&portal, |event| event.text == "two").await;
+    let lines = game_lines(&journal, "alpha/aria");
+    let seqs: Vec<u64> = lines.iter().map(|(seq, _)| *seq).collect();
+    let texts: Vec<&str> = lines.iter().map(|(_, text)| text.as_str()).collect();
+    assert_eq!(&texts[1..], ["one", "two"], "{lines:?}");
+    assert_eq!(seqs[2], seqs[1] + 1);
+    assert_eq!(state_of(&portal, "alpha/aria"), WorldState::Connected);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_journal_recovers_on_the_last_try() {
+    let journal = FlakyJournal::new();
+    let (aria, game) = world("alpha/aria", PW);
+    let portal = started_on(journal.clone(), vec![aria]).await;
+    journal.fail_next(8);
+    game.say("one");
+    wait_event(&portal, |event| event.text == "one").await;
+    let tries: Vec<Try> = journal
+        .tries()
+        .into_iter()
+        .filter(|attempt| attempt.text == "one")
+        .collect();
+    assert_eq!(tries.len(), 9);
+    assert!(tries[..8].iter().all(|attempt| !attempt.worked));
+    assert!(tries[8].worked);
+    assert_eq!(tries[8].at - tries[0].at, Duration::from_millis(22_700));
+    assert_eq!(state_of(&portal, "alpha/aria"), WorldState::Connected);
+}
+
+#[tokio::test(start_paused = true)]
+async fn other_worlds_go_on_during_a_wait() {
+    let journal = FlakyJournal::new();
+    let (aria, aria_game) = world("alpha/aria", PW);
+    let (bryn, bryn_game) = world("beta/bryn", PW);
+    let portal = started_on(journal.clone(), vec![aria, bryn]).await;
+    journal.fail_world(&id("alpha/aria"));
+    let start = tokio::time::Instant::now();
+    aria_game.say("one");
+    bryn_game.say("two");
+    // Yields let the tasks run, and the clock stays where it is.
+    for _ in 0..100 {
+        tokio::task::yield_now().await;
+    }
+    assert!(start.elapsed() < Duration::from_millis(100));
+    let texts: Vec<String> = journal
+        .events()
+        .into_iter()
+        .map(|event| event.text)
+        .collect();
+    assert!(texts.contains(&"two".to_owned()), "{texts:?}");
+    assert!(!texts.contains(&"one".to_owned()), "{texts:?}");
+    assert_eq!(state_of(&portal, "alpha/aria"), WorldState::Connected);
+}
+
+/// A world with a reconnect policy whose journal failed for 30 seconds, and its log.
+async fn halted_world() -> (
+    Arc<FlakyJournal>,
+    Portal,
+    Logs,
+    tracing::subscriber::DefaultGuard,
+) {
+    let (logs, guard) = capture_logs();
+    let journal = FlakyJournal::new();
+    let (aria, game) = reconnecting(FakeTransport::new("aria", PW), None);
+    let portal = started_on(journal.clone(), vec![aria]).await;
+    journal.fail_after(0);
+    game.say("one");
+    wait_state(&portal, &id("alpha/aria"), WorldState::Disconnected).await;
+    (journal, portal, logs, guard)
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_journal_fails_for_30_seconds() {
+    let (journal, portal, logs, _guard) = halted_world().await;
+    let text = logs.text();
+    assert!(text.contains("alpha/aria"), "{text}");
+    assert!(text.contains("the disk is full"), "{text}");
+    // The world does not connect again by itself, with its reconnect policy.
+    let tries = journal.tries().len();
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert_eq!(journal.tries().len(), tries);
+    assert_eq!(state_of(&portal, "alpha/aria"), WorldState::Disconnected);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_connect_after_the_journal_recovers() {
+    let (journal, portal, _logs, _guard) = halted_world().await;
+    journal.heal();
+    portal.connect(&id("alpha/aria")).await.unwrap();
+    wait_state(&portal, &id("alpha/aria"), WorldState::Connected).await;
+    let connected = journal
+        .events()
+        .into_iter()
+        .filter(|event| event.kind == EventKind::Connected)
+        .count();
+    assert_eq!(connected, 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_retried_line_stays_masked() {
+    let journal = FlakyJournal::new();
+    let (aria, game) = world("alpha/aria", PW);
+    let portal = started_on(journal.clone(), vec![aria]).await;
+    journal.fail_next(2);
+    game.say(&format!("the password is {PW}"));
+    wait_event(&portal, |event| event.text == "the password is ****").await;
+    let tries = journal.tries();
+    assert!(tries.iter().all(|attempt| !attempt.text.contains(PW)));
+    let masked = tries
+        .iter()
+        .filter(|attempt| attempt.text == "the password is ****")
+        .count();
+    assert_eq!(masked, 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_halt_drops_the_rest_of_the_read() {
+    let journal = FlakyJournal::new();
+    // The connect records one event. The first line of the read then fails 9 times, which is each
+    // try of its retry, and then the journal works again.
+    journal.fail_window(1, 9);
+    let transport = BrokenTransport::after_writes(0, b"one\r\ntwo\r\n");
+    let portal = Portal::start(journal.clone(), vec![bare_world(transport)], Vec::new());
+    portal.connect_at_start().await;
+    wait_state(&portal, &id("alpha/aria"), WorldState::Disconnected).await;
+    journal.heal();
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    let texts: Vec<String> = journal
+        .events()
+        .into_iter()
+        .map(|event| event.text)
+        .collect();
+    assert_eq!(texts, ["connected"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn server_handlers_wait_after_a_failed_read() {
+    let journal = FlakyJournal::new();
+    journal.fail_reads(2);
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let handler = {
+        let seen = Arc::clone(&seen);
+        on(move |event| {
+            seen.lock().unwrap().push(event.text.clone());
+            Vec::new()
+        })
+    };
+    let _portal = Portal::start(journal.clone(), Vec::new(), vec![handler]);
+    let settle = || async {
+        for _ in 0..50 {
+            tokio::task::yield_now().await;
+        }
+    };
+    settle().await;
+    // The open at the start failed, and so did the first try of the task. Now it waits.
+    assert_eq!(journal.opens(), 2);
+    tokio::time::advance(Duration::from_millis(99)).await;
+    settle().await;
+    assert_eq!(journal.opens(), 2);
+    tokio::time::advance(Duration::from_millis(1)).await;
+    settle().await;
+    assert_eq!(journal.opens(), 3);
+    journal
+        .append(&NewEvent {
+            world: id("alpha/aria"),
+            kind: EventKind::Custom,
+            source: Source::Script,
+            text: "late".to_owned(),
+            depth: 0,
+            streams: mu_config::stream::Streams::main(),
+        })
+        .unwrap();
+    settle().await;
+    assert_eq!(*seen.lock().unwrap(), ["late"]);
 }

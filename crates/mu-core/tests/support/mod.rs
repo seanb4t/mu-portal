@@ -5,14 +5,16 @@
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use futures::future::BoxFuture;
 use mu_core::{
-    ByteStream, Command, Event, EventKind, Handler, LineBreak, MemoryJournal, Portal, PortalError,
-    Reconnect, ResolvedWorld, Secret, Seq, Transport, WorldId, WorldSetup, WorldState,
+    ByteStream, Command, Event, EventKind, Handler, Journal, JournalError, LineBreak,
+    MemoryJournal, NewEvent, Opened, Page, Portal, PortalError, Reconnect, ResolvedWorld, Secret,
+    Seq, Transport, WorldId, WorldSetup, WorldState,
 };
 use mu_fake_server::{FakeGame, FakeTransport};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
@@ -377,4 +379,226 @@ pub fn parse_reads(
         output.extend(parser.take_output());
     }
     (join_data(events), output)
+}
+
+/// Which appends of a [`FlakyJournal`] fail.
+enum Failing {
+    /// None.
+    Nothing,
+    /// `ok` appends work, then `fail` appends fail, and then each works.
+    Window { ok: u32, fail: u32 },
+    /// Each append of this world.
+    World(WorldId),
+}
+
+/// A journal that fails on command, over a memory journal.
+pub struct FlakyJournal {
+    inner: MemoryJournal,
+    appends: Mutex<Failing>,
+    /// The reads and opens that still fail.
+    reads: AtomicU32,
+    /// Each try of an append: when, for which world, with which text, and whether it worked.
+    tries: Mutex<Vec<Try>>,
+    /// Each try to open, failed or not.
+    opens: AtomicUsize,
+}
+
+/// One try of an append to a [`FlakyJournal`].
+#[derive(Clone, Debug)]
+pub struct Try {
+    pub at: tokio::time::Instant,
+    pub world: WorldId,
+    pub text: String,
+    pub worked: bool,
+}
+
+impl FlakyJournal {
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self {
+            inner: MemoryJournal::new(mu_core::journal::DEFAULT_CAPACITY).unwrap(),
+            appends: Mutex::new(Failing::Nothing),
+            reads: AtomicU32::new(0),
+            tries: Mutex::new(Vec::new()),
+            opens: AtomicUsize::new(0),
+        })
+    }
+
+    /// The next `count` appends fail.
+    pub fn fail_next(&self, count: u32) {
+        self.fail_window(0, count);
+    }
+
+    /// Each append fails after `count` appends that work.
+    pub fn fail_after(&self, count: u32) {
+        self.fail_window(count, u32::MAX);
+    }
+
+    /// `ok` appends work, then `fail` appends fail, and then each works.
+    pub fn fail_window(&self, ok: u32, fail: u32) {
+        *self.appends.lock().unwrap_or_else(PoisonError::into_inner) = Failing::Window { ok, fail };
+    }
+
+    /// Each append of `world` fails.
+    pub fn fail_world(&self, world: &WorldId) {
+        *self.appends.lock().unwrap_or_else(PoisonError::into_inner) =
+            Failing::World(world.clone());
+    }
+
+    /// Each append works again.
+    pub fn heal(&self) {
+        *self.appends.lock().unwrap_or_else(PoisonError::into_inner) = Failing::Nothing;
+    }
+
+    /// The next `count` reads and opens fail.
+    pub fn fail_reads(&self, count: u32) {
+        self.reads.store(count, Ordering::SeqCst);
+    }
+
+    /// Each try of an append, in order.
+    pub fn tries(&self) -> Vec<Try> {
+        self.tries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// The count of tries to open, failed or not.
+    pub fn opens(&self) -> usize {
+        self.opens.load(Ordering::SeqCst)
+    }
+
+    /// Each event that the journal holds.
+    pub fn events(&self) -> Vec<Event> {
+        self.inner.read(Seq(0), usize::MAX).unwrap().events
+    }
+
+    fn failing(&self, world: &WorldId) -> bool {
+        let mut appends = self.appends.lock().unwrap_or_else(PoisonError::into_inner);
+        match &mut *appends {
+            Failing::Window { ok, .. } if *ok > 0 => {
+                *ok -= 1;
+                false
+            }
+            Failing::Window { fail, .. } if *fail > 0 => {
+                *fail -= 1;
+                true
+            }
+            Failing::Nothing | Failing::Window { .. } => false,
+            Failing::World(failing) => failing == world,
+        }
+    }
+
+    fn read_fails(&self) -> Result<(), JournalError> {
+        let left = self.reads.load(Ordering::SeqCst);
+        if left == 0 {
+            return Ok(());
+        }
+        self.reads.store(left - 1, Ordering::SeqCst);
+        Err(JournalError::Failed(Box::new(io::Error::other(
+            "the disk is full",
+        ))))
+    }
+}
+
+impl Journal for FlakyJournal {
+    fn append(&self, event: &NewEvent) -> Result<Event, JournalError> {
+        let failed = self.failing(&event.world);
+        self.tries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(Try {
+                at: tokio::time::Instant::now(),
+                world: event.world.clone(),
+                text: event.text.clone(),
+                worked: !failed,
+            });
+        if failed {
+            return Err(JournalError::Failed(Box::new(io::Error::other(
+                "the disk is full",
+            ))));
+        }
+        self.inner.append(event)
+    }
+
+    fn read(&self, from: Seq, limit: usize) -> Result<Page, JournalError> {
+        self.read_fails()?;
+        self.inner.read(from, limit)
+    }
+
+    fn read_world(
+        &self,
+        world: &WorldId,
+        from: Seq,
+        limit: usize,
+    ) -> Result<Vec<Event>, JournalError> {
+        self.read_fails()?;
+        self.inner.read_world(world, from, limit)
+    }
+
+    fn open(&self, from: Seq, limit: usize) -> Result<Opened, JournalError> {
+        self.opens.fetch_add(1, Ordering::SeqCst);
+        self.read_fails()?;
+        self.inner.open(from, limit)
+    }
+
+    fn last(&self) -> Seq {
+        self.inner.last()
+    }
+}
+
+/// The log of a test, as text.
+#[derive(Clone, Default)]
+pub struct Logs(Arc<Mutex<Vec<u8>>>);
+
+impl Logs {
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock().unwrap_or_else(PoisonError::into_inner)).into_owned()
+    }
+}
+
+impl io::Write for Logs {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Logs {
+    type Writer = Logs;
+
+    fn make_writer(&'a self) -> Logs {
+        self.clone()
+    }
+}
+
+/// Captures the warnings and the errors of the engine on this thread, until the guard drops.
+pub fn capture_logs() -> (Logs, tracing::subscriber::DefaultGuard) {
+    let logs = Logs::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(logs.clone())
+        .with_ansi(false)
+        .with_max_level(tracing::Level::WARN)
+        .finish();
+    (logs, tracing::subscriber::set_default(subscriber))
+}
+
+/// A portal on `journal` with `worlds`, and each world connected and greeted.
+pub async fn started_on(journal: Arc<dyn Journal>, worlds: Vec<WorldSetup>) -> Portal {
+    let portal = Portal::start(journal, worlds, Vec::new());
+    portal.connect_at_start().await;
+    for (world, _) in portal.worlds() {
+        let greeting = format!("Welcome, {}.", world.character());
+        wait_event(&portal, |event| {
+            event.world == world && event.text == greeting
+        })
+        .await;
+    }
+    portal
 }
