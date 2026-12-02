@@ -1,10 +1,10 @@
 ---
 verdict: changes-requested
 phase: implementation
-reviewed_at: 2026-12-02T02:32:32+00:00
-head: f80189c23b948f66bec2777fc33df79c8a181c96
-round: 10
-next_id: 107
+reviewed_at: 2026-12-02T02:41:53+00:00
+head: 4f5d74a81d2c0d72416d1c6fb7a391cc19e13d12
+round: 11
+next_id: 108
 lenses:
   spec-lint: not-applicable
   plan-approach: not-applicable
@@ -19,8 +19,7 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-38 | verify | blocker | in-change | I3 names crates/mu-server/src/store.rs as its Enforced path, but the code that applies only the world of the add or the remove (apply_added, and the applied.remove of remove_world) lives in crates/mu-server/src/store/worlds.rs. store.rs only declares the module. | design.md > Invariants — "I3: An add or a remove applies no other world. Enforced: `crates/mu-server/src/store.rs`." | Change the Enforced path of I3 in design.md to crates/mu-server/src/store/worlds.rs (Store::add_world, apply_added and Store::remove_world). |  | severity? should-fix 0.73 | wrong-behaviour |
-| R-39 | verify | should-fix | in-change | An add after a remove of a connected world reports Changed whenever the world is connected, also when the new files give the same values. After the remove, the applied set no longer holds the world, so old is None, WorldEdit::of gives an Add edit, and connected alone picks Changed. For example, a manually connected base world with an empty character file, removed and added again with no flag, prints 'alpha/aria: changed, applies at the next connect'. The requirement and the AddWorldResponse comment ask for 'added' when the add gives no new values. | crates/mu-server/src/store/worlds.rs:324 — "let old = applied.insert(id.clone(), world.clone());" | Compare the new world with the settings that the engine still has for a connected world (or keep the values of a world that a remove retires but that stays until it disconnects), and report Changed only when they differ. Add a test that removes a connected world with an empty character file and adds it back with no flag, and asserts 'alpha/aria: added'. |  |  | wrong-behaviour |
+| R-107 | verify | blocker | in-change | When the game file exists, the refusal leaves out the error of the type file that the game extends. plan_add puts a type file into the paths of resolved() only from the --type flag, and check_game_flags passes only the game path. Take a hand-written games/alpha.toml with extends = "broken", and a types/broken.toml with port = 0. WorldLoad drops types/broken.toml and then reports games/alpha.toml with 'extends: broken is neither a built-in type nor a file in types/'. The add of alpha/ann keeps only that games/alpha.toml error, so stderr never names types/broken.toml: port. The requirement says the error holds the errors of the type file that the game extends. No scenario covers an existing game whose type is bad, and Not covered of design.md does not list it. | specs/world-editing/spec.md > Requirement: A refusal names only its own world — "the error SHALL hold the errors of the files of the new world, of the type file that its game extends, of `global.toml`" | In plan_add and check_game_flags, add types/<extends>.toml to the paths, with <extends> read from the existing game file (or from --type for a new game). Then add a world_edit test: an existing games/alpha.toml extends a bad types/broken.toml, and the add of alpha/ann exits 1 with stderr that names types/broken.toml: port. |  | severity? should-fix 0.61 | unmet-requirement |
 
 ## Repeats
 
@@ -47,106 +46,108 @@ None.
 | 8 | implementation | pass | 95d04da7f259a45b0e351ac8336a672ad8aac5b7 | 060a444b7a4d623c7e1c8eb455464f229eabf70a55e2b698fd7a100e89497dc2 | 4a6edf56bc03 | changes-requested | 1 | 0 | 0 | 0 |  |
 | 9 | implementation | retry | 641412f261454a6745c01956b824c287ad47e795 | 31ecc4880b61396ab774b07dac834070589cabd9323d4b5e5123dd9cd7181fa1 | 4a6edf56bc03 | approve | 0 | 0 | 0 | 1 |  |
 | 10 | implementation | pass | f80189c23b948f66bec2777fc33df79c8a181c96 | e8cd832fd471919a55ef2f058f6eabb2b9c79e9d63b6d169f08fb49b0adff184 | d86cc1f51463 | changes-requested | 2 | 0 | 0 | 0 |  |
+| 11 | implementation | pass | 4f5d74a81d2c0d72416d1c6fb7a391cc19e13d12 | 545614b9f3fcafd4915cacc540e6c0889ae646a5a9ac336591daac6ef83d43a2 | a0c1caa202c2 | changes-requested | 1 | 0 | 0 | 2 |  |
 
 ## Judge
 
-judge: 4 questions, 0.000 USD
+judge: 2 questions, 0.000 USD
 
 ## Requirements
 
 | requirement | grade | evidence | reason | round |
 |---|---|---|---|---|
-| The server URL | MET | crates/mu-cli/src/bootstrap.rs:62 — "if let Some(url) = self.server.as_deref().filter(\|url\| !url.is_empty()) {"; crates/mu-cli/src/bootstrap.rs:28 — "env = SERVER_ENV,"; crates/mu-cli/src/bootstrap.rs:65 — "let socket = SocketArgs::default().resolve();"; crates/mu-cli/src/world.rs:220 — "let server = bootstrap.server()?;"; crates/mu-cli/tests/world_edit.rs:889 — "let output = mu_async(&args, &[("MU_SERVER", Some(url.as_str()))]).await;"; crates/mu-cli/tests/world_edit.rs:891 — "assert_eq!(stdout(&output), "alpha/aria: removed\\n");"; crates/mu-cli/tests/bootstrap.rs:144 — "fails_naming(&output, &[default.to_str().unwrap()]);" |  | 10 |
-| Only a reload or a world write applies the worlds | MET | crates/mu-server/src/store.rs:1291 — "let (reloaded, _) = self.reload_locked(WorldNotices::Keep).await;"; crates/mu-server/src/store/worlds.rs:324 — "let old = applied.insert(id.clone(), world.clone());"; crates/mu-server/src/store/worlds.rs:239 — "let change = match applied.remove(&id) {"; crates/mu-cli/tests/world_reload.rs:159 — "(Some(0), vec![down("alpha/aria")]),"; crates/mu-cli/tests/world_reload.rs:424 — "(Some(0), vec![down("alpha/aria"), down("beta/bryn")])," |  | 10 |
-| The configuration directory | MET | crates/mu-cli/src/config.rs:41 — "if let Some(dir) = self.config.as_ref().and_then(PathValue::path) {"; crates/mu-cli/src/config.rs:44 — "xdg_base(config_home)"; crates/mu-cli/src/env_path.rs:31 — "value.map(PathBuf::from).filter(\|dir\| dir.is_absolute())"; crates/mu-cli/src/config.rs:72 — ""{}: the configuration directory does not exist, so no worlds are configured","; crates/mu-cli/src/world.rs:35 — "List(ConfigArgs),"; crates/mu-cli/src/world.rs:57 — "bootstrap: BootstrapArgs,"; crates/mu-cli/tests/world_config.rs:102 — "assert_eq!(succeeds(&output), "beta/bryn\\n");"; crates/mu-cli/tests/world_config.rs:188 — "error.starts_with("mu world: warning: ") && error.contains(none.to_str().unwrap()),"; crates/mu-cli/tests/world_config.rs:205 — "assert_eq!(stderr(&output), "");"; crates/mu-cli/tests/client.rs:1129 — "output.status.code() == Some(2) && stderr(&output).contains("--config"),"; crates/mu-cli/tests/client.rs:1154 — "assert!(log.contains(&missing.display().to_string()), "{log}");" |  | 10 |
-| mu world add writes a new world | MET | crates/mu-server/src/store/worlds.rs:407 — "let fields = NewGame::new(extends, request.host.clone(), request.port, request.tls)"; crates/mu-core/src/world/new_files.rs:65 — "table.insert("extends".to_owned(), Value::String(self.extends.clone()));"; crates/mu-cli/src/world.rs:172 — "let mut lines = reply.written.iter().fold(String::new(), \|mut text, path\| {"; crates/mu-cli/tests/world_edit.rs:129 — ""games/alpha.toml\\ncharacters/alpha/aria.toml\\nalpha/aria: added\\n""; crates/mu-cli/tests/world_edit.rs:160 — "read(dir.path(), "games/alpha.toml").contains("tls = false")," |  | 10 |
-| An add reuses an existing game | MET | crates/mu-server/src/store/worlds.rs:396 — "let new_game = if snapshot.get(&game).is_some() {"; crates/mu-server/src/store/worlds.rs:488 — ""{game}: {field} is {old}, not {new}: edit the game file to change it""; crates/mu-cli/tests/world_edit.rs:250 — "exits_naming(&output, 1, &["games/alpha.toml", "port"]);"; crates/mu-cli/tests/world_edit.rs:273 — "assert_eq!(read(dir.path(), "games/alpha.toml"), game);" |  | 10 |
-| An add checks the world before it writes | MET | crates/mu-server/src/store/worlds.rs:175 — "let plan = plan_add(&root, &snapshot, &request)?;"; crates/mu-server/src/store/worlds.rs:424 — "resolved(&full, id, &paths)?;"; crates/mu-server/src/store/worlds.rs:403 — ""{game}: a new game needs --type: a built-in type ({}) or a user type","; crates/mu-cli/tests/world_edit.rs:290 — "assert!(!exists(dir.path(), "games") && !exists(dir.path(), "characters"));"; crates/mu-cli/tests/world_edit.rs:318 — "assert!(!conf.exists());"; crates/mu-cli/tests/world_edit.rs:365 — "exits_naming(&output, 1, &["global.toml", "columns"]);" |  | 10 |
-| A refusal names only its own world | MET | crates/mu-server/src/store/worlds.rs:450 — "paths.contains(&error.path()) \|\| error.path() == "global.toml" \|\| names(text, &shown)"; crates/mu-server/src/store/worlds.rs:473 — "!before.is_some_and(part) && !after.is_some_and(part)"; crates/mu-cli/tests/world_edit.rs:851 — "assert!(!stderr(&output).contains("aria"), "{}", stderr(&output));"; crates/mu-cli/tests/world_edit.rs:854 — "exits_naming(&output, 1, &["types/broken.toml: port"]);" |  | 10 |
-| An add refuses a world that exists | MET | crates/mu-server/src/store/worlds.rs:383 — "if there \|\| snapshot.get(&character).is_some() {"; crates/mu-server/src/store/worlds.rs:274 — "if self.fake_worlds.contains(id) {"; crates/mu-cli/tests/world_edit.rs:386 — "assert_eq!("; crates/mu-cli/tests/world_edit.rs:419 — "exits_naming(&output, 1, &["alpha/aria"]);" |  | 10 |
-| An add takes no password | MET | crates/mu-cli/src/world.rs:142 — "&& secret.parse::<SecretRef>().is_err()"; crates/mu-cli/src/world.rs:81 — "#[arg(long, value_name = "NAME", requires = "secret")]"; crates/mu-server/src/service.rs:373 — ""secret: the value is no secret reference of the form env:<NAME>".to_owned(),"; crates/mu-cli/tests/world_edit.rs:431 — "assert!(!stderr(&output).contains("hunter2") && !stdout(&output).contains("hunter2"));"; crates/mu-cli/tests/world_edit.rs:451 — "exits_naming(&output, 2, &["--login-name"]);"; crates/mu-server/tests/store.rs:1156 — "assert!(!message.contains("hunter2"), "{message}");" |  | 10 |
-| An add writes both files or neither | MET | crates/mu-server/src/store/worlds.rs:576 — "&& let Err(undo) = fs::remove_file(root.join(&game.path))"; crates/mu-server/src/write.rs:101 — "let failed = \|error: &dyn std::fmt::Display\| format!("{shown}: {error}");"; crates/mu-cli/tests/world_edit.rs:475 — "exits_naming(&output, 1, &["characters/alpha/aria.toml"]);"; crates/mu-server/tests/store.rs:1230 — "matches!(&error, WriteError::Failed(text) if text.starts_with("characters/beta/bryn.toml: "))," |  | 10 |
-| mu world remove deletes the character file | MET | crates/mu-server/src/store/worlds.rs:223 — "Ok(_) => fs::remove_file(&target)"; crates/mu-server/src/store/worlds.rs:237 — "let (reloaded, snapshot) = store.reload_locked(WorldNotices::KeepBut(&path)).await;"; crates/mu-cli/tests/world_edit.rs:514 — ""alpha/aria: removed, stays until it disconnects\\n""; crates/mu-cli/tests/world_edit.rs:558 — "(false, "columns = 72\\n".to_owned())"; crates/mu-server/tests/store.rs:1261 — "assert_eq!(paths(&store), ["characters/alpha/odd.toml"]);" |  | 10 |
-| A remove refuses a world that it cannot remove | MET | crates/mu-server/src/store/worlds.rs:221 — ""{shown}: {deleted} is a directory, not a character file""; crates/mu-server/src/store/worlds.rs:230 — ""{shown}: no configured world has this id: {deleted} does not exist""; crates/mu-server/src/service.rs:791 — "ConnectError::invalid_argument(format!("{}: {error}", shown(request.world)))"; crates/mu-cli/tests/world_edit.rs:579 — "assert_eq!(ids(&server).await, ["alpha/aria"]);"; crates/mu-cli/tests/world_edit.rs:880 — "assert!(error.message.starts_with("\\"Alpha/Aria\\": "), "{error}");" |  | 10 |
-| An add or a remove of a world that the engine still has | MET | crates/mu-server/src/store/worlds.rs:228 — "Err(_) if applied_has => Ok(()),"; crates/mu-server/src/store/worlds.rs:325 — "let Some(edit) = WorldEdit::of(old.as_ref(), world) else {"; crates/mu-cli/tests/world_edit.rs:786 — ""characters/alpha/aria.toml\\nalpha/aria: changed, applies at the next connect\\n""; crates/mu-cli/tests/world_edit.rs:799 — "("alpha/aria: removed\\n".to_owned(), Vec::<String>::new())"; crates/mu-cli/tests/world_edit.rs:179 — ""characters/alpha/aria.toml\\nalpha/aria: added\\n"" |  | 10 |
-| A call that the server cannot finish exits with status 1 | MET | crates/mu-server/src/store/worlds.rs:256 — "if snapshot.is_none() {"; crates/mu-server/src/store/worlds.rs:260 — ""{id}: the file is gone, but the server could not read the configuration directory again: {}","; crates/mu-cli/src/world.rs:205 — "fn finished(printed: ExitCode, failures: &[proto::Notice]) -> ExitCode {"; crates/mu-cli/tests/world_edit.rs:817 — "&["could not read the configuration directory again"],"; crates/mu-cli/tests/world_edit.rs:819 — "assert_eq!(stdout(&output), "alpha/aria: removed\\n");" |  | 10 |
-| An add or a remove applies only its own world | MET | crates/mu-server/src/store/worlds.rs:306 — "let Some(world) = load.worlds().iter().find(\|world\| world.id == *id) else {"; crates/mu-server/src/store/worlds.rs:324 — "let old = applied.insert(id.clone(), world.clone());"; crates/mu-server/src/store/worlds.rs:239 — "let change = match applied.remove(&id) {"; crates/mu-cli/tests/world_edit.rs:605 — "assert_eq!(ids(&server).await, ["alpha/aria", "gamma/gil"]);"; crates/mu-cli/tests/world_edit.rs:617 — "assert_eq!(ids(&server).await, ["alpha/ann"]);"; crates/mu-cli/tests/world_edit.rs:619 — "assert_eq!(ids(&server).await, ["alpha/ann", "beta/bryn"]);" |  | 10 |
-| The world verbs start a server | MET | crates/mu-cli/src/client.rs:196 — "start_server(socket, &self.log, None)?;"; crates/mu-cli/src/client.rs:198 — "answers(client, &self.last_error).await;"; crates/mu-cli/src/world.rs:227 — "reach.list(&client).await?;"; crates/mu-cli/tests/world_edit.rs:636 — "assert!(exists(&conf, "characters/alpha/aria.toml"));"; crates/mu-cli/tests/world_edit.rs:644 — "assert_eq!(listed, ["alpha/aria"]);" |  | 10 |
-| A world call needs a configuration directory | MET | crates/mu-server/src/store/worlds.rs:280 — "WriteError::Refused("the server has no configuration directory".to_owned())"; crates/mu-server/src/store/worlds.rs:553 — "write::ensure_dir(root, &root.display().to_string()).map_err(dir_failed)?;"; crates/mu-cli/tests/world_edit.rs:653 — "assert!(exists(&conf, "characters/alpha/aria.toml"));"; crates/mu-cli/tests/world_edit.rs:665 — "exits_naming(&output, 1, &["no configuration directory"]);"; crates/mu-server/tests/store.rs:1202 — "WriteError::Refused("the server has no configuration directory".to_owned())" |  | 10 |
-| The world verbs reach only a private socket | MET | crates/mu-cli/src/client.rs:176 — "private_dir(dir, current_uid()).map_err(\|error\| error.to_string())?;"; crates/mu-cli/src/socket.rs:98 — "#[error("{} has the mode {mode:04o}; the group and others must have no access", path.display())]"; crates/mu-cli/src/world.rs:221 — "let reach = Reach::new(&server)?;"; crates/mu-cli/tests/world_edit.rs:676 — "exits_naming(&output, 1, &[socket_dir.to_str().unwrap(), "755"]);"; crates/mu-cli/tests/world_edit.rs:677 — "assert_eq!(stdout(&output), "");" |  | 10 |
-| An attached client follows an add and a remove | MET | crates/mu-server/src/store/worlds.rs:328 — "let (_, change, failure) = edit.apply(portal, new_world).await;"; crates/mu-server/src/store/worlds.rs:242 — "WorldEdit::Remove(id.clone()).apply(&portal, &new_world).await;"; crates/mu-cli/tests/world_edit.rs:699 — ".wait_top("beta/bryn", \|top\| top.contains("beta/bryn"))"; crates/mu-cli/tests/world_edit.rs:716 — "top.contains("alpha/aria") && !top.contains("beta/bryn")"; crates/mu-cli/tests/support/process.rs:94 — ".unwrap_or_else(\|elapsed\| panic!("no {what} within {bound:?}: {elapsed}"))" |  | 10 |
+| The server URL | MET | crates/mu-cli/src/bootstrap.rs:28 — "env = SERVER_ENV,"; crates/mu-cli/src/bootstrap.rs:62 — "if let Some(url) = self.server.as_deref().filter(\|url\| !url.is_empty()) {"; crates/mu-cli/src/bootstrap.rs:65 — "let socket = SocketArgs::default().resolve();"; crates/mu-cli/src/world.rs:87 — "bootstrap: BootstrapArgs,"; crates/mu-cli/src/world.rs:220 — "let server = bootstrap.server()?;"; crates/mu-cli/tests/world_edit.rs:889 — "let output = mu_async(&args, &[("MU_SERVER", Some(url.as_str()))]).await;"; crates/mu-cli/tests/world_edit.rs:891 — "assert_eq!(stdout(&output), "alpha/aria: removed\\n");"; crates/mu-cli/tests/bootstrap.rs:144 — "fails_naming(&output, &[default.to_str().unwrap()]);" |  | 11 |
+| Only a reload or a world write applies the worlds | MET | crates/mu-server/src/store.rs:1300 — "let (reloaded, _) = self.reload_locked(WorldNotices::Keep).await;"; crates/mu-server/src/store.rs:1106 — "worlds: Vec::new(),"; crates/mu-server/src/store/worlds.rs:317 — "let Some(world) = load.worlds().iter().find(\|world\| world.id == *id) else {"; crates/mu-server/src/store/worlds.rs:341 — "let old = applied.insert(id.clone(), world.clone());"; crates/mu-server/src/store/worlds.rs:239 — "let change = match applied.remove(&id) {"; crates/mu-cli/tests/world_reload.rs:157 — "(used.status.code(), states(&server).await),"; crates/mu-cli/tests/world_reload.rs:159 — "(Some(0), vec![down("alpha/aria")]),"; crates/mu-cli/tests/world_reload.rs:403 — "remove(&dir, "characters/alpha/aria.toml");"; crates/mu-cli/tests/world_reload.rs:424 — "(Some(0), vec![down("alpha/aria"), down("beta/bryn")]),"; crates/mu-cli/tests/world_edit.rs:617 — "assert_eq!(ids(&server).await, ["alpha/ann"]);" |  | 11 |
+| The configuration directory | MET | crates/mu-cli/src/world.rs:35 — "List(ConfigArgs),"; crates/mu-cli/src/world.rs:86 — "    bootstrap: BootstrapArgs,"; crates/mu-cli/src/config.rs:44 — "xdg_base(config_home)"; crates/mu-cli/src/config.rs:72 — ""{}: the configuration directory does not exist, so no worlds are configured","; crates/mu-cli/src/client.rs:196 — "start_server(socket, &self.log, None)?;"; crates/mu-cli/tests/world_config.rs:102 — "assert_eq!(succeeds(&output), "beta/bryn\\n");"; crates/mu-cli/tests/world_config.rs:162 — "assert_eq!(succeeds(&output), "alpha/aria\\n");"; crates/mu-cli/tests/world_config.rs:188 — "error.starts_with("mu world: warning: ") && error.contains(none.to_str().unwrap()),"; crates/mu-cli/tests/world_config.rs:205 — "assert_eq!(stderr(&output), "");"; crates/mu-cli/tests/client.rs:1154 — "assert!(log.contains(&missing.display().to_string()), "{log}");"; crates/mu-cli/tests/client.rs:1129 — "output.status.code() == Some(2) && stderr(&output).contains("--config")," |  | 11 |
+| mu world add writes a new world | MET | crates/mu-server/src/store/worlds.rs:428 — "let fields = NewGame::new(extends, request.host.clone(), request.port, request.tls)"; crates/mu-core/src/world/new_files.rs:65 — "table.insert("extends".to_owned(), Value::String(self.extends.clone()));"; crates/mu-cli/src/world.rs:172 — "let mut lines = reply.written.iter().fold(String::new(), \|mut text, path\| {"; crates/mu-cli/tests/world_edit.rs:129 — ""games/alpha.toml\\ncharacters/alpha/aria.toml\\nalpha/aria: added\\n""; crates/mu-cli/tests/world_edit.rs:141 — "assert!(read(dir.path(), "games/alpha.toml").contains("extends = \\"tinymux\\""));"; crates/mu-cli/tests/world_edit.rs:160 — "read(dir.path(), "games/alpha.toml").contains("tls = false")," |  | 11 |
+| An add reuses an existing game | MET | crates/mu-server/src/store/worlds.rs:418 — "check_game_flags(snapshot, &with_character(snapshot), request, &game)?;"; crates/mu-server/src/store/worlds.rs:509 — ""{game}: {field} is {old}, not {new}: edit the game file to change it""; crates/mu-cli/tests/world_edit.rs:250 — "exits_naming(&output, 1, &["games/alpha.toml", "port"]);"; crates/mu-cli/tests/world_edit.rs:273 — "assert_eq!(read(dir.path(), "games/alpha.toml"), game);" |  | 11 |
+| An add checks the world before it writes | MET | crates/mu-server/src/store/worlds.rs:175 — "let plan = plan_add(&root, &snapshot, &request)?;"; crates/mu-server/src/store/worlds.rs:424 — ""{game}: a new game needs --type: a built-in type ({}) or a user type","; crates/mu-server/src/store/worlds.rs:445 — "resolved(&full, id, &paths)?;"; crates/mu-cli/tests/world_edit.rs:290 — "assert!(!exists(dir.path(), "games") && !exists(dir.path(), "characters"));"; crates/mu-cli/tests/world_edit.rs:318 — "assert!(!conf.exists());"; crates/mu-cli/tests/world_edit.rs:365 — "exits_naming(&output, 1, &["global.toml", "columns"]);" |  | 11 |
+| A refusal names only its own world | MET | crates/mu-server/src/store/worlds.rs:471 — "paths.contains(&error.path()) \|\| error.path() == "global.toml" \|\| names(text, &shown)"; crates/mu-cli/tests/world_edit.rs:851 — "assert!(!stderr(&output).contains("aria"), "{}", stderr(&output));"; crates/mu-cli/tests/world_edit.rs:854 — "exits_naming(&output, 1, &["types/broken.toml: port"]);" |  | 11 |
+| An add refuses a world that exists | MET | crates/mu-server/src/store/worlds.rs:404 — "if there \|\| snapshot.get(&character).is_some() {"; crates/mu-server/src/store/worlds.rs:285 — "if self.fake_worlds.contains(id) {"; crates/mu-cli/tests/world_edit.rs:385 — "exits_naming(&output, 1, &["alpha/aria"]);"; crates/mu-cli/tests/world_edit.rs:420 — "assert!(!exists(dir.path(), "games/alpha.toml"));" |  | 11 |
+| An add takes no password | MET | crates/mu-cli/src/world.rs:142 — "&& secret.parse::<SecretRef>().is_err()"; crates/mu-cli/src/world.rs:84 — "#[arg(long, value_name = "REF", requires = "login_name")]"; crates/mu-server/src/service.rs:373 — ""secret: the value is no secret reference of the form env:<NAME>".to_owned(),"; crates/mu-cli/tests/world_edit.rs:431 — "assert!(!stderr(&output).contains("hunter2") && !stdout(&output).contains("hunter2"));"; crates/mu-cli/tests/world_edit.rs:451 — "exits_naming(&output, 2, &["--login-name"]);"; crates/mu-server/tests/store.rs:1156 — "assert!(!message.contains("hunter2"), "{message}");" |  | 11 |
+| An add writes both files or neither | MET | crates/mu-server/src/store/worlds.rs:597 — "&& let Err(undo) = fs::remove_file(root.join(&game.path))"; crates/mu-server/src/write.rs:101 — "let failed = \|error: &dyn std::fmt::Display\| format!("{shown}: {error}");"; crates/mu-cli/tests/world_edit.rs:475 — "exits_naming(&output, 1, &["characters/alpha/aria.toml"]);"; crates/mu-server/tests/store.rs:1230 — "matches!(&error, WriteError::Failed(text) if text.starts_with("characters/beta/bryn.toml: "))," |  | 11 |
+| mu world remove deletes the character file | MET | crates/mu-server/src/store/worlds.rs:223 — "Ok(_) => fs::remove_file(&target)"; crates/mu-server/src/store/worlds.rs:237 — "let (reloaded, snapshot) = store.reload_locked(WorldNotices::KeepBut(&path)).await;"; crates/mu-cli/tests/world_edit.rs:514 — ""alpha/aria: removed, stays until it disconnects\\n""; crates/mu-cli/tests/world_edit.rs:558 — "(false, "columns = 72\\n".to_owned())"; crates/mu-server/tests/store.rs:1261 — "assert_eq!(paths(&store), ["characters/alpha/odd.toml"]);" |  | 11 |
+| A remove refuses a world that it cannot remove | MET | crates/mu-server/src/store/worlds.rs:221 — ""{shown}: {deleted} is a directory, not a character file""; crates/mu-server/src/store/worlds.rs:230 — ""{shown}: no configured world has this id: {deleted} does not exist""; crates/mu-server/src/service.rs:791 — "ConnectError::invalid_argument(format!("{}: {error}", shown(request.world)))"; crates/mu-cli/tests/world_edit.rs:579 — "assert_eq!(ids(&server).await, ["alpha/aria"]);"; crates/mu-cli/tests/world_edit.rs:880 — "assert!(error.message.starts_with("\\"Alpha/Aria\\": "), "{error}");" |  | 11 |
+| An add or a remove of a world that the engine still has | MET | crates/mu-server/src/store/worlds.rs:228 — "Err(_) if applied_has => Ok(()),"; crates/mu-server/src/store/worlds.rs:345 — "let differs = old"; crates/mu-server/src/store/worlds.rs:351 — "if connected && differs {"; crates/mu-cli/tests/world_edit.rs:786 — ""characters/alpha/aria.toml\\nalpha/aria: changed, applies at the next connect\\n""; crates/mu-cli/tests/world_edit.rs:799 — "("alpha/aria: removed\\n".to_owned(), Vec::<String>::new())"; crates/mu-cli/tests/world_edit.rs:909 — ""characters/alpha/aria.toml\\nalpha/aria: added\\n"" |  | 11 |
+| A call that the server cannot finish exits with status 1 | MET | crates/mu-server/src/store/worlds.rs:267 — "if snapshot.is_none() {"; crates/mu-cli/src/world.rs:206 — "if failures.is_empty() {"; crates/mu-cli/tests/world_edit.rs:817 — "&["could not read the configuration directory again"],"; crates/mu-cli/tests/world_edit.rs:819 — "assert_eq!(stdout(&output), "alpha/aria: removed\\n");" |  | 11 |
+| An add or a remove applies only its own world | MET | crates/mu-server/src/store/worlds.rs:341 — "let old = applied.insert(id.clone(), world.clone());"; crates/mu-server/src/store/worlds.rs:239 — "let change = match applied.remove(&id) {"; crates/mu-cli/tests/world_edit.rs:605 — "assert_eq!(ids(&server).await, ["alpha/aria", "gamma/gil"]);"; crates/mu-cli/tests/world_edit.rs:617 — "assert_eq!(ids(&server).await, ["alpha/ann"]);"; crates/mu-cli/tests/world_edit.rs:619 — "assert_eq!(ids(&server).await, ["alpha/ann", "beta/bryn"]);" |  | 11 |
+| The world verbs start a server | MET | crates/mu-cli/src/client.rs:196 — "start_server(socket, &self.log, None)?;"; crates/mu-cli/src/world.rs:227 — "reach.list(&client).await?;"; crates/mu-cli/tests/world_edit.rs:634 — "let output = mu_async(&args, &[("MU_CONFIG", Some(conf.to_str().unwrap()))]).await;"; crates/mu-cli/tests/world_edit.rs:644 — "assert_eq!(listed, ["alpha/aria"]);" |  | 11 |
+| A world call needs a configuration directory | MET | crates/mu-server/src/store/worlds.rs:291 — "WriteError::Refused("the server has no configuration directory".to_owned())"; crates/mu-server/src/store/worlds.rs:574 — "write::ensure_dir(root, &root.display().to_string()).map_err(dir_failed)?;"; crates/mu-cli/tests/world_edit.rs:653 — "assert!(exists(&conf, "characters/alpha/aria.toml"));"; crates/mu-cli/tests/world_edit.rs:665 — "exits_naming(&output, 1, &["no configuration directory"]);"; crates/mu-server/tests/store.rs:1202 — "WriteError::Refused("the server has no configuration directory".to_owned())" |  | 11 |
+| The world verbs reach only a private socket | MET | crates/mu-cli/src/client.rs:176 — "private_dir(dir, current_uid()).map_err(\|error\| error.to_string())?;"; crates/mu-cli/src/world.rs:221 — "let reach = Reach::new(&server)?;"; crates/mu-cli/tests/world_edit.rs:676 — "exits_naming(&output, 1, &[socket_dir.to_str().unwrap(), "755"]);"; crates/mu-cli/tests/world_edit.rs:677 — "assert_eq!(stdout(&output), "");" |  | 11 |
+| An attached client follows an add and a remove | MET | crates/mu-server/src/store/worlds.rs:349 — "let (_, change, failure) = edit.apply(portal, new_world).await;"; crates/mu-server/src/store/worlds.rs:242 — "WorldEdit::Remove(id.clone()).apply(&portal, &new_world).await;"; crates/mu-cli/tests/world_edit.rs:699 — ".wait_top("beta/bryn", \|top\| top.contains("beta/bryn"))"; crates/mu-cli/tests/world_edit.rs:716 — "top.contains("alpha/aria") && !top.contains("beta/bryn")" |  | 11 |
 
 ## Coverage matrix
 
 | scenario | covered by | status | verified | added |
 |---|---|---|---|---|
-| The server flag wins | crates/mu-cli/tests/bootstrap.rs: the_server_flag_wins | covered | pass | 10 |
-| The server variable | crates/mu-cli/tests/bootstrap.rs: the_server_variable | covered | pass | 10 |
-| An empty server variable | crates/mu-cli/tests/bootstrap.rs: an_empty_server_variable | covered | pass | 10 |
-| The default | crates/mu-cli/tests/bootstrap.rs: the_default | covered | pass | 10 |
-| MU_SOCKET does not count | crates/mu-cli/tests/bootstrap.rs: mu_socket_does_not_count | covered | pass | 10 |
-| The server variable for a world verb | crates/mu-cli/tests/world_edit.rs: a_world_verb_takes_the_server_variable | covered | pass | 10 |
-| A saved layout leaves the worlds | crates/mu-cli/tests/world_reload.rs: a_write_applies_no_world | covered | pass | 10 |
-| A world write leaves the other worlds | crates/mu-cli/tests/world_reload.rs: a_world_write_leaves_the_other_worlds | covered | pass | 10 |
-| The flag wins over the environment | crates/mu-cli/tests/world_config.rs: flag_wins_over_the_environment | covered | pass | 10 |
-| The default directory | crates/mu-cli/tests/world_config.rs: default_directory | covered | pass | 10 |
-| The directory under the home directory | crates/mu-cli/tests/world_config.rs: directory_under_home | covered | pass | 10 |
-| An empty MU_CONFIG | crates/mu-cli/tests/world_config.rs: empty_mu_config | covered | pass | 10 |
-| A relative XDG_CONFIG_HOME | crates/mu-cli/tests/world_config.rs: relative_xdg_config_home | covered | pass | 10 |
-| No home directory | crates/mu-cli/tests/world_config.rs: no_home_directory | covered | pass | 10 |
-| A missing directory | crates/mu-cli/tests/world_config.rs: missing_directory | covered | pass | 10 |
-| A missing default directory | crates/mu-cli/tests/world_config.rs: missing_default_directory_is_quiet | covered | pass | 10 |
-| The client warns of a missing directory | crates/mu-cli/tests/client.rs: the_client_warns_of_a_missing_directory | covered | pass | 10 |
-| The client takes the flag | crates/mu-cli/tests/client.rs: the_client_takes_the_flag | covered | pass | 10 |
-| A world on a new game | crates/mu-cli/tests/world_edit.rs: a_world_on_a_new_game | covered | pass | 10 |
-| A world with no login | crates/mu-cli/tests/world_edit.rs: a_world_with_no_login | covered | pass | 10 |
-| The new world joins the list | crates/mu-cli/tests/world_edit.rs: the_new_world_joins_the_list | covered | pass | 10 |
-| A new game with TLS off | crates/mu-cli/tests/world_edit.rs: a_new_game_with_tls_off | covered | pass | 10 |
-| A second character on a game | crates/mu-cli/tests/world_edit.rs: a_second_character_on_a_game | covered | pass | 10 |
-| A game flag with the same value | crates/mu-cli/tests/world_edit.rs: a_game_flag_with_the_same_value | covered | pass | 10 |
-| A game flag with another value | crates/mu-cli/tests/world_edit.rs: a_game_flag_with_another_value | covered | pass | 10 |
-| A type flag with another value | crates/mu-cli/tests/world_edit.rs: a_type_flag_with_another_value | covered | pass | 10 |
-| A flag that equals a value from a type | crates/mu-cli/tests/world_edit.rs: a_flag_that_equals_a_value_from_a_type | covered | pass | 10 |
-| A bad port | crates/mu-cli/tests/world_edit.rs: a_bad_port_writes_nothing | covered | pass | 10 |
-| A line break in the login name | crates/mu-cli/tests/world_edit.rs: a_line_break_in_the_login_name | covered | pass | 10 |
-| A new game with no type | crates/mu-cli/tests/world_edit.rs: a_new_game_with_no_type_writes_nothing | covered | pass | 10 |
-| A refused add makes no directory | crates/mu-cli/tests/world_edit.rs: a_refused_add_makes_no_directory | covered | pass | 10 |
-| A file where a directory goes | crates/mu-cli/tests/world_edit.rs: a_file_where_a_directory_goes | covered | pass | 10 |
-| A new game with no host | crates/mu-cli/tests/world_edit.rs: a_new_game_with_no_host_writes_nothing | covered | pass | 10 |
-| An unknown type | crates/mu-cli/tests/world_edit.rs: an_unknown_type_writes_nothing | covered | pass | 10 |
-| A bad global file | crates/mu-cli/tests/world_edit.rs: a_bad_global_file_writes_nothing | covered | pass | 10 |
-| A bad id | crates/mu-cli/tests/world_edit.rs: a_bad_id_is_a_usage_error | covered | pass | 10 |
-| A refusal names only its own world | crates/mu-cli/tests/world_edit.rs: a_refusal_names_only_its_own_world | covered | pass | 10 |
-| A character file that exists | crates/mu-cli/tests/world_edit.rs: a_character_file_that_exists_is_refused | covered | pass | 10 |
-| A character file in another case | crates/mu-cli/tests/world_edit.rs: a_character_file_in_another_case_is_refused | covered | pass | 10 |
-| A fake world with the id | crates/mu-cli/tests/world_edit.rs: an_add_of_a_fake_world_is_refused | covered | pass | 10 |
-| A password as the secret | crates/mu-cli/tests/world_edit.rs: a_password_as_the_secret_is_not_printed | covered | pass | 10 |
-| A name with no secret | crates/mu-cli/tests/world_edit.rs: a_name_with_no_secret_is_a_usage_error | covered | pass | 10 |
-| A secret with no name | crates/mu-cli/tests/world_edit.rs: a_secret_with_no_name_is_a_usage_error | covered | pass | 10 |
-| The secret is not read | crates/mu-cli/tests/world_edit.rs: the_secret_is_not_read | covered | pass | 10 |
-| A character directory that refuses the write | crates/mu-cli/tests/world_edit.rs: a_character_directory_that_refuses_the_write | covered | pass | 10 |
-| Remove a disconnected world | crates/mu-cli/tests/world_edit.rs: remove_a_disconnected_world | covered | pass | 10 |
-| Remove a connected world | crates/mu-cli/tests/world_edit.rs: remove_a_connected_world | covered | pass | 10 |
-| Remove the last character of a game | crates/mu-cli/tests/world_edit.rs: remove_the_last_character_of_a_game | covered | pass | 10 |
-| Remove a linked character file | crates/mu-cli/tests/world_edit.rs: remove_a_linked_character_file | covered | pass | 10 |
-| A remove drops the notice of its file | crates/mu-server/tests/store.rs: a_remove_drops_the_notice_of_its_file | covered | pass | 10 |
-| An unknown world | crates/mu-cli/tests/world_edit.rs: remove_an_unknown_world | covered | pass | 10 |
-| A fake world | crates/mu-cli/tests/world_edit.rs: remove_a_fake_world | covered | pass | 10 |
-| A directory at the character path | crates/mu-cli/tests/world_edit.rs: remove_a_directory_at_the_character_path | covered | pass | 10 |
-| The API refuses a bad id | crates/mu-cli/tests/world_edit.rs: the_api_refuses_a_remove_of_a_bad_id | covered | pass | 10 |
-| An add after a hand delete | crates/mu-cli/tests/world_edit.rs: an_add_after_a_hand_delete | covered | pass | 10 |
-| An add over a connected world after a hand delete | crates/mu-cli/tests/world_edit.rs: an_add_over_a_connected_world_after_a_hand_delete | covered | pass | 10 |
-| A remove after a hand delete | crates/mu-cli/tests/world_edit.rs: remove_a_world_after_a_hand_delete | covered | pass | 10 |
-| An add after a remove of a connected world | crates/mu-cli/tests/world_edit.rs: an_add_after_a_remove_of_a_connected_world | covered | pass | 10 |
-| A remove that cannot read the directory again | crates/mu-cli/tests/world_edit.rs: a_remove_that_cannot_read_the_directory_again | covered | pass | 10 |
-| Another new file waits for the reload | crates/mu-cli/tests/world_edit.rs: another_new_file_waits_for_the_reload | covered | pass | 10 |
-| A remove leaves the other new files | crates/mu-cli/tests/world_edit.rs: a_remove_leaves_the_other_new_files | covered | pass | 10 |
-| No server listens | crates/mu-cli/tests/world_edit.rs: no_server_listens | covered | pass | 10 |
-| A missing directory | crates/mu-cli/tests/world_edit.rs: a_missing_directory_is_made | covered | pass | 10 |
-| No directory | crates/mu-cli/tests/world_edit.rs: no_directory_is_refused | covered | pass | 10 |
-| An open socket directory | crates/mu-cli/tests/world_edit.rs: an_open_socket_directory_is_refused | covered | pass | 10 |
-| A client sees a new world | crates/mu-cli/tests/world_edit.rs: a_client_sees_a_new_world | covered | pass | 10 |
-| A client loses a removed world | crates/mu-cli/tests/world_edit.rs: a_client_loses_a_removed_world | covered | pass | 10 |
+| The server flag wins | crates/mu-cli/tests/bootstrap.rs: the_server_flag_wins | covered | pass | 11 |
+| The server variable | crates/mu-cli/tests/bootstrap.rs: the_server_variable | covered | pass | 11 |
+| An empty server variable | crates/mu-cli/tests/bootstrap.rs: an_empty_server_variable | covered | pass | 11 |
+| The default | crates/mu-cli/tests/bootstrap.rs: the_default | covered | pass | 11 |
+| MU_SOCKET does not count | crates/mu-cli/tests/bootstrap.rs: mu_socket_does_not_count | covered | pass | 11 |
+| The server variable for a world verb | crates/mu-cli/tests/world_edit.rs: a_world_verb_takes_the_server_variable | covered | pass | 11 |
+| A saved layout leaves the worlds | crates/mu-cli/tests/world_reload.rs: a_write_applies_no_world | covered | pass | 11 |
+| A world write leaves the other worlds | crates/mu-cli/tests/world_reload.rs: a_world_write_leaves_the_other_worlds | covered | pass | 11 |
+| The flag wins over the environment | crates/mu-cli/tests/world_config.rs: flag_wins_over_the_environment | covered | pass | 11 |
+| The default directory | crates/mu-cli/tests/world_config.rs: default_directory | covered | pass | 11 |
+| The directory under the home directory | crates/mu-cli/tests/world_config.rs: directory_under_home | covered | pass | 11 |
+| An empty MU_CONFIG | crates/mu-cli/tests/world_config.rs: empty_mu_config | covered | pass | 11 |
+| A relative XDG_CONFIG_HOME | crates/mu-cli/tests/world_config.rs: relative_xdg_config_home | covered | pass | 11 |
+| No home directory | crates/mu-cli/tests/world_config.rs: no_home_directory | covered | pass | 11 |
+| A missing directory | crates/mu-cli/tests/world_config.rs: missing_directory | covered | pass | 11 |
+| A missing default directory | crates/mu-cli/tests/world_config.rs: missing_default_directory_is_quiet | covered | pass | 11 |
+| The client warns of a missing directory | crates/mu-cli/tests/client.rs: the_client_warns_of_a_missing_directory | covered | pass | 11 |
+| The client takes the flag | crates/mu-cli/tests/client.rs: the_client_takes_the_flag | covered | pass | 11 |
+| A world on a new game | crates/mu-cli/tests/world_edit.rs: a_world_on_a_new_game | covered | pass | 11 |
+| A world with no login | crates/mu-cli/tests/world_edit.rs: a_world_with_no_login | covered | pass | 11 |
+| The new world joins the list | crates/mu-cli/tests/world_edit.rs: the_new_world_joins_the_list | covered | pass | 11 |
+| A new game with TLS off | crates/mu-cli/tests/world_edit.rs: a_new_game_with_tls_off | covered | pass | 11 |
+| A second character on a game | crates/mu-cli/tests/world_edit.rs: a_second_character_on_a_game | covered | pass | 11 |
+| A game flag with the same value | crates/mu-cli/tests/world_edit.rs: a_game_flag_with_the_same_value | covered | pass | 11 |
+| A game flag with another value | crates/mu-cli/tests/world_edit.rs: a_game_flag_with_another_value | covered | pass | 11 |
+| A type flag with another value | crates/mu-cli/tests/world_edit.rs: a_type_flag_with_another_value | covered | pass | 11 |
+| A flag that equals a value from a type | crates/mu-cli/tests/world_edit.rs: a_flag_that_equals_a_value_from_a_type | covered | pass | 11 |
+| A bad port | crates/mu-cli/tests/world_edit.rs: a_bad_port_writes_nothing | covered | pass | 11 |
+| A line break in the login name | crates/mu-cli/tests/world_edit.rs: a_line_break_in_the_login_name | covered | pass | 11 |
+| A new game with no type | crates/mu-cli/tests/world_edit.rs: a_new_game_with_no_type_writes_nothing | covered | pass | 11 |
+| A refused add makes no directory | crates/mu-cli/tests/world_edit.rs: a_refused_add_makes_no_directory | covered | pass | 11 |
+| A file where a directory goes | crates/mu-cli/tests/world_edit.rs: a_file_where_a_directory_goes | covered | pass | 11 |
+| A new game with no host | crates/mu-cli/tests/world_edit.rs: a_new_game_with_no_host_writes_nothing | covered | pass | 11 |
+| An unknown type | crates/mu-cli/tests/world_edit.rs: an_unknown_type_writes_nothing | covered | pass | 11 |
+| A bad global file | crates/mu-cli/tests/world_edit.rs: a_bad_global_file_writes_nothing | covered | pass | 11 |
+| A bad id | crates/mu-cli/tests/world_edit.rs: a_bad_id_is_a_usage_error | covered | pass | 11 |
+| A refusal names only its own world | crates/mu-cli/tests/world_edit.rs: a_refusal_names_only_its_own_world | covered | pass | 11 |
+| A character file that exists | crates/mu-cli/tests/world_edit.rs: a_character_file_that_exists_is_refused | covered | pass | 11 |
+| A character file in another case | crates/mu-cli/tests/world_edit.rs: a_character_file_in_another_case_is_refused | covered | pass | 11 |
+| A fake world with the id | crates/mu-cli/tests/world_edit.rs: an_add_of_a_fake_world_is_refused | covered | pass | 11 |
+| A password as the secret | crates/mu-cli/tests/world_edit.rs: a_password_as_the_secret_is_not_printed | covered | pass | 11 |
+| A name with no secret | crates/mu-cli/tests/world_edit.rs: a_name_with_no_secret_is_a_usage_error | covered | pass | 11 |
+| A secret with no name | crates/mu-cli/tests/world_edit.rs: a_secret_with_no_name_is_a_usage_error | covered | pass | 11 |
+| The secret is not read | crates/mu-cli/tests/world_edit.rs: the_secret_is_not_read | covered | pass | 11 |
+| A character directory that refuses the write | crates/mu-cli/tests/world_edit.rs: a_character_directory_that_refuses_the_write | covered | pass | 11 |
+| Remove a disconnected world | crates/mu-cli/tests/world_edit.rs: remove_a_disconnected_world | covered | pass | 11 |
+| Remove a connected world | crates/mu-cli/tests/world_edit.rs: remove_a_connected_world | covered | pass | 11 |
+| Remove the last character of a game | crates/mu-cli/tests/world_edit.rs: remove_the_last_character_of_a_game | covered | pass | 11 |
+| Remove a linked character file | crates/mu-cli/tests/world_edit.rs: remove_a_linked_character_file | covered | pass | 11 |
+| A remove drops the notice of its file | crates/mu-server/tests/store.rs: a_remove_drops_the_notice_of_its_file | covered | pass | 11 |
+| An unknown world | crates/mu-cli/tests/world_edit.rs: remove_an_unknown_world | covered | pass | 11 |
+| A fake world | crates/mu-cli/tests/world_edit.rs: remove_a_fake_world | covered | pass | 11 |
+| A directory at the character path | crates/mu-cli/tests/world_edit.rs: remove_a_directory_at_the_character_path | covered | pass | 11 |
+| The API refuses a bad id | crates/mu-cli/tests/world_edit.rs: the_api_refuses_a_remove_of_a_bad_id | covered | pass | 11 |
+| An add after a hand delete | crates/mu-cli/tests/world_edit.rs: an_add_after_a_hand_delete | covered | pass | 11 |
+| An add over a connected world after a hand delete | crates/mu-cli/tests/world_edit.rs: an_add_over_a_connected_world_after_a_hand_delete | covered | pass | 11 |
+| A remove after a hand delete | crates/mu-cli/tests/world_edit.rs: remove_a_world_after_a_hand_delete | covered | pass | 11 |
+| An add after a remove of a connected world | crates/mu-cli/tests/world_edit.rs: an_add_after_a_remove_of_a_connected_world | covered | pass | 11 |
+| An add with the same values after a remove of a connected world | crates/mu-cli/tests/world_edit.rs: an_add_with_the_same_values_after_a_remove_of_a_connected_world | covered | pass | 11 |
+| A remove that cannot read the directory again | crates/mu-cli/tests/world_edit.rs: a_remove_that_cannot_read_the_directory_again | covered | pass | 11 |
+| Another new file waits for the reload | crates/mu-cli/tests/world_edit.rs: another_new_file_waits_for_the_reload | covered | pass | 11 |
+| A remove leaves the other new files | crates/mu-cli/tests/world_edit.rs: a_remove_leaves_the_other_new_files | covered | pass | 11 |
+| No server listens | crates/mu-cli/tests/world_edit.rs: no_server_listens | covered | pass | 11 |
+| A missing directory | crates/mu-cli/tests/world_edit.rs: a_missing_directory_is_made | covered | pass | 11 |
+| No directory | crates/mu-cli/tests/world_edit.rs: no_directory_is_refused | covered | pass | 11 |
+| An open socket directory | crates/mu-cli/tests/world_edit.rs: an_open_socket_directory_is_refused | covered | pass | 11 |
+| A client sees a new world | crates/mu-cli/tests/world_edit.rs: a_client_sees_a_new_world | covered | pass | 11 |
+| A client loses a removed world | crates/mu-cli/tests/world_edit.rs: a_client_loses_a_removed_world | covered | pass | 11 |
 
 ### Not run
 
@@ -211,6 +212,7 @@ None.
 - exit 0: `cargo nextest run -p mu-cli --test world_edit --locked -E 'test(=an_add_after_a_remove_of_a_connected_world)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_edit --locked -E 'test(=an_add_of_a_fake_world_is_refused)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_edit --locked -E 'test(=an_add_over_a_connected_world_after_a_hand_delete)'`
+- exit 0: `cargo nextest run -p mu-cli --test world_edit --locked -E 'test(=an_add_with_the_same_values_after_a_remove_of_a_connected_world)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_edit --locked -E 'test(=an_open_socket_directory_is_refused)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_edit --locked -E 'test(=an_unknown_type_writes_nothing)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_edit --locked -E 'test(=another_new_file_waits_for_the_reload)'`
@@ -237,23 +239,24 @@ None.
 
 ## Lens notes
 
-- verify: mu world add and mu world remove both flatten BootstrapArgs (crates/mu-cli/src/world.rs:57 and :87), so they share the --server, MU_SERVER, empty-as-unset and default-socket logic of BootstrapArgs::server in crates/mu-cli/src/bootstrap.rs. Only remove has a MU_SERVER test, and that matches the one new scenario.
-- verify: The test environment removes MU_SERVER and MU_SOCKET and points MU_CONFIG at an empty directory (crates/mu-cli/tests/support/mod.rs:30-40). So a_world_verb_takes_the_server_variable would fail if the verb ignored MU_SERVER. It checks the exact stdout.
-- verify: The tests in bootstrap.rs passed in the run of mise run check, which runs cargo nextest run --workspace --locked (mise.toml:44). The world_edit run also passed.
-- verify: Task 3.3 asks to keep a_write_applies_no_world as it is. It is the test of the scenario A saved layout leaves the worlds, and its new world is alpha/ann, not beta/bryn as the scenario says. The check is the same: a good new world file is not listed after a layout write.
-- verify: I3 is enforced in crates/mu-server/src/store/worlds.rs, a child module of the crates/mu-server/src/store.rs that design.md names. Its three named tests exist: another_new_file_waits_for_the_reload and a_remove_leaves_the_other_new_files in crates/mu-cli/tests/world_edit.rs, and a_world_write_leaves_the_other_worlds in crates/mu-cli/tests/world_reload.rs.
-- verify: The MODIFIED requirement only narrows the --config sentence to mu server and the read verbs of mu world. The resolution code in crates/mu-cli/src/config.rs and env_path.rs is unchanged by the diff; mu world list, show and match keep ConfigArgs, and mu world add and remove take BootstrapArgs with no --config (world.rs lines 51-58, 86-87).
-- verify: The configuration guide at docs/src/content/docs/guides/configuration.md lines 12 and 23 states the narrowed rule, as task 5.3 asks.
-- verify: No test runs mu world add or mu world remove with --config to show the usage error; no scenario of this requirement asks for one, so this is no finding.
-- verify: Verification runs 4 (cargo nextest run -p mu-cli --test client) and 7 (cargo nextest run -p mu-cli --test world_config) exited 0, and they run every test cited in the matrix.
-- verify: unlisted-edge: a second mu world remove of a connected world that a first remove left to wait for its disconnect finds no file and no entry in the applied set, so it is refused with 'no configured world has this id' while the engine still lists the world; no scenario names the expected result.
-- verify: unlisted-edge: for an existing game whose extends names a bad type file and an add with no --type, resolved() gets paths without that type file; if no error has a path in the list or names the id, it falls back to every error, which can hold errors of other worlds. Not confirmed where WorldLoad attributes the type error (confidence 0.6).
-- verify: a_character_file_in_another_case_is_refused asserts only where the file system ignores case; the record does not show whether the verification run's volume ignores case.
-- verify: All 9 verification runs exited 0, including cargo nextest run -p mu-cli --test world_edit and -p mu-server.
-- verify: an_open_socket_directory_is_refused asserts the substring 755 where the scenario names the mode 0755; the code prints {mode:04o}, so 0755 is printed, and the test still fails if no mode is named.
-- verify: remove_world returns no change when the retire of the engine fails, so the verb prints no line on stdout although the file is deleted; the notice goes to stderr and the exit status is 1. The requirement asks for the lines of the change, and no scenario says what that line is when the engine keeps the world.
-- verify: The add side of A call that the server cannot finish exits with status 1 has no test; Not covered of design.md lists it, and apply_added returns the written paths with a notice in that case (crates/mu-server/src/store/worlds.rs:294).
-- verify: a_world_write_leaves_the_other_worlds in crates/mu-cli/tests/world_reload.rs also shows that an add keeps a hand-deleted alpha/aria in the engine, so I3 holds for a hand delete as well as a hand add.
+- verify: All 11 tasks of apply.json are done, so batch 1 has no open-task finding.
+- verify: The five mu config show scenarios keep their tests in crates/mu-cli/tests/bootstrap.rs from before this change. The verification run 'mise run check' (exit 0) runs 'cargo nextest run --workspace --locked', so they passed at head.
+- verify: mu world add and mu world remove flatten all of BootstrapArgs, so they also accept --device, which they never read. No scenario asks for or forbids it.
+- verify: Prior row R-38 (I3 Enforced path) is gone at head: design.md I3 names crates/mu-server/src/store/worlds.rs, where apply_added and remove_world change the applied set for their own id only, and the three named tests exist.
+- verify: Verification run 'cargo nextest run -p mu-cli --test world_reload --locked' exited 0; both covering tests are in that file.
+- verify: The change narrows the sentence of the requirement to the read verbs of mu world. At head, list, show and match flatten ConfigArgs, and add and remove take only BootstrapArgs, so they have no --config. The guide states the same at docs/src/content/docs/guides/configuration.md line 23.
+- verify: Every scenario test of this requirement already existed before the change. The runs of world_config and client passed at head (verification-runs.txt, 0 failed).
+- verify: unlisted-edge: mu world add or mu world remove with --config. No scenario covers it and Not covered of design.md does not list it. Clap refuses the unknown flag with a usage error, so no stated requirement gives a wrong result on it.
+- verify: All 9 verification runs passed (exit 0), including mu-core, mu-server, world_edit and mise run check.
+- verify: Every task of apply.json is done.
+- verify: a_character_file_in_another_case_is_refused returns early on a file system that keeps case (Linux CI), as task 3.2 plans. On such a host no run checks I4 for a name in another case.
+- verify: unlisted-edge: a second mu world remove of a connected world that a first remove left in the engine until its disconnect is refused with 'no configured world has this id', because remove_world checks only the applied set and not the leaving map. No requirement asks for success here.
+- verify: Decision D8 (crates/mu-cli/src/client.rs) and the D5 apply of an add were read only as far as the requirements of this batch need. The other batches grade them.
+- verify: Prior row R-38 is gone at head: I3 of design.md now names crates/mu-server/src/store/worlds.rs as its Enforced path, where apply_added and remove_world live.
+- verify: Prior row R-39 is gone at head: apply_added compares the new world with the values that a remove left in Store::leaving (worlds.rs lines 336-348), and an_add_with_the_same_values_after_a_remove_of_a_connected_world asserts 'alpha/aria: added'.
+- verify: unlisted-edge: a second mu world remove of a world that waits for its disconnect is refused with 'no configured world has this id', because remove_world checks the applied set and not the engine, which still has the world.
+- verify: unlisted-edge: a remove after a hand delete of a connected world prints 'removed, stays until it disconnects', while the requirement An add or a remove of a world that the engine still has says such a remove prints '<id>: removed'. The line follows the connected rule of mu world remove deletes the character file, so the two requirements disagree on this input.
+- verify: All nine verification runs passed (0 failed).
 
 ## Ledger
 
@@ -286,8 +289,9 @@ None.
 | R-25 | 6 | 7 | should-fix | in-change | wrong-behaviour | ["artifact",["specs/world-editing/spec.md","Requirement: mu world add writes a new world"],"The command SHALL print each path that it wrote, then `<id>: added`, and exit with status 0."] | resolved | resolved in round 7 from fixed 3e4b8d52db3de0c57c5d87dcac3b8c97c4477279 | 6 |  |  | An add after a hand delete of a character file whose values differ from the new file (for example a deleted file with a login, re-added with none) prints '<id>: changed, applies at the next connect' and not '<id>: added'. apply_added takes the edit from the applied world, which still holds the old values, so WorldEdit::of gives a Change edit. The requirement says the command prints each written path, then '<id>: added'. The scenario An add after a hand delete holds only because the base character file is empty. |
 | R-26 | 6 | 7 | should-fix | in-change | wrong-behaviour | ["artifact",["specs/world-editing/spec.md","Requirement: An add writes both files or neither"],"The call SHALL fail with an error that names the character file."] | resolved | resolved in round 7 from fixed 3e4b8d52db3de0c57c5d87dcac3b8c97c4477279 | 6 |  |  | When the add cannot make the character directory after it wrote a new game file (the path is a file, or create_dir_all fails), it deletes the game file, but the error names only the directory, such as 'characters/beta is not a directory', not the character file. The requirement says the error names the character file. The store test of this path asserts only WriteError::Refused(_), so it does not catch the text. |
 | R-37 | 8 | 9 | blocker | in-change | wrong-behaviour | ["artifact",["specs/world-editing/spec.md","Requirement: A call that the server cannot finish exits with status 1"],"THEN the command SHALL print the lines of the change, write each notice to stderr, and exit with status 1."] | resolved | resolved in round 9 from fixed aa856262c5a91d4f280ff70d432d16bc23c8cd60 | 8 |  |  | When the add wrote its files but the second read of the directory fails, apply_added returns WriteError::Failed. The service turns it into an error, so the CLI prints no written path and no change line on stdout and only the error on stderr. The requirement asks an add in that case to print the lines of the change, write each notice to stderr and exit 1, as remove_world does with its unread notice. It is reached when the directory becomes unreadable between the check and the second read, such as a hand-written unreadable file. No scenario covers the add side, and Not covered of design.md does not list it. |
-| R-38 | 10 | 10 | blocker | in-change | wrong-behaviour | ["artifact",["design.md","Invariants"],"I3: An add or a remove applies no other world. Enforced: `crates/mu-server/src/store.rs`."] | fixed | 7f591461e46d000fb67fb92dd3444f99f6a7df3a | 10 |  | severity? should-fix 0.73 | I3 names crates/mu-server/src/store.rs as its Enforced path, but the code that applies only the world of the add or the remove (apply_added, and the applied.remove of remove_world) lives in crates/mu-server/src/store/worlds.rs. store.rs only declares the module. |
-| R-39 | 10 | 10 | should-fix | in-change | wrong-behaviour | ["path","crates/mu-server/src/store/worlds.rs",324] | fixed | 7f591461e46d000fb67fb92dd3444f99f6a7df3a | 10 |  |  | An add after a remove of a connected world reports Changed whenever the world is connected, also when the new files give the same values. After the remove, the applied set no longer holds the world, so old is None, WorldEdit::of gives an Add edit, and connected alone picks Changed. For example, a manually connected base world with an empty character file, removed and added again with no flag, prints 'alpha/aria: changed, applies at the next connect'. The requirement and the AddWorldResponse comment ask for 'added' when the add gives no new values. |
+| R-38 | 10 | 11 | blocker | in-change | wrong-behaviour | ["artifact",["design.md","Invariants"],"I3: An add or a remove applies no other world. Enforced: `crates/mu-server/src/store.rs`."] | resolved | resolved in round 11 from fixed 7f591461e46d000fb67fb92dd3444f99f6a7df3a | 10 |  | severity? should-fix 0.73 | I3 names crates/mu-server/src/store.rs as its Enforced path, but the code that applies only the world of the add or the remove (apply_added, and the applied.remove of remove_world) lives in crates/mu-server/src/store/worlds.rs. store.rs only declares the module. |
+| R-39 | 10 | 11 | should-fix | in-change | wrong-behaviour | ["path","crates/mu-server/src/store/worlds.rs",324] | resolved | resolved in round 11 from fixed 7f591461e46d000fb67fb92dd3444f99f6a7df3a | 10 |  |  | An add after a remove of a connected world reports Changed whenever the world is connected, also when the new files give the same values. After the remove, the applied set no longer holds the world, so old is None, WorldEdit::of gives an Add edit, and connected alone picks Changed. For example, a manually connected base world with an empty character file, removed and added again with no flag, prints 'alpha/aria: changed, applies at the next connect'. The requirement and the AddWorldResponse comment ask for 'added' when the add gives no new values. |
+| R-107 | 11 | 11 | blocker | in-change | unmet-requirement | ["artifact",["specs/world-editing/spec.md","Requirement: A refusal names only its own world"],"the error SHALL hold the errors of the files of the new world, of the type file that its game extends, of `global.toml`"] |  |  |  |  | severity? should-fix 0.61 | When the game file exists, the refusal leaves out the error of the type file that the game extends. plan_add puts a type file into the paths of resolved() only from the --type flag, and check_game_flags passes only the game path. Take a hand-written games/alpha.toml with extends = "broken", and a types/broken.toml with port = 0. WorldLoad drops types/broken.toml and then reports games/alpha.toml with 'extends: broken is neither a built-in type nor a file in types/'. The add of alpha/ann keeps only that games/alpha.toml error, so stderr never names types/broken.toml: port. The requirement says the error holds the errors of the type file that the game extends. No scenario covers an existing game whose type is bad, and Not covered of design.md does not list it. |
 
 ## Reviewed files
 
@@ -299,7 +303,7 @@ None.
 | crates/mu-cli/src/config_verb.rs | 0303055ec54d682c15954548c4e9863ece17c49a |
 | crates/mu-cli/src/lib.rs | 34806a54fa5e6c76052c8f4daae48fea53931b6d |
 | crates/mu-cli/src/world.rs | eee6c74354a7c94755d5e1325158e91574e3a9e6 |
-| crates/mu-cli/tests/world_edit.rs | db1f4c49bd0fe28270ee7eac8139011ea698b3fa |
+| crates/mu-cli/tests/world_edit.rs | c944634de81c505f34390cff7499a6e7c6c6f378 |
 | crates/mu-cli/tests/world_reload.rs | 55afaeb24e687b977cf3d893a851453127d2b8b4 |
 | crates/mu-client/src/lib.rs | db047c232778e04c8c1f25f312d2eb25237717d4 |
 | crates/mu-core/src/world/mod.rs | 54e27f276d4d314bde601f38ea8f66c6058075c4 |
@@ -308,8 +312,8 @@ None.
 | crates/mu-core/tests/world_config.rs | df4758e2bdd629831948b9d327d3723a6c71af25 |
 | crates/mu-proto/proto/mu/v1/portal.proto | 6ae451b01e523ecdba4f5566fb3b3160c27203e1 |
 | crates/mu-server/src/service.rs | 6a4503e44e5b01a1f2fb1ed6089a0c1df57764fc |
-| crates/mu-server/src/store.rs | af11f25f2e9189890d8cd743ced766f3a423adee |
-| crates/mu-server/src/store/worlds.rs | ad9c0d55c350d3688807c8ed3110fe5db3601c96 |
+| crates/mu-server/src/store.rs | a5a830019731846d18919a92900811cec1c87a7a |
+| crates/mu-server/src/store/worlds.rs | c787695b2d9dfa58e6b8d37938c4083271da175c |
 | crates/mu-server/src/write.rs | 2a1b97abe8120e352903aef7a8a4876414a19d35 |
 | crates/mu-server/tests/store.rs | 6fc9a1319b6a5b65891958196b16f272309402a0 |
 | docs/src/content/docs/architecture/server-and-clients.mdx | 4ead0854942bb546e2d608b833e35c04be2ceaaa |
@@ -318,13 +322,13 @@ None.
 | docs/src/content/docs/index.md | 080fb99d7e9e82d96cc2ce127ec62c215625f231 |
 | openspec/changes/world-add/.openspec.yaml | f3368f2656a14b25aabb7c27c0a0eddfb5808729 |
 | openspec/changes/world-add/clarify.md | e6ba27dfdf3b587b8c233b88eb1bdb95397e66d3 |
-| openspec/changes/world-add/design.md | 0a3c58cfae1c0abcd0167dd5b666cce7ed86c433 |
+| openspec/changes/world-add/design.md | 341decf2070ded5cccd916f4e370d12eb41d5e7b |
 | openspec/changes/world-add/proposal.md | 4d6ea6363cf822f8b939dc8ab2f9dc3399c2456f |
 | openspec/changes/world-add/specs/client-bootstrap/spec.md | 80b0debcddde58637444963534e1deb744971aba |
 | openspec/changes/world-add/specs/config-store/spec.md | fba2b542ae5dfec56ab1a71232214c76598b2abf |
 | openspec/changes/world-add/specs/world-config/spec.md | 17f70b877b95fb951987aff5ec29f6a398f47fbf |
-| openspec/changes/world-add/specs/world-editing/spec.md | ed13359689258398ededc82ea170151d4485f742 |
-| openspec/changes/world-add/tasks.md | sha256:6188334ec146bd77f3099a71ddf5ddca09441f244334e7a4d7c2fd3e929c4c0f |
+| openspec/changes/world-add/specs/world-editing/spec.md | be7680ddefd3bdf85649771c024ea954a6191c03 |
+| openspec/changes/world-add/tasks.md | sha256:656e9a2bd76e92853491e32ddf55ed5958789287bd7b08b000a81b6a11c35551 |
 | openspec/review.json | absent |
 
 ## Plan review (2026-12-01)
