@@ -657,7 +657,7 @@ impl Session {
         let event = self.new_event(kind, origin, text, depth, Streams::main());
         match self.parts.journal.append(&event) {
             Ok(event) => self.recorded(kind, &event),
-            Err(error) => self.append_failed(&error),
+            Err(error) => self.append_failed(&error, true),
         }
     }
 
@@ -691,7 +691,7 @@ impl Session {
                 Err(error) => error,
             };
             failures = failures.saturating_add(1);
-            self.append_failed(&error);
+            self.append_failed(&error, failures == 1);
             let wait = RETRY.wait(failures, 0);
             if waited + wait > RETRY_TOTAL {
                 let cause = error.to_string();
@@ -703,15 +703,21 @@ impl Session {
         }
     }
 
-    /// Counts a failed append of this world, and logs it.
-    fn append_failed(&self, error: &JournalError) {
+    /// Counts a failed append of this world. It logs the first failure of a record only, so a
+    /// retry of many tries writes one warning.
+    fn append_failed(&self, error: &JournalError, first: bool) {
         tracing::event!(
             target: crate::METRICS_TARGET,
             tracing::Level::INFO,
             mu.world = %self.parts.world,
             "monotonic_counter.mu.journal.failures" = 1_u64,
         );
-        tracing::warn!(mu.world = %self.parts.world, "the journal failed to record an event: {error}");
+        if first {
+            tracing::warn!(
+                mu.world = %self.parts.world,
+                "the journal failed to record an event: {error}"
+            );
+        }
     }
 
     /// Counts and logs a halt, and disconnects the world with no event and no reconnect.

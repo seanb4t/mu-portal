@@ -78,7 +78,7 @@ The item type becomes `Result<Event, StreamError>`, with three variants: `Lagged
 - The session stops before the sum of the waits passes 30 seconds. The waits are 0.1, 0.2, 0.4, 0.8, 1.6, 3.2, 6.4 and 10 seconds, which sum to 22.7 seconds. The next wait of 10 seconds passes 30, so the ninth try, at 22.7 seconds, is the last.
 - When the tries end, `record` sets `halted` on the session and returns `Err(Halted)`. Each caller stops its work with `?`. `handle` answers the waiting caller with the new `PortalError::Journal`, which the API maps to `unavailable`.
 - After the step, the run loop sees `halted`. It closes the connection with no record, sets the state to disconnected, and schedules no reconnect. It logs an error with `mu.world` and the cause, and counts it in `monotonic_counter.mu.journal.halts`. The next connect of the world clears `halted`.
-- `down` becomes async, because it records the disconnect. A disconnect record that fails gets no retry, because the world is already going down.
+- `down` stays synchronous. It records the disconnect with `record_once`, which makes one try and no wait. The world is already going down, so a retry would only hold the end of the connection.
 - A halt ends the work of the current step at once. The session drops the rest of that step and records none of it. That rest is the other lines and the partial line of the read buffer, the rules and handlers of the event, and the commands of those handlers. The close of the connection drops what the game sends later. A request that waits in the queue runs after the halt, on a disconnected world, and gets the answer of a disconnected world.
 
 Rejected: `backon` in `mu-core`. It counts in `Duration`, but then the crate has a second exponential wait beside `Backoff`.

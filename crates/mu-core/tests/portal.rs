@@ -795,9 +795,14 @@ async fn halted_world() -> (
 #[tokio::test(start_paused = true)]
 async fn the_journal_fails_for_30_seconds() {
     let (journal, portal, logs, _guard) = halted_world().await;
+    // The halt is an error. The warning of the first failed try also names the world and the cause.
     let text = logs.text();
-    assert!(text.contains("alpha/aria"), "{text}");
-    assert!(text.contains("the disk is full"), "{text}");
+    let errors: Vec<&str> = text.lines().filter(|line| line.contains("ERROR")).collect();
+    assert_eq!(errors.len(), 1, "{text}");
+    assert!(errors[0].contains("so the world disconnected"), "{text}");
+    assert!(errors[0].contains("alpha/aria"), "{text}");
+    assert!(errors[0].contains("the disk is full"), "{text}");
+    assert_eq!(text.matches("WARN").count(), 1, "{text}");
     // The world does not connect again by itself, with its reconnect policy.
     let tries = journal.tries().len();
     pass(Duration::from_secs(60)).await;
