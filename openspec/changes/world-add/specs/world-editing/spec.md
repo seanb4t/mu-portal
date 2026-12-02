@@ -133,6 +133,11 @@ IF an add is refused because the new world does not resolve, THEN the error SHAL
 - **WHEN** the user runs `mu world add alpha/a` with `--host mux.example.org --type broken`
 - **THEN** stderr names `types/broken.toml: port`, and the exit status is 1
 
+#### Scenario: A refusal names the type file of an existing game
+- **GIVEN** a server serves `<dir>/conf`, then the user writes `games/alpha.toml` with `extends = "broken"` and a host, and writes `port = 0` into `types/broken.toml` and into `characters/alpha/aria.toml`
+- **WHEN** the user runs `mu world add alpha/a` with no flag
+- **THEN** stderr names `types/broken.toml: port`, and does not contain `aria`, and the exit status is 1
+
 ### Requirement: An add refuses a world that exists
 IF the id of an add has a character file or is a fake world, THEN the call SHALL fail and write nothing. Its error SHALL name the id.
 

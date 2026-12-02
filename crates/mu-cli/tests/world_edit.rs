@@ -909,3 +909,26 @@ async fn an_add_with_the_same_values_after_a_remove_of_a_connected_world() {
         "characters/alpha/aria.toml\nalpha/aria: added\n"
     );
 }
+
+#[tokio::test]
+async fn a_refusal_names_the_type_file_of_an_existing_game() {
+    let dir = ConfigDir::empty();
+    let server = serving(dir.path()).start().await;
+    // Bad files written by hand after the start. The error of aria names `alpha/a` as a part.
+    for (path, text) in [
+        (
+            "games/alpha.toml",
+            "extends = \"broken\"\nhost = \"mux.example.org\"\n",
+        ),
+        ("types/broken.toml", "port = 0\n"),
+        ("characters/alpha/aria.toml", "port = 0\n"),
+    ] {
+        let path = dir.path().join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    let output = add(&server, "alpha/a", &[]).await;
+    exits_naming(&output, 1, &["types/broken.toml: port"]);
+    assert!(!stderr(&output).contains("aria"), "{}", stderr(&output));
+    assert!(!dir.path().join("characters/alpha/a.toml").exists());
+}

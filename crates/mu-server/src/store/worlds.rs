@@ -438,7 +438,8 @@ fn plan_add(root: &Path, snapshot: &DirSnapshot, request: &AddWorld) -> Result<P
     }
     let type_file = request
         .extends
-        .as_ref()
+        .clone()
+        .or_else(|| game_extends(snapshot, &game).ok().flatten())
         .map(|extends| format!("types/{extends}.toml"));
     let mut paths = vec![game.as_str(), character.path.as_str()];
     paths.extend(type_file.as_deref());
@@ -503,7 +504,15 @@ fn check_game_flags(
     request: &AddWorld,
     game: &str,
 ) -> Result<(), WriteError> {
-    let world = resolved(with_character, &request.id, &[game])?;
+    let current = game_extends(snapshot, game);
+    let type_file = current
+        .as_ref()
+        .ok()
+        .and_then(Option::as_ref)
+        .map(|extends| format!("types/{extends}.toml"));
+    let mut paths = vec![game];
+    paths.extend(type_file.as_deref());
+    let world = resolved(with_character, &request.id, &paths)?;
     let differs = |field: &str, old: &dyn std::fmt::Display, new: &dyn std::fmt::Display| {
         WriteError::Refused(format!(
             "{game}: {field} is {old}, not {new}: edit the game file to change it"
@@ -529,30 +538,34 @@ fn check_game_flags(
         return Err(differs("tls", &world.tls, &tls));
     }
     if let Some(extends) = &request.extends {
-        let refused =
-            |reason: &dyn std::fmt::Display| WriteError::Refused(format!("{game}: {reason}"));
-        let current = match snapshot.get(game).map(|entry| entry.text()) {
-            Some(Ok(text)) => {
-                let doc = text
-                    .parse::<toml_edit::DocumentMut>()
-                    .map_err(|error| refused(&error.message()))?;
-                doc.get("extends")
-                    .map(|item| {
-                        item.as_str()
-                            .map(str::to_owned)
-                            .ok_or_else(|| refused(&"extends is no string"))
-                    })
-                    .transpose()?
-            }
-            Some(Err(reason)) => return Err(refused(&reason)),
-            None => None,
-        };
+        let current = current?;
         if current.as_deref() != Some(extends.as_str()) {
             let old = current.map_or_else(|| "not set".to_owned(), |name| format!("{name:?}"));
             return Err(differs("extends", &old, &format!("{extends:?}")));
         }
     }
     Ok(())
+}
+
+/// The `extends` of the game file `game` of `snapshot`, or the reason that it cannot be read.
+fn game_extends(snapshot: &DirSnapshot, game: &str) -> Result<Option<String>, WriteError> {
+    let refused = |reason: &dyn std::fmt::Display| WriteError::Refused(format!("{game}: {reason}"));
+    match snapshot.get(game).map(|entry| entry.text()) {
+        Some(Ok(text)) => {
+            let doc = text
+                .parse::<toml_edit::DocumentMut>()
+                .map_err(|error| refused(&error.message()))?;
+            doc.get("extends")
+                .map(|item| {
+                    item.as_str()
+                        .map(str::to_owned)
+                        .ok_or_else(|| refused(&"extends is no string"))
+                })
+                .transpose()
+        }
+        Some(Err(reason)) => Err(refused(&reason)),
+        None => Ok(None),
+    }
 }
 
 /// Makes the directories of `plan` and writes its files as new files, so the add never replaces a
