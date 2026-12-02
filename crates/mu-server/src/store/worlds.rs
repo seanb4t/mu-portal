@@ -123,9 +123,15 @@ impl Store {
                 }
             })
             .await?;
-            store
+            let mut done = store
                 .apply_one(&mut applied, &portal, &new_world, &id)
-                .await
+                .await?;
+            // A world that the engine never applied, such as a hand-written file before a
+            // reload, is gone from the files all the same.
+            if done.change.is_none() && done.failure.is_none() {
+                done.change = Some((id, WorldChange::Removed));
+            }
+            Ok(done)
         })
         .await
         .map_err(|error| WriteError::Failed(error.to_string()))?

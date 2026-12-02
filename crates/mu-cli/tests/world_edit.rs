@@ -685,3 +685,24 @@ async fn a_client_loses_a_removed_world() {
         })
         .await;
 }
+
+#[tokio::test]
+async fn remove_a_world_before_its_reload() {
+    let dir = ConfigDir::base();
+    let server = serving(dir.path()).start().await;
+    let dir = by_hand(dir);
+    let output = world(&server, &["remove", "beta/bryn"]).await;
+    ok(&output);
+    assert_eq!(
+        (
+            stdout(&output),
+            exists(dir.path(), "characters/beta/bryn.toml"),
+            ids(&server).await
+        ),
+        (
+            "beta/bryn: removed\n".to_owned(),
+            false,
+            vec!["alpha/aria".to_owned()]
+        )
+    );
+}
