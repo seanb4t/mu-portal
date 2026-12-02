@@ -5,7 +5,7 @@ use toml::{Table, Value};
 
 use super::FieldError;
 use super::check::check_login;
-use crate::id::WorldId;
+use crate::id::{PART_RULE, WorldId, is_part};
 use crate::secret::SecretRef;
 
 /// The path of the game file of the world `id`, relative to the configuration directory.
@@ -34,7 +34,8 @@ impl NewGame {
     ///
     /// # Errors
     ///
-    /// A [`FieldError`] when `extends` or `host` is empty, or `port` is 0.
+    /// A [`FieldError`] when `extends` is not the name of a type, `host` is empty, or `port`
+    /// is 0.
     pub fn new(
         extends: String,
         host: Option<String>,
@@ -43,6 +44,9 @@ impl NewGame {
     ) -> Result<Self, FieldError> {
         if extends.is_empty() {
             return Err(FieldError::new("extends", "must name a type"));
+        }
+        if !is_part(&extends) {
+            return Err(FieldError::new("extends", format!("the name {PART_RULE}")));
         }
         if host.as_deref() == Some("") {
             return Err(FieldError::new("host", "must not be empty"));

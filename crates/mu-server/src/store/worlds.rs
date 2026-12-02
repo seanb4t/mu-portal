@@ -17,7 +17,8 @@ use super::{NewWorld, Notice, Store, WorldChange, WorldEdit, WorldNotices, Write
 use crate::write;
 
 /// A request to add a world. For a new game, the values are the fields of its game file. For a
-/// game that exists, each value that is set must equal the value of the world.
+/// game that exists, each value that is set must equal the value that the game already has, and
+/// the type must equal the `extends` of the game file.
 #[derive(Clone, Debug)]
 pub struct AddWorld {
     id: WorldId,
@@ -190,7 +191,7 @@ impl Store {
     }
 
     /// Deletes the character file of `id`, and applies the removal in `portal`. A link is
-    /// deleted, and the file that it names stays. If the file is gone and the engine has the
+    /// deleted, and the file that it names stays. If the file is gone and the applied set has the
     /// world, as after a hand delete with no reload, the world leaves the engine. The notices of
     /// the deleted file leave the client part.
     ///
@@ -261,7 +262,16 @@ impl Store {
                         _ => RemoveChange::Removed,
                     })
                 }
-                // The engine never had the world, such as a hand-written file before a reload.
+                // A remove or a reload took the world out before, and the engine keeps its
+                // session until it disconnects, such as after a hand recreate of the file.
+                None if portal
+                    .state(&id)
+                    .is_ok_and(|status| status.borrow().state != WorldState::Disconnected) =>
+                {
+                    Some(RemoveChange::RemovedAfterDisconnect)
+                }
+                // The applied set never had the world, such as a hand-written file before a
+                // reload.
                 None => Some(RemoveChange::Removed),
             };
             if snapshot.is_none() {
@@ -316,7 +326,8 @@ impl Store {
         let load = WorldLoad::of(&snapshot);
         let Some(world) = load.worlds().iter().find(|world| world.id == *id) else {
             // The check passed on a copy of the snapshot with the new files, so the files on the
-            // disk differ from that copy, as after a hand edit between the check and the write.
+            // disk differ from that copy, as after a hand edit between the read of the check and
+            // this read.
             let reason = resolved(&snapshot, id, &[])
                 .err()
                 .map_or_else(String::new, |error| error.to_string());
@@ -570,8 +581,9 @@ fn game_extends(snapshot: &DirSnapshot, game: &str) -> Result<Option<String>, Wr
 
 /// Makes the directories of `plan` and writes its files as new files, so the add never replaces a
 /// file. The checks of [`plan_add`] ran before, so each error here is a [`WriteError::Failed`]. If
-/// the write of the character file fails, it deletes the game file that it wrote, and a failed
-/// delete joins the error. A directory that it made stays.
+/// a step after the game file fails, such as the character directory or the character file, it
+/// deletes the game file that it wrote, and a failed delete joins the error. A directory that it
+/// made stays.
 fn write_plan(root: &Path, plan: Plan) -> Result<Vec<String>, WriteError> {
     let dir_failed = |error: write::DirError| match error {
         write::DirError::NotADirectory(text) | write::DirError::Failed(text) => {

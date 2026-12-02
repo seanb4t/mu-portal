@@ -484,10 +484,12 @@ fn fields<T: std::fmt::Debug>(result: Result<T, FieldError>) -> String {
 #[test]
 fn a_new_file_refuses_a_value_that_does_not_resolve() {
     let secret: SecretRef = "env:ARIA_PW".parse().unwrap();
-    assert_eq!(
-        fields(NewGame::new(String::new(), None, None, None)),
-        "extends"
-    );
+    for extends in ["", "../tinymux", "TinyMUX"] {
+        assert_eq!(
+            fields(NewGame::new(extends.to_owned(), None, None, None)),
+            "extends"
+        );
+    }
     assert_eq!(
         fields(NewGame::new(
             "tinymux".to_owned(),

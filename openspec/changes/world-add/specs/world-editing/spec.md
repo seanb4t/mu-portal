@@ -169,6 +169,11 @@ IF the id of an add has a character file or is a fake world, THEN the call SHALL
 - **THEN** stderr names `--secret` and holds the usage of `mu world add`, and does not contain `hunter2`
 - **AND** the exit status is 2
 
+#### Scenario: A password that starts with two hyphens
+- **WHEN** the user runs `mu world add alpha/aria` with `--host mux.example.org --port 4201 --type tinymux --login-name Aria --secret --hunter2`
+- **THEN** stderr names `--secret` and holds the usage of `mu world add`, and does not contain `hunter2`
+- **AND** the exit status is 2
+
 #### Scenario: A name with no secret
 - **GIVEN** a server serves `<dir>/conf`, which holds no world
 - **WHEN** the user runs `mu world add alpha/aria` with `--host mux.example.org --port 4201 --type tinymux --login-name Aria`
@@ -251,7 +256,7 @@ IF the id of a remove has no character file and the engine does not have its wor
 - **THEN** the call fails with `invalid_argument`, and the message starts with `"Alpha/Aria": `
 
 ### Requirement: An add or a remove of a world that the engine still has
-WHEN the engine still has a world whose character file is gone, as after a hand delete with no reload or after a remove that waits for a disconnect, an add SHALL print `<id>: added`, or `<id>: changed, applies at the next connect` for a connected world that the add gives new values. After a hand delete, a remove SHALL take that world out of the engine and print `<id>: removed`, or `<id>: removed, stays until it disconnects` for a `connected` world.
+WHEN the engine still has a world whose character file is gone, as after a hand delete with no reload, or after a remove or a reload that took out a connected world, an add SHALL print `<id>: added`, or `<id>: changed, applies at the next connect` for a connected world that the add gives new values. After a hand delete, a remove SHALL take that world out of the engine and print `<id>: removed`, or `<id>: removed, stays until it disconnects` for a `connected` world.
 
 #### Scenario: An add after a hand delete
 - **GIVEN** a server serves `<dir>/conf` with the world `alpha/aria`, and the user deleted `<dir>/conf/characters/alpha/aria.toml` by hand with no reload
@@ -281,6 +286,22 @@ WHEN the engine still has a world whose character file is gone, as after a hand 
 - **AND** `mu world remove alpha/aria` printed `alpha/aria: removed, stays until it disconnects`
 - **WHEN** the user runs `mu world add alpha/aria` with no flag
 - **THEN** stdout is the lines `characters/alpha/aria.toml` and `alpha/aria: added`, and the exit status is 0
+
+#### Scenario: An add with the same values after a reload of a connected world
+- **GIVEN** `alpha/aria` is connected to a fake game, with an empty character file
+- **AND** the user deleted `characters/alpha/aria.toml` by hand and ran `mu config reload`
+- **WHEN** the user runs `mu world add alpha/aria` with no flag
+- **THEN** stdout is the lines `characters/alpha/aria.toml` and `alpha/aria: added`, and the exit status is 0
+
+### Requirement: A remove of a world that waits for its disconnect
+IF the user writes the character file of a world again by hand while the world waits for its disconnect, THEN a remove SHALL delete the file and print `<id>: removed, stays until it disconnects`.
+
+#### Scenario: A remove after a hand recreate of a world that waits for its disconnect
+- **GIVEN** `alpha/aria` is connected to a fake game, with an empty character file
+- **AND** `mu world remove alpha/aria` printed `alpha/aria: removed, stays until it disconnects`
+- **AND** the user wrote `characters/alpha/aria.toml` again by hand
+- **WHEN** the user runs `mu world remove alpha/aria`
+- **THEN** stdout is `alpha/aria: removed, stays until it disconnects` and a line end, and the exit status is 0
 
 ### Requirement: A call that the server cannot finish exits with status 1
 IF an add or a remove changed the files, but the server could not apply the world or could not read the configuration directory again, THEN the command SHALL print the lines of the change, write each notice to stderr, and exit with status 1.

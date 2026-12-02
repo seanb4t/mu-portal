@@ -241,7 +241,7 @@ mu world show alpha/aria
 
 The output is TOML. A comment after each field names the file that set it, or `default`. A comment above each rule and script names its file. `mu world show` does not read the password.
 
-If a file has an error, `mu world` and `mu server` print the file, the field and the problem, and stop with the exit status 1.
+If a file has an error, `mu world list`, `mu world show` and `mu server` print the file, the field and the problem, and stop with the exit status 1.
 
 ## Add and remove a world
 

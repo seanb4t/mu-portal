@@ -882,8 +882,8 @@ pub struct Store {
     /// The lock of the reloads and the writes. It holds the worlds that the engine has from the
     /// directory, with the values of the files.
     reload: Mutex<BTreeMap<WorldId, ResolvedWorld>>,
-    /// The values of each world that a remove took out of the applied set while the engine keeps
-    /// it until it disconnects. Only a holder of the `reload` lock changes it.
+    /// The values of each world that a remove or a reload took out of the applied set while the
+    /// engine keeps it until it disconnects. Only a holder of the `reload` lock changes it.
     leaving: std::sync::Mutex<BTreeMap<WorldId, ResolvedWorld>>,
     /// The ids of the fake worlds, which no configured world can take.
     fake_worlds: BTreeSet<WorldId>,
@@ -972,13 +972,23 @@ impl Store {
             let Some(snapshot) = snapshot else {
                 return reloaded;
             };
-            let (edits, notices) = store.world_edits(&mut applied, &snapshot);
+            let (edits, notices, mut gone) = store.world_edits(&mut applied, &snapshot);
             for notice in &notices {
                 (store.report)(notice);
             }
             reloaded.notices.extend(notices);
             for edit in edits {
                 let (id, change, notice) = edit.apply(&portal, &new_world).await;
+                // A later add compares its values with the values of the session.
+                if let (Some(WorldChange::RemovedAfterDisconnect), Some(world)) =
+                    (&change, gone.remove(&id))
+                {
+                    store
+                        .leaving
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .insert(id.clone(), world);
+                }
                 if let Some(change) = change {
                     reloaded.worlds.push((id, change));
                 }
@@ -994,14 +1004,18 @@ impl Store {
         })
     }
 
-    /// The changes from `applied` to the worlds of `snapshot`, in the order of the ids, and a
-    /// notice for each configured world with the id of a fake world. `applied` then holds the
-    /// new set.
+    /// The changes from `applied` to the worlds of `snapshot`, in the order of the ids, a
+    /// notice for each configured world with the id of a fake world, and the values of each
+    /// world that leaves. `applied` then holds the new set.
     fn world_edits(
         &self,
         applied: &mut BTreeMap<WorldId, ResolvedWorld>,
         snapshot: &DirSnapshot,
-    ) -> (Vec<WorldEdit>, Vec<Notice>) {
+    ) -> (
+        Vec<WorldEdit>,
+        Vec<Notice>,
+        BTreeMap<WorldId, ResolvedWorld>,
+    ) {
         let load = WorldLoad::of(snapshot);
         let mut edits = Vec::new();
         let mut notices = Vec::new();
@@ -1015,8 +1029,11 @@ impl Store {
             leaving.remove(&world.id);
         }
         drop(leaving);
+        let mut removed = BTreeMap::new();
         for id in gone {
-            applied.remove(&id);
+            if let Some(world) = applied.remove(&id) {
+                removed.insert(id.clone(), world);
+            }
             edits.push(WorldEdit::Remove(id));
         }
         for world in load.worlds() {
@@ -1033,7 +1050,7 @@ impl Store {
             edits.extend(WorldEdit::of(old.as_ref(), world));
         }
         edits.sort_by(|a, b| a.id().cmp(b.id()));
-        (edits, notices)
+        (edits, notices, removed)
     }
 
     /// The reload, for a caller that holds the lock of the reloads. It also gives the snapshot,
@@ -1115,7 +1132,8 @@ impl Store {
 enum WorldNotices<'a> {
     /// The notices of this read, as `mu config reload` applies the worlds.
     Read,
-    /// The notices that the client part has, because the worlds of the engine did not change.
+    /// The notices that the client part has, for a read that applies no world or only the world
+    /// of an add. The notices of the other world files stay until `mu config reload`.
     Keep,
     /// The notices that the client part has, but none of the file at this path, which a remove
     /// deleted.

@@ -432,6 +432,17 @@ async fn a_password_as_the_secret_is_not_printed() {
 }
 
 #[tokio::test]
+async fn a_password_with_two_hyphens_is_not_printed() {
+    let mut flags = NEW_GAME.to_vec();
+    flags.extend(["--login-name", "Aria", "--secret", "--hunter2"]);
+    let dir = ConfigDir::empty();
+    let server = serving(dir.path()).start().await;
+    let output = add(&server, "alpha/aria", &flags).await;
+    exits_naming(&output, 2, &["--secret", "Usage: mu world add"]);
+    assert!(!stderr(&output).contains("hunter2") && !stdout(&output).contains("hunter2"));
+}
+
+#[tokio::test]
 async fn a_name_with_no_secret_is_a_usage_error() {
     let dir = ConfigDir::empty();
     let server = serving(dir.path()).start().await;
@@ -907,6 +918,48 @@ async fn an_add_with_the_same_values_after_a_remove_of_a_connected_world() {
     assert_eq!(
         stdout(&output),
         "characters/alpha/aria.toml\nalpha/aria: added\n"
+    );
+}
+
+#[tokio::test]
+async fn an_add_with_the_same_values_after_a_reload_of_a_connected_world() {
+    let game = ScriptedGame::new(Script::new().wait_for("bye").close());
+    let listening = game.listen().await.unwrap();
+    let dir = ConfigDir::tcp_world(listening.addr().port(), "");
+    let mut session = Session::start(serving(dir.path())).await;
+    session.client.connect("alpha/aria").await.unwrap();
+    session
+        .kind("alpha/aria", EventKind::EVENT_KIND_CONNECTED, 0)
+        .await;
+    fs::remove_file(dir.path().join("characters/alpha/aria.toml")).unwrap();
+    ok(&reload(session.server.socket()).await);
+    let output = add(&session.server, "alpha/aria", &[]).await;
+    ok(&output);
+    assert_eq!(
+        stdout(&output),
+        "characters/alpha/aria.toml\nalpha/aria: added\n"
+    );
+}
+
+#[tokio::test]
+async fn a_remove_after_a_hand_recreate_of_a_leaving_world() {
+    let game = ScriptedGame::new(Script::new().wait_for("bye").close());
+    let listening = game.listen().await.unwrap();
+    let dir = ConfigDir::tcp_world(listening.addr().port(), "");
+    let mut session = Session::start(serving(dir.path())).await;
+    session.client.connect("alpha/aria").await.unwrap();
+    session
+        .kind("alpha/aria", EventKind::EVENT_KIND_CONNECTED, 0)
+        .await;
+    let file = dir.path().join("characters/alpha/aria.toml");
+    let text = fs::read_to_string(&file).unwrap();
+    ok(&world(&session.server, &["remove", "alpha/aria"]).await);
+    fs::write(&file, text).unwrap();
+    let output = world(&session.server, &["remove", "alpha/aria"]).await;
+    ok(&output);
+    assert_eq!(
+        stdout(&output),
+        "alpha/aria: removed, stays until it disconnects\n"
     );
 }
 

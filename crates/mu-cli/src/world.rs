@@ -81,7 +81,12 @@ struct AddArgs {
     #[arg(long, value_name = "NAME", requires = "secret")]
     login_name: Option<String>,
     /// Where the password is: `env:<NAME>`, never the password itself
-    #[arg(long, value_name = "REF", requires = "login_name")]
+    #[arg(
+        long,
+        value_name = "REF",
+        requires = "login_name",
+        allow_hyphen_values = true
+    )]
     secret: Option<String>,
     #[command(flatten)]
     bootstrap: BootstrapArgs,
@@ -212,7 +217,8 @@ fn finished(printed: ExitCode, failures: &[proto::Notice]) -> ExitCode {
 
 /// The answer of `call` on the server of `bootstrap`. If nothing listens, it starts a server
 /// first. The start, the first list and the call share one wait. If the wait ends after the
-/// call was sent, the text says that the server can still make the change.
+/// call started, the server can have got it, so the text says that the server can still make
+/// the change.
 fn reached<T>(
     bootstrap: &BootstrapArgs,
     call: impl AsyncFnOnce(&PortalClient) -> Result<T, ClientError>,
@@ -222,16 +228,16 @@ fn reached<T>(
     let runtime = tokio::runtime::Runtime::new().map_err(|error| error.to_string())?;
     runtime.block_on(async {
         let client = PortalClient::unix(&server.socket);
-        let sent = std::cell::Cell::new(false);
+        let started = std::cell::Cell::new(false);
         let steps = async {
             reach.list(&client).await?;
-            sent.set(true);
+            started.set(true);
             call(&client).await.map_err(|error| error.to_string())
         };
         mu_tui::timed(steps, server.wait, || {
-            if sent.get() {
+            if started.get() {
                 format!(
-                    "{}; the server got the call, so it can still make the change: the configuration directory of the server shows whether it did",
+                    "{}; the server can have got the call and can still make the change: the configuration directory of the server shows whether it did",
                     reach.late()
                 )
             } else {
