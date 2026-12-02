@@ -66,9 +66,9 @@ New code follows these rules.
 
 | Rule | What enforces it | Where the code does not follow it yet |
 |---|---|---|
-| A trait at a seam has contract tests that take any implementation of the trait. A change that adds an implementation runs them against it. | The plan review, through a design rule in `openspec/config.yaml` | `Journal` (issue 289) |
-| `mu-cli` only composes. It reads the arguments and the files, and it connects the parts. A rule about a world, the server or a client is in the crate that owns it. | Review | The setup of a world (issue 290), and the client rules that `mu-cli` takes from `mu-tui` (issue 291) |
-| A write through the API takes the context of the caller from the request. The server does not put its own kind or OS in its place. | Review, and the spec scenarios of the call | The layout writes, and the compare of the revision (issue 173) |
-| An identity is a type. A string or a position in a list does not identify an entry, a send or a revision. | Review | The entry names (issue 292), the sends of the terminal client (issue 293), and the store hash and the revision (issue 181) |
+| A trait at a seam has contract tests that take any implementation of the trait. A change that adds an implementation runs them against it. | The plan review, through a design rule in `openspec/config.yaml` | The trait `Journal` |
+| `mu-cli` only composes. It reads the arguments and the files, and it connects the parts. A rule about a world, the server or a client is in the crate that owns it. | Review | The setup of a world, and the client rules that `mu-cli` takes from `mu-tui` |
+| A write through the API takes the context of the caller from the request. The server does not put its own kind or OS in its place. | Review, and the spec scenarios of the call | The layout writes, and the compare of the revision |
+| An identity is a type. A string or a position in a list does not identify an entry, a send or a revision. | Review | The entry names, the sends of the terminal client, and the store hash and the revision |
 
-The change that closes an issue of the last column removes its entry from the table. If a test can enforce a rule, the change that makes the rule true adds that test.
+The change that makes the code follow a rule removes that entry from the last column. If a test can enforce a rule, the change that makes the rule true adds that test.
