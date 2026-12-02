@@ -1,6 +1,6 @@
 ---
 title: Workspace layout
-description: The crates, their allowed dependencies and the test that enforces them.
+description: The crates, their allowed dependencies, the test that enforces them and the rules for seams.
 sidebar:
   order: 2
 ---
@@ -57,3 +57,18 @@ To add a crate or a dependency between crates, change these in the same change:
 2. The crate layout view in `architecture/model.c4`.
 
 To add a third-party dependency, add it to `[workspace.dependencies]` in the root `Cargo.toml`. Then name it in the crate with `workspace = true`. Also add it to the third allowlist, `ALLOWED_CRATES`, in `crates/mu-cli/tests/workspace_boundary.rs`, for each crate that uses it.
+
+## Seams
+
+A seam is a place where one part of the code can change and the other part stays the same. A trait is a seam, and so is an API call. A contract test checks the behavior that every implementation of a trait must have.
+
+New code follows these rules.
+
+| Rule | What enforces it | Where the code does not follow it yet |
+|---|---|---|
+| A trait at a seam has contract tests that take any implementation of the trait. A change that adds an implementation runs them against it. | The plan review, through a design rule in `openspec/config.yaml` | `Journal` (issue 289) |
+| `mu-cli` only composes. It reads the arguments and the files, and it connects the parts. A rule about a world, the server or a client is in the crate that owns it. | Review | The setup of a world (issue 290), and the client rules that `mu-cli` takes from `mu-tui` (issue 291) |
+| A write through the API takes the context of the caller from the request. The server does not put its own kind or OS in its place. | Review, and the spec scenarios of the call | The layout writes, and the compare of the revision (issue 173) |
+| An identity is a type. A string or a position in a list does not identify an entry, a send or a revision. | Review | The entry names (issue 292), the sends of the terminal client (issue 293), and the store hash and the revision (issue 181) |
+
+The change that closes an issue of the last column removes its entry from the table. If a test can enforce a rule, the change that makes the rule true adds that test.
