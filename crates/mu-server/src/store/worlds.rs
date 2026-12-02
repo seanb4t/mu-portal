@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 
 use mu_core::world::{
     BUILT_IN_TYPES, DirSnapshot, NewGame, NewLogin, WorldLoad, character_path, character_text,
@@ -241,10 +241,21 @@ impl Store {
                     let (_, change, failure) =
                         WorldEdit::Remove(id.clone()).apply(&portal, &new_world).await;
                     failures.extend(failure);
-                    if change.is_none() {
+                    let mut leaving = store.leaving.lock().unwrap_or_else(PoisonError::into_inner);
+                    match &change {
                         // The engine still has the world, so a retry or a reload removes it.
-                        applied.insert(id.clone(), world);
+                        None => {
+                            applied.insert(id.clone(), world);
+                        }
+                        // A later add compares its values with the values of the session.
+                        Some(WorldChange::RemovedAfterDisconnect) => {
+                            leaving.insert(id.clone(), world);
+                        }
+                        Some(_) => {
+                            leaving.remove(&id);
+                        }
                     }
+                    drop(leaving);
                     change.map(|change| match change {
                         WorldChange::RemovedAfterDisconnect => RemoveChange::RemovedAfterDisconnect,
                         _ => RemoveChange::Removed,
@@ -317,17 +328,27 @@ impl Store {
         };
         // The engine can still have a connected world of the id, after a hand delete of its
         // character file with no reload, or after a remove that waits for its disconnect. That
-        // world keeps its old values until its next connect, so the add reports `Changed`.
+        // world keeps its old values until its next connect, so the add reports `Changed` if
+        // the new values differ from them.
         let connected = portal
             .state(id)
             .is_ok_and(|status| status.borrow().state != WorldState::Disconnected);
+        let leaving = self
+            .leaving
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
         let old = applied.insert(id.clone(), world.clone());
         let Some(edit) = WorldEdit::of(old.as_ref(), world) else {
             return (Some(AddChange::Added), Vec::new());
         };
+        let differs = old
+            .as_ref()
+            .or(leaving.as_ref())
+            .is_none_or(|old| !old.same_values(world));
         let (_, change, failure) = edit.apply(portal, new_world).await;
         let change = change.map(|_| {
-            if connected {
+            if connected && differs {
                 AddChange::Changed
             } else {
                 AddChange::Added

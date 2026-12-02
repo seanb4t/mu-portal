@@ -890,3 +890,22 @@ async fn a_world_verb_takes_the_server_variable() {
     ok(&output);
     assert_eq!(stdout(&output), "alpha/aria: removed\n");
 }
+
+#[tokio::test]
+async fn an_add_with_the_same_values_after_a_remove_of_a_connected_world() {
+    let game = ScriptedGame::new(Script::new().wait_for("bye").close());
+    let listening = game.listen().await.unwrap();
+    let dir = ConfigDir::tcp_world(listening.addr().port(), "");
+    let mut session = Session::start(serving(dir.path())).await;
+    session.client.connect("alpha/aria").await.unwrap();
+    session
+        .kind("alpha/aria", EventKind::EVENT_KIND_CONNECTED, 0)
+        .await;
+    ok(&world(&session.server, &["remove", "alpha/aria"]).await);
+    let output = add(&session.server, "alpha/aria", &[]).await;
+    ok(&output);
+    assert_eq!(
+        stdout(&output),
+        "characters/alpha/aria.toml\nalpha/aria: added\n"
+    );
+}

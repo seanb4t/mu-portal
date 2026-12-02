@@ -271,6 +271,12 @@ WHEN the engine still has a world whose character file is gone, as after a hand 
 - **WHEN** the user runs `mu world add alpha/aria`
 - **THEN** stdout is the lines `characters/alpha/aria.toml` and `alpha/aria: changed, applies at the next connect`, and the exit status is 0
 
+#### Scenario: An add with the same values after a remove of a connected world
+- **GIVEN** `alpha/aria` is connected to a fake game, with an empty character file
+- **AND** `mu world remove alpha/aria` printed `alpha/aria: removed, stays until it disconnects`
+- **WHEN** the user runs `mu world add alpha/aria` with no flag
+- **THEN** stdout is the lines `characters/alpha/aria.toml` and `alpha/aria: added`, and the exit status is 0
+
 ### Requirement: A call that the server cannot finish exits with status 1
 IF an add or a remove changed the files, but the server could not apply the world or could not read the configuration directory again, THEN the command SHALL print the lines of the change, write each notice to stderr, and exit with status 1.
 

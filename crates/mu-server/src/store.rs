@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 
 use mu_config::layout::{BUILT_IN, BuiltIn, Change, DEFAULT_LAYOUT, Layout, LayoutFile};
 use mu_config::theme::{THEME_TABLE, Theme};
@@ -882,6 +882,9 @@ pub struct Store {
     /// The lock of the reloads and the writes. It holds the worlds that the engine has from the
     /// directory, with the values of the files.
     reload: Mutex<BTreeMap<WorldId, ResolvedWorld>>,
+    /// The values of each world that a remove took out of the applied set while the engine keeps
+    /// it until it disconnects. Only a holder of the `reload` lock changes it.
+    leaving: std::sync::Mutex<BTreeMap<WorldId, ResolvedWorld>>,
     /// The ids of the fake worlds, which no configured world can take.
     fake_worlds: BTreeSet<WorldId>,
     server_check: ServerCheck,
@@ -916,6 +919,7 @@ impl Store {
             start: snapshot,
             client: watch::Sender::new(Arc::new(part)),
             reload: Mutex::new(applied),
+            leaving: std::sync::Mutex::default(),
             fake_worlds: BTreeSet::new(),
             server_check,
             report,
@@ -1006,6 +1010,11 @@ impl Store {
             .filter(|id| !load.keeps(id) && !load.worlds().iter().any(|world| world.id == **id))
             .cloned()
             .collect();
+        let mut leaving = self.leaving.lock().unwrap_or_else(PoisonError::into_inner);
+        for world in load.worlds() {
+            leaving.remove(&world.id);
+        }
+        drop(leaving);
         for id in gone {
             applied.remove(&id);
             edits.push(WorldEdit::Remove(id));
