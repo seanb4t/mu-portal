@@ -319,7 +319,7 @@ The server SHALL make one span named `command` for each command that a world han
 - **THEN** the collector got a span named `command` with `mu.command` equal to `send` and the status `error`
 
 ### Requirement: A span for each connection of a world
-The server SHALL make one span named `world.connection` for each connection and for each attempt of a world. It SHALL cover the time from the open of the transport to the disconnect of the world. It SHALL carry `mu.world`, and at its end `mu.connection.end` with one of `connect_failed`, `timeout`, `lost`, `closed`, `player` and `stopped`. A span that ends with `connect_failed`, `timeout` or `lost` SHALL have the status `error`.
+The server SHALL make one span named `world.connection` for each connection and for each attempt of a world. It SHALL cover the time from the open of the transport to the disconnect of the world. It SHALL carry `mu.world`, and at its end `mu.connection.end`. The value of `mu.connection.end` SHALL be `connect_failed`, `timeout`, `lost`, `journal`, `closed`, `player` or `stopped`. A span that ends with `connect_failed`, `timeout`, `lost` or `journal` SHALL have the status `error`.
 
 #### Scenario: The connection of a fake world
 - **GIVEN** a server with the fake world `alpha/aria` that exports to a fake collector
@@ -340,6 +340,11 @@ The server SHALL make one span named `world.connection` for each connection and 
 - **GIVEN** a world on a test transport whose writes fail, connected, with a fake collector
 - **WHEN** a client sends `hello` to the world
 - **THEN** the collector got a span named `world.connection` with `mu.connection.end` equal to `lost` and the status `error`
+
+#### Scenario: A connection that the journal ends
+- **GIVEN** a connected world `alpha/aria` with a fake collector, and a journal that fails each record
+- **WHEN** the game sends a line, and the retry of its record runs out
+- **THEN** the collector got a span named `world.connection` with `mu.connection.end` equal to `journal` and the status `error`
 
 ### Requirement: Metrics of the journal
 The server SHALL count each event of the journal in the sum `mu.journal.events`, with the attributes `mu.world` and `mu.event.kind`. For each event that the API sends, the histogram `mu.subscriber.lag` SHALL get the gap from that event to the last event of the journal. It SHALL count in the sum `mu.subscriber.lagged` each stream that a lag ended.
@@ -423,3 +428,18 @@ The export SHALL run apart from the engine, with a bounded queue. When the queue
 - **WHEN** a client calls `Send` for the fake world `alpha/aria` 2100 times, so that the spans fill the queue
 - **THEN** each call returns a sequence number
 - **AND** after SIGTERM, the server exits with status 0 within seven seconds of the signal
+
+### Requirement: Metrics of a failing journal
+The server SHALL count each failed try of an append in the sum `mu.journal.failures`. It SHALL count each world that the journal halted in the sum `mu.journal.halts`. Both sums SHALL carry `mu.world`.
+
+#### Scenario: Failed tries of an append
+- **GIVEN** a connected world `alpha/aria` that exports to a fake collector, and a journal that fails its next 2 records
+- **WHEN** the game sends a line
+- **THEN** the server records 2 in `mu.journal.failures` for `alpha/aria`
+- **AND** the server records no value of `mu.journal.halts`
+
+#### Scenario: A world that the journal halted
+- **GIVEN** a connected world `alpha/aria` that exports to a fake collector, and a journal that fails each record
+- **WHEN** the game sends a line, and the retry of its record runs out
+- **THEN** the server records 1 in `mu.journal.halts` for `alpha/aria`
+- **AND** the server records 10 in `mu.journal.failures` for `alpha/aria`, 9 tries of the line and one try of the disconnect
