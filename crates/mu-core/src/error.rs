@@ -45,9 +45,12 @@ pub enum PortalError {
         /// The last number in the journal.
         last: Seq,
     },
-    /// The journal failed. The text says why.
+    /// The journal failed. The text is the cause.
     #[error("the journal failed: {0}")]
     Journal(String),
+    /// The line went to the game, and the journal failed to record it. The text is the cause.
+    #[error("the line went to the game, but the journal failed to record it: {0}")]
+    SentNotRecorded(String),
     /// The engine stopped.
     #[error("the server is stopping")]
     Stopped,

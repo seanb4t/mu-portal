@@ -76,11 +76,12 @@ The decision page [Telemetry](/decisions/telemetry/) lists each span and metric.
 | `connect_failed` | The connect failed | `ERROR` |
 | `timeout` | The connect took more than 10 seconds | `ERROR` |
 | `lost` | A read or a write failed | `ERROR` |
+| `journal` | The journal failed to record an event, and the world disconnected | `ERROR` |
 | `closed` | The game closed the connection | none |
 | `player` | A player or a script disconnected the world | none |
 | `stopped` | The server stopped | none |
 
-The sum `mu.keepalive.sent` counts each keepalive line that a world sends, with `mu.world`. While a world waits for its next attempt to connect, the gauge `mu.world.state` gives 1 for the state `reconnecting`. A `command` span whose command fails has the status `ERROR`.
+The sum `mu.keepalive.sent` counts each keepalive line that a world sends, with `mu.world`. The sum `mu.journal.failures` counts each failed try to record an event, and the sum `mu.journal.halts` counts each world that the journal disconnected. Both carry `mu.world`. While a world waits for its next attempt to connect, the gauge `mu.world.state` gives 1 for the state `reconnecting`. A `command` span whose command fails has the status `ERROR`.
 
 ## What the server does not support
 

@@ -115,6 +115,7 @@ mod tests {
             (Cause::Timeout, true, "timeout", true),
             (Cause::Lost, true, "lost", true),
             (Cause::Closed, true, "closed", false),
+            (Cause::Journal, false, "journal", true),
             (Cause::Requested(Origin::Player), false, "player", false),
             (Cause::Requested(Origin::Script), false, "player", false),
             (Cause::Requested(Origin::System), false, "stopped", false),

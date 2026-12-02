@@ -133,7 +133,7 @@ If the journal fails to record an event of a world, the session of that world SH
 - **THEN** the journal records `two` while `alpha/aria` is still connected and still waits
 
 ### Requirement: A record that fails for 30 seconds disconnects the world
-The session SHALL stop trying before the sum of its waits passes 30 seconds. If no try succeeds, the world SHALL disconnect. The server SHALL then log an error that names the world and the cause. The world SHALL NOT connect again by itself, even with a reconnect policy. A later connect of the world SHALL record events again.
+The session SHALL stop trying before the sum of its waits passes 30 seconds. If no try succeeds, the world SHALL disconnect. The server SHALL then log an error that names the world and the cause. The session SHALL try once to record the disconnect, with no wait. The world SHALL NOT connect again by itself, even with a reconnect policy. A later connect of the world SHALL record events again.
 
 #### Scenario: The journal fails for 30 seconds
 - **GIVEN** a connected world `alpha/aria` with a reconnect policy, and a journal that fails each record
@@ -146,3 +146,36 @@ The session SHALL stop trying before the sum of its waits passes 30 seconds. If 
 - **GIVEN** the world `alpha/aria` disconnected after 30 seconds of failed records
 - **WHEN** the journal works again, and a client connects `alpha/aria`
 - **THEN** the journal records the connect of `alpha/aria`
+
+#### Scenario: A halt records the disconnect when the journal works again
+- **GIVEN** a connected world `alpha/aria`, and a journal that fails its next 9 records and then works
+- **WHEN** the game sends the line `one`
+- **THEN** the state of `alpha/aria` is disconnected
+- **AND** the journal holds a disconnect event of `alpha/aria`
+- **AND** the journal holds no event with the text `one`
+
+### Requirement: A line that went to the game is reported when its record fails
+A `Send` or a `Login` writes its line to the game before the journal records it. If the record fails for good, the call SHALL fail with an error that says that the line went to the game. The API SHALL give that error the code `internal`, so a client does not send the line again.
+
+#### Scenario: A send whose record fails
+- **GIVEN** a connected world `alpha/aria`, and a journal that fails each record
+- **WHEN** a client sends `hello` to `alpha/aria`
+- **THEN** the game got the line `hello` exactly once
+- **AND** the call fails with an error whose text says that the line went to the game
+- **AND** the API gives that error the code `internal`
+
+### Requirement: A journal failure names its cause once
+The error of a failed journal call SHALL name the cause once. A subscribe that fails because the journal cannot read SHALL fail with `the journal failed: ` and the cause, with no repeat of those words.
+
+#### Scenario: A subscribe on a journal that cannot read
+- **GIVEN** a journal whose next read fails with the cause `the disk is full`
+- **WHEN** a client subscribes from sequence 1
+- **THEN** the error text is `the journal failed: the disk is full`
+
+### Requirement: A journal failure ends a stream with unavailable
+If the journal fails to read while a stream sends its backlog, the stream SHALL end with the code `unavailable`, and the server SHALL log the cause. The client can subscribe again.
+
+#### Scenario: A read that fails in the middle of a backlog
+- **GIVEN** a journal that holds events 1 to 4 and whose reads fail after the first page, and a stream from sequence 1 with pages of 2
+- **WHEN** the stream has sent events 1 and 2
+- **THEN** the stream ends with the code `unavailable`

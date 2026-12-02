@@ -99,8 +99,9 @@ fn event_message(event: &mu_core::Event) -> proto::SubscribeResponse {
     }
 }
 
-/// The stream of one subscriber: the `Hello`, then each event. A lag ends it with
-/// `resource_exhausted`, and `stopping` ends it with no error. For each event, it records the
+/// The stream of one subscriber: the `Hello`, then each event. A lag or a gap ends it with
+/// `resource_exhausted`, a journal failure ends it with `unavailable`, and `stopping` ends it with
+/// no error. For each event, it records the
 /// gap to the last event of `journal` in `mu.subscriber.lag`, and it counts each lag in
 /// `mu.subscriber.lagged`. Without a metrics layer, it reads no gap, because the read locks the
 /// journal.
@@ -137,10 +138,21 @@ pub fn event_stream(
                 "the subscriber fell {n} events behind; subscribe again from the next number"
             )))
         }
-        Err(StreamError::Gap { expected, .. }) => Err(ConnectError::resource_exhausted(format!(
-            "the journal dropped event {expected}, so subscribe again"
-        ))),
-        Err(error @ StreamError::Journal(_)) => Err(ConnectError::internal(error.to_string())),
+        Err(StreamError::Gap { expected, found }) => {
+            Err(ConnectError::resource_exhausted(format!(
+                "the journal dropped event {expected}, and the oldest event that it holds is {found}, so subscribe again"
+            )))
+        }
+        Err(StreamError::Journal(error)) => {
+            tracing::warn!(
+                "a stream ended because the journal failed to read: {}",
+                error.cause()
+            );
+            Err(ConnectError::unavailable(format!(
+                "the journal failed: {}",
+                error.cause()
+            )))
+        }
     });
     // The stop ends the stream only when no event is ready, so the events that the server
     // recorded before the stop, for example the disconnect of each world, still go out.
@@ -1010,5 +1022,63 @@ mod tests {
         }
         let (_stop, mut stream) = stream_of(open_from(&journal, 100_000, 256), &journal);
         assert_eq!(bounds(&stream.next().await.unwrap()), (2, 100_001));
+    }
+
+    /// A journal whose reads fail, over a memory journal.
+    struct FailingReads(MemoryJournal);
+
+    fn disk_full() -> mu_core::JournalError {
+        mu_core::JournalError::Failed(Box::new(std::io::Error::other("the disk is full")))
+    }
+
+    impl Journal for FailingReads {
+        fn append(&self, event: &NewEvent) -> Result<mu_core::Event, mu_core::JournalError> {
+            self.0.append(event)
+        }
+
+        fn read(&self, _: Seq, _: usize) -> Result<mu_core::Page, mu_core::JournalError> {
+            Err(disk_full())
+        }
+
+        fn read_world(
+            &self,
+            _: &WorldId,
+            _: Seq,
+            _: usize,
+        ) -> Result<Vec<mu_core::Event>, mu_core::JournalError> {
+            Err(disk_full())
+        }
+
+        fn open(&self, from: Seq, limit: usize) -> Result<mu_core::Opened, mu_core::JournalError> {
+            self.0.open(from, limit)
+        }
+
+        fn last(&self) -> Seq {
+            self.0.last()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_journal_failure_ends_the_stream_with_unavailable() {
+        let memory = MemoryJournal::new(4).unwrap();
+        for n in 1..=4 {
+            append(&memory, &format!("line {n}"));
+        }
+        let journal: Arc<dyn Journal> = Arc::new(FailingReads(memory));
+        let page = std::num::NonZeroUsize::new(2).unwrap();
+        let subscription = Subscription::open_paged(&journal, Seq(1), page).unwrap();
+        let (_stop, stopping) = watch::channel(false);
+        let mut stream = event_stream(subscription, journal, "id", stopping);
+        stream.next().await.unwrap().unwrap();
+        assert_eq!(texts(&mut stream, 2).await, ["line 1", "line 2"]);
+        let error = stream.next().await.unwrap().unwrap_err();
+        assert_eq!(error.code, ErrorCode::Unavailable);
+        assert!(
+            error
+                .message
+                .as_deref()
+                .unwrap_or("")
+                .contains("the disk is full")
+        );
     }
 }

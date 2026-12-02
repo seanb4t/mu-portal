@@ -7,7 +7,7 @@ use std::time::Duration;
 use mu_core::world::Backoff;
 use mu_core::{
     EventKind, Journal, LineBreak, LineBreakError, MemoryJournal, NewEvent, Portal, PortalError,
-    Reconnect, ResolvedWorld, Retired, Secret, Source, WorldId, WorldSetup, WorldState,
+    Reconnect, ResolvedWorld, Retired, Secret, Seq, Source, WorldId, WorldSetup, WorldState,
     WorldStatus,
 };
 use mu_fake_server::{ConnectGate, FakeGame, FakeTransport};
@@ -802,7 +802,15 @@ async fn the_journal_fails_for_30_seconds() {
     assert!(errors[0].contains("so the world disconnected"), "{text}");
     assert!(errors[0].contains("alpha/aria"), "{text}");
     assert!(errors[0].contains("the disk is full"), "{text}");
-    assert_eq!(text.matches("WARN").count(), 1, "{text}");
+    assert!(errors[0].contains("9 tries over 22.7 seconds"), "{text}");
+    // One warning for the first failed try, and one for the disconnect that the journal dropped.
+    let warnings: Vec<&str> = text.lines().filter(|line| line.contains("WARN")).collect();
+    assert_eq!(warnings.len(), 2, "{text}");
+    assert!(warnings[0].contains("failed to record an event"), "{text}");
+    assert!(
+        warnings[1].contains("dropped the disconnected event"),
+        "{text}"
+    );
     // The world does not connect again by itself, with its reconnect policy.
     let tries = journal.tries().len();
     pass(Duration::from_secs(60)).await;
@@ -857,7 +865,8 @@ async fn a_halt_drops_the_rest_of_the_read() {
         .into_iter()
         .map(|event| event.text)
         .collect();
-    assert_eq!(texts, ["connected"]);
+    // The halt tries once to record the disconnect, and the journal works again by then.
+    assert_eq!(texts, ["connected", "the journal failed"]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -899,4 +908,60 @@ async fn server_handlers_wait_after_a_failed_read() {
         .unwrap();
     settle().await;
     assert_eq!(*seen.lock().unwrap(), ["late"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_halt_records_the_disconnect_when_the_journal_works_again() {
+    let journal = FlakyJournal::new();
+    let (aria, game) = world("alpha/aria", PW);
+    let portal = started_on(journal.clone(), vec![aria]).await;
+    journal.fail_next(9);
+    game.say("one");
+    wait_state(&portal, &id("alpha/aria"), WorldState::Disconnected).await;
+    let events = journal.events();
+    assert!(events.iter().all(|event| event.text != "one"));
+    let last = events.last().unwrap();
+    assert_eq!(
+        (last.kind, last.world.clone()),
+        (EventKind::Disconnected, id("alpha/aria"))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_journal_failure_names_its_cause_once() {
+    let journal = FlakyJournal::new();
+    let (aria, _game) = world("alpha/aria", PW);
+    let portal = started_on(journal.clone(), vec![aria]).await;
+    journal.fail_reads(1);
+    let error = portal.subscribe(Seq(1)).unwrap_err();
+    assert_eq!(error, PortalError::Journal("the disk is full".to_owned()));
+    assert_eq!(error.to_string(), "the journal failed: the disk is full");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_halted_send_says_that_the_line_was_sent() {
+    let journal = FlakyJournal::new();
+    let (aria, game) = world("alpha/aria", PW);
+    let portal = started_on(journal.clone(), vec![aria]).await;
+    journal.fail_after(0);
+    let error = portal.send(&id("alpha/aria"), "hello").await.unwrap_err();
+    assert_eq!(
+        error,
+        PortalError::SentNotRecorded("the disk is full".to_owned())
+    );
+    assert!(error.to_string().contains("went to the game"), "{error}");
+    let sent = game.lines().iter().filter(|line| *line == "hello").count();
+    assert_eq!(sent, 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn server_handlers_log_a_failed_open() {
+    let (logs, _guard) = capture_logs();
+    let journal = FlakyJournal::new();
+    journal.fail_reads(2);
+    let _portal = Portal::start(journal.clone(), Vec::new(), vec![on(|_| Vec::new())]);
+    pass(Duration::from_millis(100)).await;
+    let text = logs.text();
+    assert_eq!(text.matches("cannot open the journal").count(), 1, "{text}");
+    assert!(text.contains("the disk is full"), "{text}");
 }

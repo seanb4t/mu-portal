@@ -178,11 +178,15 @@ impl Portal {
             // The subscription starts here, so the handlers see each event after the start.
             let last = portal.journal.last();
             let next = last.next();
-            // A journal that fails to open now makes the task open again after a wait.
+            // A journal that fails to open now makes the task open again at once, and wait only if
+            // that open fails too.
             let first = match Subscription::open(&portal.journal, next) {
                 Ok(subscription) => Some(Some(subscription)),
                 Err(PortalError::Journal(_)) => Some(None),
-                Err(_) => None,
+                Err(error) => {
+                    tracing::error!("the server handlers cannot subscribe at the start: {error}");
+                    None
+                }
             };
             portal.handled = first.map(|first| {
                 let (progress, handled) = watch::channel(last);
@@ -537,30 +541,53 @@ async fn run_server_handlers(
         if subscription.is_none() {
             match Subscription::open(&journal, next) {
                 Ok(opened) => subscription = Some(opened),
-                Err(PortalError::Journal(_)) => {
+                Err(PortalError::Journal(cause)) => {
                     failures = failures.saturating_add(1);
+                    if failures == 1 {
+                        tracing::warn!("the server handlers cannot open the journal: {cause}");
+                    }
                     wait = Some(RETRY.wait(failures, 0));
                     continue;
                 }
                 // A subscribe past the end means that the journal restarted under the handlers.
-                Err(_) => return,
+                Err(error) => {
+                    tracing::error!("the server handlers stop: {error}");
+                    return;
+                }
             }
         }
         let Some(current) = subscription.as_mut() else {
             continue;
         };
         match current.next().await {
-            None => return,
+            None => {
+                tracing::error!("the journal closed, so the server handlers stop");
+                return;
+            }
             Some(Ok(event)) => {
                 failures = 0;
                 next = event.seq.next();
                 session::run_handlers(&handlers, &router, &event);
                 progress.send_replace(event.seq);
             }
-            Some(Err(StreamError::Lagged(_) | StreamError::Gap { .. })) => subscription = None,
-            Some(Err(StreamError::Journal(_))) => {
+            Some(Err(StreamError::Lagged(_))) => subscription = None,
+            Some(Err(StreamError::Gap { expected, found })) => {
+                // The new subscription starts at the oldest event that the journal holds.
+                tracing::warn!(
+                    "the journal dropped {} events before the server handlers read them",
+                    found.0.saturating_sub(expected.0),
+                );
+                subscription = None;
+            }
+            Some(Err(StreamError::Journal(error))) => {
                 subscription = None;
                 failures = failures.saturating_add(1);
+                if failures == 1 {
+                    tracing::warn!(
+                        "the server handlers cannot read the journal: {}",
+                        error.cause()
+                    );
+                }
                 wait = Some(RETRY.wait(failures, 0));
             }
         }

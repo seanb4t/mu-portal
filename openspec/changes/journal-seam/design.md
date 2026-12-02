@@ -62,7 +62,7 @@ Rejected: a `subscribe` that each journal implements. Each journal then repeats 
 
 The item type becomes `Result<Event, StreamError>`, with three variants: `Lagged(u64)`, `Gap { expected, found }` and `Journal(JournalError)`. `Subscription` is a `Stream`, and `first()` and `last()` give the bounds at the open.
 
-`run_server_handlers` subscribes again from its next number after `Lagged` or `Gap`, at once. After `StreamError::Journal` or a failed open, it waits by the exponential of D4, with no end, and then subscribes again. So a journal whose reads keep failing does not make it spin.
+`run_server_handlers` subscribes again from its next number after `Lagged` or `Gap`, at once. After `StreamError::Journal` or a failed open, it waits by the exponential of D4, with no end, and then subscribes again. So a journal whose reads keep failing does not make it spin. The task logs a warning on the first failure of a run, a warning on a gap with the number of events that it skipped, and an error before it ends. `Portal::start` logs an error when it cannot subscribe at the start.
 
 ### D3: The ring buffer
 
@@ -76,9 +76,10 @@ The item type becomes `Result<Event, StreamError>`, with three variants: `Lagged
 
 - On `Err`, the session logs a warning on the first failure. It counts each failed try in `monotonic_counter.mu.journal.failures`. It waits `Exponential { first: 100 ms, cap: 10 s }` with the draw 0, so the retry has no jitter. The wait uses `tokio::time::sleep`, so the tests run on a paused clock.
 - The session stops before the sum of the waits passes 30 seconds. The waits are 0.1, 0.2, 0.4, 0.8, 1.6, 3.2, 6.4 and 10 seconds, which sum to 22.7 seconds. The next wait of 10 seconds passes 30, so the ninth try, at 22.7 seconds, is the last.
-- When the tries end, `record` sets `halted` on the session and returns `Err(Halted)`. Each caller stops its work with `?`. `handle` answers the waiting caller with the new `PortalError::Journal`, which the API maps to `unavailable`.
-- After the step, the run loop sees `halted`. It closes the connection with no record, sets the state to disconnected, and schedules no reconnect. It logs an error with `mu.world` and the cause, and counts it in `monotonic_counter.mu.journal.halts`. The next connect of the world clears `halted`.
-- `down` stays synchronous. It records the disconnect with `record_once`, which makes one try and no wait. The world is already going down, so a retry would only hold the end of the connection.
+- When the tries end, `record` sets `halted` on the session and returns `Err(Halted)`. Each caller stops its work with `?`. `handle` answers the waiting caller with the new `PortalError::Journal`, which the API maps to `unavailable`. A `Send` or a `Login` has written its line to the game before the record, so its error is the new `PortalError::SentNotRecorded`, which the API maps to `internal`. Its text says that the line went to the game, so a client does not send it again.
+- After the step, the run loop sees `halted`. It closes the connection, sets the state to disconnected, and schedules no reconnect. It tries once to record the disconnect, as `down` does. It logs an error with `mu.world`, the number of tries, the time that the session waited and the cause, and counts the halt in `monotonic_counter.mu.journal.halts`. The next connect of the world clears `halted`.
+- `down` stays synchronous. It records the disconnect with `record_once`, which makes one try and no wait. The world is already going down, so a retry would only hold the end of the connection. If that try fails, `record_once` counts it in `mu.journal.failures` and logs that it dropped the event, with the kind of the event.
+- Only the first failed try of a record logs a warning, and each failed try counts in `mu.journal.failures`.
 - A halt ends the work of the current step at once. The session drops the rest of that step and records none of it. That rest is the other lines and the partial line of the read buffer, the rules and handlers of the event, and the commands of those handlers. The close of the connection drops what the game sends later. A request that waits in the queue runs after the halt, on a disconnected world, and gets the answer of a disconnected world.
 
 Rejected: `backon` in `mu-core`. It counts in `Duration`, but then the crate has a second exponential wait beside `Backoff`.
@@ -102,12 +103,13 @@ The tests of the ring buffer itself stay in `journal.rs` and are not part of the
 
 ### D6: The API
 
-`Hello` gets `uint64 first_seq = 3`. `event_stream` sends `subscription.first()`. The past-end branch of `subscribe` in `service.rs` sends `first` from `PortalError::PastEnd`. `StreamError::Gap` maps to `resource_exhausted`, with the text "the journal dropped event {expected}, so subscribe again". `StreamError::Journal` maps to `internal`. `PortalError::Journal` maps to `unavailable`.
+`Hello` gets `uint64 first_seq = 3`. `event_stream` sends `subscription.first()`. The past-end branch of `subscribe` in `service.rs` sends `first` from `PortalError::PastEnd`. `StreamError::Gap` maps to `resource_exhausted`, with the text "the journal dropped event {expected}, and the oldest event that it holds is {found}, so subscribe again". `StreamError::Journal` maps to `unavailable`, and the server logs its cause. `PortalError::Journal` maps to `unavailable`, and `PortalError::SentNotRecorded` maps to `internal`. A journal error prints its cause once: `JournalError` prints "the journal failed" and holds the cause as its source, and the errors that carry the cause as text print it after the words "the journal failed: ".
 
 ### D7: Documentation
 
 - The seam table of `docs/src/content/docs/contributing/workspace.md` loses "The trait `Journal`" from its last column.
-- The architecture page `docs/src/content/docs/architecture/server-and-clients.mdx` names the journal in one sentence of its introduction and has no part of its own. After that sentence, one sentence states that the memory journal keeps the last 100,000 events. One more states that the first message of a stream names the oldest number that the journal holds.
+- The architecture page `docs/src/content/docs/architecture/server-and-clients.mdx` names the journal in one sentence of its introduction and has no part of its own. After that sentence, one sentence states that the memory journal keeps a bounded number of recent events, and that `MEMORY_LIMIT` in `crates/mu-core/src/journal.rs` holds the number. One more states that the first message of a stream names the oldest number that the journal holds.
+- The telemetry guide `docs/src/content/docs/guides/telemetry.md` gets a row `journal` in its table of `mu.connection.end` values. The Telemetry decision page `docs/src/content/docs/decisions/telemetry.md` gets the sums `mu.journal.failures` and `mu.journal.halts` in its table of names.
 
 ## Risks / Trade-offs
 
@@ -129,6 +131,12 @@ The tests of the ring buffer itself stay in `journal.rs` and are not part of the
 | The journal reads the events of one world | D1, D3 |
 | A failed record waits and tries again | D4 |
 | A record that fails for 30 seconds disconnects the world | D4 |
+| A line that went to the game is reported when its record fails | D4, D6 |
+| A journal failure names its cause once | D6 |
+| A journal failure ends a stream with unavailable | D6 |
+| A world does not reconnect after a journal halt | D4 |
+| A span for each connection of a world | D4, D7 |
+| Metrics of a failing journal | D4, D7 |
 
 ## Reuse
 
@@ -159,5 +167,5 @@ The tests of the ring buffer itself stay in `journal.rs` and are not part of the
 - A journal that fails only for some worlds is a test fake. Neither real journal fails per world.
 - A failed read in the middle of a stream ends it with `internal`. The client resumes, and no binary test covers it, because the memory journal never fails a read.
 - The 30 seconds count on the monotonic clock of tokio. On macOS that clock can stop while the machine sleeps, so a wait can last longer in wall time.
-- The disconnect after the retries is not an event in the journal, because the journal is the part that fails. Clients see it only as the state of the world.
+- The disconnect after the retries has one try. If the journal still fails, no event records it, and clients see it only as the state of the world.
 - Script handlers do not run while a world waits, because they run after the record.

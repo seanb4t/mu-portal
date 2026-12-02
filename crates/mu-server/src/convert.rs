@@ -18,6 +18,7 @@ pub fn status(error: &PortalError) -> ConnectError {
         PortalError::LineBreak(_) => ConnectError::invalid_argument(message),
         PortalError::PastEnd { .. } => ConnectError::out_of_range(message),
         PortalError::Stopped | PortalError::Journal(_) => ConnectError::unavailable(message),
+        PortalError::SentNotRecorded(_) => ConnectError::internal(message),
     }
 }
 
@@ -137,6 +138,10 @@ mod tests {
             (
                 PortalError::Journal("the disk is full".to_owned()),
                 ErrorCode::Unavailable,
+            ),
+            (
+                PortalError::SentNotRecorded("the disk is full".to_owned()),
+                ErrorCode::Internal,
             ),
         ];
         for (error, code) in cases {

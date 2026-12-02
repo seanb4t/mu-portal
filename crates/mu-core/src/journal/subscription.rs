@@ -29,8 +29,8 @@ pub enum StreamError {
         /// The number that the journal gave instead.
         found: Seq,
     },
-    /// The journal failed to read.
-    #[error(transparent)]
+    /// The journal failed to read. The text is the cause.
+    #[error("{}", .0.cause())]
     Journal(#[from] JournalError),
 }
 
@@ -85,7 +85,7 @@ impl Subscription {
         let from = from.max(Seq(1));
         let opened = journal
             .open(from, page.get())
-            .map_err(|error| PortalError::Journal(error.to_string()))?;
+            .map_err(|error| PortalError::Journal(error.cause()))?;
         if from > opened.last.next() {
             return Err(PortalError::PastEnd {
                 from,
@@ -145,7 +145,8 @@ impl Subscription {
                 return Some(self.take(event));
             }
             match self.live.recv().await {
-                // The receiver holds the events after `last`, so an older one is a repeat.
+                // The receiver of a journal that keeps the contract of `open` holds only the events
+                // after `last`, so it never sends a repeat. Skip one rather than report a false gap.
                 Ok(event) if event.seq < self.expected => {}
                 Ok(event) => return Some(self.take(event)),
                 Err(RecvError::Lagged(n)) => return Some(Err(StreamError::Lagged(n))),
@@ -154,7 +155,8 @@ impl Subscription {
         }
     }
 
-    /// The next event if one is ready now.
+    /// The next event if one is ready now. `None` means that no event is ready, or that the
+    /// journal closed.
     ///
     /// # Errors
     ///

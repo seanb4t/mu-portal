@@ -605,3 +605,68 @@ fn lost_connection_span_is_error() {
         spans[0].status
     );
 }
+
+/// A connected world `alpha/aria` on a journal that fails on command, and the game of the world.
+async fn flaky_world() -> (Arc<engine::FlakyJournal>, Portal, mu_fake_server::FakeGame) {
+    let journal = engine::FlakyJournal::new();
+    let (aria, game) = world("alpha/aria", PW);
+    let portal = engine::started_on(journal.clone(), vec![aria]).await;
+    (journal, portal, game)
+}
+
+#[test]
+fn journal_halt_span_is_error() {
+    let memory = Memory::new();
+    run_paused(memory.subscriber(), async {
+        let (journal, portal, game) = flaky_world().await;
+        journal.fail_after(0);
+        game.say("one");
+        wait_state(&portal, &id("alpha/aria"), WorldState::Disconnected).await;
+    });
+    let spans: Vec<_> = memory
+        .finished_spans()
+        .into_iter()
+        .filter(|span| span.name == "world.connection")
+        .collect();
+    assert_eq!(spans.len(), 1, "{spans:?}");
+    let end = spans[0]
+        .attributes
+        .iter()
+        .find(|pair| pair.key.as_str() == "mu.connection.end")
+        .map(|pair| pair.value.to_string());
+    assert_eq!(end.as_deref(), Some("journal"));
+    assert!(
+        matches!(spans[0].status, opentelemetry::trace::Status::Error { .. }),
+        "{:?}",
+        spans[0].status
+    );
+}
+
+#[test]
+fn failed_tries_are_counted() {
+    let memory = Memory::new();
+    run_paused(memory.subscriber(), async {
+        let (journal, portal, game) = flaky_world().await;
+        journal.fail_next(2);
+        game.say("one");
+        wait_event(&portal, |event| event.text == "one").await;
+        let world = ("mu.world", "alpha/aria");
+        assert_eq!(memory.value("mu.journal.failures", &[world]), Some(2));
+        assert_eq!(memory.value("mu.journal.halts", &[world]), None);
+    });
+}
+
+#[test]
+fn a_halted_world_is_counted() {
+    let memory = Memory::new();
+    run_paused(memory.subscriber(), async {
+        let (journal, portal, game) = flaky_world().await;
+        journal.fail_after(0);
+        game.say("one");
+        wait_state(&portal, &id("alpha/aria"), WorldState::Disconnected).await;
+        let world = ("mu.world", "alpha/aria");
+        assert_eq!(memory.value("mu.journal.halts", &[world]), Some(1));
+        // Nine tries of the line and one try of the disconnect.
+        assert_eq!(memory.value("mu.journal.failures", &[world]), Some(10));
+    });
+}

@@ -31,6 +31,8 @@ At the stop, each provider shuts down on a helper thread of its own, so a slow t
 | `command` | span | `mu.world`, `mu.command`, `mu.origin`, `mu.depth` |
 | `world.connection` | span | `mu.world`, `mu.connection.end` |
 | `mu.journal.events` | sum | `mu.world`, `mu.event.kind` |
+| `mu.journal.failures` | sum | `mu.world` |
+| `mu.journal.halts` | sum | `mu.world` |
 | `mu.subscriber.lag` | histogram | none |
 | `mu.subscriber.lagged` | sum | none |
 | `mu.commands.dropped` | sum | `mu.world`, `mu.drop.reason` |

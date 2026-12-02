@@ -40,8 +40,18 @@ pub(crate) const RETRY_TOTAL: Duration = Duration::from_secs(30);
 #[derive(Debug, Error)]
 pub enum JournalError {
     /// A write or a read failed. The cause is the error of the store behind the journal.
-    #[error("the journal failed: {0}")]
+    #[error("the journal failed")]
     Failed(#[source] Box<dyn Error + Send + Sync>),
+}
+
+impl JournalError {
+    /// The text of the cause, with no repeat of the words `the journal failed`.
+    #[must_use]
+    pub fn cause(&self) -> String {
+        match self {
+            Self::Failed(source) => source.to_string(),
+        }
+    }
 }
 
 /// A page of events, with the bounds of the journal at the read.
@@ -75,7 +85,8 @@ pub trait Journal: Send + Sync + 'static {
     ///
     /// # Errors
     ///
-    /// [`JournalError`] when the journal cannot record the event. The event is not recorded.
+    /// [`JournalError`] when the journal cannot record the event. The event is not recorded, and
+    /// the error does not carry the text of the event.
     fn append(&self, event: &NewEvent) -> Result<Event, JournalError>;
 
     /// At most `limit` events from `max(from, first)`, in order. A `from` past the last number
@@ -119,8 +130,8 @@ pub enum BadJournal {
     #[error("the capacity {0} is not a power of two from 1 to {MAX_CAPACITY}")]
     Capacity(usize),
     /// The limit of kept events is 0.
-    #[error("the limit {0} is not 1 or more")]
-    Limit(usize),
+    #[error("the limit is not 1 or more")]
+    Limit,
 }
 
 struct Inner {
@@ -181,7 +192,7 @@ impl MemoryJournal {
             return Err(BadJournal::Capacity(capacity));
         }
         if limit == 0 {
-            return Err(BadJournal::Limit(limit));
+            return Err(BadJournal::Limit);
         }
         let (live, _) = broadcast::channel(capacity);
         Ok(Self {
@@ -366,7 +377,7 @@ mod tests {
     fn a_limit_of_zero_is_refused() {
         assert_eq!(
             MemoryJournal::with_limit(4, 0).err(),
-            Some(BadJournal::Limit(0))
+            Some(BadJournal::Limit)
         );
     }
 

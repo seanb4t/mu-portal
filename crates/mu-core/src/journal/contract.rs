@@ -192,7 +192,9 @@ pub fn a_read_past_the_last_number(make: Make<'_>) {
     );
 }
 
-/// A subscriber that opens while events go in gets each event once, with no gap.
+/// A subscriber that opens while events go in gets each event once, with no gap. The journal
+/// under test must have a live channel of at least 500 events, because this test reads after the
+/// last append.
 pub fn live_meets_the_backlog(make: Make<'_>) {
     const TOTAL: u64 = 500;
     let journal = make();

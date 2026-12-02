@@ -293,7 +293,8 @@ pub struct Exponential {
 }
 
 impl Exponential {
-    /// A wait that starts at `first` and never passes `cap`.
+    /// A wait whose base starts at `first` and never passes `cap`, before the extra time of
+    /// [`Exponential::wait`].
     #[must_use]
     pub const fn new(first: Duration, cap: Duration) -> Self {
         Self { first, cap }
