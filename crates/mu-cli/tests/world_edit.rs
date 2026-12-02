@@ -150,6 +150,33 @@ async fn a_world_with_no_login() {
 }
 
 #[tokio::test]
+async fn a_new_game_with_tls_off() {
+    let dir = ConfigDir::empty();
+    let server = serving(dir.path()).start().await;
+    let mut flags = NEW_GAME.to_vec();
+    flags.push("--tls=false");
+    ok(&add(&server, "alpha/aria", &flags).await);
+    assert!(
+        read(dir.path(), "games/alpha.toml").contains("tls = false"),
+        "{}",
+        read(dir.path(), "games/alpha.toml")
+    );
+}
+
+#[tokio::test]
+async fn an_add_after_a_hand_delete() {
+    let dir = ConfigDir::base();
+    let server = serving(dir.path()).start().await;
+    fs::remove_file(dir.path().join("characters/alpha/aria.toml")).unwrap();
+    let output = add(&server, "alpha/aria", &[]).await;
+    ok(&output);
+    assert_eq!(
+        stdout(&output),
+        "characters/alpha/aria.toml\nalpha/aria: added\n"
+    );
+}
+
+#[tokio::test]
 async fn the_new_world_joins_the_list() {
     let dir = ConfigDir::base();
     let server = serving(dir.path()).start().await;
@@ -365,7 +392,8 @@ async fn a_character_file_in_another_case_is_refused() {
     // The hand edit comes after the start, which refuses the name `Aria`.
     let dir = dir.file("characters/alpha/Aria.toml", "columns = 72\n");
     if !exists(dir.path(), "characters/alpha/aria.toml") {
-        // This file system keeps case, so the two names are two files.
+        // This file system tells case apart, so the two names are two files and the check does
+        // not apply.
         return;
     }
     let output = add(&server, "alpha/aria", &[]).await;

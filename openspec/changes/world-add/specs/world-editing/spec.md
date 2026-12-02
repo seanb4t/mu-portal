@@ -7,7 +7,7 @@ Lets the user add and remove a world from `mu`. The server checks and writes the
 ## ADDED Requirements
 
 ### Requirement: mu world add writes a new world
-`mu world add <game>/<character>` SHALL ask the server to add the world. WHEN `games/<game>.toml` does not exist, the server SHALL write it with `host`, `port` and `extends`, and with `tls` if given. The server SHALL write `characters/<game>/<character>.toml`. If the flags give a login, the file SHALL hold `login.name` and `login.secret`. The command SHALL print each path that it wrote, then `<id>: added`, and exit with status 0.
+`mu world add <game>/<character>` SHALL ask the server to add the world. WHEN `games/<game>.toml` does not exist, the server SHALL write it with `host`, `port` and `extends`, and with `tls` if given. `--tls` gives `tls = true`, and `--tls=false` gives `tls = false`. The server SHALL write `characters/<game>/<character>.toml`. If the flags give a login, the file SHALL hold `login.name` and `login.secret`. The command SHALL print each path that it wrote, then `<id>: added`, and exit with status 0.
 
 #### Scenario: A world on a new game
 - **GIVEN** a server serves `<dir>/conf`, which holds no world, on `<dir>/s.sock`
@@ -26,6 +26,16 @@ Lets the user add and remove a world from `mu`. The server checks and writes the
 - **GIVEN** a server serves `<dir>/conf` with the world `alpha/aria`
 - **WHEN** the user runs `mu world add beta/bryn` on its socket with `--host b.example.org --port 4000 --type tinymux`
 - **THEN** `ListWorlds` holds `alpha/aria` and `beta/bryn`, and `beta/bryn` is `disconnected`
+
+#### Scenario: A new game with TLS off
+- **GIVEN** a server serves `<dir>/conf`, which holds no world
+- **WHEN** the user runs `mu world add alpha/aria` on its socket with `--host mux.example.org --port 4201 --type tinymux --tls=false`
+- **THEN** the exit status is 0, and `<dir>/conf/games/alpha.toml` holds `tls = false`
+
+#### Scenario: An add after a hand delete
+- **GIVEN** a server serves `<dir>/conf` with the world `alpha/aria`, and the user deleted `<dir>/conf/characters/alpha/aria.toml` by hand with no reload
+- **WHEN** the user runs `mu world add alpha/aria` on its socket
+- **THEN** stdout is the lines `characters/alpha/aria.toml` and `alpha/aria: added`, and the exit status is 0
 
 ### Requirement: An add reuses an existing game
 WHEN the file `games/<game>.toml` exists, the add SHALL NOT write it. A game flag SHALL be accepted when it equals the value that the world gets from its layers without the flag. For `--type`, that value is the `extends` of the game file. IF a game flag differs from that value, THEN the call SHALL fail and write nothing. Its error SHALL name `games/<game>.toml` and the field.

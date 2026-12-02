@@ -341,13 +341,13 @@ fn write_status(error: &WriteError) -> ConnectError {
     }
 }
 
-/// The add of an `AddWorld` request. A secret that is not a secret reference is refused with a
-/// text that does not hold it.
+/// Checks an `AddWorld` request and turns it into an [`AddWorld`]. A secret that is not a secret
+/// reference is refused with a text that does not hold it.
 ///
 /// # Errors
 ///
-/// An `invalid_argument` error for a bad id, a port out of range, a lone half of the login, or
-/// a secret that is no secret reference.
+/// An `invalid_argument` error for a bad id, a port out of range, an empty `extends`, a login
+/// with an empty name or secret, or a secret that is no secret reference.
 pub fn add_request(request: proto::AddWorldRequest) -> Result<AddWorld, ConnectError> {
     let refused = |text: String| ConnectError::invalid_argument(text);
     let id: WorldId = request
@@ -360,20 +360,21 @@ pub fn add_request(request: proto::AddWorldRequest) -> Result<AddWorld, ConnectE
             u16::try_from(port).map_err(|_| refused(format!("port {port} is out of range")))
         })
         .transpose()?;
-    let login = match (request.login_name.is_empty(), request.secret.is_empty()) {
-        (true, true) => None,
-        (false, false) => {
-            let secret: SecretRef = request.secret.parse().map_err(|_| {
+    if request.extends.as_deref() == Some("") {
+        return Err(refused("extends: the type has no name".to_owned()));
+    }
+    let login = match request.login.into_option() {
+        None => None,
+        Some(login) if login.name.is_empty() || login.secret.is_empty() => {
+            return Err(refused("a login needs a name and a secret".to_owned()));
+        }
+        Some(login) => {
+            let secret: SecretRef = login.secret.parse().map_err(|_| {
                 refused(
                     "secret: the value is no secret reference of the form env:<NAME>".to_owned(),
                 )
             })?;
-            Some((request.login_name, secret))
-        }
-        _ => {
-            return Err(refused(
-                "a login needs both login_name and secret".to_owned(),
-            ));
+            Some((login.name, secret))
         }
     };
     Ok(AddWorld {
@@ -381,7 +382,7 @@ pub fn add_request(request: proto::AddWorldRequest) -> Result<AddWorld, ConnectE
         host: request.host,
         port,
         tls: request.tls,
-        extends: (!request.extends.is_empty()).then_some(request.extends),
+        extends: request.extends,
         login,
     })
 }

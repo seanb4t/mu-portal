@@ -249,7 +249,8 @@ impl PortalClient {
         Ok(self.inner.add_world(request).await?.into_owned())
     }
 
-    /// Removes the world `world`.
+    /// Asks the server to delete the character file of `world` and to remove the world from the
+    /// engine.
     ///
     /// # Errors
     ///

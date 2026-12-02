@@ -1140,8 +1140,12 @@ fn add_of(world: &str, extends: Option<&str>) -> AddWorld {
 fn the_api_refuses_a_password_without_its_value() {
     let request = mu_proto::AddWorldRequest {
         world: "alpha/aria".to_owned(),
-        login_name: "Aria".to_owned(),
-        secret: "hunter2-not-a-ref".to_owned(),
+        login: Some(mu_proto::Login {
+            name: "Aria".to_owned(),
+            secret: "hunter2-not-a-ref".to_owned(),
+            ..Default::default()
+        })
+        .into(),
         ..Default::default()
     };
     let error = add_request(request).unwrap_err();
@@ -1149,6 +1153,23 @@ fn the_api_refuses_a_password_without_its_value() {
     assert_eq!(error.code, connectrpc::ErrorCode::InvalidArgument);
     assert!(message.contains("env:<NAME>"), "{message}");
     assert!(!message.contains("hunter2"), "{message}");
+}
+
+#[test]
+fn the_api_refuses_an_empty_type() {
+    let request = mu_proto::AddWorldRequest {
+        world: "alpha/aria".to_owned(),
+        extends: Some(String::new()),
+        ..Default::default()
+    };
+    let error = add_request(request).unwrap_err();
+    assert_eq!(
+        (error.code, error.message.unwrap_or_default()),
+        (
+            connectrpc::ErrorCode::InvalidArgument,
+            "extends: the type has no name".to_owned()
+        )
+    );
 }
 
 #[tokio::test]

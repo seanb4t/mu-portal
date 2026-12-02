@@ -449,12 +449,18 @@ message AddWorldRequest {
   optional string host = 2;
   optional uint32 port = 3;
   optional bool tls = 4;
-  // The type that the game extends. A new game needs one. Empty for none.
-  string extends = 5;
-  // The login of the character. Both are empty, or both are set.
-  string login_name = 6;
+  // The type that a new game extends. A new game needs one. For a game that exists, it must
+  // equal the `extends` of the game file.
+  optional string extends = 5;
+  // The login of the character. A world with none logs in by hand.
+  optional Login login = 6;
+}
+
+message Login {
+  // The login name.
+  string name = 1;
   // A secret reference of the form `env:<NAME>`, never a password.
-  string secret = 7;
+  string secret = 2;
 }
 
 message AddWorldResponse {

@@ -63,17 +63,19 @@ enum WorldCommand {
 struct AddArgs {
     /// The id of the world, `<game>/<character>`
     id: WorldId,
-    /// The host of the game
+    /// The host of a new game. For a game that exists, it must equal the host of the world
     #[arg(long)]
     host: Option<String>,
-    /// The port of the game
+    /// The port of a new game. For a game that exists, it must equal the port of the world
     #[arg(long)]
     port: Option<u16>,
-    /// Connect with TLS
-    #[arg(long)]
-    tls: bool,
-    /// The type that a new game extends: a built-in type or a file of `types/`
-    #[arg(long = "type", value_name = "TYPE")]
+    /// Connect with TLS, or not with `--tls=false`. For a game that exists, it must equal the
+    /// value of the world
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_name = "BOOL")]
+    tls: Option<bool>,
+    /// The type that a new game extends: a built-in type or a file of `types/`. For a game that
+    /// exists, it must equal the `extends` of the game file
+    #[arg(long = "type", value_name = "TYPE", value_parser = clap::builder::NonEmptyStringValueParser::new())]
     kind: Option<String>,
     /// The login name of the character
     #[arg(long, value_name = "NAME", requires = "secret")]
@@ -137,10 +139,18 @@ fn add(args: &AddArgs) -> ExitCode {
         world: args.id.to_string(),
         host: args.host.clone(),
         port: args.port.map(u32::from),
-        tls: args.tls.then_some(true),
-        extends: args.kind.clone().unwrap_or_default(),
-        login_name: args.login_name.clone().unwrap_or_default(),
-        secret: args.secret.clone().unwrap_or_default(),
+        tls: args.tls,
+        extends: args.kind.clone(),
+        login: args
+            .login_name
+            .clone()
+            .zip(args.secret.clone())
+            .map(|(name, secret)| proto::Login {
+                name,
+                secret,
+                ..Default::default()
+            })
+            .into(),
         ..Default::default()
     };
     let reply = reached(&args.bootstrap, async |client| {
@@ -176,7 +186,8 @@ fn remove(id: &WorldId, bootstrap: &BootstrapArgs) -> ExitCode {
 }
 
 /// The answer of `call` on the server of `bootstrap`. If nothing listens, it starts a server
-/// first. The start, the wait and the call share one wait.
+/// first. The start, the first list and the call share one wait. If the wait ends, the text
+/// says that the server can still make the change.
 fn reached<T>(
     bootstrap: &BootstrapArgs,
     call: impl AsyncFnOnce(&PortalClient) -> Result<T, ClientError>,
@@ -190,7 +201,13 @@ fn reached<T>(
             reach.list(&client).await?;
             call(&client).await.map_err(|error| error.to_string())
         };
-        mu_tui::timed(steps, server.wait, || reach.late()).await
+        mu_tui::timed(steps, server.wait, || {
+            format!(
+                "{}; if the server got the call, it can still make the change: run mu world list to see it",
+                reach.late()
+            )
+        })
+        .await
     })
 }
 
