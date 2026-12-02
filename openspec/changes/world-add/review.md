@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve
 phase: implementation
-reviewed_at: 2026-12-02T00:30:33+00:00
-head: bfc1f9579fa151179ee0dabeb3d695afbecde83a
-round: 4
+reviewed_at: 2026-12-02T00:47:37+00:00
+head: eadde9adf148a848a98b615df4b787b5e54333ad
+round: 5
 next_id: 25
 lenses:
   spec-lint: not-applicable
@@ -19,9 +19,6 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-22 | verify | blocker | in-change | When global.toml is bad at the time of a remove, the remove deletes the character file, but WorldLoad::keeps is true for every id, so apply_one makes no Remove edit and the engine keeps the world in the applied set and in ListWorlds. The fallback added for R-20 then sets the change to Removed, so the command prints '<id>: removed' and exits 0 while the world stays listed, and prints 'removed' for a connected world instead of 'removed, stays until it disconnects'. The requirement asks for the second line for a connected world, and asks that the server apply the change of its own world at once. | specs/world-editing/spec.md > Requirement: mu world remove deletes the character file — "The command SHALL print `<id>: removed`, or `<id>: removed, stays until it disconnects` for a `connected` world, and exi" | Set the Removed fallback only when the applied set never held the id. When load.keeps(id) holds the world back, report it: return a notice (or an error) that says the file is deleted and the world stays until a reload with a good global.toml, and add a test with a bad global.toml. |  |  | wrong-behaviour |
-| R-23 | verify | should-fix | in-change | D6 lists a field named type in AddWorldRequest, but the proto names the field extends, and design.md records no deviation. | design.md > D6: Two API calls — "`AddWorldRequest` holds the world id, `host`, `port` and `tls` as `optional` fields, `type`, `login_name` and `secret`." | Write extends in place of type in D6, or rename the proto field. |  |  | drift |
-| R-24 | verify | should-fix | in-change | When global.toml is bad, a remove deletes the character file, but WorldLoad::keeps is true for every id. So apply_one makes no edit, the engine and every attached client keep the world, and remove_world still reports Removed. The CLI prints '<id>: removed' while ListWorlds and the top row of the client still hold the world until global.toml is fixed and a reload runs. | crates/mu-server/src/store/worlds.rs:131 — "if done.change.is_none() && done.failure.is_none() {" | In remove_world, report the synthetic Removed only when `applied` never held the id. For an applied world that load.keeps holds because global.toml is bad, either retire it (its character file is gone), or report that it stays until global.toml is fixed, and do not print '<id>: removed'. Add a test with a bad global.toml. |  | severity? blocker 0.60 | wrong-behaviour |
 
 ## Repeats
 
@@ -42,10 +39,11 @@ None.
 | 2 | plan | check | 379ad78bae690a920044ebceeaea1cae6c9397c0 | a5205f01a60fdacae5b35b88f9c48d873a544ef4a979efd1089c1f9a372fca83 | 3bd64c9121d0 | approve | 0 | 0 | 0 | 0 |  |
 | 3 | implementation | pass | 83c403f74e479792d8c6919044a06c197c7d22c3 | 984ba73e26f2d5d2a9db9fa931a58160314435d5daaddd489c5ecefcd123d6ef | 3bd64c9121d0 | changes-requested | 5 | 0 | 0 | 14 |  |
 | 4 | implementation | pass | bfc1f9579fa151179ee0dabeb3d695afbecde83a | 106348f32a1b3718c6d3ee02203701fd555895b1021c3c27e860f94a78466099 | 9fcde9c885a8 | changes-requested | 3 | 0 | 0 | 5 |  |
+| 5 | implementation | retry | eadde9adf148a848a98b615df4b787b5e54333ad | ef876544783c4f9c2cf8977978d23e7d5cf1ce86790d84c833e53d50f476add7 | 9fcde9c885a8 | approve | 0 | 0 | 0 | 3 |  |
 
 ## Judge
 
-judge: 6 questions, 0.000 USD
+judge: 0 questions, 0.000 USD
 
 ## Requirements
 
@@ -159,6 +157,8 @@ None.
 - exit 0: `cargo nextest run -p mu-cli --test world_edit --locked -E 'test(=remove_a_disconnected_world)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_edit --locked -E 'test(=remove_a_fake_world)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_edit --locked -E 'test(=remove_a_linked_character_file)'`
+- exit 0: `cargo nextest run -p mu-cli --test world_edit --locked -E 'test(=remove_a_world_before_its_reload)'`
+- exit 0: `cargo nextest run -p mu-cli --test world_edit --locked -E 'test(=remove_a_world_while_the_global_file_is_bad)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_edit --locked -E 'test(=remove_an_unknown_world)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_edit --locked -E 'test(=remove_the_last_character_of_a_game)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_edit --locked -E 'test(=the_new_world_joins_the_list)'`
@@ -172,17 +172,9 @@ None.
 
 ## Lens notes
 
-- verify: All ten tasks of apply.json are done at head, so the open-task rows R-17, R-18 and R-19 have no defect left and get no finding.
-- verify: a_write_applies_no_world adds characters/alpha/ann.toml where the scenario names beta/bryn. The world is a good new world all the same, and the test asserts the exact list [alpha/aria], so it can fail for the reason the scenario names. Task 3.3 asks to keep this test as it is.
-- verify: I3 names crates/mu-server/src/store.rs as its Enforced path. The one-world apply (apply_one) is in crates/mu-server/src/store/worlds.rs, the submodule that store.rs declares with mod worlds, and it calls WorldEdit::of of store.rs. The check is inside the store module, so no finding.
-- verify: a_world_write_leaves_the_other_worlds would fail if AddWorld applied every world: alpha/aria, whose file the test removed by hand, would leave the list. It would also fail if the add applied nothing, since beta/bryn must be listed.
-- verify: R-20 (fixed): remove_world now sets a Removed change for a world the engine never applied, and remove_a_world_before_its_reload asserts 'beta/bryn: removed'. The defect is gone. ver-1 is a new defect in that fallback for a world that a bad global.toml keeps.
-- verify: R-21 (fixed): the scenario A world on a new game now asks that games/alpha.toml hold extends = "tinymux", and a_world_on_a_new_game reads the file. The defect is gone.
-- verify: I1 and I3 to I6 cite crates/mu-server/src/store.rs as Enforced; the checks are in its child module crates/mu-server/src/store/worlds.rs (declared by mod worlds at store.rs line 29). Not raised: the module of the cited path holds the check. design.md can name the file.
-- verify: a_character_file_in_another_case_is_refused returns with no assertion on a file system that keeps case, so on Linux it passes without a check; on darwin, where the recorded run was made, it asserts the refusal.
-- verify: The store test a_character_write_that_fails_deletes_the_new_game reaches the delete path through ensure_dir on a file at characters/beta (Refused); the CLI test a_character_directory_that_refuses_the_write covers the scenario with a mode 0500 directory.
-- verify: unlisted-edge: a remove while global.toml is bad keeps the world in the engine and in each attached client, and the CLI still prints that it was removed (ver-1). Design.md, Not covered, does not list it.
-- verify: Both client tests drive a real mu client in a pseudo-terminal on a real server and wait on the top row (wait_top panics after BOUND). The remove test first waits until both worlds show, so it fails if the remove does not reach the client. The verification runs passed both.
+- verify: R-22 and R-24 are gone at head: remove_world in crates/mu-server/src/store/worlds.rs (lines 128-137) takes the id out of the applied set and applies WorldEdit::Remove whatever WorldLoad::keeps says, so a connected world gets RemovedAfterDisconnect from portal.retire. The test remove_a_world_while_the_global_file_is_bad (crates/mu-cli/tests/world_edit.rs:711) asserts the stdout line, the deleted file and that ListWorlds holds only alpha/ann, and its recorded run passed.
+- verify: R-23 is gone at head: D6 of design.md now names the field extends, as AddWorldRequest in crates/mu-proto/proto/mu/v1/portal.proto:453 does.
+- verify: The retry names no requirement, so this envelope grades none and writes no matrix row.
 
 ## Ledger
 
@@ -209,9 +201,9 @@ None.
 | R-19 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","5. Documentation and checks"],"- [ ] 5.2 Run every check of the workspace. Make sure that it passes. Verify with `mise run check`."] | resolved | resolved in round 4 from fixed 24a08b55ce03a148360ab9629ae44e700fa15c31 | 3 |  | severity? should-fix 0.62 | ver-2.2: Task 5.2 is not done: no record shows that every check of the workspace passes at head.; ver-3.2: Task 5.2 (every check of the workspace) is not done at head. |
 | R-20 | 3 | 4 | should-fix | in-change | wrong-behaviour | ["path","crates/mu-server/src/store/worlds.rs",173] | resolved | resolved in round 4 from fixed e836c986917cb44e7f62848b5a098848407a229d | 3 |  |  | A remove of a world whose character file exists but that the engine never applied (a hand-written file not yet reloaded, or a world bad from its first reload) deletes the file and exits 0, but prints nothing: apply_one makes no edit, so the reply has no WorldChange and world_lines prints no line. |
 | R-21 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"mu world add writes a new world"] | resolved | resolved in round 4 from fixed 4561cf5fb797d5ce6128002365d65528ec9525a3 | 3 |  |  | the requirement 'mu world add writes a new world' is PARTIAL: The scenario A world on a new game says mu world show shows extends = "tinymux" with the source games/alpha.toml. FIELD_PATHS has no extends, so show never prints it. The file does hold it, and the test reads the file. Fix the scenario to name the file, or make show print extends. |
-| R-22 | 4 | 4 | blocker | in-change | wrong-behaviour | ["artifact",["specs/world-editing/spec.md","Requirement: mu world remove deletes the character file"],"The command SHALL print `<id>: removed`, or `<id>: removed, stays until it disconnects` for a `connected` world, and exit with status 0."] | fixed | beb125af0e9857a6d6c5b6599c724917c5e67de6 | 4 |  |  | When global.toml is bad at the time of a remove, the remove deletes the character file, but WorldLoad::keeps is true for every id, so apply_one makes no Remove edit and the engine keeps the world in the applied set and in ListWorlds. The fallback added for R-20 then sets the change to Removed, so the command prints '<id>: removed' and exits 0 while the world stays listed, and prints 'removed' for a connected world instead of 'removed, stays until it disconnects'. The requirement asks for the second line for a connected world, and asks that the server apply the change of its own world at once. |
-| R-23 | 4 | 4 | should-fix | in-change | drift | ["artifact",["design.md","D6: Two API calls"],"`AddWorldRequest` holds the world id, `host`, `port` and `tls` as `optional` fields, `type`, `login_name` and `secret`."] | fixed | beb125af0e9857a6d6c5b6599c724917c5e67de6 | 4 |  |  | D6 lists a field named type in AddWorldRequest, but the proto names the field extends, and design.md records no deviation. |
-| R-24 | 4 | 4 | should-fix | in-change | wrong-behaviour | ["path","crates/mu-server/src/store/worlds.rs",131] | fixed | beb125af0e9857a6d6c5b6599c724917c5e67de6 | 4 |  | severity? blocker 0.60 | When global.toml is bad, a remove deletes the character file, but WorldLoad::keeps is true for every id. So apply_one makes no edit, the engine and every attached client keep the world, and remove_world still reports Removed. The CLI prints '<id>: removed' while ListWorlds and the top row of the client still hold the world until global.toml is fixed and a reload runs. |
+| R-22 | 4 | 5 | blocker | in-change | wrong-behaviour | ["artifact",["specs/world-editing/spec.md","Requirement: mu world remove deletes the character file"],"The command SHALL print `<id>: removed`, or `<id>: removed, stays until it disconnects` for a `connected` world, and exit with status 0."] | resolved | resolved in round 5 from fixed beb125af0e9857a6d6c5b6599c724917c5e67de6 | 4 |  |  | When global.toml is bad at the time of a remove, the remove deletes the character file, but WorldLoad::keeps is true for every id, so apply_one makes no Remove edit and the engine keeps the world in the applied set and in ListWorlds. The fallback added for R-20 then sets the change to Removed, so the command prints '<id>: removed' and exits 0 while the world stays listed, and prints 'removed' for a connected world instead of 'removed, stays until it disconnects'. The requirement asks for the second line for a connected world, and asks that the server apply the change of its own world at once. |
+| R-23 | 4 | 5 | should-fix | in-change | drift | ["artifact",["design.md","D6: Two API calls"],"`AddWorldRequest` holds the world id, `host`, `port` and `tls` as `optional` fields, `type`, `login_name` and `secret`."] | resolved | resolved in round 5 from fixed beb125af0e9857a6d6c5b6599c724917c5e67de6 | 4 |  |  | D6 lists a field named type in AddWorldRequest, but the proto names the field extends, and design.md records no deviation. |
+| R-24 | 4 | 5 | should-fix | in-change | wrong-behaviour | ["path","crates/mu-server/src/store/worlds.rs",131] | resolved | resolved in round 5 from fixed beb125af0e9857a6d6c5b6599c724917c5e67de6 | 4 |  | severity? blocker 0.60 | When global.toml is bad, a remove deletes the character file, but WorldLoad::keeps is true for every id. So apply_one makes no edit, the engine and every attached client keep the world, and remove_world still reports Removed. The CLI prints '<id>: removed' while ListWorlds and the top row of the client still hold the world until global.toml is fixed and a reload runs. |
 
 ## Reviewed files
 
@@ -221,7 +213,7 @@ None.
 | crates/mu-cli/src/client.rs | bbfd8b3be25dc57d4ef904992f1f95a4698c1463 |
 | crates/mu-cli/src/config_verb.rs | e3c20bd4fa1aab0ce9d96d3cfdc295a4c352a12a |
 | crates/mu-cli/src/world.rs | 8242c1f82fb6a094e5345e8686ca063895261dfd |
-| crates/mu-cli/tests/world_edit.rs | d2ac97dbdbd7ee80e150c684ef14cd44e6471bab |
+| crates/mu-cli/tests/world_edit.rs | cc76c2a3457ce0c2c9d7bfd846f6a8c99ecfcce7 |
 | crates/mu-cli/tests/world_reload.rs | 55afaeb24e687b977cf3d893a851453127d2b8b4 |
 | crates/mu-client/src/lib.rs | c612fc208bf271f3b27edf40c46974d60cce07ad |
 | crates/mu-core/src/world/mod.rs | 6c1dccf990ada89d6284abdbd5297ac075166684 |
@@ -231,17 +223,17 @@ None.
 | crates/mu-proto/proto/mu/v1/portal.proto | f58a40c77964fa14660794eacc69673c6c34fa0d |
 | crates/mu-server/src/service.rs | b187b118e1c918ed09855d6a96028ed8181a2695 |
 | crates/mu-server/src/store.rs | 6108670dc3a23cfeea29adc7523ab310c0b9a8dd |
-| crates/mu-server/src/store/worlds.rs | de8b0e6bd88504084f04042b1bf4e795c8c4fe8d |
+| crates/mu-server/src/store/worlds.rs | 1e4c33b621e3c96bad4e82ce6bd5cf13ac54ad83 |
 | crates/mu-server/tests/store.rs | ca1ff2f7147b70e4024224481aba435b87ecdb7c |
 | docs/src/content/docs/decisions/configuration-ownership.md | 91979101bc775daf80eacd6118ff0757061c457e |
 | docs/src/content/docs/guides/configuration.md | 79917f904a59434117074d1aed7ebe56c7b35312 |
 | openspec/changes/world-add/.openspec.yaml | f3368f2656a14b25aabb7c27c0a0eddfb5808729 |
 | openspec/changes/world-add/clarify.md | e6ba27dfdf3b587b8c233b88eb1bdb95397e66d3 |
-| openspec/changes/world-add/design.md | d3252b61e25657a4fd81a75bd685a98f0326f37f |
+| openspec/changes/world-add/design.md | 38caabbe0521815e7efd8ffbdf1736d5a41c1632 |
 | openspec/changes/world-add/proposal.md | 3de57e694f8f08f1176ae257b6f9333d5f805719 |
 | openspec/changes/world-add/specs/config-store/spec.md | fba2b542ae5dfec56ab1a71232214c76598b2abf |
 | openspec/changes/world-add/specs/world-editing/spec.md | 07906bfd2a8295cf1392cb565caada67855dbe2a |
-| openspec/changes/world-add/tasks.md | sha256:02d3080d85be92a6dba016437e37046af739ed0d55092bc59d2705c56fd2617b |
+| openspec/changes/world-add/tasks.md | sha256:1ad0e55412a09e1769f7a0753ce642207068063a7074cb3b5290c759dee17071 |
 | openspec/review.json | absent |
 
 ## Plan review (2026-12-01)
