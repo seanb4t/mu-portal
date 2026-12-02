@@ -15,7 +15,7 @@ use mu_core::{
     TcpTransport, TelnetFramer, TelnetSettings, WorldId, WorldSetup, load_password,
 };
 use mu_fake_server::FakeTransport;
-use mu_server::{Control, Ending, Identity, NewWorld, Opened, Preflight, ServerCheck, Store};
+use mu_server::{Control, Ending, Identity, Opened, Preflight, ServerCheck, Store, WorldRecipe};
 use tokio::runtime::Runtime;
 use tokio::sync::watch;
 use tracing_subscriber::util::SubscriberInitExt as _;
@@ -154,7 +154,7 @@ struct Loaded {
     worlds: Vec<WorldSetup>,
     store: Store,
     /// The setup of a configured world that a reload adds or changes.
-    new_world: NewWorld,
+    recipe: Arc<WorldRecipe>,
     config_dir: Option<String>,
     /// The configuration directory, if it was there at this start.
     found_dir: Option<PathBuf>,
@@ -293,7 +293,7 @@ fn load_worlds(
     Ok(Loaded {
         worlds,
         store: config_store,
-        new_world: Box::new(move |world| configured_setup(world, &store)),
+        recipe: Arc::new(WorldRecipe::new(store)),
         config_dir: dir.map(shown_dir),
         found_dir: dir.filter(|dir| dir.is_dir()).map(Path::to_path_buf),
         socket,
@@ -344,7 +344,7 @@ fn serve_worlds(loaded: Loaded, identity: Identity) -> Result<Served, String> {
             &loaded.socket,
             loaded.worlds,
             Arc::new(loaded.store),
-            loaded.new_world,
+            loaded.recipe,
             loaded.config_dir,
             Arc::new(control),
             shutdown,

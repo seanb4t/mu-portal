@@ -1118,11 +1118,10 @@ fn the_reply_names_each_shadowed_key() {
 }
 
 /// An engine with no world, and the setup of a world with no transport.
-fn engine() -> (mu_core::Portal, Arc<mu_server::store::NewWorld>) {
+fn engine() -> (mu_core::Portal, Arc<mu_server::WorldRecipe>) {
     let journal = mu_core::MemoryJournal::new(64).unwrap();
     let portal = mu_core::Portal::start(Arc::new(journal), Vec::new(), Vec::new());
-    let new_world: mu_server::store::NewWorld = Box::new(mu_core::WorldSetup::without_transport);
-    (portal, Arc::new(new_world))
+    (portal, Arc::new(mu_server::WorldRecipe::offline()))
 }
 
 fn add_of(world: &str, extends: Option<&str>) -> AddWorld {

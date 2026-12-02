@@ -20,10 +20,11 @@ use mu_core::world::{
     CLIENTS_DIR, ConfigError, DirSnapshot, Hidden, SnapEntry, WorldLoad, merge_layers, parse_toml,
     resolve_with_global,
 };
-use mu_core::{Portal, PortalError, ResolvedWorld, Retired, WorldSetup, WorldState};
+use mu_core::{Portal, PortalError, ResolvedWorld, Retired, WorldState};
 use sha2::{Digest as _, Sha256};
 use tokio::sync::{Mutex, watch};
 
+use crate::host::WorldRecipe;
 use crate::write;
 
 mod worlds;
@@ -34,9 +35,6 @@ pub use worlds::{AddChange, AddWorld, RemoveChange, WorldAdded, WorldRemoved};
 /// file in the snapshot, or none when the directory holds no such file, and gives the text of
 /// the error.
 pub type ServerCheck = Box<dyn Fn(Option<&SnapEntry>) -> Result<(), String> + Send + Sync>;
-
-/// The setup of a configured world, as the start of `mu-cli` also makes it.
-pub type NewWorld = Box<dyn Fn(ResolvedWorld) -> WorldSetup + Send + Sync>;
 
 /// Writes one notice of the store where the server reports its warnings.
 pub type NoticeSink = Box<dyn Fn(&Notice) + Send + Sync>;
@@ -836,17 +834,17 @@ impl WorldEdit {
     async fn apply(
         self,
         portal: &Portal,
-        new_world: &NewWorld,
+        recipe: &WorldRecipe,
     ) -> (WorldId, Option<WorldChange>, Option<Notice>) {
         let id = self.id().clone();
         let (change, failed) = match self {
             Self::Add(world) => {
-                let connected = portal.add(new_world(world)).await;
+                let connected = portal.add(recipe.setup(world)).await;
                 (Some(WorldChange::Added), connected.err())
             }
             Self::Change(world, connect) => {
                 // `add` gives a listed world its new settings.
-                let _ = portal.add(new_world(world)).await;
+                let _ = portal.add(recipe.setup(world)).await;
                 let down = portal
                     .state(&id)
                     .is_ok_and(|status| status.borrow().state == WorldState::Disconnected);
@@ -960,12 +958,12 @@ impl Store {
     }
 
     /// Reads the directory again as [`Store::reload`] does, and makes each change of the worlds
-    /// in `portal`, with `new_world` for the setup of a world. A bad world keeps its last good
+    /// in `portal`, with `recipe` for the setup of a world. A bad world keeps its last good
     /// configuration.
     ///
     /// The lock, the reload and the changes run in a task of their own. So a caller that goes
     /// away in the middle leaves no change half made.
-    pub async fn apply(self: &Arc<Self>, portal: Portal, new_world: Arc<NewWorld>) -> Reloaded {
+    pub async fn apply(self: &Arc<Self>, portal: Portal, recipe: Arc<WorldRecipe>) -> Reloaded {
         let store = Arc::clone(self);
         let task = tokio::spawn(async move {
             let mut applied = store.reload.lock().await;
@@ -979,7 +977,7 @@ impl Store {
             }
             reloaded.notices.extend(notices);
             for edit in edits {
-                let (id, change, notice) = edit.apply(&portal, &new_world).await;
+                let (id, change, notice) = edit.apply(&portal, &recipe).await;
                 // A later add compares its values with the values of the session.
                 if let (Some(WorldChange::RemovedAfterDisconnect), Some(world)) =
                     (&change, gone.remove(&id))

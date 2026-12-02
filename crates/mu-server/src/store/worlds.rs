@@ -13,7 +13,8 @@ use mu_core::world::{
 };
 use mu_core::{Portal, ResolvedWorld, WorldId, WorldState};
 
-use super::{NewWorld, Notice, Store, WorldChange, WorldEdit, WorldNotices, WriteError};
+use super::{Notice, Store, WorldChange, WorldEdit, WorldNotices, WriteError};
+use crate::host::WorldRecipe;
 use crate::write;
 
 /// A request to add a world. For a new game, the values are the fields of its game file. For a
@@ -144,7 +145,7 @@ struct Plan {
 
 impl Store {
     /// Adds the world of `request`: checks it, writes its files, and applies it in `portal`
-    /// with `new_world`. The client part is read again at once. A change of another world waits
+    /// with `recipe`. The client part is read again at once. A change of another world waits
     /// for `mu config reload`.
     ///
     /// The lock, the writes and the apply run in a task of their own, as [`Store::apply`] does.
@@ -162,7 +163,7 @@ impl Store {
     pub async fn add_world(
         self: &Arc<Self>,
         portal: Portal,
-        new_world: Arc<NewWorld>,
+        recipe: Arc<WorldRecipe>,
         request: AddWorld,
     ) -> Result<WorldAdded, WriteError> {
         let store = Arc::clone(self);
@@ -178,9 +179,7 @@ impl Store {
                 write_plan(&root, plan)
             })
             .await?;
-            let (change, failures) = store
-                .apply_added(&mut applied, &portal, &new_world, &id)
-                .await;
+            let (change, failures) = store.apply_added(&mut applied, &portal, &recipe, &id).await;
             Ok(WorldAdded {
                 written,
                 change,
@@ -206,7 +205,7 @@ impl Store {
     pub async fn remove_world(
         self: &Arc<Self>,
         portal: Portal,
-        new_world: Arc<NewWorld>,
+        recipe: Arc<WorldRecipe>,
         id: WorldId,
     ) -> Result<WorldRemoved, WriteError> {
         let store = Arc::clone(self);
@@ -243,7 +242,7 @@ impl Store {
             let change = match applied.remove(&id) {
                 Some(world) => {
                     let (_, change, failure) =
-                        WorldEdit::Remove(id.clone()).apply(&portal, &new_world).await;
+                        WorldEdit::Remove(id.clone()).apply(&portal, &recipe).await;
                     failures.extend(failure.map(|notice| {
                         Notice::new(
                             &notice.path,
@@ -322,7 +321,7 @@ impl Store {
         &self,
         applied: &mut BTreeMap<WorldId, ResolvedWorld>,
         portal: &Portal,
-        new_world: &NewWorld,
+        recipe: &WorldRecipe,
         id: &WorldId,
     ) -> (Option<AddChange>, Vec<Notice>) {
         let (reloaded, snapshot) = self.reload_locked(WorldNotices::Keep).await;
@@ -371,7 +370,7 @@ impl Store {
             .as_ref()
             .or(leaving.as_ref())
             .is_none_or(|old| !old.same_values(world));
-        let (_, change, failure) = edit.apply(portal, new_world).await;
+        let (_, change, failure) = edit.apply(portal, recipe).await;
         let change = change.map(|_| {
             if connected && differs {
                 AddChange::Changed

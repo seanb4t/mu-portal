@@ -16,10 +16,11 @@ use tracing::{Instrument as _, Span};
 
 use crate::control::{Answer, Busy, Control, up_worlds};
 use crate::convert;
+use crate::host::WorldRecipe;
 use mu_config::{DeviceName, Kind, NameError, Os};
 
 use crate::store::{
-    AddWorld, ClientPart, NamedLayout, NewWorld, Notice, Reloaded, Store, WorldChange, WriteError,
+    AddWorld, ClientPart, NamedLayout, Notice, Reloaded, Store, WorldChange, WriteError,
 };
 use mu_config::layout::{BlockId, Change, Layout, LineRef, Step, describe};
 use mu_core::secret::SecretRef;
@@ -32,14 +33,14 @@ pub struct PortalApi {
     instance_id: String,
     stopping: watch::Receiver<bool>,
     store: Arc<Store>,
-    new_world: Arc<NewWorld>,
+    recipe: Arc<WorldRecipe>,
     config_dir: Option<String>,
     control: Arc<Control>,
 }
 
 impl PortalApi {
     /// The API over `portal` and the configuration `store`. Each stream ends when `stopping`
-    /// turns true. A reload makes the setup of a world with `new_world`. `ListWorlds` returns
+    /// turns true. A reload or an add makes the setup of a world with `recipe`. `ListWorlds` returns
     /// `config_dir` as the configuration directory of the server. The calls of the server
     /// process go to `control`.
     #[must_use]
@@ -48,7 +49,7 @@ impl PortalApi {
         instance_id: String,
         stopping: watch::Receiver<bool>,
         store: Arc<Store>,
-        new_world: NewWorld,
+        recipe: Arc<WorldRecipe>,
         config_dir: Option<String>,
         control: Arc<Control>,
     ) -> Self {
@@ -57,7 +58,7 @@ impl PortalApi {
             instance_id,
             stopping,
             store,
-            new_world: Arc::new(new_world),
+            recipe,
             config_dir,
             control,
         }
@@ -767,8 +768,8 @@ impl proto::PortalService for PortalApi {
         _request: ServiceRequest<'_, proto::ReloadConfigRequest>,
     ) -> ServiceResult<proto::ReloadConfigResponse> {
         traced("ReloadConfig", async {
-            let new_world = Arc::clone(&self.new_world);
-            let done = self.store.apply(self.portal.clone(), new_world).await;
+            let recipe = Arc::clone(&self.recipe);
+            let done = self.store.apply(self.portal.clone(), recipe).await;
             Response::ok(reloaded(&done))
         })
         .await
@@ -783,10 +784,10 @@ impl proto::PortalService for PortalApi {
             let request = add_request(request.to_owned_message())?;
             let world = request.id().clone();
             Span::current().record("mu.world", tracing::field::display(request.id()));
-            let new_world = Arc::clone(&self.new_world);
+            let recipe = Arc::clone(&self.recipe);
             let done = self
                 .store
-                .add_world(self.portal.clone(), new_world, request)
+                .add_world(self.portal.clone(), recipe, request)
                 .await
                 .map_err(|error| write_status(&error))?;
             Response::ok(proto::AddWorldResponse {
@@ -812,10 +813,10 @@ impl proto::PortalService for PortalApi {
                 ConnectError::invalid_argument(format!("{}: {error}", shown(request.world)))
             })?;
             Span::current().record("mu.world", tracing::field::display(&world));
-            let new_world = Arc::clone(&self.new_world);
+            let recipe = Arc::clone(&self.recipe);
             let done = self
                 .store
-                .remove_world(self.portal.clone(), new_world, world.clone())
+                .remove_world(self.portal.clone(), recipe, world.clone())
                 .await
                 .map_err(|error| write_status(&error))?;
             Response::ok(proto::RemoveWorldResponse {
