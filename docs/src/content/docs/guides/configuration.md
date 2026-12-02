@@ -243,6 +243,30 @@ The output is TOML. A comment after each field names the file that set it, or `d
 
 If a file has an error, `mu world` and `mu server` print the file, the field and the problem, and stop with the exit status 1.
 
+## Add and remove a world
+
+To add a world, run `mu world add` with its id. For a new game, give the host, the port and the type:
+
+```bash
+mu world add alpha/aria --host mux.example.org --port 4201 --type tinymux --login-name Aria --secret env:ARIA_PW
+```
+
+The server checks the new world with every check of `mu world list` before it writes. Then it writes `games/alpha.toml` and `characters/alpha/aria.toml`, and applies the new world at once. The command prints each path that it wrote, then `alpha/aria: added`. If a check fails, the server writes no file, and the command prints the file and the field and exits with status 1.
+
+If the game file exists, the add does not change it, and a second character needs no game flag. If you give a game flag, it must equal the value that the world already gets. To change a value of a game, edit its file.
+
+`--tls` turns on TLS for a new game. `--login-name` and `--secret` go together. `--secret` takes only a secret reference such as `env:ARIA_PW`, never the password. A world with neither of them logs in by hand.
+
+To remove a world, run:
+
+```bash
+mu world remove alpha/aria
+```
+
+The server deletes `characters/alpha/aria.toml`, and keeps the game file. If the character file is a link, the server deletes the link and keeps the file that it names. The command prints a line of the table of the next section.
+
+If nothing listens on the socket, both commands start a server, as `mu client` does. An add or a remove applies only its own world. A change of another file waits for `mu config reload`. Neither command can add or remove a fake world.
+
 ## A change while the server runs
 
 To make the server apply a change of its worlds, run:
@@ -268,6 +292,6 @@ If a file of a world is bad, the world keeps its last good values. The server ad
 
 A reload does not change a fake world. If a new world has the id of a fake world, the server ignores it, and the command says so.
 
-A save of a layout does not apply a change of a world. Only `mu config reload` does.
+A save of a layout does not apply a change of a world. Only `mu config reload`, `mu world add` and `mu world remove` do, and the last two apply only their own world.
 
 The server reads `server.toml` once, at its start. If that file changed, `mu config reload` prints a line that says that the change applies at the restart of the server. To apply it, run `mu server restart`. A restart does not apply a changed `autoconnect`, as [The server process](/guides/server/) tells.

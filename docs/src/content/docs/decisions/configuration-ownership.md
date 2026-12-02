@@ -40,6 +40,10 @@ A bad world or a bad `server.toml` stops the start of the server. A bad client l
 
 `mu config reload` makes the server read its directory again. The server applies the client layers and the worlds, and each attached client gets the new configuration with no restart. A reload never closes the session of a world. A world with a bad file keeps its last good values. A change to `server.toml` applies only at the restart of the server. The page [Server and clients](/architecture/server-and-clients/) shows the start of a client and a reload.
 
+### A write of a world
+
+`mu world add` and `mu world remove` are the first writes of a world through the API, with the calls `AddWorld` and `RemoveWorld`. The server checks a new world with the same checks as the files before it writes, and a refused call writes nothing. Each call applies only its own world. It never applies another hand edit. A user can still write each file by hand and run `mu config reload`.
+
 ## Reason
 
 Before this decision, each `mu client` read its own configuration file. So two clients of one server with two different files showed different keys and a different echo line. A remote client has no file to read. One owner of the configuration gives each client of one server the same configuration. It also gives one place for a later write through the API.
