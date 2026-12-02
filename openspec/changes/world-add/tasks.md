@@ -26,7 +26,7 @@
 ## 5. Documentation and checks
 
 - [x] 5.1 Update `docs/src/content/docs/guides/configuration.md` with `mu world add` and `mu world remove`, and the page `docs/src/content/docs/decisions/configuration-ownership.md` with the first API write of a world. Add the two calls to `architecture/model.c4`. Make sure that no page tells the user to write a new world file by hand as the only way. Verify with `mise run docs:check`. Covers: none
-- [ ] 5.2 Run every check of the workspace. Make sure that it passes. Verify with `mise run check`. Covers: none
+- [x] 5.2 Run every check of the workspace. Make sure that it passes. Verify with `mise run check`. Covers: none
 
 ## Workflow follow-up
 
