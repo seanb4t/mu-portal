@@ -6,7 +6,7 @@ Defines the values that a client needs before a server answers: the URL of the s
 ## Requirements
 
 ### Requirement: The server URL
-`mu client` and `mu config` SHALL take the URL of the server from the flag `--server`, then from `MU_SERVER`. An empty `MU_SERVER` SHALL count as unset. With neither, the URL SHALL be `unix://` and the default socket path of `mu server`. `MU_SOCKET` SHALL NOT change the URL of a client.
+`mu client`, `mu config`, `mu world add` and `mu world remove` SHALL take the URL of the server from the flag `--server`, then from `MU_SERVER`. An empty `MU_SERVER` SHALL count as unset. With neither, the URL SHALL be `unix://` and the default socket path of `mu server`. `MU_SOCKET` SHALL NOT change the URL of a client.
 
 #### Scenario: The server flag wins
 - **GIVEN** a server serves `<dir>/flag.sock`, nothing serves `<dir>/env.sock`, and `MU_SERVER` is `unix://<dir>/env.sock`
@@ -32,6 +32,11 @@ Defines the values that a client needs before a server answers: the URL of the s
 - **GIVEN** `XDG_RUNTIME_DIR` is `<dir>/run`, a server serves `<dir>/other.sock`, nothing serves the default socket, and `MU_SOCKET` is `<dir>/other.sock`
 - **WHEN** the user runs `mu config show --device laptop`
 - **THEN** the exit status is 1, and stderr names the default socket path
+
+#### Scenario: The server variable for a world verb
+- **GIVEN** a server serves `<dir>/conf` with the world `alpha/aria` on `<dir>/env.sock`, and `MU_SERVER` is `unix://<dir>/env.sock`
+- **WHEN** the user runs `mu world remove alpha/aria` with no `--server`
+- **THEN** stdout is `alpha/aria: removed` and a line end, and the exit status is 0
 
 ### Requirement: A URL names a Unix socket
 A server URL SHALL be `unix://`, then an absolute path, then an optional query. The path SHALL be decoded from percent escapes. A URL with another scheme, a relative path, a host, a user, a password or a fragment SHALL stop the command before it connects. The command SHALL exit with status 1, and stderr SHALL name the URL and the reason.
