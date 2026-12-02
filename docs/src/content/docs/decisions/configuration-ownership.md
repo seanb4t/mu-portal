@@ -44,6 +44,8 @@ A bad world or a bad `server.toml` stops the start of the server. A bad client l
 
 `mu world add` and `mu world remove` are the first writes of a world through the API, with the calls `AddWorld` and `RemoveWorld`. The server checks a new world with the same checks as the files before it writes, and a refused call writes nothing. Each call applies only its own world. It never applies another hand edit. A user can still write each file by hand and run `mu config reload`.
 
+`AddWorld` chooses the host of a game and the environment variable whose value the server sends at login. So `AddWorld` and `RemoveWorld` must stay behind a transport that only the owner of the server can reach. Today that transport is the private Unix socket. A remote transport needs a check of the caller before it serves these calls.
+
 ## Reason
 
 Before this decision, each `mu client` read its own configuration file. So two clients of one server with two different files showed different keys and a different echo line. A remote client has no file to read. One owner of the configuration gives each client of one server the same configuration. It also gives one place for a later write through the API.

@@ -9,7 +9,7 @@ This guide shows how to configure your worlds. A world is one character on one g
 
 ## Where the directory is
 
-`mu server` and `mu world` find the directory in this order:
+`mu server`, `mu world list`, `mu world show` and `mu world match` find the directory in this order:
 
 1. The flag `--config <dir>`.
 2. The variable `MU_CONFIG`.
@@ -20,7 +20,7 @@ This guide shows how to configure your worlds. A world is one character on one g
 
 If the directory does not exist, there are no configured worlds.
 
-If `mu client` starts a server, that server finds the directory by the same rule, from the environment of the client.
+If `mu client`, `mu world add` or `mu world remove` starts a server, that server finds the directory by the same rule, from the environment of the command. `mu world add` and `mu world remove` take no `--config`: they write the directory of the server.
 
 The directory can also hold `server.toml`, the configuration of the server, and the directory `clients/`, the configuration of the clients. Neither makes a world. The guide [The server file and telemetry](/guides/telemetry/) describes `server.toml`. The guide [The client configuration](/guides/client/) describes the layers in `clients/`. Those layers hold the fields `layout`, `[tabs]`, `[statusline]` and `[world-layouts]`, and the guide [The layout of the client](/guides/layouts/) describes the layout files in `clients/layouts/`.
 
@@ -255,7 +255,7 @@ The server checks the new world with every check of `mu world list` before it wr
 
 If the game file exists, the add does not change it, and a second character needs no game flag. If you give a game flag, it must equal the value that the world already gets. To change a value of a game, edit its file.
 
-`--tls` turns on TLS for a new game. `--login-name` and `--secret` go together. `--secret` takes only a secret reference such as `env:ARIA_PW`, never the password. A world with neither of them logs in by hand.
+`--tls` turns on TLS for a new game, and `--tls=false` turns it off. `--login-name` and `--secret` go together. `--secret` takes only a secret reference such as `env:ARIA_PW`, never the password. A world with neither of them logs in by hand.
 
 To remove a world, run:
 
