@@ -466,9 +466,12 @@ message Login {
 message AddWorldResponse {
   // Each file that the call wrote, relative to the configuration directory.
   repeated string written = 1;
-  // The change of the world in the engine.
+  // The change of the world that the call made in the files: `added`, also when the engine
+  // had the world with the same values, or `changed` for a connected world that the engine has
+  // with other values, whose new values apply at the next connect.
   repeated WorldChange worlds = 2;
-  // One notice for each change that the engine could not make.
+  // One notice for each change that the engine could not make, and for a directory that the
+  // server could not read again after the write.
   repeated Notice failures = 3;
 }
 
@@ -478,8 +481,10 @@ message RemoveWorldRequest {
 }
 
 message RemoveWorldResponse {
-  // The change of the world in the engine.
+  // The change of the world that the call made in the files: `removed`, also when the engine
+  // never had the world, or `removed_after_disconnect` for a connected world.
   repeated WorldChange worlds = 1;
-  // One notice for each change that the engine could not make.
+  // One notice for each change that the engine could not make, and for a directory that the
+  // server could not read again after the delete.
   repeated Notice failures = 2;
 }

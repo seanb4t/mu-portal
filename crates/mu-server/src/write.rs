@@ -90,6 +90,42 @@ pub fn write_whole(target: &Path, shown: &str, text: &str) -> Result<(), String>
     Ok(())
 }
 
+/// Why a new file is not written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NewFileError {
+    /// A file, a link or a directory is at the path.
+    Exists(String),
+    /// The server could not write the file.
+    Failed(String),
+}
+
+/// Writes `text` to `target` as a new file. It never replaces a file, a link or a directory at
+/// `target`.
+///
+/// # Errors
+///
+/// A [`NewFileError`] whose text names `shown`, the path relative to the configuration
+/// directory.
+pub fn write_new(target: &Path, shown: &str, text: &str) -> Result<(), NewFileError> {
+    let failed = |error: &dyn std::fmt::Display| NewFileError::Failed(format!("{shown}: {error}"));
+    let dir = target
+        .parent()
+        .ok_or_else(|| failed(&"the path has no directory"))?;
+    let mut file = tempfile::NamedTempFile::new_in(dir)
+        .map_err(|error| failed(&io::Error::from(error.kind())))?;
+    file.write_all(text.as_bytes())
+        .map_err(|error| failed(&error))?;
+    file.as_file().sync_all().map_err(|error| failed(&error))?;
+    file.persist_noclobber(target).map_err(|error| {
+        if error.error.kind() == io::ErrorKind::AlreadyExists {
+            NewFileError::Exists(format!("{shown}: a file is there"))
+        } else {
+            failed(&error.error)
+        }
+    })?;
+    Ok(())
+}
+
 /// The text of a layout file with `lines`, one line of the plan on each line of the file.
 #[must_use]
 pub fn layout_text(lines: &[String]) -> String {

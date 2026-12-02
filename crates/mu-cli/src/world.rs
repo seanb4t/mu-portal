@@ -166,7 +166,7 @@ fn add(args: &AddArgs) -> ExitCode {
                 text
             });
             lines.push_str(&world_lines(&reply.worlds));
-            crate::print("world", &lines)
+            finished(crate::print("world", &lines), &reply.failures)
         }
         Err(error) => fail(&error),
     }
@@ -179,9 +179,22 @@ fn remove(id: &WorldId, bootstrap: &BootstrapArgs) -> ExitCode {
             for notice in &reply.failures {
                 crate::warn("world", &notice.text);
             }
-            crate::print("world", &world_lines(&reply.worlds))
+            finished(
+                crate::print("world", &world_lines(&reply.worlds)),
+                &reply.failures,
+            )
         }
         Err(error) => fail(&error),
+    }
+}
+
+/// The exit code of a verb that printed with `printed`: 1 if the server sent a failure, as for
+/// `mu config reload`.
+fn finished(printed: ExitCode, failures: &[proto::Notice]) -> ExitCode {
+    if failures.is_empty() {
+        printed
+    } else {
+        ExitCode::from(1)
     }
 }
 

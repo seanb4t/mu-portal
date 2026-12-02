@@ -779,7 +779,7 @@ impl proto::PortalService for PortalApi {
                     .iter()
                     .map(|(world, change)| world_change(world, *change))
                     .collect(),
-                failures: done.failure.iter().map(notice).collect(),
+                failures: done.failures.iter().map(notice).collect(),
                 ..Default::default()
             })
         })
@@ -805,7 +805,7 @@ impl proto::PortalService for PortalApi {
                     .iter()
                     .map(|(world, change)| world_change(world, *change))
                     .collect(),
-                failures: done.failure.iter().map(notice).collect(),
+                failures: done.failures.iter().map(notice).collect(),
                 ..Default::default()
             })
         })

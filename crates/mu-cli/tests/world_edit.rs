@@ -88,7 +88,7 @@ fn ok(output: &Output) {
     assert_eq!(output.status.code(), Some(0), "stderr: {}", stderr(output));
 }
 
-/// Sets the mode of `path`, and fails the test if the mode 0500 does not keep a write out, as
+/// Sets the mode of `path` to 0500, and fails the test if that mode does not keep a write out, as
 /// for root.
 fn read_only(path: &Path) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o500)).unwrap();
@@ -758,4 +758,63 @@ async fn remove_a_world_while_the_global_file_is_bad() {
             vec!["alpha/ann".to_owned()]
         )
     );
+}
+
+#[tokio::test]
+async fn a_file_where_a_directory_goes() {
+    let dir = ConfigDir::empty().file("characters/alpha", "");
+    let server = serving(dir.path()).start().await;
+    let output = add(&server, "alpha/aria", NEW_GAME).await;
+    exits_naming(&output, 1, &["characters/alpha"]);
+    assert!(!exists(dir.path(), "games"));
+}
+
+#[tokio::test]
+async fn an_add_over_a_connected_world_after_a_hand_delete() {
+    let game = ScriptedGame::new(Script::new().wait_for("bye").close());
+    let listening = game.listen().await.unwrap();
+    let dir = ConfigDir::tcp_world(listening.addr().port(), "autoconnect = true\n");
+    let mut session = Session::start(serving(dir.path())).await;
+    session
+        .kind("alpha/aria", EventKind::EVENT_KIND_CONNECTED, 0)
+        .await;
+    fs::remove_file(dir.path().join("characters/alpha/aria.toml")).unwrap();
+    let output = add(&session.server, "alpha/aria", &[]).await;
+    ok(&output);
+    assert_eq!(
+        stdout(&output),
+        "characters/alpha/aria.toml\nalpha/aria: changed, applies at the next connect\n"
+    );
+}
+
+#[tokio::test]
+async fn remove_a_world_after_a_hand_delete() {
+    let dir = ConfigDir::base();
+    let server = serving(dir.path()).start().await;
+    fs::remove_file(dir.path().join("characters/alpha/aria.toml")).unwrap();
+    let output = world(&server, &["remove", "alpha/aria"]).await;
+    ok(&output);
+    assert_eq!(
+        (stdout(&output), ids(&server).await),
+        ("alpha/aria: removed\n".to_owned(), Vec::<String>::new())
+    );
+}
+
+#[tokio::test]
+async fn a_remove_that_cannot_read_the_directory_again() {
+    let dir = ConfigDir::base().file("characters/alpha/ann.toml", "");
+    let server = serving(dir.path()).start().await;
+    // Mode 0300 lets the server reach the character file, but not list the directory.
+    let hidden = dir.path().to_path_buf();
+    fs::set_permissions(&hidden, fs::Permissions::from_mode(0o300)).unwrap();
+    let unlisted = fs::read_dir(&hidden).is_err();
+    let output = world(&server, &["remove", "alpha/aria"]).await;
+    fs::set_permissions(&hidden, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(unlisted, "mode 0300 keeps no listing out, as for root");
+    exits_naming(
+        &output,
+        1,
+        &["could not read the configuration directory again"],
+    );
+    assert_eq!(stdout(&output), "alpha/aria: removed\n");
 }

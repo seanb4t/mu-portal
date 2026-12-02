@@ -1207,8 +1207,14 @@ async fn a_world_write_with_no_root_is_refused() {
 async fn a_character_write_that_fails_deletes_the_new_game() {
     let dir = world_dir();
     let store = open(dir.path());
-    // A file where the directory of the characters of `beta` goes.
-    write(dir.path(), "characters/beta", "");
+    // A directory of the characters of `beta` that keeps a write out.
+    let locked = dir.path().join("characters/beta");
+    fs::create_dir_all(&locked).unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
+    assert!(
+        fs::write(locked.join("probe"), "").is_err(),
+        "mode 0500 keeps no write out, as for root"
+    );
     let (portal, new_world) = engine();
     let error = store
         .add_world(
@@ -1218,8 +1224,9 @@ async fn a_character_write_that_fails_deletes_the_new_game() {
         )
         .await
         .unwrap_err();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
     assert!(
-        matches!(&error, WriteError::Refused(text) if text.starts_with("characters/beta/bryn.toml: ")),
+        matches!(&error, WriteError::Failed(text) if text.starts_with("characters/beta/bryn.toml: ")),
         "{error:?}"
     );
     assert!(!dir.path().join("games/beta.toml").exists());

@@ -181,8 +181,8 @@ impl Reach {
         })
     }
 
-    /// Lists the worlds of the server once. If nothing listens, it starts a server first and
-    /// tries the list until the server answers. The caller bounds the wait.
+    /// Lists the worlds of the server one time if a server listens. If nothing listens, it starts
+    /// a server and tries the list until the server answers. The caller bounds the wait.
     ///
     /// # Errors
     ///

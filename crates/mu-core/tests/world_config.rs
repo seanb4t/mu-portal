@@ -411,7 +411,7 @@ fn a_bad_login_prints_no_secret() {
     assert!(text.len() == 1 && !text[0].contains("hunter2"), "{text:?}");
 }
 
-/// The worlds of a snapshot that holds only `files`.
+/// The worlds and the error texts of a snapshot that holds only `files`.
 fn load_files(files: &[(&str, String)]) -> (Vec<mu_core::ResolvedWorld>, Vec<String>) {
     let snapshot = files
         .iter()

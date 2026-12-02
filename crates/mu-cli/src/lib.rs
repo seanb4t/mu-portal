@@ -94,7 +94,7 @@ pub enum Verb {
     Server(ServerArgs),
     /// Print the name and the version
     Version(VersionArgs),
-    /// List and show the configured worlds
+    /// List, show, add and remove the configured worlds
     World(world::WorldArgs),
 }
 
