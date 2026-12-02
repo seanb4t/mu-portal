@@ -13,7 +13,8 @@ Lets the user add and remove a world from `mu`. The server checks and writes the
 - **GIVEN** a server serves `<dir>/conf`, which holds no world, on `<dir>/s.sock`
 - **WHEN** the user runs `mu world add alpha/aria --server unix://<dir>/s.sock --host mux.example.org --port 4201 --tls --type tinymux --login-name Aria --secret env:ARIA_PW`
 - **THEN** stdout is the lines `games/alpha.toml`, `characters/alpha/aria.toml` and `alpha/aria: added`
-- **AND** `mu world show alpha/aria --config <dir>/conf` shows `host = "mux.example.org"`, `port = 4201`, `tls = true` and `extends = "tinymux"` with the source `games/alpha.toml`, and `name = "Aria"` and `secret = "env:ARIA_PW"` with the source `characters/alpha/aria.toml`
+- **AND** `mu world show alpha/aria --config <dir>/conf` shows `host = "mux.example.org"`, `port = 4201` and `tls = true` with the source `games/alpha.toml`, and `name = "Aria"` and `secret = "env:ARIA_PW"` with the source `characters/alpha/aria.toml`
+- **AND** `<dir>/conf/games/alpha.toml` holds `extends = "tinymux"`
 - **AND** the exit status is 0
 
 #### Scenario: A world with no login
