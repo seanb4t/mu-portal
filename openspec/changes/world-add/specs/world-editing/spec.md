@@ -251,7 +251,7 @@ IF the id of a remove has no character file and the engine does not have its wor
 - **THEN** the call fails with `invalid_argument`, and the message starts with `"Alpha/Aria": `
 
 ### Requirement: An add or a remove of a world that the engine still has
-WHEN the engine still has a world whose character file is gone, as after a hand delete with no reload or after a remove that waits for a disconnect, an add SHALL print `<id>: added`, or `<id>: changed, applies at the next connect` for a connected world that the add gives new values. After a hand delete, a remove SHALL take that world out of the engine and print `<id>: removed`.
+WHEN the engine still has a world whose character file is gone, as after a hand delete with no reload or after a remove that waits for a disconnect, an add SHALL print `<id>: added`, or `<id>: changed, applies at the next connect` for a connected world that the add gives new values. After a hand delete, a remove SHALL take that world out of the engine and print `<id>: removed`, or `<id>: removed, stays until it disconnects` for a `connected` world.
 
 #### Scenario: An add after a hand delete
 - **GIVEN** a server serves `<dir>/conf` with the world `alpha/aria`, and the user deleted `<dir>/conf/characters/alpha/aria.toml` by hand with no reload
