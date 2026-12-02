@@ -706,3 +706,24 @@ async fn remove_a_world_before_its_reload() {
         )
     );
 }
+
+#[tokio::test]
+async fn remove_a_world_while_the_global_file_is_bad() {
+    let dir = ConfigDir::base().file("characters/alpha/ann.toml", "");
+    let server = serving(dir.path()).start().await;
+    let dir = dir.file("global.toml", "columns = \"wide\"\n");
+    let output = world(&server, &["remove", "alpha/aria"]).await;
+    ok(&output);
+    assert_eq!(
+        (
+            stdout(&output),
+            exists(dir.path(), "characters/alpha/aria.toml"),
+            ids(&server).await
+        ),
+        (
+            "alpha/aria: removed\n".to_owned(),
+            false,
+            vec!["alpha/ann".to_owned()]
+        )
+    );
+}

@@ -123,12 +123,16 @@ impl Store {
                 }
             })
             .await?;
-            let mut done = store
-                .apply_one(&mut applied, &portal, &new_world, &id)
-                .await?;
-            // A world that the engine never applied, such as a hand-written file before a
-            // reload, is gone from the files all the same.
-            if done.change.is_none() && done.failure.is_none() {
+            // The client part reads the directory again, as after any write. The world leaves
+            // the engine under the same lock as the delete, whatever the other files hold.
+            store.reload_locked(false).await;
+            let mut done = WorldWritten::default();
+            if applied.remove(&id).is_some() {
+                let (id, change, failure) = WorldEdit::Remove(id).apply(&portal, &new_world).await;
+                done.change = change.map(|change| (id, change));
+                done.failure = failure;
+            } else {
+                // The engine never had the world, such as a hand-written file before a reload.
                 done.change = Some((id, WorldChange::Removed));
             }
             Ok(done)
