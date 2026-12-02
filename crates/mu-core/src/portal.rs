@@ -529,13 +529,17 @@ async fn run_server_handlers(
 ) {
     let mut subscription = first;
     let mut failures = 0_u32;
+    let mut wait = None;
     loop {
+        if let Some(wait) = wait.take() {
+            tokio::time::sleep(wait).await;
+        }
         if subscription.is_none() {
             match Subscription::open(&journal, next) {
                 Ok(opened) => subscription = Some(opened),
                 Err(PortalError::Journal(_)) => {
                     failures = failures.saturating_add(1);
-                    tokio::time::sleep(RETRY.wait(failures, 0)).await;
+                    wait = Some(RETRY.wait(failures, 0));
                     continue;
                 }
                 // A subscribe past the end means that the journal restarted under the handlers.
@@ -557,7 +561,7 @@ async fn run_server_handlers(
             Some(Err(StreamError::Journal(_))) => {
                 subscription = None;
                 failures = failures.saturating_add(1);
-                tokio::time::sleep(RETRY.wait(failures, 0)).await;
+                wait = Some(RETRY.wait(failures, 0));
             }
         }
     }

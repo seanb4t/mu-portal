@@ -694,6 +694,14 @@ fn game_lines(journal: &FlakyJournal, world: &str) -> Vec<(u64, String)> {
         .collect()
 }
 
+/// Moves the paused clock forward by `time`, and lets each task that is due run.
+async fn pass(time: Duration) {
+    tokio::time::advance(time).await;
+    for _ in 0..50 {
+        tokio::task::yield_now().await;
+    }
+}
+
 fn state_of(portal: &Portal, world: &str) -> WorldState {
     let world = id(world);
     portal
@@ -792,7 +800,7 @@ async fn the_journal_fails_for_30_seconds() {
     assert!(text.contains("the disk is full"), "{text}");
     // The world does not connect again by itself, with its reconnect policy.
     let tries = journal.tries().len();
-    tokio::time::sleep(Duration::from_secs(60)).await;
+    pass(Duration::from_secs(60)).await;
     assert_eq!(journal.tries().len(), tries);
     assert_eq!(state_of(&portal, "alpha/aria"), WorldState::Disconnected);
 }
@@ -838,8 +846,7 @@ async fn a_halt_drops_the_rest_of_the_read() {
     let portal = Portal::start(journal.clone(), vec![bare_world(transport)], Vec::new());
     portal.connect_at_start().await;
     wait_state(&portal, &id("alpha/aria"), WorldState::Disconnected).await;
-    journal.heal();
-    tokio::time::sleep(Duration::from_secs(60)).await;
+    pass(Duration::from_secs(60)).await;
     let texts: Vec<String> = journal
         .events()
         .into_iter()

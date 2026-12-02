@@ -69,6 +69,23 @@ const ALLOWED: &[Allowed] = &[
     },
     Allowed {
         rule: Rule::Sleep,
+        krate: "mu-core",
+        file: "src/session.rs",
+        text: "sleep",
+        count: 1,
+        reason: "the wait before a new try of a record that the journal refused, while the \
+                 session reads nothing from the game",
+    },
+    Allowed {
+        rule: Rule::Sleep,
+        krate: "mu-core",
+        file: "src/portal.rs",
+        text: "sleep",
+        count: 1,
+        reason: "the wait before the server handlers open or read the journal again",
+    },
+    Allowed {
+        rule: Rule::Sleep,
         krate: "mu-fake-server",
         file: "src/scripted.rs",
         text: "sleep",
@@ -300,7 +317,11 @@ fn allowed_sleep_holds_only_in_its_file() {
         ("tests/other.rs".to_owned(), sleep.to_owned()),
     ];
     assert_eq!(
-        crate_hits(&files, entries_of("src/session.rs"), Some(TELNET_HOME)),
+        crate_hits(
+            &files,
+            entries_of("src/session.rs").filter(|allowed| allowed.text == "sleep_until"),
+            Some(TELNET_HOME)
+        ),
         ["tests/other.rs:1: a sleep: sleep_until"]
     );
 }

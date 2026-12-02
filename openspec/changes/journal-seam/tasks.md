@@ -26,7 +26,7 @@
 ## 4. Documentation and checks
 
 - [x] 4.1 Update the seam table of `docs/src/content/docs/contributing/workspace.md` and the introduction of `docs/src/content/docs/architecture/server-and-clients.mdx` by D7. Make sure that no page names an issue and no page states a version literal. Verify with `mise run docs:check`. Covers: none
-- [ ] 4.2 Run every check of the workspace. Make sure that it passes. Verify with `mise run check`. Covers: none
+- [x] 4.2 Run every check of the workspace. Make sure that it passes. Verify with `mise run check`. Covers: none
 
 ## Workflow follow-up
 
