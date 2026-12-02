@@ -24,6 +24,7 @@ GitHub issue #247 tracks this change. You cannot define or delete a world from `
 
 - `config-store`: a world write through the API now applies its own world. Before this change, only `mu config reload` applied worlds.
 - `world-config`: `--config` belongs to `mu world list`, `mu world show` and `mu world match`. `mu world add` and `mu world remove` write the directory of the server.
+- `client-bootstrap`: `mu world add` and `mu world remove` take the URL of the server from `--server` and `MU_SERVER`, as `mu client` does.
 
 ## Impact
 

@@ -123,6 +123,16 @@ The server SHALL resolve the new world with every check that `mu world list` mak
 - **THEN** stderr names the id
 - **AND** no file is written, and the exit status is 2
 
+### Requirement: A refusal names only its own world
+IF an add is refused because the new world does not resolve, THEN the error SHALL hold the errors of the files of the new world, of the type file that its game extends, of `global.toml` and of the new world, and no error of another world.
+
+#### Scenario: A refusal names only its own world
+- **GIVEN** a server serves `<dir>/conf`, then the user writes `port = 0` into `characters/alpha/aria.toml` and into `types/broken.toml`
+- **WHEN** the user runs `mu world add alpha/a` with `--port 4201 --type tinymux`
+- **THEN** stderr names `alpha/a` and `host`, and does not contain `aria`, and the exit status is 1
+- **WHEN** the user runs `mu world add alpha/a` with `--host mux.example.org --type broken`
+- **THEN** stderr names `types/broken.toml: port`, and the exit status is 1
+
 ### Requirement: An add refuses a world that exists
 IF the id of an add has a character file or is a fake world, THEN the call SHALL fail and write nothing. Its error SHALL name the id.
 
@@ -151,7 +161,7 @@ IF the id of an add has a character file or is a fake world, THEN the call SHALL
 
 #### Scenario: A password as the secret
 - **WHEN** the user runs `mu world add alpha/aria` with `--host mux.example.org --port 4201 --type tinymux --login-name Aria --secret hunter2`
-- **THEN** stderr names `--secret`, and does not contain `hunter2`
+- **THEN** stderr names `--secret` and holds the usage of `mu world add`, and does not contain `hunter2`
 - **AND** the exit status is 2
 
 #### Scenario: A name with no secret
@@ -182,7 +192,7 @@ IF the write of the character file fails after the add wrote a new game file, TH
 - **AND** the exit status is 1
 
 ### Requirement: mu world remove deletes the character file
-`mu world remove <game>/<character>` SHALL ask the server to delete `characters/<game>/<character>.toml`. A link SHALL be deleted, and the file that it names SHALL stay. The server SHALL NOT delete the game file. The command SHALL print `<id>: removed`, or `<id>: removed, stays until it disconnects` for a `connected` world, and exit with status 0.
+`mu world remove <game>/<character>` SHALL ask the server to delete `characters/<game>/<character>.toml`. A link SHALL be deleted, and the file that it names SHALL stay. The server SHALL NOT delete the game file. After the delete, no client SHALL get a notice of the deleted file. The command SHALL print `<id>: removed`, or `<id>: removed, stays until it disconnects` for a `connected` world, and exit with status 0.
 
 #### Scenario: Remove a disconnected world
 - **GIVEN** a server serves `<dir>/conf` with the disconnected worlds `alpha/aria` and `alpha/ann`
@@ -207,8 +217,13 @@ IF the write of the character file fails after the add wrote a new game file, TH
 - **WHEN** the user runs `mu world remove alpha/aria`
 - **THEN** the link does not exist, and `<dir>/shared/aria.toml` holds what it held
 
+#### Scenario: A remove drops the notice of its file
+- **GIVEN** a store serves a directory, then the user writes `port = 0` into `characters/alpha/bad.toml` and `characters/alpha/odd.toml`, and the store reloads
+- **WHEN** the store removes `alpha/bad`
+- **THEN** the notices of a client name `characters/alpha/odd.toml` and not `characters/alpha/bad.toml`
+
 ### Requirement: A remove refuses a world that it cannot remove
-IF the id of a remove has no character file and the engine does not have its world, or the id is a fake world, THEN the call SHALL fail and delete nothing. Its error SHALL name the id.
+IF the id of a remove has no character file and the engine does not have its world, or the id is a fake world, THEN the call SHALL fail and delete nothing. Its error SHALL name the id. IF a directory is at the character path, THEN the call SHALL fail, delete nothing, and name the directory. A `RemoveWorld` call with a text that is no world id SHALL fail with `invalid_argument` and the reason.
 
 #### Scenario: An unknown world
 - **GIVEN** a server serves `<dir>/conf` with the world `alpha/aria`
@@ -221,8 +236,17 @@ IF the id of a remove has no character file and the engine does not have its wor
 - **THEN** stderr names `alpha/aria`, and the exit status is 1
 - **AND** `ListWorlds` holds `alpha/aria`
 
-### Requirement: An add or a remove after a hand delete
-WHEN the engine still has a world whose character file is gone, as after a hand delete with no reload, an add SHALL print `<id>: added`, or `<id>: changed, applies at the next connect` for a connected world with other values. A remove SHALL take that world out of the engine and print `<id>: removed`.
+#### Scenario: A directory at the character path
+- **GIVEN** a server serves `<dir>/conf` with the world `alpha/aria`, and the user replaced `characters/alpha/aria.toml` with a directory
+- **WHEN** the user runs `mu world remove alpha/aria`
+- **THEN** stderr names `characters/alpha/aria.toml is a directory, not a character file`, the exit status is 1, and the directory exists
+
+#### Scenario: The API refuses a bad id
+- **WHEN** a client calls `RemoveWorld` with `Alpha/Aria`
+- **THEN** the call fails with `invalid_argument`, and the message starts with `"Alpha/Aria": `
+
+### Requirement: An add or a remove of a world that the engine still has
+WHEN the engine still has a world whose character file is gone, as after a hand delete with no reload or after a remove that waits for a disconnect, an add SHALL print `<id>: added`, or `<id>: changed, applies at the next connect` for a connected world that the add gives new values. After a hand delete, a remove SHALL take that world out of the engine and print `<id>: removed`.
 
 #### Scenario: An add after a hand delete
 - **GIVEN** a server serves `<dir>/conf` with the world `alpha/aria`, and the user deleted `<dir>/conf/characters/alpha/aria.toml` by hand with no reload
@@ -240,6 +264,12 @@ WHEN the engine still has a world whose character file is gone, as after a hand 
 - **AND** the user deleted `characters/alpha/aria.toml` by hand, and ran no reload
 - **WHEN** the user runs `mu world remove alpha/aria`
 - **THEN** stdout is `alpha/aria: removed` and a line end, the exit status is 0, and `ListWorlds` is empty
+
+#### Scenario: An add after a remove of a connected world
+- **GIVEN** `alpha/aria` is connected to a fake game, with `autoconnect = true` in its character file
+- **AND** `mu world remove alpha/aria` printed `alpha/aria: removed, stays until it disconnects`
+- **WHEN** the user runs `mu world add alpha/aria`
+- **THEN** stdout is the lines `characters/alpha/aria.toml` and `alpha/aria: changed, applies at the next connect`, and the exit status is 0
 
 ### Requirement: A call that the server cannot finish exits with status 1
 IF an add or a remove changed the files, but the server could not apply the world or could not read the configuration directory again, THEN the command SHALL print the lines of the change, write each notice to stderr, and exit with status 1.

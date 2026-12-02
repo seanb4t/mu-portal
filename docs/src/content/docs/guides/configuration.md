@@ -265,7 +265,7 @@ mu world remove alpha/aria
 
 The server deletes `characters/alpha/aria.toml`, and keeps the game file. If the character file is a link, the server deletes the link and keeps the file that it names. The command prints a line of the table of the next section.
 
-If nothing listens on the socket, both commands start a server, as `mu client` does. An add or a remove applies only its own world. A change of another file waits for `mu config reload`. Neither command can add or remove a fake world. If the files changed but the server could not apply the world, the command writes the notice to stderr and exits with status 1.
+If nothing listens on the socket, both commands start a server, as `mu client` does. An add or a remove applies only its own world. A change of another file waits for `mu config reload`. Neither command can add or remove a fake world. If the files changed but the server cannot apply the world, the command writes the notice to stderr and exits with status 1.
 
 ## A change while the server runs
 
