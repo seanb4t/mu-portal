@@ -107,4 +107,5 @@ A part of `client::run` moves to its own function in `crates/mu-cli/src/client.r
 - If a later write of the same add fails, a directory that the add made stays. A directory holds no world.
 - A crash between the write of the game file and the write of the character file leaves the game file. A game file alone makes no world.
 - A game file in another case on a file system that ignores case, such as `games/Alpha.toml`. The add does not see it as the game. Follow-up R-15.
+- A directory that the server cannot read between the write of an add and its second read. No test makes the directory change in that window. The add then gives a notice and keeps the files, as the remove does, and a test covers the remove.
 - Two servers on one configuration directory. Each one writes, and neither knows of the other.

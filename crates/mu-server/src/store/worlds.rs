@@ -70,9 +70,8 @@ impl Store {
     /// or for a world that a check refuses. Then no file is written and no directory is made. A
     /// [`WriteError::Failed`] for a failed read of the directory before the checks, for a failed
     /// write, or for a file that is at a path of the add when it writes. Then the add deletes a
-    /// new game file that it wrote, and the error says if that delete failed. A
-    /// [`WriteError::Failed`] also for a failed read of the directory after the write, after which
-    /// the files stay.
+    /// new game file that it wrote, and the error says if that delete failed. A failed read of the
+    /// directory after the write is a notice in [`WorldWritten::failures`], and the files stay.
     pub async fn add_world(
         self: &Arc<Self>,
         portal: Portal,
@@ -93,7 +92,7 @@ impl Store {
             .await?;
             let mut done = store
                 .apply_added(&mut applied, &portal, &new_world, &id)
-                .await?;
+                .await;
             done.written = written;
             Ok(done)
         })
@@ -187,16 +186,21 @@ impl Store {
         portal: &Portal,
         new_world: &NewWorld,
         id: &WorldId,
-    ) -> Result<WorldWritten, WriteError> {
+    ) -> WorldWritten {
         let (reloaded, snapshot) = self.reload_locked(false).await;
+        let mut done = WorldWritten::default();
         let Some(snapshot) = snapshot else {
-            return Err(WriteError::Failed(format!(
-                "the files hold the change, but the server could not read the configuration directory again: {}",
-                reasons(&reloaded)
-            )));
+            // The files stay, and the world waits for the next reload.
+            done.failures.push(Notice::whole(
+                &id.to_string(),
+                &format!(
+                    "{id}: the files hold the world, but the server could not read the configuration directory again: {}",
+                    reasons(&reloaded)
+                ),
+            ));
+            return done;
         };
         let load = WorldLoad::of(&snapshot);
-        let mut done = WorldWritten::default();
         let Some(world) = load.worlds().iter().find(|world| world.id == *id) else {
             // The check passed on a copy of the snapshot with the new files, so the files on the
             // disk differ from that copy, as after a hand edit between the check and the write.
@@ -207,7 +211,7 @@ impl Store {
                 &id.to_string(),
                 &format!("{id}: the files hold the world, but it does not resolve: {reason}"),
             ));
-            return Ok(done);
+            return done;
         };
         let old = applied.insert(id.clone(), world.clone());
         // The engine can still have the world from a hand delete of its character file with no
@@ -228,7 +232,7 @@ impl Store {
             WorldChange::Changed if connected => (id.clone(), WorldChange::Changed),
             _ => (id.clone(), WorldChange::Added),
         });
-        Ok(done)
+        done
     }
 }
 
