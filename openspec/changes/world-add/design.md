@@ -35,10 +35,10 @@ A function in `crates/mu-core/src/world/` makes the text of a game file from `ho
 With a game file, the add compares each game flag with the world that D1 resolves with no game flag. `--host`, `--port` and `--tls` compare with the resolved values. `--type` compares with the `extends` of the game file. A difference refuses the call with the path and the field. Alternative: compare with the game file alone. Rejected, because a type or `global.toml` can set `tls` and `port`, and the user sees the resolved value in `mu world show`.
 
 ### D4: Store::add_world and Store::remove_world
-Both run in one task under the reload lock, as `Store::write` does, so a caller that goes away leaves no half-made add. The add makes each check and then makes the directories. If the game is new, it writes the game file. Then it writes the character file. If the character write fails, it deletes the new game file. The remove deletes the character path with `remove_file`, which deletes a link and not its target. Both refuse an id in `fake_worlds`. Before its write, the add asks the file system whether the character path exists, with `symlink_metadata`. So a file in another case on a file system that ignores case also refuses the add. If the store has no root, both refuse with the text `the server has no configuration directory`. The add makes a missing root with `ensure_dir`.
+Both run in one task under the reload lock, as `Store::write` does, so a caller that goes away leaves no half-made add. The add makes each check and then makes the directories. If the game is new, it writes the game file. Then it writes the character file. Each file is a new file: the write refuses a file, a link or a directory at its path, so the add never replaces a file, also when one appears between the check and the write. If the character write fails, it deletes the new game file. The snapshot holds only TOML files, so the add also asks the file system whether `games`, `characters` and `characters/<game>` are directories or missing. The remove deletes the character path with `remove_file`, which deletes a link and not its target. Both refuse an id in `fake_worlds`. Before its write, the add asks the file system whether the character path exists, with `symlink_metadata`. So a file in another case on a file system that ignores case also refuses the add. If the store has no root, both refuse with the text `the server has no configuration directory`. The add makes a missing root with `ensure_dir`.
 
 ### D5: Apply one world
-After its files, the call takes a new snapshot and runs the reload of the client part, as a write does. A new function gives the edit of one id: it compares the entry of that id in the applied set with the world of that id in the snapshot, and changes only that entry. `world_edits` and this function share the compare of one world. The applied set changes only for that id. Alternative: filter the result of `world_edits`. Rejected, because `world_edits` changes the applied set for every world, so a later reload would then miss a hand edit. So the edit of another file waits for `mu config reload`. A new world is an `Added` edit. A remove does not read the worlds again: under the same lock as the delete, it takes the world out of the applied set and out of the engine, so a bad file elsewhere cannot keep it. A removed world is a `Removed` or `RemovedAfterDisconnect` edit. The list counter of `world-reload` then tells each attached client.
+After its files, the call takes a new snapshot and runs the reload of the client part, as a write does. A new function gives the edit of one id: it compares the entry of that id in the applied set with the world of that id in the snapshot, and changes only that entry. `world_edits` and this function share the compare of one world. The applied set changes only for that id. Alternative: filter the result of `world_edits`. Rejected, because `world_edits` changes the applied set for every world, so a later reload would then miss a hand edit. So the edit of another file waits for `mu config reload`. A new world is an `Added` edit. A remove does not read the worlds again: under the same lock as the delete, it takes the world out of the applied set and out of the engine, so a bad file elsewhere cannot keep it. A removed world is a `Removed` or `RemovedAfterDisconnect` edit. If the character file is gone and the applied set has the world, as after a hand delete, the remove takes the world out of the engine. An add over a world that the engine still has reports `Added`, or `Changed` for a connected world with other values. A notice of the engine or of a second read of the directory makes the verb exit with status 1, as `mu config reload` does. The list counter of `world-reload` then tells each attached client.
 
 ### D6: Two API calls
 `portal.proto` gets `AddWorld` and `RemoveWorld`. `AddWorldRequest` holds the world id, and `host`, `port`, `tls`, `extends` and `login` as `optional` fields. `login` is a `Login` message with `name` and `secret`, so the two go together by the schema. The reply holds the written paths and the `WorldChange`. `RemoveWorldRequest` holds the world id, and its reply holds the `WorldChange`. A refused call is `invalid_argument`, as the refused layout writes are. A failed write is `internal`. No error text holds a line of a file. The server checks the form `env:<NAME>` of `secret` again, because another client can call the API. The text of that error does not hold the value.
@@ -51,7 +51,7 @@ A part of `client::run` moves to its own function in `crates/mu-cli/src/client.r
 
 ## Risks / Trade-offs
 
-- [A hand edit of the game file between the check and the write] → The write replaces only a file that did not exist. If the game file appears in between, the add writes over it. #173 adds the revision check.
+- [A hand edit between the check and the write] → Each write makes a new file and refuses a file that is there, so the add never replaces a file. A hand edit of another file in between waits for the revision check of #173.
 - [The started server reads another directory than the user expects] → It reads the same environment as `mu world list`. The output names each path relative to that directory.
 - [The written game file has no comments] → The add writes only the listed fields. The user edits the file later.
 
@@ -67,6 +67,8 @@ A part of `client::run` moves to its own function in `crates/mu-cli/src/client.r
 | An add writes both files or neither | D4 |
 | mu world remove deletes the character file | D4, D5 |
 | A remove refuses a world that it cannot remove | D4 |
+| An add or a remove after a hand delete | D5 |
+| A call that the server cannot finish exits with status 1 | D5, D7 |
 | An add or a remove applies only its own world | D5 |
 | The world verbs start a server | D8 |
 | A world call needs a configuration directory | D4 |
@@ -101,7 +103,7 @@ A part of `client::run` moves to its own function in `crates/mu-cli/src/client.r
 
 ## Not covered
 
-- A hand edit of the same file between the check and the write. The revision check of #173 covers it.
+- A hand edit of another file between the check and the write, such as `global.toml`. The revision check of #173 covers it.
 - If a later write of the same add fails, a directory that the add made stays. A directory holds no world.
 - A crash between the write of the game file and the write of the character file leaves the game file. A game file alone makes no world.
 - A game file in another case on a file system that ignores case, such as `games/Alpha.toml`. The add does not see it as the game. Follow-up R-15.

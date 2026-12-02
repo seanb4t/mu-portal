@@ -32,11 +32,6 @@ Lets the user add and remove a world from `mu`. The server checks and writes the
 - **WHEN** the user runs `mu world add alpha/aria` on its socket with `--host mux.example.org --port 4201 --type tinymux --tls=false`
 - **THEN** the exit status is 0, and `<dir>/conf/games/alpha.toml` holds `tls = false`
 
-#### Scenario: An add after a hand delete
-- **GIVEN** a server serves `<dir>/conf` with the world `alpha/aria`, and the user deleted `<dir>/conf/characters/alpha/aria.toml` by hand with no reload
-- **WHEN** the user runs `mu world add alpha/aria` on its socket
-- **THEN** stdout is the lines `characters/alpha/aria.toml` and `alpha/aria: added`, and the exit status is 0
-
 ### Requirement: An add reuses an existing game
 WHEN the file `games/<game>.toml` exists, the add SHALL NOT write it. A game flag SHALL be accepted when it equals the value that the world gets from its layers without the flag. For `--type`, that value is the `extends` of the game file. IF a game flag differs from that value, THEN the call SHALL fail and write nothing. Its error SHALL name `games/<game>.toml` and the field.
 
@@ -95,6 +90,12 @@ The server SHALL resolve the new world with every check that `mu world list` mak
 - **GIVEN** a server serves `<dir>/conf`, which does not exist
 - **WHEN** the user runs `mu world add alpha/aria` with `--host mux.example.org --port 0 --type tinymux`
 - **THEN** the exit status is 1, and `<dir>/conf` does not exist
+
+#### Scenario: A file where a directory goes
+- **GIVEN** a server serves `<dir>/conf`, and `<dir>/conf/characters/alpha` is a file
+- **WHEN** the user runs `mu world add alpha/aria` with `--host mux.example.org --port 4201 --type tinymux`
+- **THEN** stderr names `characters/alpha`, and the exit status is 1
+- **AND** `<dir>/conf/games` does not exist
 
 #### Scenario: A new game with no host
 - **GIVEN** a server serves `<dir>/conf`, which holds no world
@@ -207,7 +208,7 @@ IF the write of the character file fails after the add wrote a new game file, TH
 - **THEN** the link does not exist, and `<dir>/shared/aria.toml` holds what it held
 
 ### Requirement: A remove refuses a world that it cannot remove
-IF the id of a remove has no character file or is a fake world, THEN the call SHALL fail and delete nothing. Its error SHALL name the id.
+IF the id of a remove has no character file and the engine does not have its world, or the id is a fake world, THEN the call SHALL fail and delete nothing. Its error SHALL name the id.
 
 #### Scenario: An unknown world
 - **GIVEN** a server serves `<dir>/conf` with the world `alpha/aria`
@@ -219,6 +220,36 @@ IF the id of a remove has no character file or is a fake world, THEN the call SH
 - **WHEN** the user runs `mu world remove alpha/aria` on its socket
 - **THEN** stderr names `alpha/aria`, and the exit status is 1
 - **AND** `ListWorlds` holds `alpha/aria`
+
+### Requirement: An add or a remove after a hand delete
+WHEN the engine still has a world whose character file is gone, as after a hand delete with no reload, an add SHALL print `<id>: added`, or `<id>: changed, applies at the next connect` for a connected world with other values. A remove SHALL take that world out of the engine and print `<id>: removed`.
+
+#### Scenario: An add after a hand delete
+- **GIVEN** a server serves `<dir>/conf` with the world `alpha/aria`, and the user deleted `<dir>/conf/characters/alpha/aria.toml` by hand with no reload
+- **WHEN** the user runs `mu world add alpha/aria` on its socket
+- **THEN** stdout is the lines `characters/alpha/aria.toml` and `alpha/aria: added`, and the exit status is 0
+
+#### Scenario: An add over a connected world after a hand delete
+- **GIVEN** `alpha/aria` is connected to a fake game, with `autoconnect = true` in its character file
+- **AND** the user deleted `characters/alpha/aria.toml` by hand, and ran no reload
+- **WHEN** the user runs `mu world add alpha/aria`
+- **THEN** stdout is the lines `characters/alpha/aria.toml` and `alpha/aria: changed, applies at the next connect`, and the exit status is 0
+
+#### Scenario: A remove after a hand delete
+- **GIVEN** a server serves `<dir>/conf` with the world `alpha/aria`
+- **AND** the user deleted `characters/alpha/aria.toml` by hand, and ran no reload
+- **WHEN** the user runs `mu world remove alpha/aria`
+- **THEN** stdout is `alpha/aria: removed` and a line end, the exit status is 0, and `ListWorlds` is empty
+
+### Requirement: A call that the server cannot finish exits with status 1
+IF an add or a remove changed the files, but the server could not apply the world or could not read the configuration directory again, THEN the command SHALL print the lines of the change, write each notice to stderr, and exit with status 1.
+
+#### Scenario: A remove that cannot read the directory again
+- **GIVEN** the test runs as a user that is not root, and a server serves `<dir>/conf` with the world `alpha/aria`
+- **AND** `<dir>/conf` has mode 0300, so the server can reach a file in it but cannot list it
+- **WHEN** the user runs `mu world remove alpha/aria`
+- **THEN** stdout is `alpha/aria: removed` and a line end
+- **AND** stderr contains `could not read the configuration directory again`, and the exit status is 1
 
 ### Requirement: An add or a remove applies only its own world
 WHEN an add or a remove succeeds, the server SHALL apply the change of its own world at once, as `mu config reload` applies a world. It SHALL NOT apply a change of another world file.
