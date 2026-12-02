@@ -8,9 +8,10 @@ use support::{rule, stderr};
 
 mod support;
 
-fn hello(message: Option<SubscribeResponse>) -> (String, u64) {
+/// The instance id, the oldest number and the last number of a `Hello`.
+fn hello(message: Option<SubscribeResponse>) -> (String, u64, u64) {
     match message.and_then(|message| message.message) {
-        Some(Message::Hello(hello)) => (hello.instance_id, hello.last_seq),
+        Some(Message::Hello(hello)) => (hello.instance_id, hello.first_seq, hello.last_seq),
         other => panic!("not a Hello: {other:?}"),
     }
 }
@@ -159,9 +160,9 @@ async fn password_of_stars_is_refused() {
 async fn stream_from_the_middle() {
     let session = six_events().await;
     let mut stream = session.client.subscribe(4).await.unwrap();
-    let (instance, last) = hello(stream.next().await.unwrap());
+    let (instance, first, last) = hello(stream.next().await.unwrap());
     assert_ne!(instance, "");
-    assert_eq!(last, 6);
+    assert_eq!((first, last), (1, 6));
     for want in 4..=6 {
         assert_eq!(seq(stream.next().await.unwrap()), want);
     }
@@ -176,7 +177,8 @@ async fn stream_from_the_middle() {
 async fn stream_from_zero() {
     let session = six_events().await;
     let mut stream = session.client.subscribe(0).await.unwrap();
-    assert_eq!(hello(stream.next().await.unwrap()).1, 6);
+    let (_, first, last) = hello(stream.next().await.unwrap());
+    assert_eq!((first, last), (1, 6));
     for want in 1..=6 {
         assert_eq!(seq(stream.next().await.unwrap()), want);
     }
@@ -186,7 +188,8 @@ async fn stream_from_zero() {
 async fn stream_from_the_next_number() {
     let session = six_events().await;
     let mut stream = session.client.subscribe(7).await.unwrap();
-    assert_eq!(hello(stream.next().await.unwrap()).1, 6);
+    let (_, first, last) = hello(stream.next().await.unwrap());
+    assert_eq!((first, last), (1, 6));
     session.client.send("alpha/aria", "next").await.unwrap();
     assert_eq!(
         seq(wait_until(BOUND, "event 7", stream.next()).await.unwrap()),
@@ -198,9 +201,9 @@ async fn stream_from_the_next_number() {
 async fn stream_past_the_end() {
     let session = six_events().await;
     let mut stream = session.client.subscribe(8).await.unwrap();
-    let (instance, last) = hello(stream.next().await.unwrap());
+    let (instance, first, last) = hello(stream.next().await.unwrap());
     assert_ne!(instance, "");
-    assert_eq!(last, 6);
+    assert_eq!((first, last), (1, 6));
     assert_eq!(stream.next().await.unwrap_err().code, "out_of_range");
 }
 

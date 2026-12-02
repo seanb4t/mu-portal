@@ -856,8 +856,45 @@ mod tests {
     }
 
     fn open(journal: &Arc<MemoryJournal>) -> Subscription {
+        open_from(journal, 1, 256)
+    }
+
+    fn open_from(journal: &Arc<MemoryJournal>, from: u64, page: usize) -> Subscription {
         let journal: Arc<dyn Journal> = journal.clone();
-        Subscription::open(&journal, Seq(1)).unwrap()
+        let page = std::num::NonZeroUsize::new(page).unwrap();
+        Subscription::open_paged(&journal, Seq(from), page).unwrap()
+    }
+
+    /// The stream of `subscription` on `journal`, which does not stop.
+    fn stream_of(
+        subscription: Subscription,
+        journal: &Arc<MemoryJournal>,
+    ) -> (watch::Sender<bool>, ServiceStream<proto::SubscribeResponse>) {
+        let (stop, stopping) = watch::channel(false);
+        (
+            stop,
+            event_stream(subscription, journal.clone(), "id", stopping),
+        )
+    }
+
+    /// The first and the last number of the `Hello` of `item`.
+    fn bounds(item: &Result<proto::SubscribeResponse, ConnectError>) -> (u64, u64) {
+        match &item.as_ref().unwrap().message {
+            Some(Message::Hello(hello)) => (hello.first_seq, hello.last_seq),
+            other => panic!("not a Hello: {other:?}"),
+        }
+    }
+
+    /// The text of each event of `stream` that is ready, in order.
+    async fn texts(
+        stream: &mut ServiceStream<proto::SubscribeResponse>,
+        count: usize,
+    ) -> Vec<String> {
+        let mut texts = Vec::new();
+        for _ in 0..count {
+            texts.push(text(&stream.next().await.unwrap()).to_owned());
+        }
+        texts
     }
 
     fn text(item: &Result<proto::SubscribeResponse, ConnectError>) -> &str {
@@ -910,5 +947,68 @@ mod tests {
         assert!(stream.next().await.is_some());
         stop.send_replace(true);
         assert!(stream.next().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn stream_from_an_empty_journal() {
+        let journal = Arc::new(MemoryJournal::new(4).unwrap());
+        let (_stop, mut stream) = stream_of(open(&journal), &journal);
+        assert_eq!(bounds(&stream.next().await.unwrap()), (0, 0));
+    }
+
+    #[tokio::test]
+    async fn a_stream_below_the_oldest_kept_event_carries_first_seq() {
+        let journal = Arc::new(MemoryJournal::with_limit(4, 4).unwrap());
+        for n in 1..=6 {
+            append(&journal, &format!("line {n}"));
+        }
+        let (_stop, mut stream) = stream_of(open(&journal), &journal);
+        assert_eq!(bounds(&stream.next().await.unwrap()), (3, 6));
+        let expected = ["line 3", "line 4", "line 5", "line 6"];
+        assert_eq!(texts(&mut stream, 4).await, expected);
+    }
+
+    #[tokio::test]
+    async fn a_gap_ends_the_stream_with_resource_exhausted() {
+        let journal = Arc::new(MemoryJournal::with_limit(4, 4).unwrap());
+        for n in 1..=4 {
+            append(&journal, &format!("line {n}"));
+        }
+        let (_stop, mut stream) = stream_of(open_from(&journal, 1, 2), &journal);
+        stream.next().await.unwrap().unwrap();
+        assert_eq!(texts(&mut stream, 1).await, ["line 1"]);
+        for n in 5..=7 {
+            append(&journal, &format!("line {n}"));
+        }
+        assert_eq!(texts(&mut stream, 1).await, ["line 2"]);
+        let error = stream.next().await.unwrap().unwrap_err();
+        assert_eq!(error.code, ErrorCode::ResourceExhausted);
+        assert!(stream.next().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_resume_after_the_journal_dropped_the_next_number() {
+        let journal = Arc::new(MemoryJournal::with_limit(4, 4).unwrap());
+        for n in 1..=2 {
+            append(&journal, &format!("line {n}"));
+        }
+        // The client read the events 1 and 2, and then lost its stream.
+        for n in 3..=7 {
+            append(&journal, &format!("line {n}"));
+        }
+        let (_stop, mut stream) = stream_of(open_from(&journal, 3, 256), &journal);
+        assert_eq!(bounds(&stream.next().await.unwrap()), (4, 7));
+        let expected = ["line 4", "line 5", "line 6", "line 7"];
+        assert_eq!(texts(&mut stream, 4).await, expected);
+    }
+
+    #[tokio::test]
+    async fn the_limit_of_the_server_journal() {
+        let journal = Arc::new(crate::serve::server_journal());
+        for n in 1..=100_001 {
+            append(&journal, &format!("line {n}"));
+        }
+        let (_stop, mut stream) = stream_of(open_from(&journal, 100_000, 256), &journal);
+        assert_eq!(bounds(&stream.next().await.unwrap()), (2, 100_001));
     }
 }

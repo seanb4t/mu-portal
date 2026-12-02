@@ -89,6 +89,13 @@ fn clear(socket: &Path) -> Result<(), ServeError> {
     }
 }
 
+/// The journal of the server: a memory journal that keeps the last `MEMORY_LIMIT` events.
+#[must_use]
+pub fn server_journal() -> MemoryJournal {
+    MemoryJournal::new(DEFAULT_CAPACITY)
+        .unwrap_or_else(|_| unreachable!("the default capacity is valid"))
+}
+
 /// Runs steps 3 to 7 of the server: lock, clear, bind with mode 0600, write the line on
 /// stderr, build the `Portal` and connect each world. The configuration calls of the API read
 /// `store`, and a reload makes the setup of a world with `new_world`. It serves until `shutdown`
@@ -126,9 +133,7 @@ pub async fn serve(
     );
     let _ = io::stderr().write_all(line.as_bytes());
 
-    let journal = MemoryJournal::new(DEFAULT_CAPACITY)
-        .unwrap_or_else(|_| unreachable!("the default capacity is valid"));
-    let portal = Portal::start(Arc::new(journal), worlds, Vec::new());
+    let portal = Portal::start(Arc::new(server_journal()), worlds, Vec::new());
     portal.connect_at_start().await;
 
     let (stopping, stop_receiver) = watch::channel(false);
