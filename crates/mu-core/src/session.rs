@@ -23,7 +23,7 @@ use crate::error::{LineBreakError, PortalError};
 use crate::event::{Event, EventKind, NewEvent, Seq, Source};
 use crate::framer::{Framer, Inbound, NewFramer, has_line_break};
 use crate::id::WorldId;
-use crate::journal::Journal;
+use crate::journal::{Journal, RETRY, RETRY_TOTAL};
 use crate::registry::Router;
 use crate::rules::{RuleState, Rules};
 use crate::script::{DEPTH_LIMIT, Handler, Hook, RATE_PER_SECOND, run_hooks};
@@ -414,6 +414,16 @@ enum Step {
     Timer(Timer, Instant),
 }
 
+/// Why the session halts: the journal failed on each try of a record.
+struct Halt {
+    /// The text of the last error.
+    cause: String,
+    /// The count of tries.
+    tries: u32,
+    /// The time that the session waited between the tries.
+    waited: Duration,
+}
+
 struct Session {
     parts: SessionParts,
     settings: Settings,
@@ -433,6 +443,9 @@ struct Session {
     /// The capture of the rules and the errors already reported. A connect and a disconnect
     /// reset it.
     route: RuleState,
+    /// Why the journal failed for too long. The step that sets it ends, and then the world
+    /// disconnects.
+    halted: Option<Halt>,
 }
 
 /// Runs the session of one world until it leaves the registry or the `Portal` drops its
@@ -449,6 +462,7 @@ pub(crate) async fn run(parts: SessionParts, settings: Settings) {
         failed: 0,
         attempt: false,
         route: RuleState::default(),
+        halted: None,
     };
     let start = session.parts.state.borrow().state;
     state_gauge(&session.parts.world, start, 1);
@@ -502,7 +516,8 @@ pub(crate) async fn run(parts: SessionParts, settings: Settings) {
             }
             Step::Connected(result, depth) => {
                 let span = session.conn.span();
-                session.on_connect(result, depth).instrument(span).await;
+                // A journal that failed for too long set the halt, which the loop reads below.
+                let _ = session.on_connect(result, depth).instrument(span).await;
             }
             Step::Read(Ok(0)) => {
                 session.down(Cause::Closed, "the game closed the connection", 0);
@@ -512,17 +527,20 @@ pub(crate) async fn run(parts: SessionParts, settings: Settings) {
             }
             Step::Read(Ok(n)) => {
                 let span = session.conn.span();
-                session.on_bytes(&buffer[..n]).instrument(span).await;
+                let _ = session.on_bytes(&buffer[..n]).instrument(span).await;
             }
             Step::Timer(Timer::Login, _) => {
                 let span = session.conn.span();
-                session.on_login_moment().instrument(span).await;
+                let _ = session.on_login_moment().instrument(span).await;
             }
             Step::Timer(Timer::Keepalive, at) => {
                 let span = session.conn.span();
                 session.on_keepalive(at).instrument(span).await;
             }
             Step::Timer(Timer::Attempt, _) => session.on_attempt(),
+        }
+        if let Some(halt) = session.halted.take() {
+            session.halt(&halt);
         }
         if session.settle() {
             return;
@@ -612,28 +630,138 @@ impl Session {
     }
 
     /// Masks, records and hands an event to the world handlers.
-    fn record(&mut self, kind: EventKind, origin: Origin, text: &str, depth: u8) -> Event {
+    ///
+    /// # Errors
+    ///
+    /// [`PortalError::Journal`] when the journal failed for too long. The session halts after
+    /// the step, so the caller stops its work.
+    async fn record(
+        &mut self,
+        kind: EventKind,
+        origin: Origin,
+        text: &str,
+        depth: u8,
+    ) -> Result<Event, PortalError> {
         self.record_in(kind, origin, text, depth, Streams::main())
+            .await
     }
 
     /// Masks, records with `streams` and hands an event to the world handlers.
-    fn record_in(
+    async fn record_in(
         &mut self,
         kind: EventKind,
         origin: Origin,
         text: &str,
         depth: u8,
         streams: Streams,
-    ) -> Event {
-        let text = self.masked(text).into_owned();
-        let event = self.parts.journal.append(NewEvent {
+    ) -> Result<Event, PortalError> {
+        let event = self.new_event(kind, origin, text, depth, streams);
+        let event = self.append(&event).await?;
+        self.recorded(kind, &event);
+        Ok(event)
+    }
+
+    /// Like [`Session::record`], with one try and no wait. A world that goes down uses it, so the
+    /// end of a connection never waits for the journal.
+    fn record_once(&self, kind: EventKind, origin: Origin, text: &str, depth: u8) {
+        let event = self.new_event(kind, origin, text, depth, Streams::main());
+        match self.parts.journal.append(&event) {
+            Ok(event) => self.recorded(kind, &event),
+            Err(error) => {
+                self.count_failed_try();
+                tracing::warn!(
+                    mu.world = %self.parts.world,
+                    "the journal failed, so the engine dropped the {} event: {}",
+                    kind.name(),
+                    error.cause(),
+                );
+            }
+        }
+    }
+
+    /// The event of `text` with the password of the world masked.
+    fn new_event(
+        &self,
+        kind: EventKind,
+        origin: Origin,
+        text: &str,
+        depth: u8,
+        streams: Streams,
+    ) -> NewEvent {
+        NewEvent {
             world: self.world().clone(),
             kind,
             source: Source::of(kind, origin),
-            text,
+            text: self.masked(text).into_owned(),
             depth,
             streams,
-        });
+        }
+    }
+
+    /// Appends `event`. A failed append waits by [`RETRY`] and tries again, until the next wait
+    /// would pass [`RETRY_TOTAL`] in all. Then the session halts after the step.
+    async fn append(&mut self, event: &NewEvent) -> Result<Event, PortalError> {
+        let mut waited = Duration::ZERO;
+        let mut failures = 0_u32;
+        loop {
+            let error = match self.parts.journal.append(event) {
+                Ok(event) => return Ok(event),
+                Err(error) => error,
+            };
+            failures = failures.saturating_add(1);
+            self.count_failed_try();
+            if failures == 1 {
+                tracing::warn!(
+                    mu.world = %self.parts.world,
+                    "the journal failed to record an event: {}",
+                    error.cause(),
+                );
+            }
+            let wait = RETRY.wait(failures, 0);
+            if waited + wait > RETRY_TOTAL {
+                let cause = error.cause();
+                self.halted = Some(Halt {
+                    cause: cause.clone(),
+                    tries: failures,
+                    waited,
+                });
+                return Err(PortalError::Journal(cause));
+            }
+            tokio::time::sleep(wait).await;
+            waited += wait;
+        }
+    }
+
+    /// Counts a failed try of an append of this world.
+    fn count_failed_try(&self) {
+        tracing::event!(
+            target: crate::METRICS_TARGET,
+            tracing::Level::INFO,
+            mu.world = %self.parts.world,
+            "monotonic_counter.mu.journal.failures" = 1_u64,
+        );
+    }
+
+    /// Counts and logs a halt, and disconnects the world with no reconnect.
+    fn halt(&mut self, halt: &Halt) {
+        tracing::event!(
+            target: crate::METRICS_TARGET,
+            tracing::Level::INFO,
+            mu.world = %self.parts.world,
+            "monotonic_counter.mu.journal.halts" = 1_u64,
+        );
+        tracing::error!(
+            mu.world = %self.parts.world,
+            "the journal failed on {} tries over {:.1} seconds, so the world disconnected: {}",
+            halt.tries,
+            halt.waited.as_secs_f64(),
+            halt.cause,
+        );
+        self.down(Cause::Journal, "the journal failed", 0);
+    }
+
+    /// Counts a recorded event and hands it to the world handlers.
+    fn recorded(&self, kind: EventKind, event: &Event) {
         tracing::event!(
             target: crate::METRICS_TARGET,
             tracing::Level::INFO,
@@ -641,22 +769,23 @@ impl Session {
             "monotonic_counter.mu.journal.events" = 1_u64,
             mu.event.kind = kind.name(),
         );
-        run_handlers(&self.settings.handlers, &self.parts.router, &event);
-        event
+        run_handlers(&self.settings.handlers, &self.parts.router, event);
     }
 
-    fn script_error(&mut self, text: &str, depth: u8) {
+    async fn script_error(&mut self, text: &str, depth: u8) -> Result<(), PortalError> {
         tracing::event!(
             target: crate::METRICS_TARGET,
             tracing::Level::INFO,
             mu.world = %self.parts.world,
             "monotonic_counter.mu.script.errors" = 1_u64,
         );
-        self.record(EventKind::ScriptError, Origin::Script, text, depth);
+        self.record(EventKind::ScriptError, Origin::Script, text, depth)
+            .await?;
+        Ok(())
     }
 
     /// Records the drop of a command over the rate, at most once in each second.
-    fn rate_drop(&mut self, depth: u8) {
+    async fn rate_drop(&mut self, depth: u8) -> Result<(), PortalError> {
         let now = tokio::time::Instant::now();
         let due = self
             .last_script_error
@@ -666,8 +795,9 @@ impl Session {
             let text = format!(
                 "a handler sent more than {RATE_PER_SECOND} commands in one second, so the engine dropped a command"
             );
-            self.script_error(&text, depth);
+            self.script_error(&text, depth).await?;
         }
+        Ok(())
     }
 
     /// Adds 1 to `mu.commands.dropped` of this world, with `reason` as `mu.drop.reason`.
@@ -693,7 +823,7 @@ impl Session {
     }
 
     /// Ends the connection, the connect or the wait for `cause`, records it on the span of the
-    /// connection and in the journal, and answers each waiting frame. Then the world waits for
+    /// connection and in the journal with one try, and answers each waiting frame. Then the world waits for
     /// its next attempt, or stays down.
     fn down(&mut self, cause: Cause, reason: &str, depth: u8) {
         self.route.reset();
@@ -738,7 +868,7 @@ impl Session {
                 reason.to_owned()
             }
         };
-        self.record(EventKind::Disconnected, Origin::System, &text, depth);
+        self.record_once(EventKind::Disconnected, Origin::System, &text, depth);
         frames.answer_all();
     }
 
@@ -772,7 +902,7 @@ impl Session {
         if let Err(error) = self.connect(0, true) {
             self.conn = Conn::Down;
             self.set_state(WorldState::Disconnected);
-            self.record(
+            self.record_once(
                 EventKind::Disconnected,
                 Origin::System,
                 &error.to_string(),
@@ -924,7 +1054,10 @@ impl Session {
         let Some(masked) = self.write_login(depth).await? else {
             return Ok(None);
         };
-        let event = self.record(EventKind::Login, Origin::System, &masked, depth);
+        let event = self
+            .record(EventKind::Login, Origin::System, &masked, depth)
+            .await
+            .map_err(sent_not_recorded)?;
         Ok(Some(event.seq))
     }
 
@@ -943,7 +1076,11 @@ impl Session {
         Ok(Some(login.line(MASK)))
     }
 
-    async fn on_connect(&mut self, result: Result<Box<dyn ByteStream>, Failure>, depth: u8) {
+    async fn on_connect(
+        &mut self,
+        result: Result<Box<dyn ByteStream>, Failure>,
+        depth: u8,
+    ) -> Result<(), PortalError> {
         match result {
             Ok(stream) => {
                 let (read, write) = tokio::io::split(stream);
@@ -969,7 +1106,7 @@ impl Session {
                     span,
                 };
                 if !waits {
-                    self.logged_in(depth).await;
+                    self.logged_in(depth).await?;
                 }
             }
             Err(Failure::Connect(error)) => self.down(
@@ -983,17 +1120,19 @@ impl Session {
                 self.down(Cause::Timeout, &reason, depth);
             }
         }
+        Ok(())
     }
 
     /// Sends the pending login at its moment.
-    async fn on_login_moment(&mut self) {
+    async fn on_login_moment(&mut self) -> Result<(), PortalError> {
         if let Conn::Up {
             phase: Phase::Login(pending),
             ..
         } = &self.conn
         {
-            self.logged_in(pending.depth).await;
+            self.logged_in(pending.depth).await?;
         }
+        Ok(())
     }
 
     /// Sends the keepalive line at its deadline `at`, with no event.
@@ -1029,16 +1168,16 @@ impl Session {
     /// starts the time of the keepalive, records the connect and then the login, and writes the
     /// mark of each frame that waits. A failed login write ends the connection before the state
     /// changes.
-    async fn logged_in(&mut self, depth: u8) {
+    async fn logged_in(&mut self, depth: u8) -> Result<(), PortalError> {
         let Conn::Up { frames, .. } = &self.conn else {
-            return;
+            return Ok(());
         };
         let waiting = frames.len();
         // The world stays connecting until the login line goes out.
         let masked = self.write_login(depth).await.ok().flatten();
         // A failed write already recorded the disconnect and answered each frame.
         let Conn::Up { phase, .. } = &mut self.conn else {
-            return;
+            return Ok(());
         };
         *phase = Phase::Live(Live {
             connected: Instant::now(),
@@ -1046,20 +1185,25 @@ impl Session {
             last_keepalive: None,
         });
         self.set_state(WorldState::Connected);
-        self.record(EventKind::Connected, Origin::System, "connected", depth);
+        self.record(EventKind::Connected, Origin::System, "connected", depth)
+            .await?;
         if let Some(masked) = masked {
-            self.record(EventKind::Login, Origin::System, &masked, depth);
+            self.record(EventKind::Login, Origin::System, &masked, depth)
+                .await?;
         }
         for _ in 0..waiting {
             if self.write_mark(depth).await.is_err() {
                 break;
             }
         }
+        Ok(())
     }
 
-    async fn on_bytes(&mut self, bytes: &[u8]) {
+    /// Records each line of a read. If the journal fails for too long, the rest of the read is
+    /// dropped with the connection.
+    async fn on_bytes(&mut self, bytes: &[u8]) -> Result<(), PortalError> {
         let Conn::Up { framer, phase, .. } = &mut self.conn else {
-            return;
+            return Ok(());
         };
         if let Phase::Login(pending) = phase {
             // Every byte counts, telnet negotiation included.
@@ -1083,7 +1227,7 @@ impl Session {
                         route.streams = checked.streams;
                     }
                     for error in &route.errors {
-                        self.script_error(&error.text, 0);
+                        self.script_error(&error.text, 0).await?;
                     }
                     if !hooked.gagged {
                         self.record_in(
@@ -1092,11 +1236,13 @@ impl Session {
                             &hooked.text,
                             0,
                             route.streams,
-                        );
+                        )
+                        .await?;
                     }
                 }
                 Inbound::Prompt(prompt) => {
-                    self.record(EventKind::Prompt, Origin::System, &prompt, 0);
+                    self.record(EventKind::Prompt, Origin::System, &prompt, 0)
+                        .await?;
                 }
                 Inbound::Reply(bytes) => {
                     if failed.is_none()
@@ -1112,13 +1258,15 @@ impl Session {
                 }
                 Inbound::Message { name, body } => {
                     let text = format!("{name} {}", String::from_utf8_lossy(&body));
-                    self.record(EventKind::Message, Origin::System, &text, 0);
+                    self.record(EventKind::Message, Origin::System, &text, 0)
+                        .await?;
                 }
             }
         }
         if let Some(error) = failed {
             self.down(Cause::Lost, &lost_reason(&error), 0);
         }
+        Ok(())
     }
 
     async fn handle(&mut self, envelope: Envelope) -> Reply {
@@ -1132,12 +1280,12 @@ impl Session {
                 "a chain of handlers passed the depth limit of {DEPTH_LIMIT}, so the engine dropped a command"
             );
             self.dropped("depth");
-            self.script_error(&text, depth);
+            self.script_error(&text, depth).await?;
             return Ok(None);
         }
         if origin == Origin::Script && self.limiter.check().is_err() {
             self.dropped("rate");
-            self.rate_drop(depth);
+            self.rate_drop(depth).await?;
             return Ok(None);
         }
         match command {
@@ -1156,13 +1304,16 @@ impl Session {
                     self.script_error(
                         "a hook replaced a line with text that holds a line break, so the engine dropped the line",
                         depth,
-                    );
+                    )
+                    .await?;
                     return Ok(None);
                 }
                 self.write_line(&text, depth).await?;
-                Ok(Some(
-                    self.record(EventKind::Input, origin, &text, depth).seq,
-                ))
+                let event = self
+                    .record(EventKind::Input, origin, &text, depth)
+                    .await
+                    .map_err(sent_not_recorded)?;
+                Ok(Some(event.seq))
             }
             Command::Connect { .. } => {
                 if matches!(self.conn, Conn::Down | Conn::Waiting { .. }) {
@@ -1182,12 +1333,22 @@ impl Session {
             }
             Command::Login { .. } => self.login(depth).await,
             Command::Echo { text, .. } => {
-                Ok(Some(self.record(EventKind::Echo, origin, &text, depth).seq))
+                let event = self.record(EventKind::Echo, origin, &text, depth).await?;
+                Ok(Some(event.seq))
             }
-            Command::Emit { text, .. } => Ok(Some(
-                self.record(EventKind::Custom, origin, &text, depth).seq,
-            )),
+            Command::Emit { text, .. } => {
+                let event = self.record(EventKind::Custom, origin, &text, depth).await?;
+                Ok(Some(event.seq))
+            }
         }
+    }
+}
+
+/// The error of a record that failed after its line went to the game.
+fn sent_not_recorded(error: PortalError) -> PortalError {
+    match error {
+        PortalError::Journal(cause) => PortalError::SentNotRecorded(cause),
+        other => other,
     }
 }
 

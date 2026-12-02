@@ -7,7 +7,7 @@ use connectrpc::{
     ConnectError, RequestContext, Response, Router, ServiceRequest, ServiceResult, ServiceStream,
 };
 use futures::StreamExt as _;
-use mu_core::{Journal, Lagged, Portal, PortalError, Seq, Subscription, WorldId};
+use mu_core::{Journal, Portal, PortalError, Seq, StreamError, Subscription, WorldId};
 use mu_proto as proto;
 use proto::__buffa::oneof::subscribe_response::Message;
 use proto::PortalServiceExt as _;
@@ -80,11 +80,12 @@ impl PortalApi {
     }
 }
 
-fn hello(instance_id: &str, last: Seq) -> proto::SubscribeResponse {
+fn hello(instance_id: &str, first: Seq, last: Seq) -> proto::SubscribeResponse {
     proto::SubscribeResponse {
         message: Some(Message::Hello(Box::new(proto::Hello {
             instance_id: instance_id.to_owned(),
             last_seq: last.0,
+            first_seq: first.0,
             ..Default::default()
         }))),
         ..Default::default()
@@ -98,8 +99,9 @@ fn event_message(event: &mu_core::Event) -> proto::SubscribeResponse {
     }
 }
 
-/// The stream of one subscriber: the `Hello`, then each event. A lag ends it with
-/// `resource_exhausted`, and `stopping` ends it with no error. For each event, it records the
+/// The stream of one subscriber: the `Hello`, then each event. A lag or a gap ends it with
+/// `resource_exhausted`, a journal failure ends it with `unavailable`, and `stopping` ends it with
+/// no error. For each event, it records the
 /// gap to the last event of `journal` in `mu.subscriber.lag`, and it counts each lag in
 /// `mu.subscriber.lagged`. Without a metrics layer, it reads no gap, because the read locks the
 /// journal.
@@ -109,7 +111,11 @@ pub fn event_stream(
     instance_id: &str,
     stopping: watch::Receiver<bool>,
 ) -> ServiceStream<proto::SubscribeResponse> {
-    let head = futures::stream::once(ready(Ok(hello(instance_id, subscription.last()))));
+    let head = futures::stream::once(ready(Ok(hello(
+        instance_id,
+        subscription.first(),
+        subscription.last(),
+    ))));
     let events = subscription.into_stream().map(move |item| match item {
         Ok(event) => {
             if tracing::enabled!(target: mu_core::METRICS_TARGET, tracing::Level::INFO) {
@@ -122,7 +128,7 @@ pub fn event_stream(
             }
             Ok(event_message(&event))
         }
-        Err(Lagged(n)) => {
+        Err(StreamError::Lagged(n)) => {
             tracing::event!(
                 target: mu_core::METRICS_TARGET,
                 tracing::Level::INFO,
@@ -130,6 +136,21 @@ pub fn event_stream(
             );
             Err(ConnectError::resource_exhausted(format!(
                 "the subscriber fell {n} events behind; subscribe again from the next number"
+            )))
+        }
+        Err(StreamError::Gap { expected, found }) => {
+            Err(ConnectError::resource_exhausted(format!(
+                "the journal dropped event {expected}, and the oldest event that it holds is {found}, so subscribe again"
+            )))
+        }
+        Err(StreamError::Journal(error)) => {
+            tracing::warn!(
+                "a stream ended because the journal failed to read: {}",
+                error.cause()
+            );
+            Err(ConnectError::unavailable(format!(
+                "the journal failed: {}",
+                error.cause()
             )))
         }
     });
@@ -510,10 +531,10 @@ impl proto::PortalService for PortalApi {
                     &self.instance_id,
                     self.stopping.clone(),
                 )),
-                Err(error @ PortalError::PastEnd { last, .. }) => {
+                Err(error @ PortalError::PastEnd { first, last, .. }) => {
                     let status = convert::status(&error);
                     failed(&span, &status);
-                    let items = [Ok(hello(&self.instance_id, last)), Err(status)];
+                    let items = [Ok(hello(&self.instance_id, first, last)), Err(status)];
                     Response::stream_ok(Box::pin(futures::stream::iter(items)))
                 }
                 Err(error) => Err(convert::status(&error)),
@@ -834,14 +855,58 @@ mod tests {
     use super::*;
 
     fn append(journal: &MemoryJournal, text: &str) {
-        journal.append(NewEvent {
-            world: "alpha/aria".parse().unwrap(),
-            kind: EventKind::Line,
-            source: Source::Game,
-            text: text.to_owned(),
-            depth: 0,
-            streams: mu_config::stream::Streams::main(),
-        });
+        journal
+            .append(&NewEvent {
+                world: "alpha/aria".parse().unwrap(),
+                kind: EventKind::Line,
+                source: Source::Game,
+                text: text.to_owned(),
+                depth: 0,
+                streams: mu_config::stream::Streams::main(),
+            })
+            .unwrap();
+    }
+
+    fn open(journal: &Arc<MemoryJournal>) -> Subscription {
+        open_from(journal, 1, 256)
+    }
+
+    fn open_from(journal: &Arc<MemoryJournal>, from: u64, page: usize) -> Subscription {
+        let journal: Arc<dyn Journal> = journal.clone();
+        let page = std::num::NonZeroUsize::new(page).unwrap();
+        Subscription::open_paged(&journal, Seq(from), page).unwrap()
+    }
+
+    /// The stream of `subscription` on `journal`, which does not stop.
+    fn stream_of(
+        subscription: Subscription,
+        journal: &Arc<MemoryJournal>,
+    ) -> (watch::Sender<bool>, ServiceStream<proto::SubscribeResponse>) {
+        let (stop, stopping) = watch::channel(false);
+        (
+            stop,
+            event_stream(subscription, journal.clone(), "id", stopping),
+        )
+    }
+
+    /// The first and the last number of the `Hello` of `item`.
+    fn bounds(item: &Result<proto::SubscribeResponse, ConnectError>) -> (u64, u64) {
+        match &item.as_ref().unwrap().message {
+            Some(Message::Hello(hello)) => (hello.first_seq, hello.last_seq),
+            other => panic!("not a Hello: {other:?}"),
+        }
+    }
+
+    /// The text of each event of `stream` that is ready, in order.
+    async fn texts(
+        stream: &mut ServiceStream<proto::SubscribeResponse>,
+        count: usize,
+    ) -> Vec<String> {
+        let mut texts = Vec::new();
+        for _ in 0..count {
+            texts.push(text(&stream.next().await.unwrap()).to_owned());
+        }
+        texts
     }
 
     fn text(item: &Result<proto::SubscribeResponse, ConnectError>) -> &str {
@@ -855,18 +920,8 @@ mod tests {
     async fn lagged_stream_ends_with_resource_exhausted() {
         let journal = Arc::new(MemoryJournal::new(4).unwrap());
         let (_stop, stopping) = watch::channel(false);
-        let mut slow = event_stream(
-            journal.subscribe(Seq(1)).unwrap(),
-            journal.clone(),
-            "id",
-            stopping.clone(),
-        );
-        let mut fast = event_stream(
-            journal.subscribe(Seq(1)).unwrap(),
-            journal.clone(),
-            "id",
-            stopping,
-        );
+        let mut slow = event_stream(open(&journal), journal.clone(), "id", stopping.clone());
+        let mut fast = event_stream(open(&journal), journal.clone(), "id", stopping);
         assert!(matches!(
             slow.next().await.unwrap().unwrap().message,
             Some(Message::Hello(_))
@@ -888,12 +943,7 @@ mod tests {
     async fn stop_sends_the_ready_events_first() {
         let journal = Arc::new(MemoryJournal::new(4).unwrap());
         let (stop, stopping) = watch::channel(false);
-        let mut stream = event_stream(
-            journal.subscribe(Seq(1)).unwrap(),
-            journal.clone(),
-            "id",
-            stopping,
-        );
+        let mut stream = event_stream(open(&journal), journal.clone(), "id", stopping);
         assert!(stream.next().await.is_some());
         append(&journal, "the last line");
         stop.send_replace(true);
@@ -905,14 +955,130 @@ mod tests {
     async fn stopping_ends_the_stream() {
         let journal = Arc::new(MemoryJournal::new(4).unwrap());
         let (stop, stopping) = watch::channel(false);
-        let mut stream = event_stream(
-            journal.subscribe(Seq(1)).unwrap(),
-            journal.clone(),
-            "id",
-            stopping,
-        );
+        let mut stream = event_stream(open(&journal), journal.clone(), "id", stopping);
         assert!(stream.next().await.is_some());
         stop.send_replace(true);
         assert!(stream.next().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn stream_from_an_empty_journal() {
+        let journal = Arc::new(MemoryJournal::new(4).unwrap());
+        let (_stop, mut stream) = stream_of(open(&journal), &journal);
+        assert_eq!(bounds(&stream.next().await.unwrap()), (0, 0));
+    }
+
+    #[tokio::test]
+    async fn a_stream_below_the_oldest_kept_event_carries_first_seq() {
+        let journal = Arc::new(MemoryJournal::with_limit(4, 4).unwrap());
+        for n in 1..=6 {
+            append(&journal, &format!("line {n}"));
+        }
+        let (_stop, mut stream) = stream_of(open(&journal), &journal);
+        assert_eq!(bounds(&stream.next().await.unwrap()), (3, 6));
+        let expected = ["line 3", "line 4", "line 5", "line 6"];
+        assert_eq!(texts(&mut stream, 4).await, expected);
+    }
+
+    #[tokio::test]
+    async fn a_gap_ends_the_stream_with_resource_exhausted() {
+        let journal = Arc::new(MemoryJournal::with_limit(4, 4).unwrap());
+        for n in 1..=4 {
+            append(&journal, &format!("line {n}"));
+        }
+        let (_stop, mut stream) = stream_of(open_from(&journal, 1, 2), &journal);
+        stream.next().await.unwrap().unwrap();
+        assert_eq!(texts(&mut stream, 1).await, ["line 1"]);
+        for n in 5..=7 {
+            append(&journal, &format!("line {n}"));
+        }
+        assert_eq!(texts(&mut stream, 1).await, ["line 2"]);
+        let error = stream.next().await.unwrap().unwrap_err();
+        assert_eq!(error.code, ErrorCode::ResourceExhausted);
+        assert!(stream.next().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_resume_after_the_journal_dropped_the_next_number() {
+        let journal = Arc::new(MemoryJournal::with_limit(4, 4).unwrap());
+        for n in 1..=2 {
+            append(&journal, &format!("line {n}"));
+        }
+        // The client read the events 1 and 2, and then lost its stream.
+        for n in 3..=7 {
+            append(&journal, &format!("line {n}"));
+        }
+        let (_stop, mut stream) = stream_of(open_from(&journal, 3, 256), &journal);
+        assert_eq!(bounds(&stream.next().await.unwrap()), (4, 7));
+        let expected = ["line 4", "line 5", "line 6", "line 7"];
+        assert_eq!(texts(&mut stream, 4).await, expected);
+    }
+
+    #[tokio::test]
+    async fn the_limit_of_the_server_journal() {
+        let journal = Arc::new(crate::serve::server_journal());
+        for n in 1..=100_001 {
+            append(&journal, &format!("line {n}"));
+        }
+        let (_stop, mut stream) = stream_of(open_from(&journal, 100_000, 256), &journal);
+        assert_eq!(bounds(&stream.next().await.unwrap()), (2, 100_001));
+    }
+
+    /// A journal whose reads fail, over a memory journal.
+    struct FailingReads(MemoryJournal);
+
+    fn disk_full() -> mu_core::JournalError {
+        mu_core::JournalError::Failed(Box::new(std::io::Error::other("the disk is full")))
+    }
+
+    impl Journal for FailingReads {
+        fn append(&self, event: &NewEvent) -> Result<mu_core::Event, mu_core::JournalError> {
+            self.0.append(event)
+        }
+
+        fn read(&self, _: Seq, _: usize) -> Result<mu_core::Page, mu_core::JournalError> {
+            Err(disk_full())
+        }
+
+        fn read_world(
+            &self,
+            _: &WorldId,
+            _: Seq,
+            _: usize,
+        ) -> Result<Vec<mu_core::Event>, mu_core::JournalError> {
+            Err(disk_full())
+        }
+
+        fn open(&self, from: Seq, limit: usize) -> Result<mu_core::Opened, mu_core::JournalError> {
+            self.0.open(from, limit)
+        }
+
+        fn last(&self) -> Seq {
+            self.0.last()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_journal_failure_ends_the_stream_with_unavailable() {
+        let memory = MemoryJournal::new(4).unwrap();
+        for n in 1..=4 {
+            append(&memory, &format!("line {n}"));
+        }
+        let journal: Arc<dyn Journal> = Arc::new(FailingReads(memory));
+        let page = std::num::NonZeroUsize::new(2).unwrap();
+        let subscription = Subscription::open_paged(&journal, Seq(1), page).unwrap();
+        let (_stop, stopping) = watch::channel(false);
+        let mut stream = event_stream(subscription, journal, "id", stopping);
+        stream.next().await.unwrap().unwrap();
+        assert_eq!(texts(&mut stream, 2).await, ["line 1", "line 2"]);
+        let error = stream.next().await.unwrap().unwrap_err();
+        assert_eq!(error.code, ErrorCode::Unavailable);
+        assert!(
+            error
+                .message
+                .as_deref()
+                .unwrap_or("")
+                .contains("the disk is full")
+        );
     }
 }

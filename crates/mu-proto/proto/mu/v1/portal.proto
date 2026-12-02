@@ -81,6 +81,8 @@ message Hello {
   string instance_id = 1;
   // The last sequence number in the journal when the stream starts, or 0 for no event.
   uint64 last_seq = 2;
+  // The oldest sequence number that the journal holds when the stream starts, or 0 for no event.
+  uint64 first_seq = 3;
 }
 
 message Event {

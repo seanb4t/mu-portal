@@ -67,6 +67,7 @@ const ALLOWED_CRATES: &[(&str, &[&str])] = &[
             "tokio",
             "toml",
             "tracing",
+            "tracing-subscriber",
             "ulid",
             "walkdir",
         ],

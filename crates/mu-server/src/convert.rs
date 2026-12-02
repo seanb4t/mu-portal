@@ -17,7 +17,8 @@ pub fn status(error: &PortalError) -> ConnectError {
         | PortalError::NoSecret(..) => ConnectError::failed_precondition(message),
         PortalError::LineBreak(_) => ConnectError::invalid_argument(message),
         PortalError::PastEnd { .. } => ConnectError::out_of_range(message),
-        PortalError::Stopped => ConnectError::unavailable(message),
+        PortalError::Stopped | PortalError::Journal(_) => ConnectError::unavailable(message),
+        PortalError::SentNotRecorded(_) => ConnectError::internal(message),
     }
 }
 
@@ -128,11 +129,20 @@ mod tests {
             (
                 PortalError::PastEnd {
                     from: Seq(8),
+                    first: Seq(1),
                     last: Seq(6),
                 },
                 ErrorCode::OutOfRange,
             ),
             (PortalError::Stopped, ErrorCode::Unavailable),
+            (
+                PortalError::Journal("the disk is full".to_owned()),
+                ErrorCode::Unavailable,
+            ),
+            (
+                PortalError::SentNotRecorded("the disk is full".to_owned()),
+                ErrorCode::Internal,
+            ),
         ];
         for (error, code) in cases {
             assert_eq!(status(&error).code, code, "{error:?}");

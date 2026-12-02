@@ -6,8 +6,9 @@ use std::time::Duration;
 use futures::StreamExt as _;
 use mu_cli::telemetry::Providers;
 use mu_core::{
-    Backoff, Command, Event, EventKind, Journal, Keepalive, KeepaliveMode, MemoryJournal, NewEvent,
-    Portal, Reconnect, ResolvedWorld, Seq, Source, WorldSetup, WorldState,
+    Backoff, Command, Event, EventKind, Journal, JournalError, Keepalive, KeepaliveMode,
+    MemoryJournal, NewEvent, Opened, Page, Portal, Reconnect, ResolvedWorld, Seq, Source,
+    Subscription, WorldId, WorldSetup, WorldState,
 };
 use mu_fake_server::{Script, ScriptedGame};
 use opentelemetry::KeyValue;
@@ -219,14 +220,16 @@ fn crate_with_a_longer_name_makes_no_span() {
 }
 
 fn line(journal: &MemoryJournal, text: &str) -> Event {
-    journal.append(NewEvent {
-        world: id("alpha/aria"),
-        kind: EventKind::Line,
-        source: Source::Game,
-        text: text.to_owned(),
-        depth: 0,
-        streams: mu_config::stream::Streams::main(),
-    })
+    journal
+        .append(&NewEvent {
+            world: id("alpha/aria"),
+            kind: EventKind::Line,
+            source: Source::Game,
+            text: text.to_owned(),
+            depth: 0,
+            streams: mu_config::stream::Streams::main(),
+        })
+        .unwrap()
 }
 
 /// A journal of `capacity` events, the sender of the stop, and an event stream from the first
@@ -252,7 +255,7 @@ async fn stream_of(
     connectrpc::ServiceStream<mu_proto::SubscribeResponse>,
 ) {
     let (stop, stopping) = watch::channel(false);
-    let subscription = journal.subscribe(Seq(1)).unwrap();
+    let subscription = Subscription::open(&journal, Seq(1)).unwrap();
     let mut stream = mu_server::service::event_stream(subscription, journal, "id", stopping);
     stream.next().await.unwrap().unwrap();
     (stop, stream)
@@ -265,12 +268,25 @@ struct Counted {
 }
 
 impl Journal for Counted {
-    fn append(&self, event: NewEvent) -> Event {
+    fn append(&self, event: &NewEvent) -> Result<Event, JournalError> {
         self.journal.append(event)
     }
 
-    fn subscribe(&self, from: Seq) -> Result<mu_core::Subscription, mu_core::PortalError> {
-        self.journal.subscribe(from)
+    fn read(&self, from: Seq, limit: usize) -> Result<Page, JournalError> {
+        self.journal.read(from, limit)
+    }
+
+    fn read_world(
+        &self,
+        world: &WorldId,
+        from: Seq,
+        limit: usize,
+    ) -> Result<Vec<Event>, JournalError> {
+        self.journal.read_world(world, from, limit)
+    }
+
+    fn open(&self, from: Seq, limit: usize) -> Result<Opened, JournalError> {
+        self.journal.open(from, limit)
     }
 
     fn last(&self) -> Seq {
@@ -588,4 +604,69 @@ fn lost_connection_span_is_error() {
         "{:?}",
         spans[0].status
     );
+}
+
+/// A connected world `alpha/aria` on a journal that fails on command, and the game of the world.
+async fn flaky_world() -> (Arc<engine::FlakyJournal>, Portal, mu_fake_server::FakeGame) {
+    let journal = engine::FlakyJournal::new();
+    let (aria, game) = world("alpha/aria", PW);
+    let portal = engine::started_on(journal.clone(), vec![aria]).await;
+    (journal, portal, game)
+}
+
+#[test]
+fn journal_halt_span_is_error() {
+    let memory = Memory::new();
+    run_paused(memory.subscriber(), async {
+        let (journal, portal, game) = flaky_world().await;
+        journal.fail_after(0);
+        game.say("one");
+        wait_state(&portal, &id("alpha/aria"), WorldState::Disconnected).await;
+    });
+    let spans: Vec<_> = memory
+        .finished_spans()
+        .into_iter()
+        .filter(|span| span.name == "world.connection")
+        .collect();
+    assert_eq!(spans.len(), 1, "{spans:?}");
+    let end = spans[0]
+        .attributes
+        .iter()
+        .find(|pair| pair.key.as_str() == "mu.connection.end")
+        .map(|pair| pair.value.to_string());
+    assert_eq!(end.as_deref(), Some("journal"));
+    assert!(
+        matches!(spans[0].status, opentelemetry::trace::Status::Error { .. }),
+        "{:?}",
+        spans[0].status
+    );
+}
+
+#[test]
+fn failed_tries_are_counted() {
+    let memory = Memory::new();
+    run_paused(memory.subscriber(), async {
+        let (journal, portal, game) = flaky_world().await;
+        journal.fail_next(2);
+        game.say("one");
+        wait_event(&portal, |event| event.text == "one").await;
+        let world = ("mu.world", "alpha/aria");
+        assert_eq!(memory.value("mu.journal.failures", &[world]), Some(2));
+        assert_eq!(memory.value("mu.journal.halts", &[world]), None);
+    });
+}
+
+#[test]
+fn a_halted_world_is_counted() {
+    let memory = Memory::new();
+    run_paused(memory.subscriber(), async {
+        let (journal, portal, game) = flaky_world().await;
+        journal.fail_after(0);
+        game.say("one");
+        wait_state(&portal, &id("alpha/aria"), WorldState::Disconnected).await;
+        let world = ("mu.world", "alpha/aria");
+        assert_eq!(memory.value("mu.journal.halts", &[world]), Some(1));
+        // Nine tries of the line and one try of the disconnect.
+        assert_eq!(memory.value("mu.journal.failures", &[world]), Some(10));
+    });
 }

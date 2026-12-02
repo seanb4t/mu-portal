@@ -69,13 +69,15 @@ pub enum Cause {
     Closed,
     /// A `Disconnect` command from this origin.
     Requested(Origin),
+    /// The journal failed to record an event for too long.
+    Journal,
 }
 
 impl Cause {
     /// Whether the world connects again, with a reconnect that is not off.
     #[must_use]
     pub fn reconnects(self) -> bool {
-        !matches!(self, Self::Requested(_))
+        !matches!(self, Self::Requested(_) | Self::Journal)
     }
 
     /// The value of the span attribute `mu.connection.end`.
@@ -86,6 +88,7 @@ impl Cause {
             Self::Timeout => "timeout",
             Self::Lost => "lost",
             Self::Closed => "closed",
+            Self::Journal => "journal",
             Self::Requested(Origin::Player | Origin::Script) => "player",
             Self::Requested(Origin::System) => "stopped",
         }
@@ -94,7 +97,10 @@ impl Cause {
     /// Whether the span of the connection ends with the status `error`.
     #[must_use]
     pub fn is_error(self) -> bool {
-        matches!(self, Self::ConnectFailed | Self::Timeout | Self::Lost)
+        matches!(
+            self,
+            Self::ConnectFailed | Self::Timeout | Self::Lost | Self::Journal
+        )
     }
 }
 
@@ -109,6 +115,7 @@ mod tests {
             (Cause::Timeout, true, "timeout", true),
             (Cause::Lost, true, "lost", true),
             (Cause::Closed, true, "closed", false),
+            (Cause::Journal, false, "journal", true),
             (Cause::Requested(Origin::Player), false, "player", false),
             (Cause::Requested(Origin::Script), false, "player", false),
             (Cause::Requested(Origin::System), false, "stopped", false),

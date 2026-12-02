@@ -40,9 +40,17 @@ pub enum PortalError {
     PastEnd {
         /// The first number that the subscriber asked for.
         from: Seq,
+        /// The oldest number that the journal holds, or 0 for an empty journal.
+        first: Seq,
         /// The last number in the journal.
         last: Seq,
     },
+    /// The journal failed. The text is the cause.
+    #[error("the journal failed: {0}")]
+    Journal(String),
+    /// The line went to the game, and the journal failed to record it. The text is the cause.
+    #[error("the line went to the game, but the journal failed to record it: {0}")]
+    SentNotRecorded(String),
     /// The engine stopped.
     #[error("the server is stopping")]
     Stopped,
