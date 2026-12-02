@@ -23,6 +23,7 @@ use crate::store::{
 };
 use mu_config::layout::{BlockId, Change, Layout, LineRef, Step, describe};
 use mu_core::secret::SecretRef;
+use mu_core::world::{NewLogin, character_path};
 use proto::__buffa::oneof::edit_layout_request::Change as EditChange;
 
 /// The API of one server instance.
@@ -347,7 +348,8 @@ fn write_status(error: &WriteError) -> ConnectError {
 /// # Errors
 ///
 /// An `invalid_argument` error for a bad id, a port out of range, an empty `extends`, a login
-/// with an empty name or secret, or a secret that is no secret reference.
+/// with an empty name or secret, a login name with a line break, or a secret that is no secret
+/// reference.
 pub fn add_request(request: proto::AddWorldRequest) -> Result<AddWorld, ConnectError> {
     let refused = |text: String| ConnectError::invalid_argument(text);
     let id: WorldId = request
@@ -360,9 +362,6 @@ pub fn add_request(request: proto::AddWorldRequest) -> Result<AddWorld, ConnectE
             u16::try_from(port).map_err(|_| refused(format!("port {port} is out of range")))
         })
         .transpose()?;
-    if request.extends.as_deref() == Some("") {
-        return Err(refused("extends: the type has no name".to_owned()));
-    }
     let login = match request.login.into_option() {
         None => None,
         Some(login) if login.name.is_empty() || login.secret.is_empty() => {
@@ -374,17 +373,13 @@ pub fn add_request(request: proto::AddWorldRequest) -> Result<AddWorld, ConnectE
                     "secret: the value is no secret reference of the form env:<NAME>".to_owned(),
                 )
             })?;
-            Some((login.name, secret))
+            let login = NewLogin::new(login.name, secret)
+                .map_err(|error| refused(format!("{}: {error}", character_path(&id))))?;
+            Some(login)
         }
     };
-    Ok(AddWorld {
-        id,
-        host: request.host,
-        port,
-        tls: request.tls,
-        extends: request.extends,
-        login,
-    })
+    AddWorld::new(id, request.host, port, request.tls, request.extends, login)
+        .map_err(|error| refused(error.to_string()))
 }
 
 /// The text `text` of a request for an error message: its first 64 characters in quotes, with
@@ -765,7 +760,8 @@ impl proto::PortalService for PortalApi {
     ) -> ServiceResult<proto::AddWorldResponse> {
         traced("AddWorld", async {
             let request = add_request(request.to_owned_message())?;
-            Span::current().record("mu.world", tracing::field::display(&request.id));
+            let world = request.id().clone();
+            Span::current().record("mu.world", tracing::field::display(request.id()));
             let new_world = Arc::clone(&self.new_world);
             let done = self
                 .store
@@ -774,11 +770,10 @@ impl proto::PortalService for PortalApi {
                 .map_err(|error| write_status(&error))?;
             Response::ok(proto::AddWorldResponse {
                 written: done.written,
-                worlds: done
+                world: done
                     .change
-                    .iter()
-                    .map(|(world, change)| world_change(world, *change))
-                    .collect(),
+                    .map(|change| world_change(&world, change.into()))
+                    .into(),
                 failures: done.failures.iter().map(notice).collect(),
                 ..Default::default()
             })
@@ -792,19 +787,21 @@ impl proto::PortalService for PortalApi {
         request: ServiceRequest<'_, proto::RemoveWorldRequest>,
     ) -> ServiceResult<proto::RemoveWorldResponse> {
         traced("RemoveWorld", async {
-            let world = named_world(request.world)?;
+            let world: WorldId = request.world.parse().map_err(|error| {
+                ConnectError::invalid_argument(format!("{}: {error}", shown(request.world)))
+            })?;
+            Span::current().record("mu.world", tracing::field::display(&world));
             let new_world = Arc::clone(&self.new_world);
             let done = self
                 .store
-                .remove_world(self.portal.clone(), new_world, world)
+                .remove_world(self.portal.clone(), new_world, world.clone())
                 .await
                 .map_err(|error| write_status(&error))?;
             Response::ok(proto::RemoveWorldResponse {
-                worlds: done
+                world: done
                     .change
-                    .iter()
-                    .map(|(world, change)| world_change(world, *change))
-                    .collect(),
+                    .map(|change| world_change(&world, change.into()))
+                    .into(),
                 failures: done.failures.iter().map(notice).collect(),
                 ..Default::default()
             })

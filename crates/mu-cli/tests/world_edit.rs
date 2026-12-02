@@ -427,7 +427,7 @@ async fn a_password_as_the_secret_is_not_printed() {
     let dir = ConfigDir::empty();
     let server = serving(dir.path()).start().await;
     let output = add(&server, "alpha/aria", &flags).await;
-    exits_naming(&output, 2, &["--secret"]);
+    exits_naming(&output, 2, &["--secret", "Usage: mu world add"]);
     assert!(!stderr(&output).contains("hunter2") && !stdout(&output).contains("hunter2"));
 }
 
@@ -816,5 +816,77 @@ async fn a_remove_that_cannot_read_the_directory_again() {
         1,
         &["could not read the configuration directory again"],
     );
+    assert_eq!(stdout(&output), "alpha/aria: removed\n");
+}
+
+#[tokio::test]
+async fn an_add_after_a_remove_of_a_connected_world() {
+    let game = ScriptedGame::new(Script::new().wait_for("bye").close());
+    let listening = game.listen().await.unwrap();
+    let dir = ConfigDir::tcp_world(listening.addr().port(), "autoconnect = true\n");
+    let mut session = Session::start(serving(dir.path())).await;
+    session
+        .kind("alpha/aria", EventKind::EVENT_KIND_CONNECTED, 0)
+        .await;
+    ok(&world(&session.server, &["remove", "alpha/aria"]).await);
+    let output = add(&session.server, "alpha/aria", &[]).await;
+    ok(&output);
+    assert_eq!(
+        stdout(&output),
+        "characters/alpha/aria.toml\nalpha/aria: changed, applies at the next connect\n"
+    );
+}
+
+#[tokio::test]
+async fn a_refusal_names_only_its_own_world() {
+    let dir = ConfigDir::empty();
+    let server = serving(dir.path()).start().await;
+    // Bad files written by hand after the start. The error of aria names `alpha/a` as a part.
+    fs::create_dir_all(dir.path().join("characters/alpha")).unwrap();
+    fs::create_dir_all(dir.path().join("types")).unwrap();
+    fs::write(dir.path().join("characters/alpha/aria.toml"), "port = 0\n").unwrap();
+    fs::write(dir.path().join("types/broken.toml"), "port = 0\n").unwrap();
+    let output = add(&server, "alpha/a", &["--port", "4201", "--type", "tinymux"]).await;
+    exits_naming(&output, 1, &["alpha/a", "host"]);
+    assert!(!stderr(&output).contains("aria"), "{}", stderr(&output));
+    let flags = ["--host", "mux.example.org", "--type", "broken"];
+    let output = add(&server, "alpha/a", &flags).await;
+    exits_naming(&output, 1, &["types/broken.toml: port"]);
+}
+
+#[tokio::test]
+async fn remove_a_directory_at_the_character_path() {
+    let dir = ConfigDir::base();
+    let server = serving(dir.path()).start().await;
+    let path = dir.path().join("characters/alpha/aria.toml");
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    let output = world(&server, &["remove", "alpha/aria"]).await;
+    exits_naming(
+        &output,
+        1,
+        &["characters/alpha/aria.toml is a directory, not a character file"],
+    );
+    assert!(!stderr(&output).contains("no configured world"));
+    assert!(path.is_dir());
+}
+
+#[tokio::test]
+async fn the_api_refuses_a_remove_of_a_bad_id() {
+    let dir = ConfigDir::base();
+    let session = Session::start(serving(dir.path())).await;
+    let error = session.client.remove_world("Alpha/Aria").await.unwrap_err();
+    assert_eq!(error.code, "invalid_argument", "{error}");
+    assert!(error.message.starts_with("\"Alpha/Aria\": "), "{error}");
+}
+
+#[tokio::test]
+async fn a_world_verb_takes_the_server_variable() {
+    let dir = ConfigDir::base();
+    let server = serving(dir.path()).start().await;
+    let url = server_url(server.socket());
+    let args = ["world", "remove", "alpha/aria"];
+    let output = mu_async(&args, &[("MU_SERVER", Some(url.as_str()))]).await;
+    ok(&output);
     assert_eq!(stdout(&output), "alpha/aria: removed\n");
 }

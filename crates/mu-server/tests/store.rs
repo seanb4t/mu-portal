@@ -1126,21 +1126,22 @@ fn engine() -> (mu_core::Portal, Arc<mu_server::store::NewWorld>) {
 }
 
 fn add_of(world: &str, extends: Option<&str>) -> AddWorld {
-    AddWorld {
-        id: world.parse().unwrap(),
-        host: Some("localhost".to_owned()),
-        port: Some(4201),
-        tls: None,
-        extends: extends.map(str::to_owned),
-        login: None,
-    }
+    AddWorld::new(
+        world.parse().unwrap(),
+        Some("localhost".to_owned()),
+        Some(4201),
+        None,
+        extends.map(str::to_owned),
+        None,
+    )
+    .unwrap()
 }
 
 #[test]
 fn the_api_refuses_a_password_without_its_value() {
     let request = mu_proto::AddWorldRequest {
         world: "alpha/aria".to_owned(),
-        login: Some(mu_proto::Login {
+        login: Some(mu_proto::NewLogin {
             name: "Aria".to_owned(),
             secret: "hunter2-not-a-ref".to_owned(),
             ..Default::default()
@@ -1231,4 +1232,31 @@ async fn a_character_write_that_fails_deletes_the_new_game() {
     );
     assert!(!dir.path().join("games/beta.toml").exists());
     assert_eq!(portal.worlds().len(), 0);
+}
+
+#[tokio::test]
+async fn a_remove_drops_the_notice_of_its_file() {
+    let dir = world_dir();
+    let store = open(dir.path());
+    let (portal, new_world) = engine();
+    // Bad files written by hand after the start, then read by a reload.
+    write(dir.path(), "characters/alpha/bad.toml", "port = 0\n");
+    write(dir.path(), "characters/alpha/odd.toml", "port = 0\n");
+    store.apply(portal.clone(), Arc::clone(&new_world)).await;
+    let paths = |store: &Store| -> Vec<String> {
+        laptop(store)
+            .notices
+            .iter()
+            .map(|notice| notice.path.clone())
+            .collect()
+    };
+    assert_eq!(
+        paths(&store),
+        ["characters/alpha/bad.toml", "characters/alpha/odd.toml"]
+    );
+    store
+        .remove_world(portal, new_world, "alpha/bad".parse().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(paths(&store), ["characters/alpha/odd.toml"]);
 }

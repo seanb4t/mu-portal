@@ -31,7 +31,7 @@ pub use layer::{
     ReconnectFields, Trust,
 };
 pub use merge::merge_layers;
-pub use new_files::{NewGame, character_path, character_text, game_path};
+pub use new_files::{NewGame, NewLogin, character_path, character_text, game_path};
 pub use parse::{Hidden, parse as parse_toml};
 pub use resolve::{FIELD_PATHS, resolve, resolve_with_global};
 pub use snapshot::{CLIENTS_DIR, DirSnapshot, LINKED_DIRS_MAX, SnapEntry, is_under_clients};

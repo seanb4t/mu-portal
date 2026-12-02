@@ -8,9 +8,9 @@ use std::path::Path;
 use mu_core::id::WorldId;
 use mu_core::secret::SecretRef;
 use mu_core::world::{
-    BUILT_IN_TYPES, ConfigError, DirSnapshot, FIELD_PATHS, Layer, LayerFields, LayerKey,
-    LayerOrigin, LayerSource, LineBreak, LoginFields, NewGame, Trust, WorldLoad, built_in_layers,
-    character_path, character_text, game_path, parse_quirks, resolve,
+    BUILT_IN_TYPES, ConfigError, DirSnapshot, FIELD_PATHS, FieldError, Layer, LayerFields,
+    LayerKey, LayerOrigin, LayerSource, LineBreak, LoginFields, NewGame, NewLogin, Trust,
+    WorldLoad, built_in_layers, character_path, character_text, game_path, parse_quirks, resolve,
 };
 
 /// A source that gives fixed layers.
@@ -425,15 +425,16 @@ fn load_files(files: &[(&str, String)]) -> (Vec<mu_core::ResolvedWorld>, Vec<Str
 
 #[test]
 fn a_game_file_round_trips() {
-    let game = NewGame {
-        host: Some("mux.example.org".to_owned()),
-        port: Some(4201),
-        tls: Some(true),
-        extends: "tinymux".to_owned(),
-    };
+    let game = NewGame::new(
+        "tinymux".to_owned(),
+        Some("mux.example.org".to_owned()),
+        Some(4201),
+        Some(true),
+    )
+    .unwrap();
     let id: WorldId = "alpha/aria".parse().unwrap();
     let (worlds, errors) = load_files(&[
-        (&game_path("alpha"), game.text()),
+        (&game_path(&id), game.text()),
         (&character_path(&id), character_text(None)),
     ]);
     assert_eq!(errors, Vec::<String>::new());
@@ -451,25 +452,61 @@ fn a_game_file_round_trips() {
 
 #[test]
 fn a_character_file_with_a_login_round_trips() {
-    let game = NewGame {
-        host: Some("mux.example.org".to_owned()),
-        port: Some(4201),
-        tls: None,
-        extends: "tinymux".to_owned(),
-    };
+    let game = NewGame::new(
+        "tinymux".to_owned(),
+        Some("mux.example.org".to_owned()),
+        Some(4201),
+        None,
+    )
+    .unwrap();
     let id: WorldId = "alpha/aria".parse().unwrap();
     let secret: SecretRef = "env:ARIA_PW".parse().unwrap();
     let (worlds, errors) = load_files(&[
-        (&game_path("alpha"), game.text()),
+        (&game_path(&id), game.text()),
         (
             &character_path(&id),
-            character_text(Some(("Aria", &secret))),
+            character_text(Some(
+                &NewLogin::new("Aria".to_owned(), secret.clone()).unwrap(),
+            )),
         ),
     ]);
     assert_eq!(errors, Vec::<String>::new());
     let login = worlds[0].login.as_ref().unwrap();
     assert_eq!((login.name(), login.secret()), ("Aria", &secret));
     assert!(!worlds[0].tls);
+}
+
+/// The field of the error of `result`.
+fn fields<T: std::fmt::Debug>(result: Result<T, FieldError>) -> String {
+    result.unwrap_err().field().to_owned()
+}
+
+#[test]
+fn a_new_file_refuses_a_value_that_does_not_resolve() {
+    let secret: SecretRef = "env:ARIA_PW".parse().unwrap();
+    assert_eq!(
+        fields(NewGame::new(String::new(), None, None, None)),
+        "extends"
+    );
+    assert_eq!(
+        fields(NewGame::new(
+            "tinymux".to_owned(),
+            Some(String::new()),
+            None,
+            None
+        )),
+        "host"
+    );
+    assert_eq!(
+        fields(NewGame::new("tinymux".to_owned(), None, Some(0), None)),
+        "port"
+    );
+    for name in ["", "Aria\nconnect x", "Aria\r"] {
+        assert_eq!(
+            fields(NewLogin::new(name.to_owned(), secret.clone())),
+            "login.name"
+        );
+    }
 }
 
 #[test]
@@ -479,31 +516,19 @@ fn a_character_file_with_no_login_is_empty() {
 
 #[test]
 fn a_quote_in_a_value_stays_one_string() {
-    let game = NewGame {
-        host: Some("mux\"x\\y.example.org".to_owned()),
-        port: Some(4201),
-        tls: None,
-        extends: "tinymux".to_owned(),
-    };
+    let game = NewGame::new(
+        "tinymux".to_owned(),
+        Some("mux\"x\\y.example.org".to_owned()),
+        Some(4201),
+        None,
+    )
+    .unwrap();
     let id: WorldId = "alpha/aria".parse().unwrap();
     let secret: SecretRef = "env:ARIA_PW".parse().unwrap();
-    let name = "A\"ria = 'x'\n[login]";
+    let login = NewLogin::new("A\"ria = 'x'".to_owned(), secret).unwrap();
     let (worlds, errors) = load_files(&[
-        (&game_path("alpha"), game.text()),
-        (&character_path(&id), character_text(Some((name, &secret)))),
-    ]);
-    // A line break in a login name is refused by the check of the field, by its name.
-    assert_eq!(worlds.len(), 0);
-    assert!(
-        errors.iter().any(|error| error.contains("login.name")),
-        "{errors:?}"
-    );
-    let (worlds, errors) = load_files(&[
-        (&game_path("alpha"), game.text()),
-        (
-            &character_path(&id),
-            character_text(Some(("A\"ria = 'x'", &secret))),
-        ),
+        (&game_path(&id), game.text()),
+        (&character_path(&id), character_text(Some(&login))),
     ]);
     assert_eq!(errors, Vec::<String>::new());
     assert_eq!(worlds[0].host, "mux\"x\\y.example.org");

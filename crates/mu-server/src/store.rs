@@ -28,7 +28,7 @@ use crate::write;
 
 mod worlds;
 
-pub use worlds::{AddWorld, WorldWritten};
+pub use worlds::{AddChange, AddWorld, RemoveChange, WorldAdded, WorldRemoved};
 
 /// The check of `server.toml` that the start of `mu-cli` also runs. It takes the entry of the
 /// file in the snapshot, or none when the directory holds no such file, and gives the text of
@@ -802,7 +802,7 @@ pub enum WorldChange {
     RemovedAfterDisconnect,
 }
 
-/// One change that a reload makes in the engine.
+/// One change of a world in the engine, from a reload or a write of a world.
 enum WorldEdit {
     Add(ResolvedWorld),
     /// New settings, and whether the change of `autoconnect` asks for a connect.
@@ -947,10 +947,11 @@ impl Store {
 
     /// Reads the directory again. A new client part replaces the current one if its store hash
     /// differs. A change to `server.toml` is listed, and applies at the next start. The worlds
-    /// of the engine do not change: [`Store::apply`] changes them.
+    /// of the engine do not change: [`Store::apply`], [`Store::add_world`] and
+    /// [`Store::remove_world`] change them.
     pub async fn reload(&self) -> Reloaded {
         let _one = self.reload.lock().await;
-        self.reload_locked(false).await.0
+        self.reload_locked(WorldNotices::Keep).await.0
     }
 
     /// Reads the directory again as [`Store::reload`] does, and makes each change of the worlds
@@ -963,7 +964,7 @@ impl Store {
         let store = Arc::clone(self);
         let task = tokio::spawn(async move {
             let mut applied = store.reload.lock().await;
-            let (mut reloaded, snapshot) = store.reload_locked(true).await;
+            let (mut reloaded, snapshot) = store.reload_locked(WorldNotices::Read).await;
             let Some(snapshot) = snapshot else {
                 return reloaded;
             };
@@ -1027,9 +1028,9 @@ impl Store {
     }
 
     /// The reload, for a caller that holds the lock of the reloads. It also gives the snapshot,
-    /// if it read the directory. With `worlds`, the client part takes the notices of the bad
-    /// world files of this read, and else it keeps the ones that it has.
-    async fn reload_locked(&self, worlds: bool) -> (Reloaded, Option<DirSnapshot>) {
+    /// if it read the directory. `kept` says which notices of bad world files the client part
+    /// keeps.
+    async fn reload_locked(&self, kept: WorldNotices<'_>) -> (Reloaded, Option<DirSnapshot>) {
         let root = self.root.clone();
         let taken = tokio::task::spawn_blocking(move || match root {
             Some(root) if matches!(root.try_exists(), Ok(false)) => {
@@ -1045,7 +1046,7 @@ impl Store {
         })
         .await;
         let (reloaded, snapshot) = match taken {
-            Ok(Ok(snapshot)) => (self.reload_from(&snapshot, worlds), Some(snapshot)),
+            Ok(Ok(snapshot)) => (self.reload_from(&snapshot, kept), Some(snapshot)),
             Ok(Err(notice)) => (Reloaded::failed(notice), None),
             Err(error) => {
                 tracing::error!("the reload failed: {error}");
@@ -1060,16 +1061,22 @@ impl Store {
     }
 
     /// The reload of `snapshot`.
-    fn reload_from(&self, snapshot: &DirSnapshot, worlds: bool) -> Reloaded {
+    fn reload_from(&self, snapshot: &DirSnapshot, kept: WorldNotices<'_>) -> Reloaded {
         let mut notices: Vec<Notice> = WorldLoad::of(snapshot)
             .errors()
             .iter()
             .map(|error| Notice::whole(error.path(), &error.to_string()))
             .collect();
-        let world_notices = if worlds {
-            notices.clone()
-        } else {
-            self.client().world_notices.clone()
+        let world_notices = match kept {
+            WorldNotices::Read => notices.clone(),
+            WorldNotices::Keep => self.client().world_notices.clone(),
+            WorldNotices::KeepBut(gone) => self
+                .client()
+                .world_notices
+                .iter()
+                .filter(|notice| notice.path != gone)
+                .cloned()
+                .collect(),
         };
         if let Err(error) = (self.server_check)(snapshot.server_file()) {
             notices.push(Notice::whole(mu_core::world::SERVER_FILE, &error));
@@ -1092,6 +1099,18 @@ impl Store {
             read: true,
         }
     }
+}
+
+/// The notices of bad world files that the client part has after a reload.
+#[derive(Clone, Copy, Debug)]
+enum WorldNotices<'a> {
+    /// The notices of this read, as `mu config reload` applies the worlds.
+    Read,
+    /// The notices that the client part has, because the worlds of the engine did not change.
+    Keep,
+    /// The notices that the client part has, but none of the file at this path, which a remove
+    /// deleted.
+    KeepBut(&'a str),
 }
 
 /// Why a write of the store did not happen.
@@ -1269,7 +1288,7 @@ impl Store {
         let done = tokio::task::spawn_blocking(move || work(&root, &part))
             .await
             .map_err(|error| WriteError::Failed(error.to_string()));
-        let (reloaded, _) = self.reload_locked(false).await;
+        let (reloaded, _) = self.reload_locked(WorldNotices::Keep).await;
         let done = done??;
         if reloaded.read {
             Ok(done)

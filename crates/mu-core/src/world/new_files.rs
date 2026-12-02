@@ -3,13 +3,15 @@
 
 use toml::{Table, Value};
 
+use super::FieldError;
+use super::check::check_login;
 use crate::id::WorldId;
 use crate::secret::SecretRef;
 
-/// The path of the game file of `game`, relative to the configuration directory.
+/// The path of the game file of the world `id`, relative to the configuration directory.
 #[must_use]
-pub fn game_path(game: &str) -> String {
-    format!("games/{game}.toml")
+pub fn game_path(id: &WorldId) -> String {
+    format!("games/{}.toml", id.game())
 }
 
 /// The path of the character file of `id`, relative to the configuration directory.
@@ -18,20 +20,44 @@ pub fn character_path(id: &WorldId) -> String {
     format!("characters/{}/{}.toml", id.game(), id.character())
 }
 
-/// The fields of a new game file.
+/// The fields of a new game file. A value is left out of the file when it is none.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewGame {
-    /// The value of `host`, or none to leave it out.
-    pub host: Option<String>,
-    /// The value of `port`, or none to leave it out.
-    pub port: Option<u16>,
-    /// The value of `tls`, or none to leave it out.
-    pub tls: Option<bool>,
-    /// The type that the game extends.
-    pub extends: String,
+    host: Option<String>,
+    port: Option<u16>,
+    tls: Option<bool>,
+    extends: String,
 }
 
 impl NewGame {
+    /// The fields of a new game that extends the type `extends`.
+    ///
+    /// # Errors
+    ///
+    /// A [`FieldError`] when `extends` or `host` is empty, or `port` is 0.
+    pub fn new(
+        extends: String,
+        host: Option<String>,
+        port: Option<u16>,
+        tls: Option<bool>,
+    ) -> Result<Self, FieldError> {
+        if extends.is_empty() {
+            return Err(FieldError::new("extends", "must name a type"));
+        }
+        if host.as_deref() == Some("") {
+            return Err(FieldError::new("host", "must not be empty"));
+        }
+        if port == Some(0) {
+            return Err(FieldError::new("port", "must be from 1 to 65535"));
+        }
+        Ok(Self {
+            host,
+            port,
+            tls,
+            extends,
+        })
+    }
+
     /// The text of the game file.
     #[must_use]
     pub fn text(&self) -> String {
@@ -50,16 +76,44 @@ impl NewGame {
     }
 }
 
+/// The login of a new character file: a name and a secret reference.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewLogin {
+    name: String,
+    secret: SecretRef,
+}
+
+impl NewLogin {
+    /// The login with the name `name` and the password at `secret`.
+    ///
+    /// # Errors
+    ///
+    /// A [`FieldError`] of `login.name` when `name` is empty or holds a CR or an LF.
+    pub fn new(name: String, secret: SecretRef) -> Result<Self, FieldError> {
+        if name.is_empty() {
+            return Err(FieldError::new("login.name", "must not be empty"));
+        }
+        check_login(Some(&name), None)?;
+        Ok(Self { name, secret })
+    }
+
+    /// The login name.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+}
+
 /// The text of a new character file: `[login]` with `name` and `secret`, or an empty file for a
 /// world that logs in by hand.
 #[must_use]
-pub fn character_text(login: Option<(&str, &SecretRef)>) -> String {
-    let Some((name, secret)) = login else {
+pub fn character_text(login: Option<&NewLogin>) -> String {
+    let Some(login) = login else {
         return String::new();
     };
     let mut fields = Table::new();
-    fields.insert("name".to_owned(), Value::String(name.to_owned()));
-    fields.insert("secret".to_owned(), Value::String(secret.to_string()));
+    fields.insert("name".to_owned(), Value::String(login.name.clone()));
+    fields.insert("secret".to_owned(), Value::String(login.secret.to_string()));
     let mut table = Table::new();
     table.insert("login".to_owned(), Value::Table(fields));
     table.to_string()

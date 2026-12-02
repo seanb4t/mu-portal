@@ -154,7 +154,8 @@ pub fn run(args: &ClientArgs) -> ExitCode {
     })
 }
 
-/// The way to one server: its socket, and whether a verb started it. A verb that reaches a
+/// The way to one server: its address and its wait, its log, the last error of a start, and
+/// whether this verb started it. A verb that reaches a
 /// server makes sure that the socket directory is private, starts a server when nothing listens,
 /// and waits for its answer.
 pub(crate) struct Reach {

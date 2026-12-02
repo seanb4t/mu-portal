@@ -119,12 +119,20 @@ pub fn run(args: &WorldArgs) -> ExitCode {
     }
 }
 
-/// The usage error of a `--secret` that is no secret reference. It does not hold the value.
+/// The usage error of a `--secret` that is no secret reference, with the usage of
+/// `mu world add`. It does not hold the value.
 fn bad_secret() -> ExitCode {
-    let error = crate::Cli::command().error(
+    let mut cli = crate::Cli::command();
+    cli.build();
+    let command = cli
+        .find_subcommand_mut("world")
+        .and_then(|world| world.find_subcommand_mut("add"))
+        .expect("mu world add is a verb");
+    let error = command.error(
         clap::error::ErrorKind::ValueValidation,
         "--secret takes only a secret reference of the form env:<NAME>, never a password",
     );
+    // A failed print of the error leaves the exit status, as for any usage error of clap.
     let _ = error.print();
     ExitCode::from(2)
 }
@@ -145,7 +153,7 @@ fn add(args: &AddArgs) -> ExitCode {
             .login_name
             .clone()
             .zip(args.secret.clone())
-            .map(|(name, secret)| proto::Login {
+            .map(|(name, secret)| proto::NewLogin {
                 name,
                 secret,
                 ..Default::default()
@@ -165,7 +173,9 @@ fn add(args: &AddArgs) -> ExitCode {
                 let _ = writeln!(text, "{}", filter(path, &STORE));
                 text
             });
-            lines.push_str(&world_lines(&reply.worlds));
+            lines.push_str(&world_lines(
+                reply.world.as_option().map_or(&[], std::slice::from_ref),
+            ));
             finished(crate::print("world", &lines), &reply.failures)
         }
         Err(error) => fail(&error),
@@ -180,7 +190,10 @@ fn remove(id: &WorldId, bootstrap: &BootstrapArgs) -> ExitCode {
                 crate::warn("world", &notice.text);
             }
             finished(
-                crate::print("world", &world_lines(&reply.worlds)),
+                crate::print(
+                    "world",
+                    &world_lines(reply.world.as_option().map_or(&[], std::slice::from_ref)),
+                ),
                 &reply.failures,
             )
         }
@@ -188,8 +201,7 @@ fn remove(id: &WorldId, bootstrap: &BootstrapArgs) -> ExitCode {
     }
 }
 
-/// The exit code of a verb that printed with `printed`: 1 if the server sent a failure, as for
-/// `mu config reload`.
+/// The exit code of a verb that printed with `printed`: 1 if the server sent a failure.
 fn finished(printed: ExitCode, failures: &[proto::Notice]) -> ExitCode {
     if failures.is_empty() {
         printed
@@ -199,8 +211,8 @@ fn finished(printed: ExitCode, failures: &[proto::Notice]) -> ExitCode {
 }
 
 /// The answer of `call` on the server of `bootstrap`. If nothing listens, it starts a server
-/// first. The start, the first list and the call share one wait. If the wait ends, the text
-/// says that the server can still make the change.
+/// first. The start, the first list and the call share one wait. If the wait ends after the
+/// call was sent, the text says that the server can still make the change.
 fn reached<T>(
     bootstrap: &BootstrapArgs,
     call: impl AsyncFnOnce(&PortalClient) -> Result<T, ClientError>,
@@ -210,15 +222,21 @@ fn reached<T>(
     let runtime = tokio::runtime::Runtime::new().map_err(|error| error.to_string())?;
     runtime.block_on(async {
         let client = PortalClient::unix(&server.socket);
+        let sent = std::cell::Cell::new(false);
         let steps = async {
             reach.list(&client).await?;
+            sent.set(true);
             call(&client).await.map_err(|error| error.to_string())
         };
         mu_tui::timed(steps, server.wait, || {
-            format!(
-                "{}; if the server got the call, it can still make the change: run mu world list to see it",
+            if sent.get() {
+                format!(
+                    "{}; the server got the call, so it can still make the change: the configuration directory of the server shows whether it did",
+                    reach.late()
+                )
+            } else {
                 reach.late()
-            )
+            }
         })
         .await
     })
