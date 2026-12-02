@@ -56,8 +56,9 @@ Rejected: a `subscribe` that each journal implements. Each journal then repeats 
 1. It treats 0 as 1, and calls `journal.open(from, page)`.
 2. A `from` past `last + 1` fails with `PortalError::PastEnd { from, first, last }`.
 3. It sends the events of the first page. Each later event must have the number after the event before.
-4. It reads more of the backlog with `read`, a page at a time, up to `last`. Then it reads the receiver, and it skips each live event at or below `last`.
-5. A page or a live event that starts above the expected number ends the stream with `StreamError::Gap { expected, found }`.
+4. It reads more of the backlog with `read`, a page at a time, while the next number is at or below `last`. A page can hold events past `last`, which were appended after the open. The subscription drops each of them, because the receiver delivers them. The first page from `open` holds no such event, because `open` takes it under the same lock as `last`.
+5. A page that starts above the expected number ends the stream with `StreamError::Gap { expected, found }`.
+6. After the backlog, it reads only the receiver. The receiver gets exactly the events after `last`, so no event comes twice. As a guard, the subscription also drops a live event at or below the last number it sent.
 
 The item type becomes `Result<Event, StreamError>`, with three variants: `Lagged(u64)`, `Gap { expected, found }` and `Journal(JournalError)`. `Subscription` is a `Stream`, and `first()` and `last()` give the bounds at the open.
 
@@ -78,6 +79,7 @@ The item type becomes `Result<Event, StreamError>`, with three variants: `Lagged
 - When the tries end, `record` sets `halted` on the session and returns `Err(Halted)`. Each caller stops its work with `?`. `handle` answers the waiting caller with the new `PortalError::Journal`, which the API maps to `unavailable`.
 - After the step, the run loop sees `halted`. It closes the connection with no record, sets the state to disconnected, and schedules no reconnect. It logs an error with `mu.world` and the cause, and counts it in `monotonic_counter.mu.journal.halts`. The next connect of the world clears `halted`.
 - `down` becomes async, because it records the disconnect. A disconnect record that fails gets no retry, because the world is already going down.
+- A halt ends the work of the current step at once. The session drops the rest of that step and records none of it. That rest is the other lines and the partial line of the read buffer, the rules and handlers of the event, and the commands of those handlers. The close of the connection drops what the game sends later. A request that waits in the queue runs after the halt, on a disconnected world, and gets the answer of a disconnected world.
 
 Rejected: `backon` in `mu-core`. It counts in `Duration`, but then the crate has a second exponential wait beside `Backoff`.
 
@@ -146,6 +148,8 @@ The tests of the ring buffer itself stay in `journal.rs` and are not part of the
 - I3: `open` takes the bounds, the receiver and the first page under the lock of `append`. Enforced: `crates/mu-core/src/journal.rs`. Test: contract C5.
 - I4: An event that waits in a retry comes before each later event of its world. Enforced: `crates/mu-core/src/session.rs`. Test: `the_journal_recovers_during_the_wait`.
 - I5: The ring buffer never holds more than its limit. Enforced: `crates/mu-core/src/journal.rs`. Test: `ring_never_passes_its_limit` (proptest).
+- I9: After a halt, the session records nothing more of the step that halted. Enforced: `crates/mu-core/src/session.rs`. Test: `a_halt_drops_the_rest_of_the_read`.
+- I10: A stream never sends one number twice, also when appends race the backlog. Enforced: `crates/mu-core/src/journal/subscription.rs`. Test: `a_backlog_page_past_last_is_cut`, and contract C5.
 - I6: A retry sends the event that was masked before the first try, so a retry never records a password. Enforced: `crates/mu-core/src/session.rs`. Test: `a_retried_line_stays_masked`.
 - I7: A read from any number, below the oldest kept event or past the last, never panics. Enforced: `crates/mu-core/src/journal.rs`. Test: `ring_reads_any_number` (proptest).
 - I8: The reconnect waits of `Backoff` do not change. Enforced: `crates/mu-core/src/world/mod.rs`. Test: the existing tests of `Backoff` in that file.
