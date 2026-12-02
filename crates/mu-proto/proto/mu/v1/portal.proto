@@ -53,6 +53,13 @@ service PortalService {
 
   // Sets the layout of a device, or of one world or one game for that device.
   rpc UseLayout(UseLayoutRequest) returns (UseLayoutResponse);
+
+  // Adds a world: writes its character file, and its game file if the game is new, then applies
+  // that world alone.
+  rpc AddWorld(AddWorldRequest) returns (AddWorldResponse);
+
+  // Deletes the character file of a world, then applies the removal of that world alone.
+  rpc RemoveWorld(RemoveWorldRequest) returns (RemoveWorldResponse);
 }
 
 // `from_seq` is the first sequence number that the client wants. 0 and 1
@@ -432,4 +439,55 @@ message RestartServerResponse {
   repeated string live_worlds = 1;
   // Why the check of the command failed. The server refused the request if it has a value.
   optional string check_failure = 2;
+}
+
+message AddWorldRequest {
+  // The id of the world, `<game>/<character>`.
+  string world = 1;
+  // The fields of a new game. For a game that exists, each given field must equal the value
+  // that the world gets from its layers.
+  optional string host = 2;
+  optional uint32 port = 3;
+  optional bool tls = 4;
+  // The type that a new game extends. A new game needs one. For a game that exists, it must
+  // equal the `extends` of the game file.
+  optional string extends = 5;
+  // The login of the character. A world with none logs in by hand.
+  optional NewLogin login = 6;
+}
+
+message NewLogin {
+  // The login name.
+  string name = 1;
+  // A secret reference of the form `env:<NAME>`, never a password.
+  string secret = 2;
+}
+
+message AddWorldResponse {
+  // Each file that the call wrote, relative to the configuration directory.
+  repeated string written = 1;
+  // The change of the world that the call made in the files: `added`, also when the engine
+  // had the world with the same values, or `changed` for a connected world that the engine has
+  // with other or unknown values, whose new values apply at the next connect. It is not set when the
+  // server did not apply the world, and then `failures` says why.
+  optional WorldChange world = 2;
+  // One notice for a connect that the world refused after the engine took it, for a directory
+  // that the server could not read again after the write, and for a world that the files hold
+  // but that does not resolve after the write.
+  repeated Notice failures = 3;
+}
+
+message RemoveWorldRequest {
+  // The id of the world, `<game>/<character>`.
+  string world = 1;
+}
+
+message RemoveWorldResponse {
+  // The change of the world that the call made in the files: `removed`, also when the engine
+  // never had the world, or `removed_after_disconnect` for a connected world. It is not set
+  // when the engine could not retire the world, and then `failures` says why.
+  optional WorldChange world = 1;
+  // One notice for each change that the engine could not make, and for a directory that the
+  // server could not read again after the delete.
+  repeated Notice failures = 2;
 }

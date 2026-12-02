@@ -1,4 +1,5 @@
-//! The verb `mu world`: the configured worlds, read from the files with no server.
+//! The verb `mu world`: the configured worlds, read from the files with no server, and the
+//! add and the remove of a world through the server.
 
 use std::fmt::Write as _;
 use std::io::Read as _;
@@ -9,7 +10,16 @@ use mu_core::rules::RuleState;
 use mu_core::world::{Entry, FIELD_PATHS};
 use mu_core::{Framer as _, Inbound, LineFramer, Reconnect, ReconnectMode, ResolvedWorld};
 
+use clap::CommandFactory as _;
+use mu_client::{ClientError, PortalClient};
+use mu_config::{STORE, WorldId, filter};
+use mu_core::secret::SecretRef;
+use mu_proto as proto;
+
+use crate::bootstrap::BootstrapArgs;
+use crate::client::Reach;
 use crate::config::ConfigArgs;
+use crate::config_verb::world_lines;
 
 /// Arguments of `mu world`.
 #[derive(Clone, Debug, Args)]
@@ -37,6 +47,49 @@ enum WorldCommand {
         #[command(flatten)]
         config: ConfigArgs,
     },
+    /// Ask the server to write a new world, and its game if the game is new
+    Add(AddArgs),
+    /// Ask the server to delete the character file of a world
+    Remove {
+        /// The id of the world, `<game>/<character>`
+        id: WorldId,
+        #[command(flatten)]
+        bootstrap: BootstrapArgs,
+    },
+}
+
+/// Arguments of `mu world add`.
+#[derive(Clone, Debug, Args)]
+struct AddArgs {
+    /// The id of the world, `<game>/<character>`
+    id: WorldId,
+    /// The host of a new game. For a game that exists, it must equal the host of the world
+    #[arg(long)]
+    host: Option<String>,
+    /// The port of a new game. For a game that exists, it must equal the port of the world
+    #[arg(long)]
+    port: Option<u16>,
+    /// Connect with TLS, or not with `--tls=false`. For a game that exists, it must equal the
+    /// value of the world
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_name = "BOOL")]
+    tls: Option<bool>,
+    /// The type that a new game extends: a built-in type or a file of `types/`. For a game that
+    /// exists, it must equal the `extends` of the game file
+    #[arg(long = "type", value_name = "TYPE", value_parser = clap::builder::NonEmptyStringValueParser::new())]
+    kind: Option<String>,
+    /// The login name of the character
+    #[arg(long, value_name = "NAME", requires = "secret")]
+    login_name: Option<String>,
+    /// Where the password is: `env:<NAME>`, never the password itself
+    #[arg(
+        long,
+        value_name = "REF",
+        requires = "login_name",
+        allow_hyphen_values = true
+    )]
+    secret: Option<String>,
+    #[command(flatten)]
+    bootstrap: BootstrapArgs,
 }
 
 fn fail(error: &dyn std::fmt::Display) -> ExitCode {
@@ -66,7 +119,133 @@ pub fn run(args: &WorldArgs) -> ExitCode {
             Ok(world) => run_match(&world),
             Err(code) => code,
         },
+        WorldCommand::Add(args) => add(args),
+        WorldCommand::Remove { id, bootstrap } => remove(id, bootstrap),
     }
+}
+
+/// The usage error of a `--secret` that is no secret reference, with the usage of
+/// `mu world add`. It does not hold the value.
+fn bad_secret() -> ExitCode {
+    let mut cli = crate::Cli::command();
+    cli.build();
+    let command = cli
+        .find_subcommand_mut("world")
+        .and_then(|world| world.find_subcommand_mut("add"))
+        .expect("mu world add is a verb");
+    let error = command.error(
+        clap::error::ErrorKind::ValueValidation,
+        "--secret takes only a secret reference of the form env:<NAME>, never a password",
+    );
+    // A failed print of the error leaves the exit status, as for any usage error of clap.
+    let _ = error.print();
+    ExitCode::from(2)
+}
+
+fn add(args: &AddArgs) -> ExitCode {
+    if let Some(secret) = &args.secret
+        && secret.parse::<SecretRef>().is_err()
+    {
+        return bad_secret();
+    }
+    let request = proto::AddWorldRequest {
+        world: args.id.to_string(),
+        host: args.host.clone(),
+        port: args.port.map(u32::from),
+        tls: args.tls,
+        extends: args.kind.clone(),
+        login: args
+            .login_name
+            .clone()
+            .zip(args.secret.clone())
+            .map(|(name, secret)| proto::NewLogin {
+                name,
+                secret,
+                ..Default::default()
+            })
+            .into(),
+        ..Default::default()
+    };
+    let reply = reached(&args.bootstrap, async |client| {
+        client.add_world(request).await
+    });
+    match reply {
+        Ok(reply) => {
+            for notice in &reply.failures {
+                crate::warn("world", &notice.text);
+            }
+            let mut lines = reply.written.iter().fold(String::new(), |mut text, path| {
+                let _ = writeln!(text, "{}", filter(path, &STORE));
+                text
+            });
+            lines.push_str(&world_lines(
+                reply.world.as_option().map_or(&[], std::slice::from_ref),
+            ));
+            finished(crate::print("world", &lines), &reply.failures)
+        }
+        Err(error) => fail(&error),
+    }
+}
+
+fn remove(id: &WorldId, bootstrap: &BootstrapArgs) -> ExitCode {
+    let world = id.to_string();
+    match reached(bootstrap, async |client| client.remove_world(&world).await) {
+        Ok(reply) => {
+            for notice in &reply.failures {
+                crate::warn("world", &notice.text);
+            }
+            finished(
+                crate::print(
+                    "world",
+                    &world_lines(reply.world.as_option().map_or(&[], std::slice::from_ref)),
+                ),
+                &reply.failures,
+            )
+        }
+        Err(error) => fail(&error),
+    }
+}
+
+/// The exit code of a verb that printed with `printed`: 1 if the server sent a failure.
+fn finished(printed: ExitCode, failures: &[proto::Notice]) -> ExitCode {
+    if failures.is_empty() {
+        printed
+    } else {
+        ExitCode::from(1)
+    }
+}
+
+/// The answer of `call` on the server of `bootstrap`. If nothing listens, it starts a server
+/// first. The start, the first list and the call share one wait. If the wait ends after the
+/// call started, the server can have got it, so the text says that the server can still make
+/// the change.
+fn reached<T>(
+    bootstrap: &BootstrapArgs,
+    call: impl AsyncFnOnce(&PortalClient) -> Result<T, ClientError>,
+) -> Result<T, String> {
+    let server = bootstrap.server()?;
+    let reach = Reach::new(&server)?;
+    let runtime = tokio::runtime::Runtime::new().map_err(|error| error.to_string())?;
+    runtime.block_on(async {
+        let client = PortalClient::unix(&server.socket);
+        let called = std::cell::Cell::new(false);
+        let steps = async {
+            reach.list(&client).await?;
+            called.set(true);
+            call(&client).await.map_err(|error| error.to_string())
+        };
+        mu_tui::timed(steps, server.wait, || {
+            if called.get() {
+                format!(
+                    "{}; the server can have got the call and can still make the change: the configuration directory of the server shows whether it did",
+                    reach.late()
+                )
+            } else {
+                reach.late()
+            }
+        })
+        .await
+    })
 }
 
 /// The configured world `id`, or the exit code after the failure is reported.

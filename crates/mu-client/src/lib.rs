@@ -237,6 +237,35 @@ impl PortalClient {
         Ok(self.inner.reload_config(request).await?.into_owned())
     }
 
+    /// Adds a world with the fields of `request`.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] if the call fails, also when the server refuses the world.
+    pub async fn add_world(
+        &self,
+        request: proto::AddWorldRequest,
+    ) -> Result<proto::AddWorldResponse, ClientError> {
+        Ok(self.inner.add_world(request).await?.into_owned())
+    }
+
+    /// Asks the server to delete the character file of `world` and to remove the world from the
+    /// engine.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] if the call fails, also when the server refuses the removal.
+    pub async fn remove_world(
+        &self,
+        world: &str,
+    ) -> Result<proto::RemoveWorldResponse, ClientError> {
+        let request = proto::RemoveWorldRequest {
+            world: world.to_owned(),
+            ..Default::default()
+        };
+        Ok(self.inner.remove_world(request).await?.into_owned())
+    }
+
     /// Each layout that the server has, and the notice of each bad layout file.
     ///
     /// # Errors

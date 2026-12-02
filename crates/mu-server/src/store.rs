@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 
 use mu_config::layout::{BUILT_IN, BuiltIn, Change, DEFAULT_LAYOUT, Layout, LayoutFile};
 use mu_config::theme::{THEME_TABLE, Theme};
@@ -25,6 +25,10 @@ use sha2::{Digest as _, Sha256};
 use tokio::sync::{Mutex, watch};
 
 use crate::write;
+
+mod worlds;
+
+pub use worlds::{AddChange, AddWorld, RemoveChange, WorldAdded, WorldRemoved};
 
 /// The check of `server.toml` that the start of `mu-cli` also runs. It takes the entry of the
 /// file in the snapshot, or none when the directory holds no such file, and gives the text of
@@ -798,7 +802,7 @@ pub enum WorldChange {
     RemovedAfterDisconnect,
 }
 
-/// One change that a reload makes in the engine.
+/// One change of a world in the engine, from a reload or a write of a world.
 enum WorldEdit {
     Add(ResolvedWorld),
     /// New settings, and whether the change of `autoconnect` asks for a connect.
@@ -807,6 +811,19 @@ enum WorldEdit {
 }
 
 impl WorldEdit {
+    /// The edit from `old`, the applied world of an id if there is one, to `new`, its world in
+    /// the files. None when the values are the same.
+    fn of(old: Option<&ResolvedWorld>, new: &ResolvedWorld) -> Option<Self> {
+        match old {
+            None => Some(Self::Add(new.clone())),
+            Some(old) if !old.same_values(new) => Some(Self::Change(
+                new.clone(),
+                !old.autoconnect && new.autoconnect,
+            )),
+            Some(_) => None,
+        }
+    }
+
     fn id(&self) -> &WorldId {
         match self {
             Self::Add(world) | Self::Change(world, _) => &world.id,
@@ -865,6 +882,10 @@ pub struct Store {
     /// The lock of the reloads and the writes. It holds the worlds that the engine has from the
     /// directory, with the values of the files.
     reload: Mutex<BTreeMap<WorldId, ResolvedWorld>>,
+    /// The values of each world that a remove or a reload took out of the applied set while the
+    /// engine keeps it until it disconnects. An entry can stay after the disconnect, so a reader
+    /// checks the state of the engine first. Only a holder of the `reload` lock changes it.
+    leaving: std::sync::Mutex<BTreeMap<WorldId, ResolvedWorld>>,
     /// The ids of the fake worlds, which no configured world can take.
     fake_worlds: BTreeSet<WorldId>,
     server_check: ServerCheck,
@@ -899,6 +920,7 @@ impl Store {
             start: snapshot,
             client: watch::Sender::new(Arc::new(part)),
             reload: Mutex::new(applied),
+            leaving: std::sync::Mutex::default(),
             fake_worlds: BTreeSet::new(),
             server_check,
             report,
@@ -930,10 +952,11 @@ impl Store {
 
     /// Reads the directory again. A new client part replaces the current one if its store hash
     /// differs. A change to `server.toml` is listed, and applies at the next start. The worlds
-    /// of the engine do not change: [`Store::apply`] changes them.
+    /// of the engine do not change: [`Store::apply`], [`Store::add_world`] and
+    /// [`Store::remove_world`] change them.
     pub async fn reload(&self) -> Reloaded {
         let _one = self.reload.lock().await;
-        self.reload_locked(false).await.0
+        self.reload_locked(WorldNotices::Keep).await.0
     }
 
     /// Reads the directory again as [`Store::reload`] does, and makes each change of the worlds
@@ -946,17 +969,27 @@ impl Store {
         let store = Arc::clone(self);
         let task = tokio::spawn(async move {
             let mut applied = store.reload.lock().await;
-            let (mut reloaded, snapshot) = store.reload_locked(true).await;
+            let (mut reloaded, snapshot) = store.reload_locked(WorldNotices::Read).await;
             let Some(snapshot) = snapshot else {
                 return reloaded;
             };
-            let (edits, notices) = store.world_edits(&mut applied, &snapshot);
+            let (edits, notices, mut gone) = store.world_edits(&mut applied, &snapshot);
             for notice in &notices {
                 (store.report)(notice);
             }
             reloaded.notices.extend(notices);
             for edit in edits {
                 let (id, change, notice) = edit.apply(&portal, &new_world).await;
+                // A later add compares its values with the values of the session.
+                if let (Some(WorldChange::RemovedAfterDisconnect), Some(world)) =
+                    (&change, gone.remove(&id))
+                {
+                    store
+                        .leaving
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .insert(id.clone(), world);
+                }
                 if let Some(change) = change {
                     reloaded.worlds.push((id, change));
                 }
@@ -972,14 +1005,18 @@ impl Store {
         })
     }
 
-    /// The changes from `applied` to the worlds of `snapshot`, in the order of the ids, and a
-    /// notice for each configured world with the id of a fake world. `applied` then holds the
-    /// new set.
+    /// The changes from `applied` to the worlds of `snapshot`, in the order of the ids, a
+    /// notice for each configured world with the id of a fake world, and the values of each
+    /// world that leaves. `applied` then holds the new set.
     fn world_edits(
         &self,
         applied: &mut BTreeMap<WorldId, ResolvedWorld>,
         snapshot: &DirSnapshot,
-    ) -> (Vec<WorldEdit>, Vec<Notice>) {
+    ) -> (
+        Vec<WorldEdit>,
+        Vec<Notice>,
+        BTreeMap<WorldId, ResolvedWorld>,
+    ) {
         let load = WorldLoad::of(snapshot);
         let mut edits = Vec::new();
         let mut notices = Vec::new();
@@ -988,8 +1025,16 @@ impl Store {
             .filter(|id| !load.keeps(id) && !load.worlds().iter().any(|world| world.id == **id))
             .cloned()
             .collect();
+        let mut leaving = self.leaving.lock().unwrap_or_else(PoisonError::into_inner);
+        for world in load.worlds() {
+            leaving.remove(&world.id);
+        }
+        drop(leaving);
+        let mut removed = BTreeMap::new();
         for id in gone {
-            applied.remove(&id);
+            if let Some(world) = applied.remove(&id) {
+                removed.insert(id.clone(), world);
+            }
             edits.push(WorldEdit::Remove(id));
         }
         for world in load.worlds() {
@@ -1002,23 +1047,17 @@ impl Store {
                 ));
                 continue;
             }
-            match applied.insert(world.id.clone(), world.clone()) {
-                None => edits.push(WorldEdit::Add(world.clone())),
-                Some(old) if !old.same_values(world) => {
-                    let connect = !old.autoconnect && world.autoconnect;
-                    edits.push(WorldEdit::Change(world.clone(), connect));
-                }
-                Some(_) => {}
-            }
+            let old = applied.insert(world.id.clone(), world.clone());
+            edits.extend(WorldEdit::of(old.as_ref(), world));
         }
         edits.sort_by(|a, b| a.id().cmp(b.id()));
-        (edits, notices)
+        (edits, notices, removed)
     }
 
     /// The reload, for a caller that holds the lock of the reloads. It also gives the snapshot,
-    /// if it read the directory. With `worlds`, the client part takes the notices of the bad
-    /// world files of this read, and else it keeps the ones that it has.
-    async fn reload_locked(&self, worlds: bool) -> (Reloaded, Option<DirSnapshot>) {
+    /// if it read the directory. `kept` says which notices of bad world files the client part
+    /// has after the read.
+    async fn reload_locked(&self, kept: WorldNotices<'_>) -> (Reloaded, Option<DirSnapshot>) {
         let root = self.root.clone();
         let taken = tokio::task::spawn_blocking(move || match root {
             Some(root) if matches!(root.try_exists(), Ok(false)) => {
@@ -1034,7 +1073,7 @@ impl Store {
         })
         .await;
         let (reloaded, snapshot) = match taken {
-            Ok(Ok(snapshot)) => (self.reload_from(&snapshot, worlds), Some(snapshot)),
+            Ok(Ok(snapshot)) => (self.reload_from(&snapshot, kept), Some(snapshot)),
             Ok(Err(notice)) => (Reloaded::failed(notice), None),
             Err(error) => {
                 tracing::error!("the reload failed: {error}");
@@ -1049,16 +1088,22 @@ impl Store {
     }
 
     /// The reload of `snapshot`.
-    fn reload_from(&self, snapshot: &DirSnapshot, worlds: bool) -> Reloaded {
+    fn reload_from(&self, snapshot: &DirSnapshot, kept: WorldNotices<'_>) -> Reloaded {
         let mut notices: Vec<Notice> = WorldLoad::of(snapshot)
             .errors()
             .iter()
             .map(|error| Notice::whole(error.path(), &error.to_string()))
             .collect();
-        let world_notices = if worlds {
-            notices.clone()
-        } else {
-            self.client().world_notices.clone()
+        let world_notices = match kept {
+            WorldNotices::Read => notices.clone(),
+            WorldNotices::Keep => self.client().world_notices.clone(),
+            WorldNotices::KeepBut(gone) => self
+                .client()
+                .world_notices
+                .iter()
+                .filter(|notice| notice.path != gone)
+                .cloned()
+                .collect(),
         };
         if let Err(error) = (self.server_check)(snapshot.server_file()) {
             notices.push(Notice::whole(mu_core::world::SERVER_FILE, &error));
@@ -1081,6 +1126,19 @@ impl Store {
             read: true,
         }
     }
+}
+
+/// The notices of bad world files that the client part has after a reload.
+#[derive(Clone, Copy, Debug)]
+enum WorldNotices<'a> {
+    /// The notices of this read, as `mu config reload` applies the worlds.
+    Read,
+    /// The notices that the client part has, for a read that applies no world or only the world
+    /// of an add. The notices of the other world files stay until `mu config reload`.
+    Keep,
+    /// The notices that the client part has, but none of the file at this path, which a remove
+    /// deleted.
+    KeepBut(&'a str),
 }
 
 /// Why a write of the store did not happen.
@@ -1258,7 +1316,7 @@ impl Store {
         let done = tokio::task::spawn_blocking(move || work(&root, &part))
             .await
             .map_err(|error| WriteError::Failed(error.to_string()));
-        let (reloaded, _) = self.reload_locked(false).await;
+        let (reloaded, _) = self.reload_locked(WorldNotices::Keep).await;
         let done = done??;
         if reloaded.read {
             Ok(done)

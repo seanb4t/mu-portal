@@ -98,9 +98,9 @@ fn reload(bootstrap: &BootstrapArgs) -> Result<ExitCode, String> {
     }
 }
 
-/// One line for each world that a reload changed, with each control character written as
-/// U+FFFD.
-fn world_lines(worlds: &[proto::WorldChange]) -> String {
+/// One line for each changed world of a reload, an add or a remove, with each control character
+/// written as U+FFFD.
+pub(crate) fn world_lines(worlds: &[proto::WorldChange]) -> String {
     worlds.iter().fold(String::new(), |mut text, change| {
         let what = match change.kind.as_known() {
             Some(proto::WorldChangeKind::WORLD_CHANGE_KIND_ADDED) => "added",

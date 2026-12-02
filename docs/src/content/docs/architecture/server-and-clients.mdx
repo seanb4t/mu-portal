@@ -33,6 +33,8 @@ The API has these calls for the configuration:
 | `SaveLayout` | Writes a layout file. With a device name, the layer of that device then names the layout. With a key too, the entry of that world or game names it |
 | `EditLayout` | Applies one change to a layout, and saves the result |
 | `UseLayout` | Sets the layout of a device, or the layout of one world or one game on that device |
+| `AddWorld` | Checks a new world, writes its game file and its character file, and applies that world alone |
+| `RemoveWorld` | Deletes the character file of a world, and takes that world out of the engine |
 
 The revision is a hash of the layer files of one client and of the notices of the bad world files. Only a change to a layer of that client or to those notices changes it. So the revision of a client with good files stays the same across a restart of the server. The store hash is a hash of every file under `clients/` and of the same notices. The server keeps no state about a client. Each client compares the store hash with the hash of its configuration. If the two differ, the client calls `GetClientConfig`.
 
@@ -47,6 +49,8 @@ Before the screen opens, `mu client` lists the worlds, opens `WatchConfig`, wait
 `mu config reload` asks the server to read its directory again. The store applies the new client layers and sends a new store hash on `WatchConfig`. Each attached client then calls `GetClientConfig`. If the revision is new, the client replaces its keymaps, its echo setting, its layouts, its tab label and its statusline without a restart.
 
 The store also holds the worlds that the engine has from the directory. It compares them with the worlds of the files, and the engine adds, changes or retires each world that differs. A session takes new settings at its next connect. If the list of the worlds changed, the number on `WatchConfig` is new, and each client calls `ListWorlds` again. A change to `server.toml` applies only at the restart of the server.
+
+`AddWorld` and `RemoveWorld` apply only their own world. A change of another world waits for the next reload.
 
 <LikeC4View viewId="configReload" />
 

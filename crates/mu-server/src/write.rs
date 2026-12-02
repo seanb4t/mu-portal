@@ -90,6 +90,33 @@ pub fn write_whole(target: &Path, shown: &str, text: &str) -> Result<(), String>
     Ok(())
 }
 
+/// Writes `text` to `target` as a new file. It never replaces a file, a link or a directory at
+/// `target`.
+///
+/// # Errors
+///
+/// The reason, with `shown`, the path relative to the configuration directory, in front. A file,
+/// a link or a directory at `target` gives `<shown>: something is at the path`.
+pub fn write_new(target: &Path, shown: &str, text: &str) -> Result<(), String> {
+    let failed = |error: &dyn std::fmt::Display| format!("{shown}: {error}");
+    let dir = target
+        .parent()
+        .ok_or_else(|| failed(&"the path has no directory"))?;
+    let mut file = tempfile::NamedTempFile::new_in(dir)
+        .map_err(|error| failed(&io::Error::from(error.kind())))?;
+    file.write_all(text.as_bytes())
+        .map_err(|error| failed(&error))?;
+    file.as_file().sync_all().map_err(|error| failed(&error))?;
+    file.persist_noclobber(target).map_err(|error| {
+        if error.error.kind() == io::ErrorKind::AlreadyExists {
+            failed(&"something is at the path")
+        } else {
+            failed(&error.error)
+        }
+    })?;
+    Ok(())
+}
+
 /// The text of a layout file with `lines`, one line of the plan on each line of the file.
 #[must_use]
 pub fn layout_text(lines: &[String]) -> String {

@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::fs::{File, OpenOptions};
 use std::io::{self, IsTerminal as _};
 use std::os::unix::process::CommandExt as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, Stdio};
 use std::time::Duration;
 
@@ -12,7 +12,7 @@ use clap::Args;
 use mu_client::{ClientError, PortalClient};
 use tokio::net::UnixStream;
 
-use crate::bootstrap::BootstrapArgs;
+use crate::bootstrap::{BootstrapArgs, Server};
 use crate::socket::{current_uid, private_dir, socket_dir};
 
 /// The log of a server that a client started, in the socket directory.
@@ -106,11 +106,11 @@ pub fn run(args: &ClientArgs) -> ExitCode {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return fail(&"stdin and stdout must be a terminal");
     }
-    let socket = server.socket;
-    let dir = socket_dir(&socket);
-    if let Err(error) = private_dir(dir, current_uid()) {
-        return fail(&error);
-    }
+    let socket = server.socket.clone();
+    let reach = match Reach::new(&server) {
+        Ok(reach) => reach,
+        Err(error) => return fail(&error),
+    };
     let runtime = match tokio::runtime::Runtime::new() {
         Ok(runtime) => runtime,
         Err(error) => return fail(&error),
@@ -118,22 +118,8 @@ pub fn run(args: &ClientArgs) -> ExitCode {
     runtime.block_on(async {
         let client = PortalClient::unix(&socket);
         let name = socket.display().to_string();
-        let log = dir.join(SERVER_LOG);
-        let started = Cell::new(false);
-        let last_error = RefCell::new(None::<ClientError>);
         let failed = |error: ClientError| format!("{name}: {error}");
-        let list = async {
-            match listener(&socket).await {
-                Ok(Found::Nothing) => {
-                    start_server(&socket, &log, None)?;
-                    started.set(true);
-                    answers(&client, &last_error).await;
-                    Ok(())
-                }
-                Ok(Found::Listener) => client.list_worlds().await.map(drop).map_err(failed),
-                Err(error) => Err(format!("{name}: {error}")),
-            }
-        };
+        let list = reach.list(&client);
         // Opens the watch once to make sure that the server serves it; the event loop opens its
         // own watch, whose first hash covers any reload in between.
         let hash = async {
@@ -149,18 +135,7 @@ pub fn run(args: &ClientArgs) -> ExitCode {
                 .await
                 .map_err(failed)
         };
-        let late = || {
-            let late = no_answer(&server.url, server.wait);
-            if started.get() {
-                let cause = last_error
-                    .borrow()
-                    .as_ref()
-                    .map_or_else(String::new, |error| format!("; the last error was {error}"));
-                format!("{late}{cause}; read {}", log.display())
-            } else {
-                late
-            }
-        };
+        let late = || reach.late();
         let config = match Box::pin(in_one_wait(server.wait, list, hash, config, late)).await {
             Ok(config) => config,
             Err(error) => return fail(&error),
@@ -177,6 +152,75 @@ pub fn run(args: &ClientArgs) -> ExitCode {
             Err(error) => fail(&error),
         }
     })
+}
+
+/// The way to one server: its address and its wait, its log, the last error of a start, and
+/// whether this verb started it. A verb that reaches a server makes sure that the socket
+/// directory is private, starts a server when nothing listens, and waits for its answer.
+pub(crate) struct Reach {
+    server: Server,
+    log: PathBuf,
+    started: Cell<bool>,
+    last_error: RefCell<Option<ClientError>>,
+}
+
+impl Reach {
+    /// The way to `server`.
+    ///
+    /// # Errors
+    ///
+    /// The text of a socket directory that the verb cannot make or read, or that is not private
+    /// to this user.
+    pub(crate) fn new(server: &Server) -> Result<Self, String> {
+        let dir = socket_dir(&server.socket);
+        private_dir(dir, current_uid()).map_err(|error| error.to_string())?;
+        Ok(Self {
+            server: server.clone(),
+            log: dir.join(SERVER_LOG),
+            started: Cell::new(false),
+            last_error: RefCell::new(None),
+        })
+    }
+
+    /// Lists the worlds of the server one time if a server listens. If nothing listens, it starts
+    /// a server and tries the list until the server answers. The caller bounds the wait.
+    ///
+    /// # Errors
+    ///
+    /// The text of a failed start, a failed connection, or a failed list.
+    pub(crate) async fn list(&self, client: &PortalClient) -> Result<(), String> {
+        let socket = &self.server.socket;
+        let name = socket.display();
+        match listener(socket).await {
+            Ok(Found::Nothing) => {
+                start_server(socket, &self.log, None)?;
+                self.started.set(true);
+                answers(client, &self.last_error).await;
+                Ok(())
+            }
+            Ok(Found::Listener) => client
+                .list_worlds()
+                .await
+                .map(drop)
+                .map_err(|error| format!("{name}: {error}")),
+            Err(error) => Err(format!("{name}: {error}")),
+        }
+    }
+
+    /// The text of a wait that ended. For a server that this verb started, it names the last
+    /// error and the log of the server.
+    pub(crate) fn late(&self) -> String {
+        let late = no_answer(&self.server.url, self.server.wait);
+        if !self.started.get() {
+            return late;
+        }
+        let cause = self
+            .last_error
+            .borrow()
+            .as_ref()
+            .map_or_else(String::new, |error| format!("; the last error was {error}"));
+        format!("{late}{cause}; read {}", self.log.display())
+    }
 }
 
 /// The answer of `config`, after `list` and then `hash` succeed, or the first error. All three

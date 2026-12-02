@@ -6,10 +6,11 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
 use mu_core::id::WorldId;
+use mu_core::secret::SecretRef;
 use mu_core::world::{
-    BUILT_IN_TYPES, ConfigError, DirSnapshot, FIELD_PATHS, Layer, LayerFields, LayerKey,
-    LayerOrigin, LayerSource, LineBreak, LoginFields, Trust, WorldLoad, built_in_layers,
-    parse_quirks, resolve,
+    BUILT_IN_TYPES, ConfigError, DirSnapshot, FIELD_PATHS, FieldError, Layer, LayerFields,
+    LayerKey, LayerOrigin, LayerSource, LineBreak, LoginFields, NewGame, NewLogin, Trust,
+    WorldLoad, built_in_layers, character_path, character_text, game_path, parse_quirks, resolve,
 };
 
 /// A source that gives fixed layers.
@@ -408,4 +409,130 @@ fn a_bad_login_prints_no_secret() {
     let load = WorldLoad::of(&snapshot);
     let text: Vec<String> = load.errors().iter().map(ToString::to_string).collect();
     assert!(text.len() == 1 && !text[0].contains("hunter2"), "{text:?}");
+}
+
+/// The worlds and the error texts of a snapshot that holds only `files`.
+fn load_files(files: &[(&str, String)]) -> (Vec<mu_core::ResolvedWorld>, Vec<String>) {
+    let snapshot = files
+        .iter()
+        .fold(DirSnapshot::default(), |snapshot, (path, text)| {
+            snapshot.with_file(path, text.clone().into_bytes())
+        });
+    let load = WorldLoad::of(&snapshot);
+    let errors = load.errors().iter().map(ToString::to_string).collect();
+    (load.worlds().to_vec(), errors)
+}
+
+#[test]
+fn a_game_file_round_trips() {
+    let game = NewGame::new(
+        "tinymux".to_owned(),
+        Some("mux.example.org".to_owned()),
+        Some(4201),
+        Some(true),
+    )
+    .unwrap();
+    let id: WorldId = "alpha/aria".parse().unwrap();
+    let (worlds, errors) = load_files(&[
+        (&game_path(&id), game.text()),
+        (&character_path(&id), character_text(None)),
+    ]);
+    assert_eq!(errors, Vec::<String>::new());
+    let world = &worlds[0];
+    assert_eq!(
+        (world.id.clone(), world.host.as_str(), world.port, world.tls),
+        (id, "mux.example.org", 4201, true)
+    );
+    assert_eq!(
+        world.sources["host"],
+        LayerOrigin::File("games/alpha.toml".to_owned())
+    );
+    assert_eq!(world.line_break.as_ref().map(LineBreak::as_str), Some("%r"));
+}
+
+#[test]
+fn a_character_file_with_a_login_round_trips() {
+    let game = NewGame::new(
+        "tinymux".to_owned(),
+        Some("mux.example.org".to_owned()),
+        Some(4201),
+        None,
+    )
+    .unwrap();
+    let id: WorldId = "alpha/aria".parse().unwrap();
+    let secret: SecretRef = "env:ARIA_PW".parse().unwrap();
+    let (worlds, errors) = load_files(&[
+        (&game_path(&id), game.text()),
+        (
+            &character_path(&id),
+            character_text(Some(
+                &NewLogin::new("Aria".to_owned(), secret.clone()).unwrap(),
+            )),
+        ),
+    ]);
+    assert_eq!(errors, Vec::<String>::new());
+    let login = worlds[0].login.as_ref().unwrap();
+    assert_eq!((login.name(), login.secret()), ("Aria", &secret));
+    assert!(!worlds[0].tls);
+}
+
+/// The field of the error of `result`.
+fn fields<T: std::fmt::Debug>(result: Result<T, FieldError>) -> String {
+    result.unwrap_err().field().to_owned()
+}
+
+#[test]
+fn a_new_file_refuses_a_value_that_does_not_resolve() {
+    let secret: SecretRef = "env:ARIA_PW".parse().unwrap();
+    for extends in ["", "../tinymux", "TinyMUX"] {
+        assert_eq!(
+            fields(NewGame::new(extends.to_owned(), None, None, None)),
+            "extends"
+        );
+    }
+    assert_eq!(
+        fields(NewGame::new(
+            "tinymux".to_owned(),
+            Some(String::new()),
+            None,
+            None
+        )),
+        "host"
+    );
+    assert_eq!(
+        fields(NewGame::new("tinymux".to_owned(), None, Some(0), None)),
+        "port"
+    );
+    for name in ["", "Aria\nconnect x", "Aria\r"] {
+        assert_eq!(
+            fields(NewLogin::new(name.to_owned(), secret.clone())),
+            "login.name"
+        );
+    }
+}
+
+#[test]
+fn a_character_file_with_no_login_is_empty() {
+    assert_eq!(character_text(None), "");
+}
+
+#[test]
+fn a_quote_in_a_value_stays_one_string() {
+    let game = NewGame::new(
+        "tinymux".to_owned(),
+        Some("mux\"x\\y.example.org".to_owned()),
+        Some(4201),
+        None,
+    )
+    .unwrap();
+    let id: WorldId = "alpha/aria".parse().unwrap();
+    let secret: SecretRef = "env:ARIA_PW".parse().unwrap();
+    let login = NewLogin::new("A\"ria = 'x'".to_owned(), secret).unwrap();
+    let (worlds, errors) = load_files(&[
+        (&game_path(&id), game.text()),
+        (&character_path(&id), character_text(Some(&login))),
+    ]);
+    assert_eq!(errors, Vec::<String>::new());
+    assert_eq!(worlds[0].host, "mux\"x\\y.example.org");
+    assert_eq!(worlds[0].login.as_ref().unwrap().name(), "A\"ria = 'x'");
 }
