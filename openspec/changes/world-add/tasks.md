@@ -26,6 +26,7 @@
 ## 5. Documentation and checks
 
 - [x] 5.1 Update `docs/src/content/docs/guides/configuration.md` with `mu world add` and `mu world remove`, and the page `docs/src/content/docs/decisions/configuration-ownership.md` with the first API write of a world. Add the two calls to `architecture/model.c4`. Make sure that no page tells the user to write a new world file by hand as the only way. Verify with `mise run docs:check`. Covers: none
+- [x] 5.3 Narrow the `--config` sentence of `docs/src/content/docs/guides/configuration.md` and of the `world-config` requirement to the read verbs of `mu world`, because `mu world add` and `mu world remove` write the directory of the server. Make sure that the tests of `crates/mu-cli/tests/world_config.rs`, such as `flag_wins_over_the_environment`, `default_directory`, `directory_under_home`, `empty_mu_config`, `relative_xdg_config_home`, `no_home_directory` and `missing_directory`, still pass. Verify with `cargo nextest run -p mu-cli --test world_config --locked`. Covers: The configuration directory
 - [x] 5.2 Run every check of the workspace. Make sure that it passes. Verify with `mise run check`. Covers: none
 
 ## Workflow follow-up
