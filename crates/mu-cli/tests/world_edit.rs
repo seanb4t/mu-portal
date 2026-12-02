@@ -165,7 +165,11 @@ async fn a_new_game_with_tls_off() {
 
 #[tokio::test]
 async fn an_add_after_a_hand_delete() {
-    let dir = ConfigDir::base();
+    // The deleted file holds a login, and the add writes none, so the values differ too.
+    let dir = ConfigDir::base().file(
+        "characters/alpha/aria.toml",
+        "[login]\nname = \"Aria\"\nsecret = \"env:ARIA_PW\"\n",
+    );
     let server = serving(dir.path()).start().await;
     fs::remove_file(dir.path().join("characters/alpha/aria.toml")).unwrap();
     let output = add(&server, "alpha/aria", &[]).await;

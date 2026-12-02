@@ -210,6 +210,11 @@ impl Store {
             // character file with no reload.
             None => done.change = Some((id.clone(), WorldChange::Added)),
         }
+        // The check found no character file, so to the user the world is new, also when the
+        // engine still had it from a hand delete with no reload.
+        if let Some((_, change)) = &mut done.change {
+            *change = WorldChange::Added;
+        }
         Ok(done)
     }
 }
@@ -399,7 +404,10 @@ fn write_plan(root: &Path, plan: Plan) -> Result<Vec<String>, WriteError> {
     }
     let dir = character.rsplit_once('/').map_or("", |(dir, _)| dir);
     let done = write::ensure_dir(&root.join(dir), dir)
-        .map_err(failed)
+        .map_err(|error| match failed(error) {
+            WriteError::Refused(text) => WriteError::Refused(format!("{character}: {text}")),
+            WriteError::Failed(text) => WriteError::Failed(format!("{character}: {text}")),
+        })
         .and_then(|()| {
             write::write_whole(&root.join(&character), &character, &character_text)
                 .map_err(WriteError::Failed)

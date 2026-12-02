@@ -1218,7 +1218,10 @@ async fn a_character_write_that_fails_deletes_the_new_game() {
         )
         .await
         .unwrap_err();
-    assert!(matches!(error, WriteError::Refused(_)), "{error:?}");
+    assert!(
+        matches!(&error, WriteError::Refused(text) if text.starts_with("characters/beta/bryn.toml: ")),
+        "{error:?}"
+    );
     assert!(!dir.path().join("games/beta.toml").exists());
     assert_eq!(portal.worlds().len(), 0);
 }
