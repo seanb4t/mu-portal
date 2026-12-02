@@ -1,0 +1,32 @@
+# Tasks
+
+## 0. Start
+
+- [ ] 0.1 Set #290 to In progress with the milestone of Phase 1. Compare design.md with the code. Make sure that each cited path and name still exists. Verify with `openspec validate server-host --strict`. Covers: none
+
+## 1. The recipe and the host in `mu-server`
+
+- [ ] 1.1 Add `WorldRecipe` by D1 in `crates/mu-server/src/host.rs`, with `new` and `offline`. Move the body of `configured_setup` into `WorldRecipe::setup` with no change. Make `Store::apply`, `Store::add_world`, `Store::remove_world` and `PortalApi` take `Arc<WorldRecipe>`, and remove `NewWorld`. Make the tests of `crates/mu-server/tests/store.rs` use `WorldRecipe::offline()`. Make sure that every test of `mu-server` passes, with no change to its assertions. Verify with `cargo nextest run -p mu-server --locked`. Covers: none
+- [ ] 1.2 Add `HostBuilder`, `Host` and `HostError` by D2 in `crates/mu-server/src/host.rs`, and make `serve` take the host parts by D3. Make `server_journal` `pub(crate)`. Export the new types from `crates/mu-server/src/lib.rs`, and stop the export of `serve` and `NewWorld`. Make sure that the crate builds with no warning. Verify with `cargo clippy -p mu-server --all-targets --locked -- -D warnings`. Covers: The server host uses the parts that its caller gives
+- [ ] 1.3 Add the journal and handler tests to `crates/mu-server/tests/host.rs`. Each test binds a `tokio::net::TcpListener` on 127.0.0.1 and gives a configured world with autoconnect on that port through `WorldRecipe::new`. The host serves on a socket in a temporary private directory. `the_host_records_in_the_given_journal`: the given memory journal of 64 events holds the `Connected` event of the world. `the_host_runs_each_given_handler`: two `handler` calls give two counting handlers, and each one counts the seq of that event. Break the host in two ways, one at a time: `serve` uses its own journal, and `handler` replaces the list in place of a push. Make sure that a test fails for each break, and that both tests pass. Verify with `cargo nextest run -p mu-server --test host --locked`. Covers: The server host uses the parts that its caller gives
+- [ ] 1.4 Add the secret, recipe and clash tests to `crates/mu-server/tests/host.rs`. `the_host_reads_the_given_secret_store`: a world with a login gets its password from a given in-memory secret store, and the listener reads the login line with that password. `the_recipe_of_the_start_is_the_recipe_of_a_reload`: a world that a reload adds connects to the listener. `the_recipe_of_the_start_is_the_recipe_of_an_add`: a world that the `AddWorld` call of the API adds connects to the listener. `a_fake_id_that_is_configured_stops_the_open`: the error text is `<id>: the id is both a fake world and a configured world`. Break the host in four ways, one at a time: the recipe uses `EnvSecretStore`, a reload uses the offline recipe, `Store::add_world` uses the offline recipe, and `open` skips the clash check. Make sure that a test fails for each break, and that the four tests pass. Verify with `cargo nextest run -p mu-server --test host --locked`. Covers: The server host uses the parts that its caller gives
+
+## 2. `mu-cli` fills the builder
+
+- [ ] 2.1 Add two tests of the built binary, and make sure that both pass on the current code. In `crates/mu-cli/tests/server.rs`, `a_fake_id_that_is_configured_reads_no_secret` gives a configured `alpha/aria` and `--fake-world alpha/aria=env:<a variable that the test removes>`. It asserts exit 1, the clash text on stderr, and no name of the variable on stderr. In `crates/mu-cli/tests/server_control.rs`, `a_restart_record_keeps_a_fake_world_down` starts the fake world `alpha/aria` with the restart record `alpha/aria=down`. It asserts that the world stays `WORLD_STATE_DISCONNECTED`. Verify with `cargo nextest run -p mu-cli --test server --test server_control --locked`. Covers: none
+- [ ] 2.2 Add the rule `EngineName` by D5 to `crates/mu-cli/tests/source_rules.rs`, and make `scan` take a set of rules. The scan of `crates/mu-cli/src` applies only `EngineName`. Add these tests. `source_of_mu_cli_keeps_its_rules` scans the repository. `engine_name_is_found_in_a_use` probes `use mu_core::TelnetFramer;` on line 2 and asserts the hit with file `src/probe.rs`, line 2 and text `TelnetFramer`. `engine_name_is_found_in_a_path` probes `mu_core::MemoryJournal::new(4)` on line 2 and asserts the hit with its file and line. `engine_name_in_a_comment_or_string_passes` probes `Portal` in a comment and in a string. `each_engine_name_is_found` loops over the list, and makes sure that each name hits in a `use` and in a path but not in a comment, and that the list holds the eight names of D5. `engine_rule_ignores_a_sleep` scans `fn f() { tokio::time::sleep(d).await; }` as a file of `mu-cli` and asserts no hit. Make sure that the probe tests pass, and that `source_of_mu_cli_keeps_its_rules` fails on the current code and names only `crates/mu-cli/src/server.rs`. Verify with `cargo nextest run -p mu-cli --test source_rules --locked`. Covers: The binary does not assemble the engine
+- [ ] 2.3 Make `load_worlds` and `serve_worlds` in `crates/mu-cli/src/server.rs` fill and run the builder by D4. Remove `configured_setup` and the imports that only it used, so `source_of_mu_cli_keeps_its_rules` passes. Make sure that the tests of `mu-cli` on the built binary pass, with no change to their assertions. The main files are `server`, `server_control`, `worlds`, `world_edit`, `world_reload`, `connection` and `journal`. Then break `Host::serve` so that it ignores the restart record, and make sure that `a_restart_record_keeps_a_fake_world_down` fails. Verify with `cargo nextest run -p mu-cli --locked`. Covers: The binary does not assemble the engine
+
+## 3. Documentation
+
+- [ ] 3.1 Change the row "`mu-cli` only composes" of the table Seams in `docs/src/content/docs/contributing/workspace.md` by D6. Make sure that the docs build and that the page names no issue. Verify with `mise run docs:check`. Covers: none
+
+## 4. Reviews and checks
+
+- [ ] 4.1 Run /sb:openspec-review server-host implementation. Make sure that its verdict is not changes-requested. Verify with `openspec validate server-host --strict`. Covers: none
+- [ ] 4.2 Run /sb:suite-review on the branch, and fix or triage each blocker and major finding. Make sure that every check of the workspace passes. Verify with `mise run check`. Covers: none
+
+## Workflow follow-up
+
+- Open the pull request with `Closes #290`.
+- After the merge, archive the change and run the `tracking-audit` skill.
