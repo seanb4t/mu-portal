@@ -155,9 +155,8 @@ pub fn run(args: &ClientArgs) -> ExitCode {
 }
 
 /// The way to one server: its address and its wait, its log, the last error of a start, and
-/// whether this verb started it. A verb that reaches a
-/// server makes sure that the socket directory is private, starts a server when nothing listens,
-/// and waits for its answer.
+/// whether this verb started it. A verb that reaches a server makes sure that the socket
+/// directory is private, starts a server when nothing listens, and waits for its answer.
 pub(crate) struct Reach {
     server: Server,
     log: PathBuf,
@@ -170,7 +169,8 @@ impl Reach {
     ///
     /// # Errors
     ///
-    /// The text of a socket directory that is not private to this user.
+    /// The text of a socket directory that the verb cannot make or read, or that is not private
+    /// to this user.
     pub(crate) fn new(server: &Server) -> Result<Self, String> {
         let dir = socket_dir(&server.socket);
         private_dir(dir, current_uid()).map_err(|error| error.to_string())?;

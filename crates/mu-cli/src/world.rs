@@ -228,14 +228,14 @@ fn reached<T>(
     let runtime = tokio::runtime::Runtime::new().map_err(|error| error.to_string())?;
     runtime.block_on(async {
         let client = PortalClient::unix(&server.socket);
-        let started = std::cell::Cell::new(false);
+        let called = std::cell::Cell::new(false);
         let steps = async {
             reach.list(&client).await?;
-            started.set(true);
+            called.set(true);
             call(&client).await.map_err(|error| error.to_string())
         };
         mu_tui::timed(steps, server.wait, || {
-            if started.get() {
+            if called.get() {
                 format!(
                     "{}; the server can have got the call and can still make the change: the configuration directory of the server shows whether it did",
                     reach.late()

@@ -165,7 +165,8 @@ async fn a_new_game_with_tls_off() {
 
 #[tokio::test]
 async fn an_add_after_a_hand_delete() {
-    // The deleted file holds a login, and the add writes none, so the values differ too.
+    // The deleted file holds a login and the add writes none, so the values differ. The world is
+    // not connected, so the add reports `added`.
     let dir = ConfigDir::base().file(
         "characters/alpha/aria.toml",
         "[login]\nname = \"Aria\"\nsecret = \"env:ARIA_PW\"\n",

@@ -883,7 +883,8 @@ pub struct Store {
     /// directory, with the values of the files.
     reload: Mutex<BTreeMap<WorldId, ResolvedWorld>>,
     /// The values of each world that a remove or a reload took out of the applied set while the
-    /// engine keeps it until it disconnects. Only a holder of the `reload` lock changes it.
+    /// engine keeps it until it disconnects. An entry can stay after the disconnect, so a reader
+    /// checks the state of the engine first. Only a holder of the `reload` lock changes it.
     leaving: std::sync::Mutex<BTreeMap<WorldId, ResolvedWorld>>,
     /// The ids of the fake worlds, which no configured world can take.
     fake_worlds: BTreeSet<WorldId>,
@@ -1055,7 +1056,7 @@ impl Store {
 
     /// The reload, for a caller that holds the lock of the reloads. It also gives the snapshot,
     /// if it read the directory. `kept` says which notices of bad world files the client part
-    /// keeps.
+    /// has after the read.
     async fn reload_locked(&self, kept: WorldNotices<'_>) -> (Reloaded, Option<DirSnapshot>) {
         let root = self.root.clone();
         let taken = tokio::task::spawn_blocking(move || match root {

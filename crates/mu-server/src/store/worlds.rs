@@ -17,8 +17,8 @@ use super::{NewWorld, Notice, Store, WorldChange, WorldEdit, WorldNotices, Write
 use crate::write;
 
 /// A request to add a world. For a new game, the values are the fields of its game file. For a
-/// game that exists, each value that is set must equal the value that the game already has, and
-/// the type must equal the `extends` of the game file.
+/// game that exists, each value that is set must equal the value that the world gets from its
+/// layers, and the type must equal the `extends` of the game file.
 #[derive(Clone, Debug)]
 pub struct AddWorld {
     id: WorldId,
@@ -110,9 +110,9 @@ pub struct WorldAdded {
     pub written: Vec<String>,
     /// The change of the world, or none when the server did not apply it.
     pub change: Option<AddChange>,
-    /// A notice for each change that the engine could not make, for a directory that the server
-    /// could not read again after the write, and for a world that the files hold but that does
-    /// not resolve after the write.
+    /// A notice for a connect that the world refused after the engine took it, for a directory
+    /// that the server could not read again after the write, and for a world that the files hold
+    /// but that does not resolve after the write.
     pub failures: Vec<Notice>,
 }
 
@@ -166,6 +166,7 @@ impl Store {
         request: AddWorld,
     ) -> Result<WorldAdded, WriteError> {
         let store = Arc::clone(self);
+        let shown = request.id.clone();
         tokio::spawn(async move {
             let mut applied = store.reload.lock().await;
             let root = store.world_root(&request.id)?;
@@ -187,7 +188,7 @@ impl Store {
             })
         })
         .await
-        .map_err(|error| WriteError::Failed(error.to_string()))?
+        .map_err(|error| task_failed(&shown, "add", &error))?
     }
 
     /// Deletes the character file of `id`, and applies the removal in `portal`. A link is
@@ -199,7 +200,8 @@ impl Store {
     ///
     /// A [`WriteError::Refused`] for a fake world, for a server with no configuration directory,
     /// for a directory at the character path, or for a missing character file of a world that
-    /// the engine does not have. A [`WriteError::Failed`] for a failed read of the path or a
+    /// the applied set does not have, although the engine can still keep its session until it
+    /// disconnects. A [`WriteError::Failed`] for a failed read of the path or a
     /// failed delete.
     pub async fn remove_world(
         self: &Arc<Self>,
@@ -208,6 +210,7 @@ impl Store {
         id: WorldId,
     ) -> Result<WorldRemoved, WriteError> {
         let store = Arc::clone(self);
+        let task_id = id.clone();
         tokio::spawn(async move {
             let mut applied = store.reload.lock().await;
             let root = store.world_root(&id)?;
@@ -241,7 +244,15 @@ impl Store {
                 Some(world) => {
                     let (_, change, failure) =
                         WorldEdit::Remove(id.clone()).apply(&portal, &new_world).await;
-                    failures.extend(failure);
+                    failures.extend(failure.map(|notice| {
+                        Notice::new(
+                            &notice.path,
+                            &format!(
+                                "{id}: the file is gone, but the engine could not remove the world: {}; run the remove again or mu config reload",
+                                notice.text
+                            ),
+                        )
+                    }));
                     let mut leaving = store.leaving.lock().unwrap_or_else(PoisonError::into_inner);
                     match &change {
                         // The engine still has the world, so a retry or a reload removes it.
@@ -258,8 +269,11 @@ impl Store {
                     }
                     drop(leaving);
                     change.map(|change| match change {
+                        WorldChange::Removed => RemoveChange::Removed,
                         WorldChange::RemovedAfterDisconnect => RemoveChange::RemovedAfterDisconnect,
-                        _ => RemoveChange::Removed,
+                        WorldChange::Added | WorldChange::Changed => {
+                            unreachable!("a remove of {id} gave {change:?}")
+                        }
                     })
                 }
                 // A remove or a reload took the world out before, and the engine keeps its
@@ -270,8 +284,8 @@ impl Store {
                 {
                     Some(RemoveChange::RemovedAfterDisconnect)
                 }
-                // The applied set never had the world, such as a hand-written file before a
-                // reload.
+                // The applied set does not have the world, and the engine keeps no session of it,
+                // such as a hand-written file before a reload.
                 None => Some(RemoveChange::Removed),
             };
             if snapshot.is_none() {
@@ -286,7 +300,7 @@ impl Store {
             Ok(WorldRemoved { change, failures })
         })
         .await
-        .map_err(|error| WriteError::Failed(error.to_string()))?
+        .map_err(|error| task_failed(&task_id, "remove", &error))?
     }
 
     /// The root of the configuration directory for a write of the world `id`. It refuses a fake
@@ -377,6 +391,15 @@ fn reasons(reloaded: &super::Reloaded) -> String {
         .map(|notice| notice.text.as_str())
         .collect();
     texts.join("; ")
+}
+
+/// The error of an add or a remove of `id` whose task failed, such as by a panic. The files can
+/// already hold the change, so the text says how to apply it.
+fn task_failed(id: &WorldId, verb: &str, error: &tokio::task::JoinError) -> WriteError {
+    tracing::error!(mu.world = %id, "the {verb} failed: {error}");
+    WriteError::Failed(format!(
+        "{id}: the {verb} failed: {error}; the configuration directory can hold the change, and mu config reload applies it"
+    ))
 }
 
 /// Runs `work` on a thread for blocking work. A panic of `work` is a [`WriteError::Failed`].
