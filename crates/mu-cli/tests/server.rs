@@ -11,7 +11,7 @@ use mu_proto::EventKind;
 use rustix::process::Signal;
 
 use support::process::{BOUND, ServerBuilder, TWO_WORLDS, private_tempdir, wait_until};
-use support::{mode, mu_with, stderr};
+use support::{ConfigDir, mode, mu_with, stderr};
 
 mod support;
 
@@ -274,4 +274,33 @@ async fn a_server_with_no_directory_names_none() {
         .start()
         .await;
     assert_eq!(server.client().config_dir().await.unwrap(), None);
+}
+
+#[test]
+fn a_fake_id_that_is_configured_reads_no_secret() {
+    let conf = ConfigDir::empty().with_base();
+    let dir = private_tempdir();
+    let socket = dir.path().join("s.sock");
+    let output = mu_with(
+        &[
+            "server",
+            "--config",
+            &text(conf.path()),
+            "--socket",
+            &text(&socket),
+            "--fake-world",
+            "alpha/aria=env:MU_CLASH_SECRET",
+        ],
+        &[("MU_CLASH_SECRET", None)],
+    );
+    let err = stderr(&output);
+    assert_eq!(
+        (
+            output.status.code(),
+            err.contains("alpha/aria: the id is both a fake world and a configured world"),
+            err.contains("MU_CLASH_SECRET"),
+        ),
+        (Some(1), true, false),
+        "{err}"
+    );
 }

@@ -811,6 +811,20 @@ async fn waiting_world_comes_back() {
 }
 
 #[tokio::test]
+async fn a_restart_record_keeps_a_fake_world_down() {
+    let server = ServerBuilder::new()
+        .fake_worlds(&["alpha/aria"])
+        .env("MU_RESTART_WORLDS", Some("alpha/aria=down\n"))
+        .start()
+        .await;
+    // The server connects its worlds before it serves.
+    assert_eq!(
+        state_of(server.socket(), "alpha/aria").await,
+        Some(WorldState::WORLD_STATE_DISCONNECTED)
+    );
+}
+
+#[tokio::test]
 async fn bad_restart_record_warns() {
     let mut game = Game::start().await;
     let conf = ConfigDir::tcp_world(game.port, "autoconnect = true\n");
