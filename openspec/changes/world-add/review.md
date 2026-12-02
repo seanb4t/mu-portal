@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve
 phase: implementation
-reviewed_at: 2026-12-02T01:51:45+00:00
-head: 95d04da7f259a45b0e351ac8336a672ad8aac5b7
-round: 8
+reviewed_at: 2026-12-02T01:55:22+00:00
+head: 641412f261454a6745c01956b824c287ad47e795
+round: 9
 next_id: 38
 lenses:
   spec-lint: not-applicable
@@ -19,7 +19,6 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-37 | verify | blocker | in-change | When the add wrote its files but the second read of the directory fails, apply_added returns WriteError::Failed. The service turns it into an error, so the CLI prints no written path and no change line on stdout and only the error on stderr. The requirement asks an add in that case to print the lines of the change, write each notice to stderr and exit 1, as remove_world does with its unread notice. It is reached when the directory becomes unreadable between the check and the second read, such as a hand-written unreadable file. No scenario covers the add side, and Not covered of design.md does not list it. | specs/world-editing/spec.md > Requirement: A call that the server cannot finish exits with status 1 — "THEN the command SHALL print the lines of the change, write each notice to stderr, and exit with status 1." | In apply_added, on a failed second read return Ok(WorldWritten) with a Notice in failures, as remove_world builds its unread notice, so add_world keeps the written paths and the CLI prints them and exits 1 through finished. Add a store test that drives that path. |  |  | wrong-behaviour |
 
 ## Repeats
 
@@ -44,10 +43,11 @@ None.
 | 6 | implementation | pass | 96982abf6ef16be1490e961d47fcd76e79b183d1 | 891be4fdeaa295181b19ba9344b4dac9dce43782ff9417a3d31fae1968c2a1eb | 8df29ce5750f | approve-with-notes | 2 | 0 | 0 | 0 |  |
 | 7 | implementation | pass | b1edb48a90ce492666f5f8fd320d29ed392ffba7 | 891be4fdeaa295181b19ba9344b4dac9dce43782ff9417a3d31fae1968c2a1eb | 8df29ce5750f | approve | 0 | 0 | 0 | 2 |  |
 | 8 | implementation | pass | 95d04da7f259a45b0e351ac8336a672ad8aac5b7 | 060a444b7a4d623c7e1c8eb455464f229eabf70a55e2b698fd7a100e89497dc2 | 4a6edf56bc03 | changes-requested | 1 | 0 | 0 | 0 |  |
+| 9 | implementation | retry | 641412f261454a6745c01956b824c287ad47e795 | 31ecc4880b61396ab774b07dac834070589cabd9323d4b5e5123dd9cd7181fa1 | 4a6edf56bc03 | approve | 0 | 0 | 0 | 1 |  |
 
 ## Judge
 
-judge: 2 questions, 0.000 USD
+judge: 0 questions, 0.000 USD
 
 ## Requirements
 
@@ -138,6 +138,7 @@ None.
 
 ## Verification runs
 
+- exit 0: `cargo nextest run -p mu-server --test store --locked -E 'test(=a_character_write_that_fails_deletes_the_new_game)'`
 - exit 0: `openspec validate world-add --strict`
 - exit 0: `cargo nextest run -p mu-core --locked`
 - exit 0: `cargo nextest run -p mu-server --locked`
@@ -203,7 +204,6 @@ None.
 - exit 0: `cargo nextest run -p mu-cli --test world_edit --locked -E 'test(=the_secret_is_not_read)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_reload --locked -E 'test(=a_world_write_leaves_the_other_worlds)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_reload --locked -E 'test(=a_write_applies_no_world)'`
-- exit 0: `cargo nextest run -p mu-server --test store --locked -E 'test(=a_character_write_that_fails_deletes_the_new_game)'`
 
 ## Dropped
 
@@ -211,18 +211,9 @@ None.
 
 ## Lens notes
 
-- verify: All 11 tasks of apply.json are done; verification-runs.txt records 0 failed runs, including both tests of this requirement.
-- verify: A remove applies only its own world too: Store::remove_world reads no world edits and takes only its id out of the applied set (crates/mu-server/src/store/worlds.rs:154). Its scenarios belong to world-editing, graded in another batch.
-- verify: The change narrows the --config sentence only: the scenarios equal those of openspec/specs/world-config/spec.md, and their tests are unchanged at head. The read verbs List, Show and Match keep ConfigArgs, and Add and Remove take BootstrapArgs, as D7 says.
-- verify: No scenario shows that mu world add --config is a usage error; with BootstrapArgs it has no such flag, and the configuration guide says the two verbs take no --config. The requirement asks for nothing past that.
-- verify: All 11 tasks of apply.json are done, and every recorded verification run exited 0.
-- verify: Prior rows R-20, R-22, R-24, R-25 and R-26 (fixed as resolved) hold at head: remove_world reports Removed for a world the engine never had, a remove under a bad global.toml takes the world out of the engine, apply_added reports Added for a disconnected world after a hand delete, and the failed character directory names the character file.
-- verify: unlisted-edge: a remove whose character path is a directory while the engine still has the world (a hand delete that left a directory named <character>.toml) is refused with is not a file, where the hand-delete requirement could be read to take the world out of the engine. The input is contrived, so it is a note.
-- verify: A remove whose retire fails with PortalError::Stopped (server shutting down) deletes the file, prints no change line and exits 1. It is only reached during server stop, so it is a note.
-- verify: a_character_file_in_another_case_is_refused returns early on a case-sensitive file system, as task 3.2 plans; its run proves the scenario only on a case-insensitive temp volume.
-- verify: unlisted-edge: a socket directory owned by another user is refused through private_dir, but its error (socket.rs line 88) names the owner ids and not the mode, while the requirement sentence asks for the directory and the mode. No binary test runs the owner case for the world verbs; the unit test private_dir_refuses_another_owner covers the shared check.
-- verify: The scenario No directory runs only an add; the store test a_world_write_with_no_root_is_refused also asserts the same refusal text for remove_world.
-- verify: an_open_socket_directory_is_refused asserts the substring 755 where the error prints 0755 (mode {mode:04o}); the substring still pins the value.
+- verify: R-37 is gone at head: apply_added in crates/mu-server/src/store/worlds.rs (lines 190-202) returns a WorldWritten with a notice in failures when the second read fails, and no WriteError. add_world sets written after it, the AddWorld handler in crates/mu-server/src/service.rs sends written and failures, and add in crates/mu-cli/src/world.rs writes each notice to stderr, prints the written paths and exits 1 through finished.
+- verify: With an unread directory the add reply has no change line, because the world is not applied and waits for the next reload. Not covered of design.md lists this window and says the add gives a notice and keeps the files.
+- verify: This retry names no requirement, so it writes no grade and no matrix row. All 11 tasks of apply.json are done, and the 65 verification runs passed.
 
 ## Ledger
 
@@ -254,7 +245,7 @@ None.
 | R-24 | 4 | 5 | should-fix | in-change | wrong-behaviour | ["path","crates/mu-server/src/store/worlds.rs",131] | resolved | resolved in round 5 from fixed beb125af0e9857a6d6c5b6599c724917c5e67de6 | 4 |  | severity? blocker 0.60 | When global.toml is bad, a remove deletes the character file, but WorldLoad::keeps is true for every id. So apply_one makes no edit, the engine and every attached client keep the world, and remove_world still reports Removed. The CLI prints '<id>: removed' while ListWorlds and the top row of the client still hold the world until global.toml is fixed and a reload runs. |
 | R-25 | 6 | 7 | should-fix | in-change | wrong-behaviour | ["artifact",["specs/world-editing/spec.md","Requirement: mu world add writes a new world"],"The command SHALL print each path that it wrote, then `<id>: added`, and exit with status 0."] | resolved | resolved in round 7 from fixed 3e4b8d52db3de0c57c5d87dcac3b8c97c4477279 | 6 |  |  | An add after a hand delete of a character file whose values differ from the new file (for example a deleted file with a login, re-added with none) prints '<id>: changed, applies at the next connect' and not '<id>: added'. apply_added takes the edit from the applied world, which still holds the old values, so WorldEdit::of gives a Change edit. The requirement says the command prints each written path, then '<id>: added'. The scenario An add after a hand delete holds only because the base character file is empty. |
 | R-26 | 6 | 7 | should-fix | in-change | wrong-behaviour | ["artifact",["specs/world-editing/spec.md","Requirement: An add writes both files or neither"],"The call SHALL fail with an error that names the character file."] | resolved | resolved in round 7 from fixed 3e4b8d52db3de0c57c5d87dcac3b8c97c4477279 | 6 |  |  | When the add cannot make the character directory after it wrote a new game file (the path is a file, or create_dir_all fails), it deletes the game file, but the error names only the directory, such as 'characters/beta is not a directory', not the character file. The requirement says the error names the character file. The store test of this path asserts only WriteError::Refused(_), so it does not catch the text. |
-| R-37 | 8 | 8 | blocker | in-change | wrong-behaviour | ["artifact",["specs/world-editing/spec.md","Requirement: A call that the server cannot finish exits with status 1"],"THEN the command SHALL print the lines of the change, write each notice to stderr, and exit with status 1."] | fixed | aa856262c5a91d4f280ff70d432d16bc23c8cd60 | 8 |  |  | When the add wrote its files but the second read of the directory fails, apply_added returns WriteError::Failed. The service turns it into an error, so the CLI prints no written path and no change line on stdout and only the error on stderr. The requirement asks an add in that case to print the lines of the change, write each notice to stderr and exit 1, as remove_world does with its unread notice. It is reached when the directory becomes unreadable between the check and the second read, such as a hand-written unreadable file. No scenario covers the add side, and Not covered of design.md does not list it. |
+| R-37 | 8 | 9 | blocker | in-change | wrong-behaviour | ["artifact",["specs/world-editing/spec.md","Requirement: A call that the server cannot finish exits with status 1"],"THEN the command SHALL print the lines of the change, write each notice to stderr, and exit with status 1."] | resolved | resolved in round 9 from fixed aa856262c5a91d4f280ff70d432d16bc23c8cd60 | 8 |  |  | When the add wrote its files but the second read of the directory fails, apply_added returns WriteError::Failed. The service turns it into an error, so the CLI prints no written path and no change line on stdout and only the error on stderr. The requirement asks an add in that case to print the lines of the change, write each notice to stderr and exit 1, as remove_world does with its unread notice. It is reached when the directory becomes unreadable between the check and the second read, such as a hand-written unreadable file. No scenario covers the add side, and Not covered of design.md does not list it. |
 
 ## Reviewed files
 
@@ -276,7 +267,7 @@ None.
 | crates/mu-proto/proto/mu/v1/portal.proto | 28ff28c98e9c75218ed6d24d06e09edca0896d1d |
 | crates/mu-server/src/service.rs | f0358068a0d106e7e3792772350603179c5d4e0a |
 | crates/mu-server/src/store.rs | 6108670dc3a23cfeea29adc7523ab310c0b9a8dd |
-| crates/mu-server/src/store/worlds.rs | bf2cbdb7b544238a6cee2c32bc3f9fc27d426202 |
+| crates/mu-server/src/store/worlds.rs | 8c3e05644ae3e3342ce8f4e29ee21b2db237d673 |
 | crates/mu-server/src/write.rs | cccf1931c23774fce98045c96156da324a360dae |
 | crates/mu-server/tests/store.rs | 809ea5c03832e031e67c5f65dcd16adbb073fc58 |
 | docs/src/content/docs/architecture/server-and-clients.mdx | 4ead0854942bb546e2d608b833e35c04be2ceaaa |
@@ -285,7 +276,7 @@ None.
 | docs/src/content/docs/index.md | 080fb99d7e9e82d96cc2ce127ec62c215625f231 |
 | openspec/changes/world-add/.openspec.yaml | f3368f2656a14b25aabb7c27c0a0eddfb5808729 |
 | openspec/changes/world-add/clarify.md | e6ba27dfdf3b587b8c233b88eb1bdb95397e66d3 |
-| openspec/changes/world-add/design.md | 308a18398e4afe2d50441de04e627394c332997d |
+| openspec/changes/world-add/design.md | cd1b6e4f5d4476d245a3a3f9a2b3aecaf4997e68 |
 | openspec/changes/world-add/proposal.md | c26e6855c526d7c587474b6da1917f91248ba29d |
 | openspec/changes/world-add/specs/config-store/spec.md | fba2b542ae5dfec56ab1a71232214c76598b2abf |
 | openspec/changes/world-add/specs/world-config/spec.md | 17f70b877b95fb951987aff5ec29f6a398f47fbf |
