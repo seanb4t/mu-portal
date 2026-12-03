@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve
 phase: implementation
-reviewed_at: 2026-12-03T00:08:56+00:00
-head: ef8ee04189ece862a1d47ffc07c0abe97ab3eef6
-round: 3
+reviewed_at: 2026-12-03T00:22:39+00:00
+head: 6c9f5ea8cb2087eff8e5329986aacee1d277a816
+round: 4
 next_id: 20
 lenses:
   spec-lint: not-applicable
@@ -19,8 +19,6 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-18 | verify | blocker | in-change | ver-1.1: Task 4.2 is not done at head. Its step is the suite review of the branch and the full workspace check, which is neither this review nor the archive, so it stays an open task until the author runs it after this review passes.; ver-2.1: Task 4.2 is not done. Its only step is not this review or the archive, so it is an open task. | tasks.md > 4. Reviews and checks — "- [ ] 4.2 Run /sb:suite-review on the branch, and fix or triage each blocker and major finding." | ver-1.1: After this review passes, run /sb:suite-review on the branch, fix or triage each blocker and major finding, run `mise run check`, and tick 4.2 when it exits 0.; ver-2.1: Run /sb:suite-review on the branch, fix or triage each blocker and major finding, run `mise run check`, and tick task 4.2. |  |  | unmet-requirement |
-| R-19 | verify | should-fix | in-change | D2 gives the second argument of Host::add_world the type Option<String>, but the code takes the mu_core Secret type there, and design.md records no deviation. | design.md > D2: `HostBuilder` takes the parts, and `open` gives a `Host` — "`add_world(ResolvedWorld, Option<String>, Arc<dyn Transport>)` adds a fake world." | Change the signature in D2 so that its second argument is the Option of the mu_core Secret type, as the code has it. |  |  | drift |
 
 ## Repeats
 
@@ -42,10 +40,11 @@ None.
 | 1 | plan | pass | 897865b29ca9b5385f6dd7f7470e093f6456529d | bfd87624bd04f6a4a4221fc90c1889e02fd2752ef8a537990485540f67c599dd | 9189c4a5e2e9 | changes-requested | 17 | 0 | 0 | 0 |  |
 | 2 | plan | check | fa034859382062bfa87bcd2f749e77c89c909a47 | f918b0c0b32d66818a1f47150319348ab1b8d569f4ead30e4d0fa407a633b77e | f6f0231e8292 | approve | 0 | 0 | 0 | 0 |  |
 | 3 | implementation | pass | ef8ee04189ece862a1d47ffc07c0abe97ab3eef6 | 17d9a17fd3d8fd8a5144cd22360cdc549899e7396573440fa444fbd6e4244245 | f6f0231e8292 | changes-requested | 2 | 0 | 0 | 12 |  |
+| 4 | implementation | retry | 6c9f5ea8cb2087eff8e5329986aacee1d277a816 | a1151ffd3e518f32c76d88028a7e6faf72511cf3ba400b9065018fdf27a48e42 | f6f0231e8292 | approve | 0 | 0 | 0 | 2 |  |
 
 ## Judge
 
-judge: 4 questions, 0.000 USD
+judge: 0 questions, 0.000 USD
 
 ## Requirements
 
@@ -81,6 +80,7 @@ None.
 - exit 0: `cargo nextest run -p mu-cli --test source_rules --locked`
 - exit 0: `cargo nextest run -p mu-cli --locked`
 - exit 0: `mise run docs:check`
+- exit 0: `mise run check`
 - exit 0: `cargo nextest run -p mu-cli --test source_rules --locked -E 'test(=source_of_mu_cli_keeps_its_rules)'`
 - exit 0: `cargo nextest run -p mu-cli --test source_rules --locked -E 'test(=engine_name_is_found_in_a_use)'`
 - exit 0: `cargo nextest run -p mu-cli --test source_rules --locked -E 'test(=engine_name_in_a_comment_or_string_passes)'`
@@ -97,14 +97,9 @@ None.
 
 ## Lens notes
 
-- verify: Task 4.1 is this review, so it is open by the rule and gets no open-task finding.
-- verify: D4, D5 and D6 match the code at head: load_worlds fills HostBuilder and calls open before it loads a fake password (crates/mu-cli/src/server.rs:197-219), scan takes a Rules set and the mu-cli scan applies only the engine rule, and the Seams row of workspace.md names the source rule test.
-- verify: A search of crates/mu-cli/src at head for the eight names of D5 as whole words finds none, which agrees with the passed run of source_of_mu_cli_keeps_its_rules.
-- verify: each_engine_name_is_found probes each of the eight names in a use, in a path and in a comment, and the_engine_names_are_the_parts_of_the_host pins the list to the eight names of D5.
-- verify: The requirement says the handlers run in the order of the calls. No scenario and no test checks the order. The code keeps it: HostBuilder::handler pushes onto a Vec, and serve passes that Vec to Portal::start unchanged.
-- verify: The reload and add tests rely on alpha/aria not autoconnecting: its character file is empty, the default autoconnect is false, and a built-in type cannot set autoconnect, so the one accepted connect is the new world bryn.
-- verify: Invariants I1, I2, I3 and I5 hold at their Enforced paths, and each named Test exists: host.rs tests, a_fake_id_that_is_configured_reads_no_secret in crates/mu-cli/tests/server.rs, and a_restart_record_keeps_a_fake_world_down in crates/mu-cli/tests/server_control.rs.
-- verify: The open-task finding ver-1 is change-wide, so batch 1 may raise it too.
+- verify: R-18: task 4.2 is ticked in tasks.md at head and apply.json lists it done; the run of mise run check exited 0, so the row is gone.
+- verify: R-19: D2 of design.md now names the mu_core Secret type for the second argument of add_world, and the signature at crates/mu-server/src/host.rs line 289 takes that type, so the drift is gone.
+- verify: Task 4.1 stays open: its only step is this review, so it is no open-task finding.
 
 ## Ledger
 
@@ -127,29 +122,29 @@ None.
 | R-15 | 1 | 3 | suggestion | in-change |  | ["artifact",["design.md","D3: `serve` takes the host"],"`server_journal` stays public, because `mu-core` and `mu-server` tests read its limit."] | resolved | resolved in round 3 from fixed 8b9c875dbbc03f03b1c080e33ea59bb167a3bf91 | 1 |  | severity? should-fix 0.69 | D3 keeps server_journal public because mu-core and mu-server tests read its limit. The mu-core test does not call it, and the only other caller is a unit test inside mu-server. |
 | R-16 | 1 | 3 | suggestion | in-change |  | ["artifact",[".openspec.yaml","goal"],"No change of behavior, and no new edge between crates."] | resolved | resolved in round 3 from fixed 8b9c875dbbc03f03b1c080e33ea59bb167a3bf91 | 1 |  | severity? should-fix 0.71 | The goal asks for no change of behavior, but the builder takes the restart record before open. mu-cli must then decode it, and warn on a bad value, before the store notices and even when the fake-id clash stops the start. Today it decodes after both. |
 | R-17 | 1 | 1 | suggestion | in-change |  | ["artifact",["design.md","Reuse"],"The `EngineName` rule reuses the token scan of `crates/mu-cli/tests/source_rules.rs` and its `ALLOWED` table."] | duplicate | R-11 |  |  | severity? should-fix 0.74 | D5 reuses the token scan, which at head applies the sleep rule to every file. The mu-cli src holds three sleeps, so source_of_mu_cli_keeps_its_rules would also name client.rs and server_control.rs and still fail after task 2.2. D5 does not say whether the sleep rule holds in mu-cli. |
-| R-18 | 3 | 3 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","4. Reviews and checks"],"- [ ] 4.2 Run /sb:suite-review on the branch, and fix or triage each blocker and major finding."] | fixed | 96a6381bcf7570607533ff82e4a22ea597c562ac | 3 |  |  | ver-1.1: Task 4.2 is not done at head. Its step is the suite review of the branch and the full workspace check, which is neither this review nor the archive, so it stays an open task until the author runs it after this review passes.; ver-2.1: Task 4.2 is not done. Its only step is not this review or the archive, so it is an open task. |
-| R-19 | 3 | 3 | should-fix | in-change | drift | ["artifact",["design.md","D2: `HostBuilder` takes the parts, and `open` gives a `Host`"],"`add_world(ResolvedWorld, Option<String>, Arc<dyn Transport>)` adds a fake world."] | fixed | 93b0340d0f8e876dadf656fb155983b5ea728f38 | 3 |  |  | D2 gives the second argument of Host::add_world the type Option<String>, but the code takes the mu_core Secret type there, and design.md records no deviation. |
+| R-18 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","4. Reviews and checks"],"- [ ] 4.2 Run /sb:suite-review on the branch, and fix or triage each blocker and major finding."] | resolved | resolved in round 4 from fixed 96a6381bcf7570607533ff82e4a22ea597c562ac | 3 |  |  | ver-1.1: Task 4.2 is not done at head. Its step is the suite review of the branch and the full workspace check, which is neither this review nor the archive, so it stays an open task until the author runs it after this review passes.; ver-2.1: Task 4.2 is not done. Its only step is not this review or the archive, so it is an open task. |
+| R-19 | 3 | 4 | should-fix | in-change | drift | ["artifact",["design.md","D2: `HostBuilder` takes the parts, and `open` gives a `Host`"],"`add_world(ResolvedWorld, Option<String>, Arc<dyn Transport>)` adds a fake world."] | resolved | resolved in round 4 from fixed 93b0340d0f8e876dadf656fb155983b5ea728f38 | 3 |  |  | D2 gives the second argument of Host::add_world the type Option<String>, but the code takes the mu_core Secret type there, and design.md records no deviation. |
 
 ## Reviewed files
 
 | path | content |
 |---|---|
-| crates/mu-cli/src/server.rs | 13301896a6742fef1363bf49994eb4e95744fe6e |
+| crates/mu-cli/src/server.rs | 63c7c22f6c0187626e43603a51c181d498600378 |
 | crates/mu-cli/tests/server.rs | 4557ab556316ad0842785d6d61113a20cda1129f |
-| crates/mu-cli/tests/server_control.rs | 5ddf4b6b595099f04285a6df115312f2be08ef11 |
-| crates/mu-cli/tests/source_rules.rs | 2eaf126c1ae28e9533a1cd5ed8a0552198e1c6d6 |
-| crates/mu-server/src/host.rs | 27a0ea7149666b493e0e0a21ceeecbd55e389e5e |
+| crates/mu-cli/tests/server_control.rs | e5f1178f8cf584cd6474f34acef3e9f5cb522271 |
+| crates/mu-cli/tests/source_rules.rs | 0905ffc08348abca01ff047fb212b577928fe704 |
+| crates/mu-server/src/host.rs | 5f4976a640dc107551c56c38808b206ec3e7564a |
 | crates/mu-server/src/lib.rs | 9092edd192a3e8b9944140c00a50cf97b93b38f3 |
-| crates/mu-server/src/serve.rs | f1ccecebcb87802eb4dc27db8df40a551b9a79a6 |
-| crates/mu-server/src/service.rs | f02aec2ec7076a09b54d641edeb1d84fc8df1eda |
+| crates/mu-server/src/serve.rs | 1d2230166e713aa21dd59ea5709072d93204c80a |
+| crates/mu-server/src/service.rs | 45c22acd19cade631e3057353eadf37ddec730e8 |
 | crates/mu-server/src/store.rs | 22b8ea036aeb74b552b5f4915d6ee91122341dec |
 | crates/mu-server/src/store/worlds.rs | bdffe5171f90949586e9bde1ce0279db35f6217e |
-| crates/mu-server/tests/host.rs | 8365c3a2bd90a6d41a65a3170dbd555a0466ff26 |
+| crates/mu-server/tests/host.rs | 363a82a26b723f41da53919a89d5ba890cad004b |
 | crates/mu-server/tests/store.rs | dff3e00addcb745ed77133923a5c9780feacd0e8 |
 | docs/src/content/docs/contributing/workspace.md | 32a7af16dd497d991e96b778df34f80f4fe969bc |
 | openspec/changes/server-host/.openspec.yaml | 6f4e1d7c82ab8adeae407d13d185fad32675af58 |
 | openspec/changes/server-host/clarify.md | 85335846c10dc69de38eaafc690e628b904e7993 |
-| openspec/changes/server-host/design.md | 10d437c2b579bcce8d943ac855f891c79848dffa |
+| openspec/changes/server-host/design.md | d02ac724bee4a93475d85ff3e88553efef87f98f |
 | openspec/changes/server-host/proposal.md | 4cb0787bca895682175d201f99dbf3dfa20b3057 |
 | openspec/changes/server-host/specs/developer-workflow/spec.md | 2d461aff610eddfad5ed0414114277853f1c2a00 |
 | openspec/changes/server-host/specs/server-process/spec.md | 5e737440fc2d601ed6f8c7e927cb0416bd58ad30 |
