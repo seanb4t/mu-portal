@@ -90,7 +90,8 @@ fn clear(socket: &Path) -> Result<(), ServeError> {
     }
 }
 
-/// The journal of the server: a memory journal that keeps the last `DEFAULT_CAPACITY` events.
+/// The journal of the server: a memory journal that keeps the last `MEMORY_LIMIT` events, with
+/// a live channel of `DEFAULT_CAPACITY` events.
 #[must_use]
 pub(crate) fn server_journal() -> MemoryJournal {
     MemoryJournal::new(DEFAULT_CAPACITY)
@@ -115,15 +116,15 @@ pub(crate) struct Parts {
 
 /// Runs steps 3 to 7 of the server: lock, clear, bind with mode 0600, write the line on
 /// stderr, build the `Portal` and connect each world. The configuration calls of the API read
-/// `store`, and a reload or an add makes the setup of a world with `recipe`. It serves until `shutdown`
-/// resolves or the API accepts a stop or a restart through `control`, and returns which ending
-/// that is.
+/// `store`, and a reload or an add makes the setup of a world with `recipe`. It serves until
+/// `shutdown` resolves or the API accepts a stop or a restart through `control`, and returns
+/// which ending that is.
 /// Then it stops each world, ends each stream and removes the socket file. `ListWorlds`
 /// returns `config_dir`.
 ///
 /// The parent of `socket` must be a private directory: owned by this user, with mode 0700.
 /// Only that directory keeps other users from the socket before its mode changes to 0600.
-/// `mu-cli` makes sure of it with `private_dir` before it calls this function.
+/// `mu-cli` makes sure of it with `private_dir` before it calls `Host::serve`.
 ///
 /// # Errors
 ///

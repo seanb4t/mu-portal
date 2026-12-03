@@ -180,8 +180,8 @@ fn load(
     load_worlds(args, dir.as_deref(), snapshot)
 }
 
-/// Opens the store over `snapshot`, the snapshot of `dir`, sets up each world and makes the
-/// socket directory private.
+/// Opens the host over `snapshot`, the snapshot of `dir`, gives it the record of a restart and
+/// the fake worlds, and makes the socket directory private.
 fn load_worlds(
     args: &ServerArgs,
     dir: Option<&Path>,
@@ -216,7 +216,8 @@ fn load_worlds(
             rules: host.global_rules().clone(),
             ..ResolvedWorld::with_default_login(fake.id.clone(), fake.secret.clone())
         };
-        host.add_world(world, Some(password), Arc::new(transport));
+        host.add_world(world, Some(password), Arc::new(transport))
+            .map_err(|error| error.to_string())?;
     }
     let socket = args
         .socket

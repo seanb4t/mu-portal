@@ -24,7 +24,7 @@
 ## 4. Reviews and checks
 
 - [ ] 4.1 Run /sb:openspec-review server-host implementation. Make sure that its verdict is not changes-requested. Verify with `openspec validate server-host --strict`. Covers: none
-- [ ] 4.2 Run /sb:suite-review on the branch, and fix or triage each blocker and major finding. Make sure that every check of the workspace passes. Verify with `mise run check`. Covers: none
+- [x] 4.2 Run /sb:suite-review on the branch, and fix or triage each blocker and major finding. Make sure that every check of the workspace passes. Verify with `mise run check`. Covers: none
 
 ## Workflow follow-up
 

@@ -40,9 +40,9 @@ pub struct PortalApi {
 
 impl PortalApi {
     /// The API over `portal` and the configuration `store`. Each stream ends when `stopping`
-    /// turns true. A reload or an add makes the setup of a world with `recipe`. `ListWorlds` returns
-    /// `config_dir` as the configuration directory of the server. The calls of the server
-    /// process go to `control`.
+    /// turns true. A reload or an add makes the setup of a world with `recipe`. `ListWorlds`
+    /// returns `config_dir` as the configuration directory of the server. The calls of the
+    /// server process go to `control`.
     #[must_use]
     pub fn new(
         portal: Portal,

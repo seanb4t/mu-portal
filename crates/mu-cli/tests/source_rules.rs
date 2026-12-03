@@ -1,6 +1,6 @@
 //! Rules of the Rust source of `mu-core`, `mu-fake-server` and `mu-cli` that a later change can
-//! break without a failing build. The test reads each Rust file of a crate as tokens, so a comment or
-//! a string never counts. A hit names the file and the line.
+//! break without a failing build. The test reads each Rust file of a crate as tokens, so a
+//! comment or a string never counts. A hit names the file and the line.
 //!
 //! - In `mu-core`, the codes of telnet live only in `src/telnet.rs`.
 //! - In `mu-core`, an option code after `WILL`, `WONT`, `DO`, `DONT` or `SB` is a constant of
@@ -39,7 +39,8 @@ const OPTION_VERBS: [&str; 5] = ["WILL", "WONT", "DO", "DONT", "SB"];
 /// The names of a call that waits for time.
 const SLEEPS: [&str; 2] = ["sleep", "sleep_until"];
 
-/// The parts of the recipe of a world and of the engine, which only `mu-server` names.
+/// The parts of the recipe of a world and of the engine. `mu-server` puts them together, and no
+/// file of `mu-cli/src` names one.
 const ENGINE_NAMES: [&str; 8] = [
     "TcpTransport",
     "TelnetFramer",

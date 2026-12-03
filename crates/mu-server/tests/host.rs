@@ -126,20 +126,33 @@ impl Drop for Serving {
     }
 }
 
-/// A handler that keeps the number of each `Connected` event that it gets.
-#[derive(Default)]
-struct Counter(Mutex<Vec<Seq>>);
+/// A handler that keeps the sequence number of each `Connected` event that it gets, and writes
+/// its name to a shared log for each one.
+struct Counter {
+    seen: Mutex<Vec<Seq>>,
+    name: &'static str,
+    log: Arc<Mutex<Vec<&'static str>>>,
+}
 
 impl Counter {
+    fn new(name: &'static str, log: &Arc<Mutex<Vec<&'static str>>>) -> Self {
+        Self {
+            seen: Mutex::new(Vec::new()),
+            name,
+            log: Arc::clone(log),
+        }
+    }
+
     fn seen(&self) -> Vec<Seq> {
-        self.0.lock().unwrap().clone()
+        self.seen.lock().unwrap().clone()
     }
 }
 
 impl Handler for Counter {
     fn on_event(&self, event: &Event) -> Vec<Command> {
         if event.kind == EventKind::Connected {
-            self.0.lock().unwrap().push(event.seq);
+            self.seen.lock().unwrap().push(event.seq);
+            self.log.lock().unwrap().push(self.name);
         }
         Vec::new()
     }
@@ -156,7 +169,7 @@ async fn eventually(what: &str, mut done: impl FnMut() -> bool) {
     .unwrap_or_else(|_| panic!("{what}"));
 }
 
-/// The numbers of the `Connected` events in `journal`.
+/// The sequence numbers of the `Connected` events in `journal`.
 fn connects_in(journal: &MemoryJournal) -> Vec<Seq> {
     journal
         .read(Seq(0), 64)
@@ -186,8 +199,9 @@ async fn the_host_runs_each_given_handler() {
     let (listener, port) = game().await;
     let dir = config(port, "autoconnect = true\n");
     let journal = Arc::new(MemoryJournal::new(64).unwrap());
-    let first = Arc::new(Counter::default());
-    let second = Arc::new(Counter::default());
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let first = Arc::new(Counter::new("first", &log));
+    let second = Arc::new(Counter::new("second", &log));
     let _serving = Serving::start(
         builder(dir.path())
             .journal(journal.clone())
@@ -201,7 +215,11 @@ async fn the_host_runs_each_given_handler() {
     })
     .await;
     let connects = connects_in(&journal);
-    assert_eq!((first.seen(), second.seen()), (connects.clone(), connects));
+    let order = log.lock().unwrap().clone();
+    assert_eq!(
+        (first.seen(), second.seen(), order),
+        (connects.clone(), connects, vec!["first", "second"])
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -282,5 +300,34 @@ fn a_fake_id_that_is_configured_stops_the_open() {
     assert_eq!(
         error.to_string(),
         "alpha/aria: the id is both a fake world and a configured world"
+    );
+}
+
+#[test]
+fn a_fake_world_needs_its_declared_id() {
+    let dir = config(1, "");
+    let mut host = builder(dir.path())
+        .fake_ids(["beta/bryn".parse().unwrap()])
+        .open()
+        .unwrap();
+    let fake = |id: &str| {
+        mu_core::ResolvedWorld::with_default_login(id.parse().unwrap(), "env:PW".parse().unwrap())
+    };
+    let transport = || -> Arc<dyn mu_core::Transport> {
+        Arc::new(mu_core::TcpTransport::new("127.0.0.1".to_owned(), 1))
+    };
+    let results = [
+        host.add_world(fake("beta/cato"), None, transport()),
+        host.add_world(fake("beta/bryn"), None, transport()),
+        host.add_world(fake("beta/bryn"), None, transport()),
+    ]
+    .map(|result| result.err().map(|error| error.to_string()));
+    assert_eq!(
+        results,
+        [
+            Some("beta/cato: the fake world was not given to the builder as a fake id".to_owned()),
+            None,
+            Some("beta/bryn: the host already has a fake world with this id".to_owned()),
+        ]
     );
 }

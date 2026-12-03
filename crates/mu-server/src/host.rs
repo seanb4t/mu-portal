@@ -1,7 +1,7 @@
 //! The host of the server: the recipe of a configured world, and the builder that takes the
 //! parts that vary from one server to another.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -19,6 +19,9 @@ use crate::control::{Control, Ending};
 use crate::serve::{self, Parts, ServeError, server_journal};
 use crate::store::{NoticeSink, Opened, ServerCheck, Store};
 
+/// A secret store that the recipe and the fake worlds of a host share.
+pub type Secrets = Arc<dyn SecretStore + Send + Sync>;
+
 /// The setup of each configured world: the one recipe that the start, a reload and an add use.
 #[derive(Clone)]
 pub struct WorldRecipe {
@@ -27,8 +30,8 @@ pub struct WorldRecipe {
 
 #[derive(Clone)]
 enum Kind {
-    /// TCP and telnet, with the secrets of `store`.
-    Network(Arc<dyn SecretStore + Send + Sync>),
+    /// TCP and telnet, with the secrets of the store.
+    Network(Secrets),
     /// No transport, for an engine with no game.
     Offline,
 }
@@ -36,7 +39,7 @@ enum Kind {
 impl WorldRecipe {
     /// The recipe of a server: each world reads its secret from `secrets` at each connect.
     #[must_use]
-    pub fn new(secrets: Arc<dyn SecretStore + Send + Sync>) -> Self {
+    pub fn new(secrets: Secrets) -> Self {
         Self {
             kind: Kind::Network(secrets),
         }
@@ -52,7 +55,8 @@ impl WorldRecipe {
 
     /// The setup of `world`: TCP, telnet in its character set and window size, the login after
     /// a quiet second or after 10 seconds at the latest, and its secret read from the store at
-    /// each connect. A TLS world gets no transport.
+    /// each connect. A TLS world gets no transport, and so does each world of
+    /// [`WorldRecipe::offline`].
     #[must_use]
     pub fn setup(&self, world: ResolvedWorld) -> WorldSetup {
         let Kind::Network(store) = &self.kind else {
@@ -83,9 +87,6 @@ impl WorldRecipe {
         }
     }
 }
-
-/// A secret store that every part of the host shares.
-pub type Secrets = Arc<dyn SecretStore + Send + Sync>;
 
 /// The parts of a server that vary from one host to another. Each part has a default, except
 /// the configuration directory and its snapshot. [`HostBuilder::open`] opens the store and
@@ -163,8 +164,9 @@ impl HostBuilder {
         self
     }
 
-    /// The ids of the fake worlds that the caller adds with [`Host::add_world`]. The store
-    /// refuses a write to one of them.
+    /// The ids of the fake worlds that the caller adds with [`Host::add_world`]. `open` fails if
+    /// a configured world has one of these ids. After the start, a reload ignores a world file
+    /// with one of them, and the store refuses a write to one. `add_world` refuses any other id.
     #[must_use]
     pub fn fake_ids(mut self, ids: impl IntoIterator<Item = WorldId>) -> Self {
         self.fake_ids.extend(ids);
@@ -196,6 +198,7 @@ impl HostBuilder {
         {
             return Err(HostError::FakeIsConfigured(id.clone()));
         }
+        let declared: BTreeSet<WorldId> = self.fake_ids.iter().cloned().collect();
         store.reserve(self.fake_ids);
         let secrets = self
             .secrets
@@ -203,6 +206,7 @@ impl HostBuilder {
         Ok(Host {
             store,
             configured: worlds,
+            declared,
             fakes: Vec::new(),
             global_rules,
             recipe: Arc::new(WorldRecipe::new(Arc::clone(&secrets))),
@@ -224,6 +228,12 @@ pub enum HostError {
     /// A fake world whose id is also a configured world.
     #[error("{0}: the id is both a fake world and a configured world")]
     FakeIsConfigured(WorldId),
+    /// A fake world whose id the builder did not get through [`HostBuilder::fake_ids`].
+    #[error("{0}: the fake world was not given to the builder as a fake id")]
+    UndeclaredFake(WorldId),
+    /// A second fake world with the same id.
+    #[error("{0}: the host already has a fake world with this id")]
+    FakeAddedTwice(WorldId),
 }
 
 /// A fake world that waits for [`Host::serve`].
@@ -237,6 +247,8 @@ struct Fake {
 pub struct Host {
     store: Store,
     configured: Vec<ResolvedWorld>,
+    /// The ids that the builder got as fake ids.
+    declared: BTreeSet<WorldId>,
     fakes: Vec<Fake>,
     global_rules: Rules,
     recipe: Arc<WorldRecipe>,
@@ -266,22 +278,41 @@ impl Host {
         self.record = record;
     }
 
-    /// Adds a fake world, which connects through `transport` with `password`.
+    /// Adds a fake world, which connects through `transport` with `password`. Its id must be
+    /// one that the builder got through [`HostBuilder::fake_ids`], so that `open` checked it
+    /// against the configured worlds and the store protects it.
+    ///
+    /// # Errors
+    ///
+    /// [`HostError::UndeclaredFake`] for an id that the builder did not get, and
+    /// [`HostError::FakeAddedTwice`] for an id that the host already has.
     pub fn add_world(
         &mut self,
         world: ResolvedWorld,
         password: Option<Secret>,
         transport: Arc<dyn Transport>,
-    ) {
+    ) -> Result<(), HostError> {
+        if !self.declared.contains(&world.id) {
+            return Err(HostError::UndeclaredFake(world.id));
+        }
+        if self.fakes.iter().any(|fake| fake.world.id == world.id) {
+            return Err(HostError::FakeAddedTwice(world.id));
+        }
         self.fakes.push(Fake {
             world,
             password,
             transport,
         });
+        Ok(())
     }
 
     /// Applies the record of a restart to each world, and serves on `socket` until `shutdown`
-    /// resolves or the API accepts a stop or a restart through `control`. The steps of the serve are in `serve.rs`.
+    /// resolves or the API accepts a stop or a restart through `control`. It takes the lock of
+    /// the socket, binds it with mode 0600, connects the worlds and serves the API. At the end
+    /// it stops each world and removes the socket file.
+    ///
+    /// The parent of `socket` must be a private directory: owned by this user, with mode 0700.
+    /// Only that directory keeps other users from the socket before its mode changes to 0600.
     ///
     /// # Errors
     ///

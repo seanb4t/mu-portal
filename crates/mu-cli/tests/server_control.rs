@@ -817,7 +817,7 @@ async fn a_restart_record_keeps_a_fake_world_down() {
         .env("MU_RESTART_WORLDS", Some("alpha/aria=down\n"))
         .start()
         .await;
-    // The server connects its worlds before it serves.
+    // The API answers only after the start has connected its worlds, so the state is final.
     assert_eq!(
         state_of(server.socket(), "alpha/aria").await,
         Some(WorldState::WORLD_STATE_DISCONNECTED)
