@@ -1,13 +1,23 @@
 //! The host of the server: the recipe of a configured world, and the builder that takes the
 //! parts that vary from one server to another.
 
+use std::collections::BTreeMap;
+use std::future::Future;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mu_core::connection::Quiet;
+use mu_core::rules::Rules;
+use mu_core::world::{ConfigError, DirSnapshot};
 use mu_core::{
-    ResolvedWorld, SecretSource, SecretStore, TcpTransport, TelnetFramer, TelnetSettings,
-    WorldSetup,
+    EnvSecretStore, Handler, Journal, ResolvedWorld, Secret, SecretSource, SecretStore,
+    TcpTransport, TelnetFramer, TelnetSettings, Transport, WorldId, WorldSetup,
 };
+use thiserror::Error;
+
+use crate::control::{Control, Ending};
+use crate::serve::{self, Parts, ServeError, server_journal};
+use crate::store::{NoticeSink, Opened, ServerCheck, Store};
 
 /// The setup of each configured world: the one recipe that the start, a reload and an add use.
 #[derive(Clone)]
@@ -71,5 +81,244 @@ impl WorldRecipe {
             Some(source) => setup.with_secret_source(source),
             None => setup,
         }
+    }
+}
+
+/// A secret store that every part of the host shares.
+pub type Secrets = Arc<dyn SecretStore + Send + Sync>;
+
+/// The parts of a server that vary from one host to another. Each part has a default, except
+/// the configuration directory and its snapshot. [`HostBuilder::open`] opens the store and
+/// gives the [`Host`].
+pub struct HostBuilder {
+    dir: Option<PathBuf>,
+    snapshot: DirSnapshot,
+    journal: Option<Arc<dyn Journal>>,
+    handlers: Vec<Arc<dyn Handler>>,
+    secrets: Option<Secrets>,
+    server_check: ServerCheck,
+    notices: NoticeSink,
+    shown_dir: Option<String>,
+    fake_ids: Vec<WorldId>,
+}
+
+impl HostBuilder {
+    /// A builder over `snapshot`, the snapshot of the configuration directory `dir`.
+    #[must_use]
+    pub fn new(dir: Option<&Path>, snapshot: DirSnapshot) -> Self {
+        Self {
+            dir: dir.map(Path::to_path_buf),
+            snapshot,
+            journal: None,
+            handlers: Vec::new(),
+            secrets: None,
+            server_check: Box::new(|_| Ok(())),
+            notices: Box::new(|notice| tracing::warn!("{notice}")),
+            shown_dir: None,
+            fake_ids: Vec::new(),
+        }
+    }
+
+    /// The journal of the events. The default is the memory journal of the server.
+    #[must_use]
+    pub fn journal(mut self, journal: Arc<dyn Journal>) -> Self {
+        self.journal = Some(journal);
+        self
+    }
+
+    /// Adds a server handler. The handlers run in the order of the calls. The default is no
+    /// handler.
+    #[must_use]
+    pub fn handler(mut self, handler: Arc<dyn Handler>) -> Self {
+        self.handlers.push(handler);
+        self
+    }
+
+    /// The store that the passwords of the configured worlds come from. The default reads the
+    /// environment.
+    #[must_use]
+    pub fn secrets(mut self, secrets: Secrets) -> Self {
+        self.secrets = Some(secrets);
+        self
+    }
+
+    /// The check of `server.toml` at a reload. The default accepts each file.
+    #[must_use]
+    pub fn server_check(mut self, check: ServerCheck) -> Self {
+        self.server_check = check;
+        self
+    }
+
+    /// Where the notices of the store go. The default is a `tracing` warning for each one.
+    #[must_use]
+    pub fn notices(mut self, sink: NoticeSink) -> Self {
+        self.notices = sink;
+        self
+    }
+
+    /// The configuration directory that `ListWorlds` reports. The default is none.
+    #[must_use]
+    pub fn shown_dir(mut self, dir: String) -> Self {
+        self.shown_dir = Some(dir);
+        self
+    }
+
+    /// The ids of the fake worlds that the caller adds with [`Host::add_world`]. The store
+    /// refuses a write to one of them.
+    #[must_use]
+    pub fn fake_ids(mut self, ids: impl IntoIterator<Item = WorldId>) -> Self {
+        self.fake_ids.extend(ids);
+        self
+    }
+
+    /// Opens the store and resolves the configured worlds.
+    ///
+    /// # Errors
+    ///
+    /// [`HostError::Config`] for a bad world, and [`HostError::FakeIsConfigured`] for a fake id
+    /// that is also a configured world.
+    pub fn open(self) -> Result<Host, HostError> {
+        let Opened {
+            mut store,
+            worlds,
+            global_rules,
+            ..
+        } = Store::open(
+            self.dir.as_deref(),
+            self.snapshot,
+            self.server_check,
+            self.notices,
+        )?;
+        if let Some(id) = self
+            .fake_ids
+            .iter()
+            .find(|id| worlds.iter().any(|world| world.id == **id))
+        {
+            return Err(HostError::FakeIsConfigured(id.clone()));
+        }
+        store.reserve(self.fake_ids);
+        let secrets = self
+            .secrets
+            .unwrap_or_else(|| Arc::new(EnvSecretStore::new()));
+        Ok(Host {
+            store,
+            configured: worlds,
+            fakes: Vec::new(),
+            global_rules,
+            recipe: Arc::new(WorldRecipe::new(Arc::clone(&secrets))),
+            secrets,
+            journal: self.journal,
+            handlers: self.handlers,
+            shown_dir: self.shown_dir,
+            record: BTreeMap::new(),
+        })
+    }
+}
+
+/// A start of the host that failed.
+#[derive(Debug, Error)]
+pub enum HostError {
+    /// A bad world in the configuration directory.
+    #[error(transparent)]
+    Config(#[from] ConfigError),
+    /// A fake world whose id is also a configured world.
+    #[error("{0}: the id is both a fake world and a configured world")]
+    FakeIsConfigured(WorldId),
+}
+
+/// A fake world that waits for [`Host::serve`].
+struct Fake {
+    world: ResolvedWorld,
+    password: Option<Secret>,
+    transport: Arc<dyn Transport>,
+}
+
+/// An opened host: the store and the configured worlds, ready to serve.
+pub struct Host {
+    store: Store,
+    configured: Vec<ResolvedWorld>,
+    fakes: Vec<Fake>,
+    global_rules: Rules,
+    recipe: Arc<WorldRecipe>,
+    secrets: Secrets,
+    journal: Option<Arc<dyn Journal>>,
+    handlers: Vec<Arc<dyn Handler>>,
+    shown_dir: Option<String>,
+    record: BTreeMap<WorldId, bool>,
+}
+
+impl Host {
+    /// The line rules of `global.toml` alone, which a fake world takes.
+    #[must_use]
+    pub fn global_rules(&self) -> &Rules {
+        &self.global_rules
+    }
+
+    /// The secret store of the host.
+    #[must_use]
+    pub fn secrets(&self) -> &Secrets {
+        &self.secrets
+    }
+
+    /// The record of a restart: for each world in it, whether it connects at this start. A
+    /// world that it does not name follows its own autoconnect.
+    pub fn autoconnect(&mut self, record: BTreeMap<WorldId, bool>) {
+        self.record = record;
+    }
+
+    /// Adds a fake world, which connects through `transport` with `password`.
+    pub fn add_world(
+        &mut self,
+        world: ResolvedWorld,
+        password: Option<Secret>,
+        transport: Arc<dyn Transport>,
+    ) {
+        self.fakes.push(Fake {
+            world,
+            password,
+            transport,
+        });
+    }
+
+    /// Applies the record of a restart to each world, and serves on `socket` until `shutdown`
+    /// resolves or the API accepts a stop or a restart through `control`. The steps of the serve are in `serve.rs`.
+    ///
+    /// # Errors
+    ///
+    /// A [`ServeError`] that names the path.
+    pub async fn serve(
+        self,
+        socket: &Path,
+        control: Control,
+        shutdown: impl Future<Output = ()> + Send + 'static,
+    ) -> Result<Ending, ServeError> {
+        let record = self.record;
+        let as_before = |world: &mut ResolvedWorld| {
+            if let Some(up) = record.get(&world.id) {
+                world.autoconnect = *up;
+            }
+        };
+        let mut worlds: Vec<WorldSetup> = self
+            .configured
+            .into_iter()
+            .map(|mut world| {
+                as_before(&mut world);
+                self.recipe.setup(world)
+            })
+            .collect();
+        worlds.extend(self.fakes.into_iter().map(|mut fake| {
+            as_before(&mut fake.world);
+            WorldSetup::new(fake.world, fake.password, fake.transport)
+        }));
+        let journal = self.journal.unwrap_or_else(|| Arc::new(server_journal()));
+        let parts = Parts {
+            worlds,
+            store: Arc::new(self.store),
+            recipe: self.recipe,
+            journal,
+            handlers: self.handlers,
+            config_dir: self.shown_dir,
+        };
+        serve::serve(socket, parts, Arc::new(control), shutdown).await
     }
 }

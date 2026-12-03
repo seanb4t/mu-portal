@@ -9,11 +9,11 @@ pub mod store;
 pub mod write;
 
 pub use control::{Control, Ending, Identity, Preflight};
-pub use host::WorldRecipe;
-pub use serve::{SERVING, ServeError, lock_path, serve, signals};
+pub use host::{Host, HostBuilder, HostError, Secrets, WorldRecipe};
+pub use serve::{SERVING, ServeError, lock_path, signals};
 pub use service::PortalApi;
 pub use store::Edited;
 pub use store::{
-    ClientConfig, ClientPart, DEVICES_DIR, LAYOUTS_DIR, NamedLayout, Notice, Opened, Reloaded,
-    ServerCheck, Store, WorldChange, WriteError, layout_path,
+    ClientConfig, ClientPart, DEVICES_DIR, LAYOUTS_DIR, NamedLayout, Notice, NoticeSink, Opened,
+    Reloaded, ServerCheck, Store, WorldChange, WriteError, layout_path,
 };

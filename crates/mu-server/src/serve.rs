@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mu_core::journal::DEFAULT_CAPACITY;
-use mu_core::{MemoryJournal, Portal, WorldSetup};
+use mu_core::{Handler, Journal, MemoryJournal, Portal, WorldSetup};
 use thiserror::Error;
 use tokio::net::UnixListener;
 use tokio::sync::{oneshot, watch};
@@ -90,11 +90,27 @@ fn clear(socket: &Path) -> Result<(), ServeError> {
     }
 }
 
-/// The journal of the server: a memory journal that keeps the last `MEMORY_LIMIT` events.
+/// The journal of the server: a memory journal that keeps the last `DEFAULT_CAPACITY` events.
 #[must_use]
-pub fn server_journal() -> MemoryJournal {
+pub(crate) fn server_journal() -> MemoryJournal {
     MemoryJournal::new(DEFAULT_CAPACITY)
         .unwrap_or_else(|_| unreachable!("the default capacity is valid"))
+}
+
+/// The parts of a server that a [`crate::Host`] gives to [`serve`].
+pub(crate) struct Parts {
+    /// The setup of each world at the start.
+    pub worlds: Vec<WorldSetup>,
+    /// The configuration store.
+    pub store: Arc<Store>,
+    /// The setup of a configured world that a reload or an add makes.
+    pub recipe: Arc<WorldRecipe>,
+    /// The journal of the events.
+    pub journal: Arc<dyn Journal>,
+    /// The server handlers, in order.
+    pub handlers: Vec<Arc<dyn Handler>>,
+    /// The configuration directory that `ListWorlds` reports.
+    pub config_dir: Option<String>,
 }
 
 /// Runs steps 3 to 7 of the server: lock, clear, bind with mode 0600, write the line on
@@ -112,12 +128,9 @@ pub fn server_journal() -> MemoryJournal {
 /// # Errors
 ///
 /// A [`ServeError`] that names the path.
-pub async fn serve(
+pub(crate) async fn serve(
     socket: &Path,
-    worlds: Vec<WorldSetup>,
-    store: Arc<Store>,
-    recipe: Arc<WorldRecipe>,
-    config_dir: Option<String>,
+    parts: Parts,
     control: Arc<Control>,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> Result<Ending, ServeError> {
@@ -134,7 +147,15 @@ pub async fn serve(
     );
     let _ = io::stderr().write_all(line.as_bytes());
 
-    let portal = Portal::start(Arc::new(server_journal()), worlds, Vec::new());
+    let Parts {
+        worlds,
+        store,
+        recipe,
+        journal,
+        handlers,
+        config_dir,
+    } = parts;
+    let portal = Portal::start(journal, worlds, handlers);
     portal.connect_at_start().await;
 
     let (stopping, stop_receiver) = watch::channel(false);

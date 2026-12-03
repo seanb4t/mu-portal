@@ -8,14 +8,10 @@ use std::process::{Command, ExitCode, Stdio};
 use std::sync::Arc;
 
 use clap::Args;
-use mu_core::connection::Quiet;
 use mu_core::world::DirSnapshot;
-use mu_core::{
-    EnvSecretStore, LineBreak, Reconnect, ResolvedWorld, SecretRef, SecretSource, SecretStore,
-    TcpTransport, TelnetFramer, TelnetSettings, WorldId, WorldSetup, load_password,
-};
+use mu_core::{LineBreak, Reconnect, ResolvedWorld, SecretRef, WorldId, load_password};
 use mu_fake_server::FakeTransport;
-use mu_server::{Control, Ending, Identity, Opened, Preflight, ServerCheck, Store, WorldRecipe};
+use mu_server::{Control, Ending, Host, HostBuilder, Identity, Preflight, ServerCheck};
 use tokio::runtime::Runtime;
 use tokio::sync::watch;
 use tracing_subscriber::util::SubscriberInitExt as _;
@@ -151,11 +147,7 @@ fn start_telemetry(export: Option<&Export>) -> Result<Providers, String> {
 
 /// What a start reads before it takes the socket.
 struct Loaded {
-    worlds: Vec<WorldSetup>,
-    store: Store,
-    /// The setup of a configured world that a reload adds or changes.
-    recipe: Arc<WorldRecipe>,
-    config_dir: Option<String>,
+    host: Host,
     /// The configuration directory, if it was there at this start.
     found_dir: Option<PathBuf>,
     socket: PathBuf,
@@ -188,39 +180,6 @@ fn load(
     load_worlds(args, dir.as_deref(), snapshot)
 }
 
-/// The setup of a configured world: TCP, telnet in its character set and window size, the
-/// login after a quiet second or after 10 seconds at the latest, and its secret read from
-/// `store` at each connect. A TLS world
-/// gets no transport.
-fn configured_setup(
-    world: ResolvedWorld,
-    store: &Arc<dyn SecretStore + Send + Sync>,
-) -> WorldSetup {
-    if world.tls {
-        return WorldSetup::without_transport(world);
-    }
-    let transport = TcpTransport::new(world.host.clone(), world.port);
-    let settings = TelnetSettings {
-        charset: world.charset,
-        columns: world.columns,
-        rows: world.rows,
-        ..TelnetSettings::default()
-    };
-    let secret = world
-        .login
-        .as_ref()
-        .map(|login| SecretSource::Store(login.secret().clone(), Arc::clone(store)));
-    let setup = WorldSetup::new(world, None, Arc::new(transport))
-        .with_framer(Arc::new(move || {
-            Box::new(TelnetFramer::new(settings.clone()))
-        }))
-        .with_login_moment(Arc::new(Quiet::default()));
-    match secret {
-        Some(source) => setup.with_secret_source(source),
-        None => setup,
-    }
-}
-
 /// Opens the store over `snapshot`, the snapshot of `dir`, sets up each world and makes the
 /// socket directory private.
 fn load_worlds(
@@ -235,66 +194,36 @@ fn load_worlds(
             .map(|_| ())
             .map_err(|error| error.to_string())
     });
-    let Opened {
-        store: mut config_store,
-        worlds: mut configured,
-        global_rules,
-        ..
-    } = Store::open(
-        dir,
-        snapshot,
-        check,
-        Box::new(|notice| crate::warn("server", notice)),
-    )
-    .map_err(|error| error.to_string())?;
-    if let Some(fake) = args
-        .fake_worlds
-        .iter()
-        .find(|fake| configured.iter().any(|world| world.id == fake.id))
-    {
-        return Err(format!(
-            "{}: the id is both a fake world and a configured world",
-            fake.id
-        ));
+    let mut builder = HostBuilder::new(dir, snapshot)
+        .server_check(check)
+        .notices(Box::new(|notice| crate::warn("server", notice)))
+        .fake_ids(args.fake_worlds.iter().map(|fake| fake.id.clone()));
+    if let Some(shown) = dir.map(shown_dir) {
+        builder = builder.shown_dir(shown);
     }
+    let mut host = builder.open().map_err(|error| error.to_string())?;
     // The record of a restart says which worlds connect at this start.
-    let record = restart_record(std::env::var_os(RESTART_ENV));
-    let as_before = |world: &mut ResolvedWorld| {
-        if let Some(up) = record.get(&world.id) {
-            world.autoconnect = *up;
-        }
-    };
-    let store: Arc<dyn SecretStore + Send + Sync> = Arc::new(EnvSecretStore::new());
-    config_store.reserve(args.fake_worlds.iter().map(|fake| fake.id.clone()));
-    configured.iter_mut().for_each(as_before);
-    let mut worlds: Vec<WorldSetup> = configured
-        .into_iter()
-        .map(|world| configured_setup(world, &store))
-        .collect();
+    host.autoconnect(restart_record(std::env::var_os(RESTART_ENV)));
     let line_break = LineBreak::new("%r").map_err(|error| error.to_string())?;
     for fake in &args.fake_worlds {
-        let password = load_password(store.as_ref(), &fake.secret)
+        let password = load_password(host.secrets().as_ref(), &fake.secret)
             .map_err(|error| format!("{}: {error}", fake.id))?;
         let transport = FakeTransport::with_secret(fake.id.character(), &password);
-        let mut world = ResolvedWorld {
+        let world = ResolvedWorld {
             autoconnect: true,
             reconnect: Reconnect::Off,
             line_break: Some(line_break.clone()),
-            rules: global_rules.clone(),
+            rules: host.global_rules().clone(),
             ..ResolvedWorld::with_default_login(fake.id.clone(), fake.secret.clone())
         };
-        as_before(&mut world);
-        worlds.push(WorldSetup::new(world, Some(password), Arc::new(transport)));
+        host.add_world(world, Some(password), Arc::new(transport));
     }
     let socket = args
         .socket
         .private_socket()
         .map_err(|error| error.to_string())?;
     Ok(Loaded {
-        worlds,
-        store: config_store,
-        recipe: Arc::new(WorldRecipe::new(store)),
-        config_dir: dir.map(shown_dir),
+        host,
         found_dir: dir.filter(|dir| dir.is_dir()).map(Path::to_path_buf),
         socket,
     })
@@ -340,17 +269,11 @@ fn serve_worlds(loaded: Loaded, identity: Identity) -> Result<Served, String> {
             let _ = stop.wait_for(|signalled| *signalled).await;
         };
         let control = Control::new(identity, preflight(loaded.found_dir));
-        mu_server::serve(
-            &loaded.socket,
-            loaded.worlds,
-            Arc::new(loaded.store),
-            loaded.recipe,
-            loaded.config_dir,
-            Arc::new(control),
-            shutdown,
-        )
-        .await
-        .map_err(|error| error.to_string())
+        loaded
+            .host
+            .serve(&loaded.socket, control, shutdown)
+            .await
+            .map_err(|error| error.to_string())
     })?;
     Ok(Served {
         ending,

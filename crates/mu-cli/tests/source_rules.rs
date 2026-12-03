@@ -1,5 +1,5 @@
-//! Rules of the Rust source of `mu-core` and `mu-fake-server` that a later change can break
-//! without a failing build. The test reads each Rust file of a crate as tokens, so a comment or
+//! Rules of the Rust source of `mu-core`, `mu-fake-server` and `mu-cli` that a later change can
+//! break without a failing build. The test reads each Rust file of a crate as tokens, so a comment or
 //! a string never counts. A hit names the file and the line.
 //!
 //! - In `mu-core`, the codes of telnet live only in `src/telnet.rs`.
@@ -9,6 +9,10 @@
 //!
 //! The scripted game of `mu-fake-server` writes the bytes of telnet itself, so that a defect of
 //! the engine's telnet cannot pass on both sides. Only the sleep rule holds there.
+//!
+//! `mu-cli` only composes: no file of its `src` names a part of the recipe of a world or of the
+//! engine that the server host builds. Only that rule holds there, because the binary waits for
+//! time in its own source.
 //!
 //! `ALLOWED` names each accepted hit with its crate, its count and a reason.
 
@@ -34,6 +38,44 @@ const OPTION_VERBS: [&str; 5] = ["WILL", "WONT", "DO", "DONT", "SB"];
 
 /// The names of a call that waits for time.
 const SLEEPS: [&str; 2] = ["sleep", "sleep_until"];
+
+/// The parts of the recipe of a world and of the engine, which only `mu-server` names.
+const ENGINE_NAMES: [&str; 8] = [
+    "TcpTransport",
+    "TelnetFramer",
+    "TelnetSettings",
+    "Quiet",
+    "SecretSource",
+    "MemoryJournal",
+    "server_journal",
+    "Portal",
+];
+
+/// The rules that a scan applies.
+#[derive(Clone, Copy)]
+struct Rules {
+    telnet: bool,
+    sleep: bool,
+    engine: bool,
+}
+
+impl Rules {
+    /// The rules of a crate of the engine: the sleep rule, and the telnet rules if `telnet`.
+    const fn engine_crate(telnet: bool) -> Self {
+        Self {
+            telnet,
+            sleep: true,
+            engine: false,
+        }
+    }
+
+    /// The rule of the source of `mu-cli`.
+    const MU_CLI: Self = Self {
+        telnet: false,
+        sleep: false,
+        engine: true,
+    };
+}
 
 /// A hit that the test accepts: a literal with a code of telnet that is not a code of telnet, or
 /// a timer of the engine.
@@ -99,6 +141,7 @@ enum Rule {
     TelnetCode,
     OptionCode,
     Sleep,
+    EngineName,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -116,6 +159,7 @@ impl fmt::Display for Hit {
             Rule::TelnetCode => "a code of telnet outside src/telnet.rs",
             Rule::OptionCode => "an option code that is not a constant of telnet::opt",
             Rule::Sleep => "a sleep",
+            Rule::EngineName => "a part of the recipe or the engine",
         };
         write!(f, "{}:{}: {what}: {}", self.file, self.line, self.text)
     }
@@ -147,21 +191,22 @@ fn is_code(value: u128) -> bool {
     CODES.iter().any(|code| u128::from(*code) == value)
 }
 
-/// The hits of `file`, which holds `text`, with a code of telnet only if `telnet_rule` is set.
-fn scan(file: &str, text: &str, telnet_rule: bool) -> Vec<Hit> {
+/// The hits of `file`, which holds `text`, under `rules`.
+fn scan(file: &str, text: &str, rules: Rules) -> Vec<Hit> {
     let tokens = TokenStream::from_str(text)
         .unwrap_or_else(|error| panic!("{file} is not a stream of tokens: {error}"));
     let mut hits = Vec::new();
-    scan_tokens(file, tokens, telnet_rule, &mut hits);
+    scan_tokens(file, tokens, rules, &mut hits);
     hits
 }
 
-fn scan_tokens(file: &str, tokens: TokenStream, telnet_rule: bool, hits: &mut Vec<Hit>) {
+fn scan_tokens(file: &str, tokens: TokenStream, rules: Rules, hits: &mut Vec<Hit>) {
+    let telnet_rule = rules.telnet;
     let trees: Vec<TokenTree> = tokens.into_iter().collect();
     for (index, tree) in trees.iter().enumerate() {
         let found = match tree {
             TokenTree::Group(group) => {
-                scan_tokens(file, group.stream(), telnet_rule, hits);
+                scan_tokens(file, group.stream(), rules, hits);
                 None
             }
             TokenTree::Literal(literal) if telnet_rule && holds_code(literal) => Some((
@@ -173,8 +218,10 @@ fn scan_tokens(file: &str, tokens: TokenStream, telnet_rule: bool, hits: &mut Ve
                 let name = ident.to_string();
                 let line = ident.span().start().line;
                 let after = &trees[index + 1..];
-                if SLEEPS.contains(&name.as_str()) {
+                if rules.sleep && SLEEPS.contains(&name.as_str()) {
                     Some((Rule::Sleep, line, name))
+                } else if rules.engine && ENGINE_NAMES.contains(&name.as_str()) {
+                    Some((Rule::EngineName, line, name))
                 } else if telnet_rule && name == "u8" && is_u8_max(after) {
                     Some((Rule::TelnetCode, line, "u8::MAX".to_owned()))
                 } else if telnet_rule && name == "u8" && is_assigned_six(after) {
@@ -256,7 +303,10 @@ fn crate_hits<'a>(
 ) -> Vec<String> {
     let mut hits: Vec<Hit> = files
         .iter()
-        .flat_map(|(name, text)| scan(name, text, telnet_home.is_some_and(|home| name != home)))
+        .flat_map(|(name, text)| {
+            let telnet = telnet_home.is_some_and(|home| name != home);
+            scan(name, text, Rules::engine_crate(telnet))
+        })
         .collect();
     let mut problems = Vec::new();
     for allowed in allowed {
@@ -304,6 +354,17 @@ fn source_of_mu_fake_server_keeps_the_sleep_rule() {
     assert_eq!(hits, Vec::<String>::new());
 }
 
+#[test]
+fn source_of_mu_cli_keeps_its_rules() {
+    let hits: Vec<String> = rust_files("mu-cli")
+        .iter()
+        .filter(|(name, _)| name.starts_with("src/"))
+        .flat_map(|(name, text)| scan(&format!("crates/mu-cli/{name}"), text, Rules::MU_CLI))
+        .map(|hit| hit.to_string())
+        .collect();
+    assert_eq!(hits, Vec::<String>::new());
+}
+
 /// The entries of `ALLOWED` for `file` of `mu-core`.
 fn entries_of(file: &str) -> impl Iterator<Item = &'static Allowed> {
     entries_of_crate("mu-core").filter(move |allowed| allowed.file == file)
@@ -328,7 +389,21 @@ fn allowed_sleep_holds_only_in_its_file() {
 
 /// The rules on `text` as a file other than `src/telnet.rs`.
 fn probe(text: &str) -> Vec<Hit> {
-    scan("src/probe.rs", text, true)
+    scan("src/probe.rs", text, Rules::engine_crate(true))
+}
+
+/// The rule of `mu-cli` on `text` as a file of its `src`.
+fn probe_mu_cli(text: &str) -> Vec<Hit> {
+    scan("src/probe.rs", text, Rules::MU_CLI)
+}
+
+fn engine_hit(line: usize, name: &str) -> Hit {
+    Hit {
+        file: "src/probe.rs".to_owned(),
+        line,
+        rule: Rule::EngineName,
+        text: name.to_owned(),
+    }
 }
 
 fn rules_of(text: &str) -> Vec<Rule> {
@@ -412,7 +487,14 @@ fn option_code_is_found_after_each_verb() {
 
 #[test]
 fn telnet_home_may_hold_the_codes() {
-    assert_eq!(scan(TELNET_HOME, "pub const IAC: u8 = 255;", false), []);
+    assert_eq!(
+        scan(
+            TELNET_HOME,
+            "pub const IAC: u8 = 255;",
+            Rules::engine_crate(false)
+        ),
+        []
+    );
 }
 
 #[test]
@@ -434,9 +516,13 @@ fn sleep_is_found_in_each_form() {
 #[test]
 fn sleep_is_found_in_the_home_of_the_codes() {
     assert_eq!(
-        scan(TELNET_HOME, "fn f() { sleep(d); }", false)
-            .first()
-            .map(|hit| &hit.rule),
+        scan(
+            TELNET_HOME,
+            "fn f() { sleep(d); }",
+            Rules::engine_crate(false)
+        )
+        .first()
+        .map(|hit| &hit.rule),
         Some(&Rule::Sleep)
     );
 }
@@ -489,4 +575,68 @@ fn a_code_outside_the_list_fails_with_file_and_line() {
         crate_hits(&files, entries_of("src/secret.rs"), Some(TELNET_HOME)),
         ["tests/other.rs:2: a code of telnet outside src/telnet.rs: 0xff"]
     );
+}
+
+#[test]
+fn engine_name_is_found_in_a_use() {
+    assert_eq!(
+        probe_mu_cli("\nuse mu_core::TelnetFramer;"),
+        [engine_hit(2, "TelnetFramer")]
+    );
+}
+
+#[test]
+fn engine_name_is_found_in_a_path() {
+    assert_eq!(
+        probe_mu_cli("fn f() {\n    let _ = mu_core::MemoryJournal::new(4);\n}"),
+        [engine_hit(2, "MemoryJournal")]
+    );
+}
+
+#[test]
+fn engine_name_in_a_comment_or_string_passes() {
+    assert_eq!(
+        probe_mu_cli("// the Portal\nfn f() { let _ = \"Portal\"; }"),
+        []
+    );
+}
+
+#[test]
+fn each_engine_name_is_found() {
+    for name in ENGINE_NAMES {
+        let found = (
+            probe_mu_cli(&format!("use mu_core::{name};")),
+            probe_mu_cli(&format!("fn f() {{ mu_server::{name}(); }}")),
+            probe_mu_cli(&format!("// {name}")),
+        );
+        assert_eq!(
+            found,
+            (vec![engine_hit(1, name)], vec![engine_hit(1, name)], vec![]),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn the_engine_names_are_the_parts_of_the_host() {
+    let mut names = ENGINE_NAMES.to_vec();
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        [
+            "MemoryJournal",
+            "Portal",
+            "Quiet",
+            "SecretSource",
+            "TcpTransport",
+            "TelnetFramer",
+            "TelnetSettings",
+            "server_journal",
+        ]
+    );
+}
+
+#[test]
+fn engine_rule_ignores_a_sleep() {
+    assert_eq!(probe_mu_cli("fn f() { tokio::time::sleep(d).await; }"), []);
 }
