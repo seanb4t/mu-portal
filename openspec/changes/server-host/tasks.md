@@ -19,7 +19,7 @@
 
 ## 3. Documentation
 
-- [ ] 3.1 Change the row "`mu-cli` only composes" of the table Seams in `docs/src/content/docs/contributing/workspace.md` by D6. Make sure that the docs build and that the page names no issue. Verify with `mise run docs:check`. Covers: none
+- [x] 3.1 Change the row "`mu-cli` only composes" of the table Seams in `docs/src/content/docs/contributing/workspace.md` by D6. Make sure that the docs build and that the page names no issue. Verify with `mise run docs:check`. Covers: none
 
 ## 4. Reviews and checks
 
