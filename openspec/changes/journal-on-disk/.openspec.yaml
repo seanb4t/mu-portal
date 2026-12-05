@@ -1,0 +1,3 @@
+schema: spec-driven-reviewed
+created: 2026-12-04
+goal: "let's do it [journal-on-disk, #57]. we must include enough data in the event to allow for backup, import, export, retention based archive - make sure we account for other potential projetions as well. journal_id's probably want to be ULID and/or a content addressable hash. We're _also_ going to lean into PQC hashing/crypto here."
