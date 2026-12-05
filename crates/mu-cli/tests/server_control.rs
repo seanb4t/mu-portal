@@ -303,7 +303,11 @@ async fn status_reports_the_journal_file() {
 
 #[tokio::test]
 async fn status_reports_a_memory_journal() {
-    let server = ServerBuilder::new().arg("--memory-journal").start().await;
+    let server = ServerBuilder::new()
+        .arg("--journal-kind")
+        .arg("memory")
+        .start()
+        .await;
     assert_eq!(journal_line(server.socket()).await, "journal: memory");
 }
 
@@ -313,9 +317,9 @@ async fn status_reports_a_relative_journal_as_absolute() {
     let dir = builder.dir().to_owned();
     let server = builder
         .current_dir(&dir)
-        .arg("--journal")
+        .arg("--journal-file")
         .arg("j.db")
-        .env("MU_MEMORY_JOURNAL", None::<&str>)
+        .env("MU_JOURNAL_KIND", None::<&str>)
         .start()
         .await;
     // The working directory of the server is the canonical path of `dir`.

@@ -4,35 +4,38 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use clap::Args;
+use clap::{Args, ValueEnum};
 use mu_core::{FileJournal, Journal};
 
 use crate::env_path::{PathValue, parse_path, xdg_base};
 use crate::socket::{checked_dir, current_uid, private_dir};
 
-/// The variable that names the journal file.
-pub const JOURNAL_ENV: &str = "MU_JOURNAL";
+/// The variable that chooses the kind of journal.
+pub const JOURNAL_KIND_ENV: &str = "MU_JOURNAL_KIND";
 
-/// The variable that asks for a journal in memory, with the value `true`.
-pub const MEMORY_JOURNAL_ENV: &str = "MU_MEMORY_JOURNAL";
+/// The variable that names the journal file of the kind `db`.
+pub const JOURNAL_FILE_ENV: &str = "MU_JOURNAL_FILE";
 
-/// The journal flags. The variables are read after the parse, so that a flag wins over the
-/// variable of the other kind.
+/// The kind of journal.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum JournalKind {
+    /// A SQLite file that keeps every event across a restart.
+    #[default]
+    Db,
+    /// Memory, with no file. A restart loses the events.
+    Memory,
+}
+
+/// The journal flags.
 #[derive(Clone, Debug, Default, Args)]
 pub struct JournalArgs {
-    #[arg(
-        long,
-        value_name = "PATH",
-        value_parser = parse_path,
-        help = "The journal file, which the server creates if it does not exist [env: MU_JOURNAL]"
-    )]
-    journal: Option<PathValue>,
+    /// The kind of journal.
+    #[arg(long, env = JOURNAL_KIND_ENV, value_enum, default_value = "db")]
+    journal_kind: JournalKind,
 
-    #[arg(
-        long,
-        help = "Keep the journal in memory, with no file [env: MU_MEMORY_JOURNAL=true]"
-    )]
-    memory_journal: bool,
+    /// The journal file of the kind `db`, which the server creates if it does not exist.
+    #[arg(long, env = JOURNAL_FILE_ENV, value_name = "PATH", value_parser = parse_path)]
+    journal_file: Option<PathValue>,
 }
 
 /// The journal that the flags and the variables choose.
@@ -46,50 +49,24 @@ pub enum Choice {
     Default,
 }
 
-/// A usage error of the journal flags and variables.
-pub const BOTH: &str = "the journal is either a file or memory: \
-    give --journal or --memory-journal, not both, or MU_JOURNAL or MU_MEMORY_JOURNAL=true, not both";
+/// The usage error of a journal file with a memory journal.
+pub const FILE_WITH_MEMORY: &str = "a journal file needs the journal kind db: \
+    give no --journal-file or MU_JOURNAL_FILE with --journal-kind memory";
 
 impl JournalArgs {
-    /// The choice of the flags and of the variables `journal` and `memory`, the values of
-    /// [`JOURNAL_ENV`] and [`MEMORY_JOURNAL_ENV`]. A flag wins over a variable. The memory
-    /// variable counts only with the value `true`. An empty path counts as none.
+    /// The choice of the flags and their variables. An empty path counts as none.
     ///
     /// # Errors
     ///
-    /// [`BOTH`] for both flags, or for both variables with no flag.
-    pub fn choice(
-        &self,
-        journal: Option<OsString>,
-        memory: Option<OsString>,
-    ) -> Result<Choice, &'static str> {
-        let flag_path = self.journal.as_ref().and_then(PathValue::path);
-        match (flag_path, self.memory_journal) {
-            (Some(_), true) => return Err(BOTH),
-            (None, true) => return Ok(Choice::Memory),
-            (Some(path), false) => return Ok(Choice::File(path.to_path_buf())),
-            (None, false) => {}
+    /// [`FILE_WITH_MEMORY`] for a journal file with the kind `memory`.
+    pub fn choice(&self) -> Result<Choice, &'static str> {
+        let file = self.journal_file.as_ref().and_then(PathValue::path);
+        match (self.journal_kind, file) {
+            (JournalKind::Memory, Some(_)) => Err(FILE_WITH_MEMORY),
+            (JournalKind::Memory, None) => Ok(Choice::Memory),
+            (JournalKind::Db, Some(path)) => Ok(Choice::File(path.to_path_buf())),
+            (JournalKind::Db, None) => Ok(Choice::Default),
         }
-        let env_path = journal.filter(|value| !value.is_empty()).map(PathBuf::from);
-        let env_memory = memory.is_some_and(|value| value == "true");
-        match (env_path, env_memory) {
-            (Some(_), true) => Err(BOTH),
-            (None, true) => Ok(Choice::Memory),
-            (Some(path), false) => Ok(Choice::File(path)),
-            (None, false) => Ok(Choice::Default),
-        }
-    }
-
-    /// The choice, with the variables of the process.
-    ///
-    /// # Errors
-    ///
-    /// [`BOTH`], as [`JournalArgs::choice`] gives it.
-    pub fn choice_from_env(&self) -> Result<Choice, &'static str> {
-        self.choice(
-            std::env::var_os(JOURNAL_ENV),
-            std::env::var_os(MEMORY_JOURNAL_ENV),
-        )
     }
 }
 
@@ -172,46 +149,23 @@ mod tests {
             .journal
     }
 
-    /// The flags, the two variables and the choice of one case.
-    type Case = (
-        &'static [&'static str],
-        Option<&'static str>,
-        Option<&'static str>,
-        Result<Choice, &'static str>,
-    );
-
     #[test]
-    fn the_choice_of_flags_and_variables() {
-        let file = |path: &str| Ok(Choice::File(path.into()));
-        let cases: [Case; 11] = [
-            (&[], None, None, Ok(Choice::Default)),
-            (&["--journal", "f.db"], None, None, file("f.db")),
-            (&["--memory-journal"], None, None, Ok(Choice::Memory)),
+    fn the_choice_of_the_flags() {
+        let cases: [(&[&str], Result<Choice, &str>); 5] = [
+            (&["--journal-kind", "db"], Ok(Choice::Default)),
+            (&["--journal-file", "f.db"], Ok(Choice::File("f.db".into()))),
+            (&["--journal-kind", "memory"], Ok(Choice::Memory)),
             (
-                &["--journal", "f.db", "--memory-journal"],
-                None,
-                None,
-                Err(BOTH),
+                &["--journal-kind", "memory", "--journal-file", "f.db"],
+                Err(FILE_WITH_MEMORY),
             ),
-            (&[], Some("e.db"), None, file("e.db")),
-            (&[], None, Some("true"), Ok(Choice::Memory)),
-            (&[], None, Some("false"), Ok(Choice::Default)),
-            (&[], Some("e.db"), Some("true"), Err(BOTH)),
             (
-                &["--memory-journal"],
-                Some("e.db"),
-                None,
+                &["--journal-kind", "memory", "--journal-file", ""],
                 Ok(Choice::Memory),
             ),
-            (&["--journal", "f.db"], None, Some("true"), file("f.db")),
-            (&["--journal", ""], Some(""), None, Ok(Choice::Default)),
         ];
-        for (flags, journal, memory, expected) in cases {
-            assert_eq!(
-                args(flags).choice(journal.map(OsString::from), memory.map(OsString::from)),
-                expected,
-                "{flags:?} {journal:?} {memory:?}"
-            );
+        for (flags, expected) in cases {
+            assert_eq!(args(flags).choice(), expected, "{flags:?}");
         }
     }
 

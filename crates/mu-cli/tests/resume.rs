@@ -18,7 +18,8 @@ type Events = Pin<Box<dyn Stream<Item = ClientEvent> + Send>>;
 /// A server with a memory journal, so that a restart starts a new journal.
 fn builder() -> ServerBuilder {
     ServerBuilder::new()
-        .arg("--memory-journal")
+        .arg("--journal-kind")
+        .arg("memory")
         .fake_worlds(&["alpha/aria"])
 }
 

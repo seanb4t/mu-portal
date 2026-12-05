@@ -188,16 +188,16 @@ impl ServerBuilder {
         self
     }
 
-    /// Keeps the journal in the file `j.db` of `dir`, with no `MU_MEMORY_JOURNAL`.
+    /// Keeps the journal in the file `j.db` of `dir`, with no `MU_JOURNAL_KIND`.
     pub fn journal_in(self, dir: &Path) -> Self {
         self.journal_file(&dir.join("j.db"))
     }
 
-    /// Keeps the journal in the file `path`, with no `MU_MEMORY_JOURNAL`.
+    /// Keeps the journal in the file `path`, with no `MU_JOURNAL_KIND`.
     pub fn journal_file(self, path: &Path) -> Self {
-        self.arg("--journal")
+        self.arg("--journal-file")
             .arg(path)
-            .env("MU_MEMORY_JOURNAL", None::<OsString>)
+            .env("MU_JOURNAL_KIND", None::<OsString>)
     }
 
     /// The temporary directory of the server.

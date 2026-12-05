@@ -325,7 +325,8 @@ async fn on_config(dir: &support::ConfigDir) -> Session {
     let builder = ServerBuilder::new()
         .arg("--config")
         .arg(dir.path())
-        .arg("--memory-journal")
+        .arg("--journal-kind")
+        .arg("memory")
         .fake_worlds(&["alpha/aria"]);
     let mut session = Session::start(builder).await;
     session.welcome("alpha/aria").await;
@@ -555,7 +556,7 @@ async fn a_live_event_and_a_replay() {
 fn in_dir(dir: &Arc<TempDir>) -> ServerBuilder {
     ServerBuilder::new()
         .in_dir(dir)
-        .env("MU_MEMORY_JOURNAL", None::<&str>)
+        .env("MU_JOURNAL_KIND", None::<&str>)
         .fake_worlds(&["alpha/aria"])
 }
 
@@ -599,7 +600,7 @@ async fn hello_of(server: &ServerProcess, from_seq: u64) -> (Hello, Option<Strin
 /// Exits with the status 2 and writes the usage error of the journal.
 fn usage_error(output: &std::process::Output) {
     assert_eq!(output.status.code(), Some(2), "{}", stderr(output));
-    assert!(stderr(output).contains("the journal is either a file or memory"));
+    assert!(stderr(output).contains("a journal file needs the journal kind db"));
 }
 
 #[tokio::test]
@@ -630,7 +631,7 @@ async fn the_flag_names_the_file() {
     let dir = shared_dir();
     let other = dir.path().join("other.db");
     let _server = on_file(&dir, "j.db")
-        .env("MU_JOURNAL", Some(&other))
+        .env("MU_JOURNAL_FILE", Some(&other))
         .start()
         .await;
     assert!(dir.path().join("j.db").is_file());
@@ -642,7 +643,8 @@ async fn a_memory_journal_writes_no_file() {
     let dir = shared_dir();
     let state = dir.path().join("state");
     let builder = in_dir(&dir)
-        .arg("--memory-journal")
+        .arg("--journal-kind")
+        .arg("memory")
         .env("XDG_STATE_HOME", Some(&state));
     let mut session = Session::start(builder).await;
     session.welcome("alpha/aria").await;
@@ -656,12 +658,14 @@ async fn a_memory_journal_writes_no_file() {
 }
 
 #[tokio::test]
-async fn both_kinds_of_journal() {
+async fn a_journal_file_with_a_memory_journal() {
     let builder = ServerBuilder::new();
     let file = builder.dir().join("j.db");
     let output = builder
-        .arg("--memory-journal")
-        .journal_file(&file)
+        .arg("--journal-kind")
+        .arg("memory")
+        .arg("--journal-file")
+        .arg(&file)
         .output()
         .await;
     usage_error(&output);
@@ -669,30 +673,17 @@ async fn both_kinds_of_journal() {
 }
 
 #[tokio::test]
-async fn both_journal_variables() {
+async fn a_journal_file_variable_with_a_memory_journal() {
     let builder = ServerBuilder::new();
     let file = builder.dir().join("j.db");
     let output = builder
-        .env("MU_MEMORY_JOURNAL", Some("true"))
-        .env("MU_JOURNAL", Some(&file))
+        .arg("--journal-kind")
+        .arg("memory")
+        .env("MU_JOURNAL_FILE", Some(&file))
         .output()
         .await;
     usage_error(&output);
     assert!(!file.exists());
-}
-
-#[tokio::test]
-async fn a_flag_wins_over_the_variable_of_the_other_kind() {
-    let dir = shared_dir();
-    let other = dir.path().join("other.db");
-    let server = in_dir(&dir)
-        .arg("--memory-journal")
-        .env("MU_JOURNAL", Some(&other))
-        .start()
-        .await;
-    let status = server.client().server_status().await.unwrap();
-    assert_eq!(status.journal, "memory");
-    assert!(!other.exists());
 }
 
 #[tokio::test]
@@ -756,10 +747,18 @@ async fn a_new_file_has_a_new_journal_id() {
 #[tokio::test]
 async fn a_memory_journal_has_a_new_journal_id_at_each_start() {
     let dir = shared_dir();
-    let first = in_dir(&dir).arg("--memory-journal").start().await;
+    let first = in_dir(&dir)
+        .arg("--journal-kind")
+        .arg("memory")
+        .start()
+        .await;
     let (before, _) = hello_of(&first, 1).await;
     stop(first).await;
-    let second = in_dir(&dir).arg("--memory-journal").start().await;
+    let second = in_dir(&dir)
+        .arg("--journal-kind")
+        .arg("memory")
+        .start()
+        .await;
     let (after, _) = hello_of(&second, 1).await;
     assert_eq!(after.journal_id.len(), 26, "{}", after.journal_id);
     assert_ne!(after.journal_id, before.journal_id);

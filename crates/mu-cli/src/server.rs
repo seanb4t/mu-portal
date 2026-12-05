@@ -104,7 +104,7 @@ pub fn run(args: &ServerArgs) -> ExitCode {
     if let Some(action) = &args.action {
         return server_control::run(action);
     }
-    let journal = match args.journal.choice_from_env() {
+    let journal = match args.journal.choice() {
         Ok(journal) => journal,
         Err(reason) => return usage_error(reason),
     };
