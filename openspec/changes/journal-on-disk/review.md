@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve
 phase: implementation
-reviewed_at: 2026-12-05T02:16:16+00:00
-head: b7239de40278bca8e2badbac8e28b190a829fd9d
-round: 3
+reviewed_at: 2026-12-05T02:21:14+00:00
+head: 71978dceb7a3d8c6dabfb33c7654ca0cc60ae6ca
+round: 4
 next_id: 19
 lenses:
   spec-lint: not-applicable
@@ -19,9 +19,6 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-16 | verify | blocker | in-change | mu server opens the journal file, and takes its lock, in load_worlds before serve takes the lock of the socket. A second `mu server --socket <dir>/s.sock` with the default journal, or any journal file that the first server holds, now exits on the journal lock with `another server uses the journal <path>`. That error names neither the socket nor `already`, so the scenario A second server is refused of server-process no longer holds in the default configuration. The tests miss it because test_env sets MU_MEMORY_JOURNAL=true for every server. | crates/mu-cli/src/server.rs:242 — "let (journal, shown) = open_journal(&path)?;" | Take the lock of the socket before the journal opens, for example with serve::lock in mu-cli before open_journal, or open the journal after the socket lock. Add a test in crates/mu-cli/tests/journal.rs that starts two servers on one socket with one journal file and expects the socket and `already` on stderr. |  | severity? should-fix 0.72 | wrong-behaviour |
-| R-17 | verify | blocker | in-change | Task 6.3 is not done in tasks.md. It is not the review or the archive, so it is an open task, although the recorded run of mise run check exited 0. | tasks.md > 6. Documentation and checks — "- [ ] 6.3 Run every check of the workspace. Make sure that it passes. Verify with `mise run check`. Covers: none" | Run mise run check at head and tick the box of task 6.3 when it exits 0. |  | severity? should-fix 0.61 | unmet-requirement |
-| R-18 | verify | should-fix | in-change | events_outlive_a_restart checks that the first event after `last` has the number last + 1, but the stop of the first server records the disconnect as event last + 1 in the file. The second server replays that old event, so the assertion passes whatever number the new server gives its first event. The THEN that the first event the new server records has the number 6 is asserted only by the unit test events_outlive_a_reopen. | crates/mu-cli/tests/journal.rs:723 — "assert_eq!(next.seq, last + 1);" | Read the file's last number after the stop, or wait for an event of the second server (such as its connect or the echo of a new line) and assert its number is the last number in the file plus 1. |  |  | false-test |
 
 ## Repeats
 
@@ -38,10 +35,11 @@ None.
 | 1 | plan | pass | 01c3391fe9e7af8fd60b482e4617edb29e7e76b6 | 8a0d6ee5cb89627ce31d5a7d81ac50fd82045d02022be79ad46728fb83fd7edf | 62e90b7d18d0 | changes-requested | 15 | 0 | 0 | 0 |  |
 | 2 | plan | check | 8774c377ce6f15899fa7ac0fd8038b198b59007c | 6f2c187bf3a3b817684da06ca0c8194afc64cb47cb007219fe6dd4b2a107b009 | b50bcd572e48 | approve | 0 | 0 | 0 | 0 |  |
 | 3 | implementation | pass | b7239de40278bca8e2badbac8e28b190a829fd9d | 359145959ffc0fcf2810b3147e2eb485ecd7f57997990cfd2624a18261b9fd03 | b50bcd572e48 | changes-requested | 3 | 0 | 0 | 14 |  |
+| 4 | implementation | retry | 71978dceb7a3d8c6dabfb33c7654ca0cc60ae6ca | 359145959ffc0fcf2810b3147e2eb485ecd7f57997990cfd2624a18261b9fd03 | b50bcd572e48 | approve | 0 | 0 | 0 | 3 |  |
 
 ## Judge
 
-judge: 6 questions, 0.000 USD
+judge: 0 questions, 0.000 USD
 
 ## Requirements
 
@@ -161,15 +159,10 @@ None.
 
 ## Lens notes
 
-- verify: apply.json lists task 6.3 as not done, but tasks.md at head ticks it, and the verification run of mise run check exited 0, so no open-task finding is written. Task 6.2 is this review and stays open.
-- verify: Invariants I1 to I9: each Enforced path holds the check, and each named Test exists at head.
-- verify: The fixed rows R-1 to R-7 and R-9 to R-15 of prior.json: their defects are gone at head (R-7 is outside this batch and was not read).
-- verify: unlisted-edge: a restored copy with the same journal id whose last number is at or above the client's last number, but whose events past the copy point differ, makes the client resume and skip the new events at numbers it already read; no scenario covers it, and Not covered of design.md does not list it.
-- verify: apply.json lists task 6.3 as not done, but tasks.md line 41 at head reads '- [x] 6.3 Run every check of the workspace.' and the controller's run of mise run check exited 0. So apply.json looks stale, and this batch writes no open-task finding for 6.3. Task 6.2 is open, but its only step is this review, so it gets no finding either.
-- verify: Resume after the journal dropped the next number: the test opens a server stream from 3 and asserts that the Hello has the bounds (4, 7) and that events 4 to 7 follow. On the client side, Resume::hello resumes on the same journal because last_seq 7 >= 2, and Resume::next passes on each event whose number is above the last one read.
-- verify: FileJournal keeps the id rule of D6. Inner::next_id takes last.increment() when the new id is not greater than the last id of the file, and check() loads last_id from the file at open.
-- verify: status_reports_a_relative_journal_as_absolute in crates/mu-cli/tests/server_control.rs asserts the absolute path for a relative --journal, so prior row R-7 holds as fixed.
-- verify: ver-1 is a completeness finding of the whole change; another verify batch may raise the same open task.
+- verify: The retry requirements line is none, so this retry grades no requirement and writes no matrix row.
+- verify: R-16 is gone: load_worlds in crates/mu-cli/src/server.rs:239-251 tries mu_server::serve::lock on the socket before open_journal, so a second server gets ServeError::Already, which names the socket and holds already. a_second_server_on_a_socket_with_a_journal_file in crates/mu-cli/tests/journal.rs:1082 uses the same socket and journal file, asserts exit 1, the socket path and already, and would fail on the journal-lock message. The run of cargo nextest run -p mu-cli --test journal exited 0.
+- verify: R-17 is gone: task 6.3 is ticked in tasks.md line 41, and the run of mise run check exited 0. Task 6.2 stays open because its only step is this review.
+- verify: R-18 is gone: events_outlive_a_restart now reads max(seq) from j.db after the first server stops (crates/mu-cli/tests/journal.rs:712-716), so last includes the disconnect, and it asserts that the first event past last has the number last + 1 and the kind connected.
 
 ## Ledger
 
@@ -190,9 +183,9 @@ None.
 | R-13 | 1 | 3 | suggestion | in-change |  | ["artifact",["specs/event-journal/spec.md","Requirement: The server keeps its journal in memory on request"],"`--memory-journal` together with `--journal` SHALL be a usage error with exit status 2."] | resolved | resolved in round 3 from fixed 8b5876897bf284ede2f908b1183ffb029cc8aa8a | 1 |  | severity? should-fix 0.76 | A variable of one kind with the flag of the other is unspecified; clap's conflicts_with counts a value from a variable as present, so MU_JOURNAL in the shell with --memory-journal exits 2. |
 | R-14 | 1 | 3 | suggestion | in-change |  | ["artifact",["specs/event-journal/spec.md","Requirement: A client resumes without a gap"],"A new server instance id with the same journal id SHALL NOT reset the client."] | resolved | resolved in round 3 from fixed 8b5876897bf284ede2f908b1183ffb029cc8aa8a | 1 |  | severity? should-fix 0.70 | A journal with the same id but a last number below the client's, as a restored copy or a lost tail gives, makes the client resume past the end and skip the new events at numbers it already holds. |
 | R-15 | 1 | 3 | suggestion | in-change |  | ["artifact",["design.md","D7: The open of the file"],"If no file exists, create it with the mode 0600 before SQLite opens it. Then write the schema, the format and the `meta` rows in one transaction."] | resolved | resolved in round 3 from fixed 8b5876897bf284ede2f908b1183ffb029cc8aa8a | 1 |  | severity? should-fix 0.80 | A zero-byte journal file, which a crash between the create and the schema transaction of step 2 leaves, is refused at every later start as another application. |
-| R-16 | 3 | 3 | blocker | in-change | wrong-behaviour | ["path","crates/mu-cli/src/server.rs",242] | fixed | 16d1d2f61a792fb1c70cb44fa98ee336d713170f | 3 |  | severity? should-fix 0.72 | mu server opens the journal file, and takes its lock, in load_worlds before serve takes the lock of the socket. A second `mu server --socket <dir>/s.sock` with the default journal, or any journal file that the first server holds, now exits on the journal lock with `another server uses the journal <path>`. That error names neither the socket nor `already`, so the scenario A second server is refused of server-process no longer holds in the default configuration. The tests miss it because test_env sets MU_MEMORY_JOURNAL=true for every server. |
-| R-17 | 3 | 3 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","6. Documentation and checks"],"- [ ] 6.3 Run every check of the workspace. Make sure that it passes. Verify with `mise run check`. Covers: none"] | fixed | c7e3c91da144e8c6b8a382838645cb404bcc98c4 | 3 |  | severity? should-fix 0.61 | Task 6.3 is not done in tasks.md. It is not the review or the archive, so it is an open task, although the recorded run of mise run check exited 0. |
-| R-18 | 3 | 3 | should-fix | in-change | false-test | ["path","crates/mu-cli/tests/journal.rs",723] | fixed | 16d1d2f61a792fb1c70cb44fa98ee336d713170f | 3 |  |  | events_outlive_a_restart checks that the first event after `last` has the number last + 1, but the stop of the first server records the disconnect as event last + 1 in the file. The second server replays that old event, so the assertion passes whatever number the new server gives its first event. The THEN that the first event the new server records has the number 6 is asserted only by the unit test events_outlive_a_reopen. |
+| R-16 | 3 | 4 | blocker | in-change | wrong-behaviour | ["path","crates/mu-cli/src/server.rs",242] | resolved | resolved in round 4 from fixed 16d1d2f61a792fb1c70cb44fa98ee336d713170f | 3 |  | severity? should-fix 0.72 | mu server opens the journal file, and takes its lock, in load_worlds before serve takes the lock of the socket. A second `mu server --socket <dir>/s.sock` with the default journal, or any journal file that the first server holds, now exits on the journal lock with `another server uses the journal <path>`. That error names neither the socket nor `already`, so the scenario A second server is refused of server-process no longer holds in the default configuration. The tests miss it because test_env sets MU_MEMORY_JOURNAL=true for every server. |
+| R-17 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","6. Documentation and checks"],"- [ ] 6.3 Run every check of the workspace. Make sure that it passes. Verify with `mise run check`. Covers: none"] | resolved | resolved in round 4 from fixed c7e3c91da144e8c6b8a382838645cb404bcc98c4 | 3 |  | severity? should-fix 0.61 | Task 6.3 is not done in tasks.md. It is not the review or the archive, so it is an open task, although the recorded run of mise run check exited 0. |
+| R-18 | 3 | 4 | should-fix | in-change | false-test | ["path","crates/mu-cli/tests/journal.rs",723] | resolved | resolved in round 4 from fixed 16d1d2f61a792fb1c70cb44fa98ee336d713170f | 3 |  |  | events_outlive_a_restart checks that the first event after `last` has the number last + 1, but the stop of the first server records the disconnect as event last + 1 in the file. The second server replays that old event, so the assertion passes whatever number the new server gives its first event. The THEN that the first event the new server records has the number 6 is asserted only by the unit test events_outlive_a_reopen. |
 
 ## Reviewed files
 
@@ -203,9 +196,9 @@ None.
 | crates/mu-cli/Cargo.toml | e758bd5cffc9fde2e101c4a7c55992165a195526 |
 | crates/mu-cli/src/journal.rs | 4b02446011692cfd320334ef30dba8c9d76711ac |
 | crates/mu-cli/src/lib.rs | 3a27b68a6b80610786e9472ab7e878d8faa581a1 |
-| crates/mu-cli/src/server.rs | e9ce8923837f59c99a8165a54564662b7123f766 |
+| crates/mu-cli/src/server.rs | 307d5454c287ed01521058a7055a224044249b0d |
 | crates/mu-cli/src/server_control.rs | d1af1177b87edf78e018d4c882a278657ae4e8bd |
-| crates/mu-cli/tests/journal.rs | 96c5aaf55d57a95f4d87de0ecec5805025634897 |
+| crates/mu-cli/tests/journal.rs | e043b40504d90fe69d17b71e8a4ec976b152c5ff |
 | crates/mu-cli/tests/resume.rs | c2517ad704cc3da5c069b8b4d0db32d177040173 |
 | crates/mu-cli/tests/server_control.rs | 7b1766200094429c5765db041569248ad922fc4d |
 | crates/mu-cli/tests/support/mod.rs | e82014f37dc65b33a2f78e0599585712103d0cfc |

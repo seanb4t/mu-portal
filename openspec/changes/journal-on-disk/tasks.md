@@ -37,7 +37,7 @@
 ## 6. Documentation and checks
 
 - [x] 6.1 Add the decision page `docs/src/content/docs/decisions/journal-storage.md` by D11, with the byte layout of D3 and the table of D12. Update the server guide `docs/src/content/docs/guides/server.md` and the architecture page `docs/src/content/docs/architecture/server-and-clients.mdx`. Make sure that no page names an issue and no page states a version literal. Verify with `mise run docs:check`. Covers: none
-- [ ] 6.2 Run `/sb:openspec-review journal-on-disk implementation`. Make sure that its verdict is not changes-requested. Verify with the verdict line of `openspec/changes/journal-on-disk/review.md`. Covers: none
+- [x] 6.2 Run `/sb:openspec-review journal-on-disk implementation`. Make sure that its verdict is not changes-requested. Verify with the verdict line of `openspec/changes/journal-on-disk/review.md`. Covers: none
 - [x] 6.3 Run every check of the workspace. Make sure that it passes. Verify with `mise run check`. Covers: none
 
 ## Workflow follow-up
