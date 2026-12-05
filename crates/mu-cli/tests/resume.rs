@@ -76,9 +76,9 @@ impl Rig {
     }
 }
 
-fn instance(item: &ClientEvent) -> String {
+fn journal_of(item: &ClientEvent) -> String {
     match item {
-        ClientEvent::Reset { instance_id } => instance_id.clone(),
+        ClientEvent::Reset { journal_id } => journal_id.clone(),
         other => panic!("not a reset: {other:?}"),
     }
 }
@@ -153,7 +153,7 @@ async fn resets_after(signal: Signal) {
             matches!(item, ClientEvent::Reset { .. })
         })
         .await;
-    assert_ne!(instance(&reset), instance(&first));
+    assert_ne!(journal_of(&reset), journal_of(&first));
     rig.line("You say, \"after\"").await;
     let after = &rig.seen[mark..];
     assert_eq!(Rig::seqs(after).first(), Some(&1));

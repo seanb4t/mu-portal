@@ -17,7 +17,11 @@ use thiserror::Error;
 
 use crate::control::{Control, Ending};
 use crate::serve::{self, Parts, ServeError, server_journal};
+use crate::service::Shown;
 use crate::store::{NoticeSink, Opened, ServerCheck, Store};
+
+/// The text that `GetServerStatus` reports for a journal in memory.
+pub const MEMORY: &str = "memory";
 
 /// A secret store that the recipe and the fake worlds of a host share.
 pub type Secrets = Arc<dyn SecretStore + Send + Sync>;
@@ -94,7 +98,7 @@ impl WorldRecipe {
 pub struct HostBuilder {
     dir: Option<PathBuf>,
     snapshot: DirSnapshot,
-    journal: Option<Arc<dyn Journal>>,
+    journal: Option<(Arc<dyn Journal>, String)>,
     handlers: Vec<Arc<dyn Handler>>,
     secrets: Option<Secrets>,
     server_check: ServerCheck,
@@ -120,10 +124,12 @@ impl HostBuilder {
         }
     }
 
-    /// The journal of the events. The default is the memory journal of the server.
+    /// The journal of the events, and the text that `GetServerStatus` reports for it: the
+    /// absolute path of a journal file, or `memory`. The default is the memory journal of the
+    /// server, reported as `memory`.
     #[must_use]
-    pub fn journal(mut self, journal: Arc<dyn Journal>) -> Self {
-        self.journal = Some(journal);
+    pub fn journal(mut self, journal: Arc<dyn Journal>, shown: String) -> Self {
+        self.journal = Some((journal, shown));
         self
     }
 
@@ -253,7 +259,7 @@ pub struct Host {
     global_rules: Rules,
     recipe: Arc<WorldRecipe>,
     secrets: Secrets,
-    journal: Option<Arc<dyn Journal>>,
+    journal: Option<(Arc<dyn Journal>, String)>,
     handlers: Vec<Arc<dyn Handler>>,
     shown_dir: Option<String>,
     record: BTreeMap<WorldId, bool>,
@@ -341,14 +347,19 @@ impl Host {
             as_before(&mut fake.world);
             WorldSetup::new(fake.world, fake.password, fake.transport)
         }));
-        let journal = self.journal.unwrap_or_else(|| Arc::new(server_journal()));
+        let (journal, shown_journal) = self
+            .journal
+            .unwrap_or_else(|| (Arc::new(server_journal()), MEMORY.to_owned()));
         let parts = Parts {
             worlds,
             store: Arc::new(self.store),
             recipe: self.recipe,
             journal,
             handlers: self.handlers,
-            config_dir: self.shown_dir,
+            shown: Shown {
+                config_dir: self.shown_dir,
+                journal: shown_journal,
+            },
         };
         serve::serve(socket, parts, Arc::new(control), shutdown).await
     }

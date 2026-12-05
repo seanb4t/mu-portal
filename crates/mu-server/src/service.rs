@@ -23,6 +23,7 @@ use crate::store::{
     AddWorld, ClientPart, NamedLayout, Notice, Reloaded, Store, WorldChange, WriteError,
 };
 use mu_config::layout::{BlockId, Change, Layout, LineRef, Step, describe};
+use mu_core::Ulid;
 use mu_core::secret::SecretRef;
 use mu_core::world::{NewLogin, character_path};
 use proto::__buffa::oneof::edit_layout_request::Change as EditChange;
@@ -34,15 +35,24 @@ pub struct PortalApi {
     stopping: watch::Receiver<bool>,
     store: Arc<Store>,
     recipe: Arc<WorldRecipe>,
-    config_dir: Option<String>,
+    shown: Shown,
     control: Arc<Control>,
+}
+
+/// The texts that the API reports about the server.
+#[derive(Clone, Debug)]
+pub struct Shown {
+    /// The configuration directory that `ListWorlds` reports.
+    pub config_dir: Option<String>,
+    /// The journal that `GetServerStatus` reports: the absolute path of the file, or `memory`.
+    pub journal: String,
 }
 
 impl PortalApi {
     /// The API over `portal` and the configuration `store`. Each stream ends when `stopping`
     /// turns true. A reload or an add makes the setup of a world with `recipe`. `ListWorlds`
-    /// returns `config_dir` as the configuration directory of the server. The calls of the
-    /// server process go to `control`.
+    /// and `GetServerStatus` report the texts of `shown`. The calls of the server process go
+    /// to `control`.
     #[must_use]
     pub fn new(
         portal: Portal,
@@ -50,7 +60,7 @@ impl PortalApi {
         stopping: watch::Receiver<bool>,
         store: Arc<Store>,
         recipe: Arc<WorldRecipe>,
-        config_dir: Option<String>,
+        shown: Shown,
         control: Arc<Control>,
     ) -> Self {
         Self {
@@ -59,7 +69,7 @@ impl PortalApi {
             stopping,
             store,
             recipe,
-            config_dir,
+            shown,
             control,
         }
     }
@@ -81,12 +91,13 @@ impl PortalApi {
     }
 }
 
-fn hello(instance_id: &str, first: Seq, last: Seq) -> proto::SubscribeResponse {
+fn hello(instance_id: &str, journal_id: Ulid, first: Seq, last: Seq) -> proto::SubscribeResponse {
     proto::SubscribeResponse {
         message: Some(Message::Hello(Box::new(proto::Hello {
             instance_id: instance_id.to_owned(),
             last_seq: last.0,
             first_seq: first.0,
+            journal_id: journal_id.to_string(),
             ..Default::default()
         }))),
         ..Default::default()
@@ -114,6 +125,7 @@ pub fn event_stream(
 ) -> ServiceStream<proto::SubscribeResponse> {
     let head = futures::stream::once(ready(Ok(hello(
         instance_id,
+        journal.journal_id(),
         subscription.first(),
         subscription.last(),
     ))));
@@ -470,6 +482,7 @@ impl proto::PortalService for PortalApi {
             version: identity.version.clone(),
             binary_size: identity.binary_size,
             binary_modified_ns: identity.binary_modified_ns,
+            journal: self.shown.journal.clone(),
             ..Default::default()
         }))
     }
@@ -535,7 +548,11 @@ impl proto::PortalService for PortalApi {
                 Err(error @ PortalError::PastEnd { first, last, .. }) => {
                     let status = convert::status(&error);
                     failed(&span, &status);
-                    let items = [Ok(hello(&self.instance_id, first, last)), Err(status)];
+                    let journal_id = self.portal.journal().journal_id();
+                    let items = [
+                        Ok(hello(&self.instance_id, journal_id, first, last)),
+                        Err(status),
+                    ];
                     Response::stream_ok(Box::pin(futures::stream::iter(items)))
                 }
                 Err(error) => Err(convert::status(&error)),
@@ -558,7 +575,7 @@ impl proto::PortalService for PortalApi {
             .collect();
         ready(Response::ok(proto::ListWorldsResponse {
             worlds,
-            config_dir: self.config_dir.clone(),
+            config_dir: self.shown.config_dir.clone(),
             ..Default::default()
         }))
     }

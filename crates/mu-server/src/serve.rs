@@ -17,7 +17,7 @@ use tokio::sync::{oneshot, watch};
 
 use crate::control::{Control, Ending, Kind, records};
 use crate::host::WorldRecipe;
-use crate::service::PortalApi;
+use crate::service::{PortalApi, Shown};
 use crate::store::Store;
 
 /// The start of the line that the server writes to stderr when it serves. The line goes on
@@ -104,8 +104,8 @@ pub(crate) struct Parts {
     pub journal: Arc<dyn Journal>,
     /// The server handlers, in order.
     pub handlers: Vec<Arc<dyn Handler>>,
-    /// The configuration directory that `ListWorlds` reports.
-    pub config_dir: Option<String>,
+    /// The texts that the API reports.
+    pub shown: Shown,
 }
 
 /// Runs steps 3 to 7 of the server: lock, clear, bind with mode 0600, write the line on
@@ -113,8 +113,8 @@ pub(crate) struct Parts {
 /// `store`, and a reload or an add makes the setup of a world with `recipe`. It serves until
 /// `shutdown` resolves or the API accepts a stop or a restart through `control`, and returns
 /// which ending that is.
-/// Then it stops each world, ends each stream and removes the socket file. `ListWorlds`
-/// returns `config_dir`.
+/// Then it stops each world, ends each stream and removes the socket file. The API reports the
+/// texts of `shown`.
 ///
 /// The parent of `socket` must be a private directory: owned by this user, with mode 0700.
 /// Only that directory keeps other users from the socket before its mode changes to 0600.
@@ -148,7 +148,7 @@ pub(crate) async fn serve(
         recipe,
         journal,
         handlers,
-        config_dir,
+        shown,
     } = parts;
     let portal = Portal::start(journal, worlds, handlers);
     portal.connect_at_start().await;
@@ -160,7 +160,7 @@ pub(crate) async fn serve(
         stop_receiver,
         store,
         recipe,
-        config_dir,
+        shown,
         Arc::clone(&control),
     );
     let (ending_sender, ending) = oneshot::channel();

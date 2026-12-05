@@ -33,13 +33,13 @@ impl From<ConnectError> for ClientError {
 /// One item of [`PortalClient::events`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum ClientEvent {
-    /// The stream reached a server instance that this stream did not read before. The
-    /// events start again from 1.
+    /// The stream reached a journal that this stream did not read before, or a journal that
+    /// holds fewer events than this stream read. The events start again from 1.
     Reset {
-        /// The id of the server instance.
-        instance_id: String,
+        /// The id of the journal.
+        journal_id: String,
     },
-    /// The stream is back on the same server instance, with no gap.
+    /// The stream is back on the same journal, with no gap.
     Resumed,
     /// One event, in the order of its number.
     Event(proto::Event),
@@ -385,7 +385,7 @@ impl PortalClient {
         let resume = Resume {
             client: self.inner.clone(),
             last: 0,
-            instance: None,
+            journal: None,
             stream: None,
             opened_from: 0,
             quiet_hello: false,
@@ -535,7 +535,7 @@ impl HashStream {
 struct Resume {
     client: proto::PortalServiceClient<Transport>,
     last: u64,
-    instance: Option<String>,
+    journal: Option<String>,
     stream: Option<Events>,
     opened_from: u64,
     /// The next `Hello` follows a reset that this client made, so it yields nothing.
@@ -558,7 +558,7 @@ impl Resume {
             let message = message.to_owned_message().message;
             match message {
                 Some(Message::Hello(hello)) => {
-                    if let Some(event) = self.hello(hello.instance_id) {
+                    if let Some(event) = self.hello(hello.journal_id, hello.last_seq) {
                         return event;
                     }
                 }
@@ -589,25 +589,76 @@ impl Resume {
         }
     }
 
-    fn hello(&mut self, instance_id: String) -> Option<ClientEvent> {
+    /// The answer to a `Hello` of the journal `journal_id`, whose last number is `last_seq`.
+    /// The same journal with at least the events that this client read resumes. Each other
+    /// journal resets the client.
+    fn hello(&mut self, journal_id: String, last_seq: u64) -> Option<ClientEvent> {
         self.reopen.reached();
-        if self.instance.as_ref() == Some(&instance_id) {
+        if self.journal.as_ref() == Some(&journal_id) && last_seq >= self.last {
             return (!std::mem::take(&mut self.quiet_hello)).then_some(ClientEvent::Resumed);
         }
-        self.instance = Some(instance_id.clone());
+        self.journal = Some(journal_id.clone());
         self.last = 0;
         if self.opened_from > 1 {
-            // The stream starts past the first event of the new instance, so subscribe from 1.
+            // The stream starts past the first event of the journal, so subscribe from 1.
             self.stream = None;
             self.quiet_hello = true;
         }
-        Some(ClientEvent::Reset { instance_id })
+        Some(ClientEvent::Reset { journal_id })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A resume that read the events 1 to `last` of the journal `journal`, on a stream that
+    /// it opened from `last + 1`. Its client never connects, but it needs a Tokio runtime.
+    fn resume_at(journal: &str, last: u64) -> Resume {
+        Resume {
+            client: PortalClient::unix("/nonexistent/s.sock").inner,
+            last,
+            journal: Some(journal.to_owned()),
+            stream: None,
+            opened_from: last + 1,
+            quiet_hello: false,
+            reopen: Reopen::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_new_instance_with_the_same_journal_resumes() {
+        let mut resume = resume_at("j1", 6);
+        assert_eq!(resume.hello("j1".to_owned(), 6), Some(ClientEvent::Resumed));
+        assert_eq!((resume.last, resume.opened_from), (6, 7));
+    }
+
+    #[tokio::test]
+    async fn a_new_journal_resets() {
+        let mut resume = resume_at("j1", 6);
+        assert_eq!(
+            resume.hello("j2".to_owned(), 9),
+            Some(ClientEvent::Reset {
+                journal_id: "j2".to_owned()
+            })
+        );
+        assert_eq!(resume.last, 0);
+        assert!(resume.quiet_hello);
+        assert_eq!(resume.hello("j2".to_owned(), 9), None);
+    }
+
+    #[tokio::test]
+    async fn a_journal_behind_the_client() {
+        let mut resume = resume_at("j1", 6);
+        assert_eq!(
+            resume.hello("j1".to_owned(), 4),
+            Some(ClientEvent::Reset {
+                journal_id: "j1".to_owned()
+            })
+        );
+        assert_eq!(resume.last, 0);
+        assert_eq!(resume.hello("j1".to_owned(), 4), None);
+    }
 
     /// Sleeps each wait of the backoff on the paused clock, as the resume does, and returns
     /// each wait.

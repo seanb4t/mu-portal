@@ -83,6 +83,8 @@ message Hello {
   uint64 last_seq = 2;
   // The oldest sequence number that the journal holds when the stream starts, or 0 for no event.
   uint64 first_seq = 3;
+  // The id of the journal, a ULID. A journal file keeps its id across a restart of the server.
+  string journal_id = 4;
 }
 
 message Event {
@@ -420,6 +422,8 @@ message GetServerStatusResponse {
   // bytes and in nanoseconds since the Unix epoch.
   uint64 binary_size = 4;
   int64 binary_modified_ns = 5;
+  // The absolute path of the journal file, or `memory` for a journal in memory.
+  string journal = 6;
 }
 
 // Without `force`, a server with a world that is not disconnected refuses the request.

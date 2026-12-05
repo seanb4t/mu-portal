@@ -289,7 +289,7 @@ fn probe(model: &mut Model, outcome: &Outcome) {
 
 fn reset() -> Msg {
     Msg::Client(ClientEvent::Reset {
-        instance_id: "i".to_owned(),
+        journal_id: "i".to_owned(),
     })
 }
 
@@ -1043,7 +1043,7 @@ fn a_reset_clears_the_times() {
     update(
         &mut model,
         Msg::Client(ClientEvent::Reset {
-            instance_id: "i".to_owned(),
+            journal_id: "i".to_owned(),
         }),
     );
     update(&mut model, Msg::Tick(13_000));

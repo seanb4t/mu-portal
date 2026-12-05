@@ -186,7 +186,8 @@ async fn the_host_records_in_the_given_journal() {
     let (listener, port) = game().await;
     let dir = config(port, "autoconnect = true\n");
     let journal = Arc::new(MemoryJournal::new(64).unwrap());
-    let _serving = Serving::start(builder(dir.path()).journal(journal.clone())).await;
+    let _serving =
+        Serving::start(builder(dir.path()).journal(journal.clone(), "memory".to_owned())).await;
     let _game = accepted(&listener).await;
     eventually("the given journal holds the connect", || {
         connects_in(&journal).len() == 1
@@ -204,7 +205,7 @@ async fn the_host_runs_each_given_handler() {
     let second = Arc::new(Counter::new("second", &log));
     let _serving = Serving::start(
         builder(dir.path())
-            .journal(journal.clone())
+            .journal(journal.clone(), "memory".to_owned())
             .handler(first.clone())
             .handler(second.clone()),
     )
@@ -329,5 +330,52 @@ fn a_fake_world_needs_its_declared_id() {
             None,
             Some("beta/bryn: the host already has a fake world with this id".to_owned()),
         ]
+    );
+}
+
+/// The `Hello` of a raw stream from `from_seq`, and the error that follows it, if any.
+async fn hello_from(
+    serving: &Serving,
+    from_seq: u64,
+) -> (proto::Hello, Option<connectrpc::ConnectError>) {
+    let mut stream = serving
+        .client()
+        .subscribe(proto::SubscribeRequest {
+            from_seq,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let first = stream.message().await.unwrap().unwrap().to_owned_message();
+    let Some(proto::__buffa::oneof::subscribe_response::Message::Hello(hello)) = first.message
+    else {
+        panic!("not a Hello: {first:?}");
+    };
+    let next = if hello.last_seq < from_seq.saturating_sub(1) {
+        stream.message().await.err()
+    } else {
+        None
+    };
+    (*hello, next)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hello_carries_the_journal_id() {
+    let (_listener, port) = game().await;
+    let dir = config(port, "");
+    let journal = Arc::new(MemoryJournal::new(64).unwrap());
+    let id = journal.journal_id().to_string();
+    let serving =
+        Serving::start(builder(dir.path()).journal(journal.clone(), "memory".to_owned())).await;
+    let (from_one, error) = hello_from(&serving, 1).await;
+    assert_eq!(
+        (from_one.journal_id.as_str(), error.is_none()),
+        (id.as_str(), true)
+    );
+    let (past_end, error) = hello_from(&serving, 5).await;
+    assert_eq!(past_end.journal_id, id);
+    assert_eq!(
+        error.expect("the stream fails past the end").code,
+        connectrpc::ErrorCode::OutOfRange
     );
 }
