@@ -11,7 +11,7 @@ GitHub issue #57 tracks this change. Today `mu server` keeps its journal only in
 - A restart of the server keeps the sequence. The next event after a restart takes the number after the last event in the file.
 - Each journal has a journal id. The id is a ULID. At the creation of the file, the server makes the id and stores it in the file. A memory journal gets a new journal id at each start.
 - **BREAKING** (API): `Hello` gets the field `journal_id`. If the journal id changes, a client resets its events. A new server instance id alone no longer resets them. `instance_id` stays one id for each start of the process, so the `mu server` verbs still find a restart by it.
-- Each event in the file carries a SHA3-512 hash of its fields and of the hash of the event before it. The first link of the chain is a hash of the journal id. So an export, an archive or an import can prove that a range of events is whole and unchanged. The chain is the first step toward post-quantum signatures of the journal.
+- Each event in the file records its origin: the journal id and the number under which a journal first recorded it. Each event also carries a SHA3-512 hash of its fields and of the hash of the event before it. The first link of the chain is a hash of the journal id. So an export, an archive or an import can prove that a range of events is whole and unchanged. The chain is the first step toward post-quantum signatures of the journal.
 - At the open of the file, the server checks the chain. If the file cannot open, the chain does not match, or another server uses the file, the server refuses to start. It writes an error that names the file and exits with status 1.
 - The journal file has mode 0600, and the server makes its directory with mode 0700, because the file holds the text of play.
 - `mu server status` writes a line with the journal file, or `memory` for a memory journal.
@@ -31,10 +31,10 @@ None.
 ## Impact
 
 - `crates/mu-core`: a new module for the SQLite journal, beside `MemoryJournal`. It runs `journal_contract!`. The memory journal gets a journal id.
-- `crates/mu-server`: the host takes the journal that its caller opens, and `service.rs` sends `journal_id` in `Hello` and in `GetServerStatus`.
+- `crates/mu-server`: the lock of the socket uses a lock helper of `mu-core`. The host takes the journal that its caller opens, and `service.rs` sends `journal_id` in `Hello`, and the journal file or `memory` in `GetServerStatus`.
 - `crates/mu-cli`: the flags and variables of the journal, the default path under the state directory, the private directory, and the status line. The test support sets `MU_MEMORY_JOURNAL` for each `mu` that a test starts, so that no test writes a journal of the developer.
-- `crates/mu-proto`: the field `journal_id` of `Hello` and of `GetServerStatusResponse`.
-- `crates/mu-client`: the reset follows the journal id.
+- `crates/mu-proto`: the field `journal_id` of `Hello`, and the field `journal` of `GetServerStatusResponse`.
+- `crates/mu-client`: the reset follows the journal id, and a journal behind the client resets it.
 - Dependencies: `rusqlite` with its bundled SQLite, and `sha3`, both new in `[workspace.dependencies]` and allowed for `mu-core`.
 - `docs`: a new decision page for the journal storage, the server guide, and the architecture page "Server and clients".
 
@@ -46,6 +46,7 @@ None.
 - A crash of `mu` loses no recorded event. A crash or a power loss of the machine can lose the last events before a checkpoint. It does not damage the file. The design names the SQLite pragmas behind this.
 - The server checks the whole chain at each start. For a large file, the start takes longer. The design gives an estimate.
 - A damaged file stops the start. The server does not repair it, and it does not move it aside. The user moves the file or chooses another one.
+- `--memory-journal` or `--journal` wins over a variable of the other kind. Two journal flags, or both journal variables with no flag, are a usage error.
 - Two servers cannot share one journal file. The second one refuses to start, as a second server on one socket does.
 - The hash is SHA3-512. CNSA 2.0 lists SHA-384 and SHA-512, not SHA-3. This change makes no CNSA claim.
 - Untested: a power loss of the machine. The tests stop the process, not the machine.

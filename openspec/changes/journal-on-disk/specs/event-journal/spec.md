@@ -20,7 +20,7 @@ By default, `mu server` SHALL keep its journal in the file `mu/journal.db` under
 - **AND** no file `<dir>/other.db` exists
 
 ### Requirement: The server keeps its journal in memory on request
-`--memory-journal`, or `MU_MEMORY_JOURNAL` with the value `true`, SHALL make the server keep its journal in memory and write no journal file. `--memory-journal` together with `--journal` SHALL be a usage error with exit status 2.
+`--memory-journal`, or `MU_MEMORY_JOURNAL` with the value `true`, SHALL make the server keep its journal in memory and write no journal file. A flag SHALL win over a variable. `--memory-journal` together with `--journal` SHALL be a usage error with exit status 2. With no journal flag, `MU_MEMORY_JOURNAL=true` together with `MU_JOURNAL` SHALL be the same usage error.
 
 #### Scenario: A memory journal writes no file
 - **GIVEN** `XDG_STATE_HOME` is `<dir>/state`
@@ -31,6 +31,17 @@ By default, `mu server` SHALL keep its journal in the file `mu/journal.db` under
 #### Scenario: Both kinds of journal
 - **WHEN** the user runs `mu server --socket <dir>/s.sock --memory-journal --journal <dir>/j.db`
 - **THEN** the exit status is 2
+
+#### Scenario: Both journal variables
+- **GIVEN** `MU_MEMORY_JOURNAL` is `true` and `MU_JOURNAL` is `<dir>/j.db`
+- **WHEN** the user runs `mu server --socket <dir>/s.sock`
+- **THEN** the exit status is 2
+
+#### Scenario: A flag wins over the variable of the other kind
+- **GIVEN** `MU_JOURNAL` is `<dir>/other.db`
+- **WHEN** the user runs `mu server --socket <dir>/s.sock --memory-journal --fake-world alpha/aria`
+- **THEN** the server serves with a memory journal
+- **AND** no file `<dir>/other.db` exists
 
 ### Requirement: The journal file keeps each event across a restart
 A server that opens a journal file SHALL keep each event that the file holds, with its sequence number, its id and its fields. The next event that it records SHALL take the number after the last number in the file. The file SHALL keep every event, with no limit.
@@ -74,8 +85,16 @@ The first message of each stream SHALL carry the journal id, beside the id of th
 - **THEN** the first message carries a journal id of 26 characters and a server instance id
 - **AND** a stream from sequence 99 carries the same journal id in its first message, and then ends with the code `out_of_range`
 
+### Requirement: Each event of the file records its origin
+Each event in a journal file SHALL record its origin: the journal id and the sequence number under which a journal first recorded it. An event that the server records SHALL have the journal id of its own file and its own sequence number as its origin. The hash of the event SHALL cover its origin.
+
+#### Scenario: The origin of a recorded event
+- **GIVEN** a server with `--journal <dir>/j.db` and the fake world `alpha/aria` recorded events 1 to 5, and then stopped
+- **WHEN** a test reads the journal id and each event from `<dir>/j.db`
+- **THEN** the origin of each event is the journal id of the file and the sequence number of that event
+
 ### Requirement: Each event of the file is chained by a hash
-Each event in a journal file SHALL carry a SHA3-512 hash. The hash of event n SHALL cover the hash of event n-1 and each field of event n. The decision page for the journal storage states the encoding. The hash before the first event SHALL be the SHA3-512 hash of the journal id.
+Each event in a journal file SHALL carry a SHA3-512 hash. The hash of event n SHALL cover the hash of event n-1 and each field of event n. The hash before the first event SHALL be the SHA3-512 hash of the text `mu-journal-v1`, a zero byte and the 16 bytes of the journal id. The decision page for the journal storage states the encoding.
 
 #### Scenario: A test recomputes the chain
 - **GIVEN** a server with `--journal <dir>/j.db` and the fake world `alpha/aria` recorded events 1 to 5, and then stopped
@@ -83,14 +102,21 @@ Each event in a journal file SHALL carry a SHA3-512 hash. The hash of event n SH
 - **THEN** each hash that the test computes equals the hash that the file holds for that event
 
 ### Requirement: A journal file that does not match its chain stops the start
-At start, the server SHALL check the hash of each event in the journal file. If a hash does not match, the server SHALL exit with status 1. Its error on stderr SHALL name the file and the sequence number of the first bad event. The server SHALL NOT change the file.
+At start, the server SHALL check the hash of each event in the journal file, and that the chain ends at the last event that the file recorded. If a hash does not match, the server SHALL exit with status 1. Its error on stderr SHALL name the file and the first bad event, as `event <n>`. The server SHALL NOT change the file.
 
 #### Scenario: A changed event
 - **GIVEN** a journal file `<dir>/j.db` with events 1 to 5, and a test changed the text of event 3 in the file
 - **WHEN** the user runs `mu server --socket <dir>/s.sock --journal <dir>/j.db`
-- **THEN** stderr contains `<dir>/j.db` and `3`
+- **THEN** stderr contains `<dir>/j.db` and `event 3`
+- **AND** stderr does not contain `event 4`
 - **AND** the exit status is 1
 - **AND** the file `<dir>/j.db` holds the same bytes as before the run
+
+#### Scenario: A deleted last event
+- **GIVEN** a journal file `<dir>/j.db` with events 1 to 5, and a test deleted event 5 from the file
+- **WHEN** the user runs `mu server --socket <dir>/s.sock --journal <dir>/j.db`
+- **THEN** stderr contains `<dir>/j.db` and `event 5`
+- **AND** the exit status is 1
 
 ### Requirement: A journal file that cannot open stops the start
 If the server cannot open or create its journal file, it SHALL exit with status 1. Its error on stderr SHALL name the file and the cause. It SHALL NOT fall back to a memory journal.
@@ -132,6 +158,14 @@ The server SHALL give the journal file the mode 0600. If the directory of the fi
 - **THEN** stderr contains `<dir>/open`
 - **AND** the exit status is 1
 - **AND** no file `<dir>/open/j.db` exists
+
+### Requirement: A journal behind the client resets the client
+If the first message of a stream carries the journal id that the client knows, but a last sequence number below the last number that the client read, the client SHALL drop its events and subscribe from sequence 1. A restored copy of a journal file gives this case.
+
+#### Scenario: A journal behind the client
+- **GIVEN** a client read events 1 to 5 from a journal, and the server then restarted with the same journal id and the last sequence number 3
+- **WHEN** the client resumes
+- **THEN** the client drops its events and subscribes from sequence 1
 
 ## MODIFIED Requirements
 

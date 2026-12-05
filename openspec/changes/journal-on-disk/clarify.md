@@ -23,3 +23,11 @@ The ask is the `goal` of `.openspec.yaml`, in the requester's words.
 ### Q5: Which hash does the chain use, and how much post-quantum cryptography goes in this change?
 
 **Answer:** The requester leans into post-quantum hashing and cryptography. The hash is SHA3-512. This change holds the hash chain only. Signatures with ML-DSA and encryption at rest with ML-KEM come in a later change.
+
+### Q6: Must a client of this release work with a server of an earlier release, which sends a `Hello` with no `journal_id`?
+
+**Answer:** No. The client and the server come from the same release. Before the first published release, the project keeps no backward compatibility.
+
+### Q7: Does an origin column of an event ever hold no value?
+
+**Answer:** No. Every event has an origin. An event that this journal records has its own journal id and number as its origin. An imported event keeps the origin of its source. So the origin columns are not nullable.

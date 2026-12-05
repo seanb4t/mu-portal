@@ -42,6 +42,10 @@ Table `meta`, one row for each key, `STRICT`:
 | `created_ms` | The time of the creation, in milliseconds since the Unix epoch |
 | `anchor_seq` | The number before the first kept event. 0 in this change |
 | `anchor_hash` | The hash at `anchor_seq`, 64 bytes. The genesis hash in this change |
+| `last_seq` | The number of the last event, or `anchor_seq` with no event |
+| `last_hash` | The hash of the last event, or `anchor_hash` with no event |
+
+Each append writes `last_seq` and `last_hash` in the transaction of its event. So a deleted last row breaks the check of D7.
 
 Table `events`, `STRICT`, one row for each event:
 
@@ -49,6 +53,8 @@ Table `events`, `STRICT`, one row for each event:
 |---|---|---|
 | `seq` | `INTEGER PRIMARY KEY` | The sequence number |
 | `id` | `BLOB NOT NULL UNIQUE` | The ULID, 16 bytes |
+| `origin_journal` | `BLOB NOT NULL` | The journal id of the journal that first recorded the event, 16 bytes |
+| `origin_seq` | `INTEGER NOT NULL` | The sequence number of the event in that journal |
 | `world` | `TEXT NOT NULL` | The world id, as `game/character` |
 | `kind` | `TEXT NOT NULL` | The snake-case name of `EventKind` |
 | `source` | `TEXT NOT NULL` | The snake-case name of `Source` |
@@ -68,7 +74,9 @@ The file stores the kind and the source by name and not by number. So a new orde
 
 `hash(n) = SHA3-512(hash(n-1) || encode(event n))`, with `hash(0) = genesis`.
 
-`encode` writes the fields in a fixed order. A number is 8 bytes, big-endian. A text or a byte string is its length as 8 bytes, big-endian, then its bytes. The order is `seq`, `id` (16 bytes), `world`, the `kind` name, the `source` name and `text`. Then come `time_ns`, `depth`, the count of streams and each stream name.
+`encode` writes the fields in a fixed order. A number is 8 bytes, big-endian. A text or a byte string is its length as 8 bytes, big-endian, then its bytes. The order is `seq`, `id` (16 bytes), `origin_journal` (16 bytes), `origin_seq`, `world`, the `kind` name, the `source` name and `text`. Then come `time_ns`, `depth`, the count of streams and each stream name.
+
+An event that this server records has the journal id of the file and its own `seq` as its origin. An import keeps the origin of the source. So no origin is ever empty, and the hash of an imported event still names where it came from.
 
 The hash covers `seq`, so a deleted, added or moved row breaks the chain. The genesis covers the journal id, so the chain of one journal does not pass the check as the chain of another.
 
@@ -86,9 +94,9 @@ Alternative: a journal id that is a hash of the genesis content. The genesis has
 
 ### D5: Durability
 
-After the checks of D7, the server sets `journal_mode = WAL`, `synchronous = NORMAL` and `locking_mode = EXCLUSIVE`. Each append is one transaction.
+The server sets `locking_mode = EXCLUSIVE` at the open, before the first read. After the checks of D7, it sets `journal_mode = WAL` and `synchronous = NORMAL`. Each append is one transaction.
 
-In WAL mode with `synchronous = NORMAL`, a crash of the process loses no committed event. A crash of the OS or a power loss can lose the last commits since the last checkpoint, and does not damage the file. `locking_mode = EXCLUSIVE` keeps the WAL index in the memory of the process, so SQLite makes no `-shm` file, and no other process can write the file.
+In WAL mode with `synchronous = NORMAL`, a crash of the process loses no committed event. A crash of the OS or a power loss can lose the last commits since the last checkpoint, and does not damage the file. If `locking_mode = EXCLUSIVE` is set before the first access in WAL mode, SQLite keeps the WAL index in the memory of the process. So SQLite makes no `-shm` file, and no other process can write the file.
 
 Alternative: `synchronous = FULL`. It writes each event to the disk before `append` returns. The session appends on a thread of the runtime, so a sync of the disk for each line delays every world.
 
@@ -96,35 +104,38 @@ Alternative: `synchronous = FULL`. It writes each event to the disk before `appe
 
 `FileJournal` holds one `Mutex` over the connection, the live sender, the ULID generator, the last number and the last hash. `append`, `read`, `read_world`, `open` and `last` take it, as in `MemoryJournal`. So `open` has the same guarantee: no event falls between the page and the live receiver.
 
+The last number and the last hash in memory change only after the commit of an append returns. A failed append rolls back its transaction and leaves both as they were, so the retry of the session takes the same number and links to the same hash.
+
 A new id sorts after the last id of the file. This holds also if the clock went back across a restart. If the generator gives an id that is not greater than the last id, the journal takes the next id after the last id.
 
 ### D7: The open of the file
 
 `FileJournal::open(path)` runs these steps, and each failure gives an error that names the path and the cause:
 
-1. Take the lock `<path>.lock` with `File::try_lock`, as `lock` in `crates/mu-server/src/serve.rs` does for the socket. A held lock gives "another server uses `<path>`". The lock file has the mode 0600.
-2. If no file exists, create it with the mode 0600 before SQLite opens it. Then write the schema, the format and the `meta` rows in one transaction.
-3. Open the file. Read `application_id` and `user_version`. Refuse a file that is not a database, a database of another application and another format, with no write.
-4. Read the events in order of `seq` from the anchor, and compute each hash again. Refuse at the first number whose hash does not match, with no write.
-5. Set the pragmas of D5. Set the mode of the file to 0600.
+1. Take the lock `<path>.lock` with `lock_file` of `crates/mu-core/src/lock.rs`. That one helper also serves the lock of the socket in `crates/mu-server/src/serve.rs`, which moves to it. A held lock gives "another server uses `<path>`". The lock file has the mode 0600.
+2. If no file exists, or the file has zero bytes, create it with the mode 0600 before SQLite opens it. Then write the schema, the format and the `meta` rows in one transaction. A crash between the create and that transaction leaves a zero-byte file, and the next open sets it up.
+3. Open the file and set `locking_mode = EXCLUSIVE`, which writes nothing. Read `application_id` and `user_version`. Refuse a file that is not a database, a database of another application and another format, with no write.
+4. Read the events in order of `seq` from the anchor, and compute each hash again. Refuse at the first number whose hash does not match. Then refuse if the last event is not `last_seq` with the hash `last_hash`. Each refusal names the event as `event <n>` and makes no write.
+5. Set `journal_mode = WAL` and `synchronous = NORMAL`. Set the mode of the file and of its WAL to 0600, also for a file that had another mode.
 
-The steps 3 and 4 make no write, so a refused file keeps its bytes. The pragmas come after the checks, because a change of `journal_mode` writes the header of the file.
+The steps 3 and 4 make no write, so a refused file keeps its bytes. `journal_mode` comes after the checks, because a change of `journal_mode` writes the header of the file.
 
 ### D8: Where the parts live
 
 `mu-core` owns the journal rules: the layout, the chain, the lock, the mode and the open. `mu-cli` only composes, as the Contributing page for the workspace asks:
 
-- It reads `--journal`, `MU_JOURNAL`, `--memory-journal` and `MU_MEMORY_JOURNAL` in `ServerArgs`, with `conflicts_with` between the two flags.
+- It reads `--journal`, `MU_JOURNAL`, `--memory-journal` and `MU_MEMORY_JOURNAL` in `ServerArgs`. It resolves them after the parse, and not with `conflicts_with`, because clap counts a value from a variable as a flag. A flag wins over a variable. Two flags, or two variables with no flag, give the usage error with status 2.
 - It finds the default path with `xdg_base` in `crates/mu-cli/src/env_path.rs`, as `crates/mu-cli/src/config.rs` finds the configuration directory.
 - It makes the parent directory with `private_dir` in `crates/mu-cli/src/socket.rs`, as for the socket.
-- It opens the journal and gives it to the host with `Host::journal`.
+- It opens the journal and gives it to the host with `HostBuilder::journal`.
+- It makes the shown journal text absolute, as `shown_dir` in `crates/mu-cli/src/config.rs` does for the configuration directory, so a relative `--journal` shows as an absolute path.
 - `--check` resolves the path and checks the directory, but does not open the file, because the old server holds the lock.
 
 The host takes a shown journal text, as it takes the shown configuration directory, and `GetServerStatus` returns it.
 
 ### D9: The API and the client
 
-`Hello` gets `string journal_id = 4`. `GetServerStatusResponse` gets `string journal = 6`, the path or `memory`. `PortalClient` in `crates/mu-client/src/lib.rs` keys its reset on the journal id. `ClientEvent::Reset` carries the journal id. The terminal client shows no change, because it already clears its panes on a reset and keeps them on a resume.
+`Hello` gets `string journal_id = 4`. `GetServerStatusResponse` gets `string journal = 6`, the path or `memory`. `PortalClient` in `crates/mu-client/src/lib.rs` keys its reset on the journal id. It also resets when the journal id is the same but `last_seq` of `Hello` is below the last number that it read, as after the restore of an older copy of the file. `ClientEvent::Reset` carries the journal id. The terminal client shows no change, because it already clears its panes on a reset and keeps them on a resume.
 
 ### D10: Tests and the environment of tests
 
@@ -142,7 +153,7 @@ This change builds none of them. Each one reads data that the file already holds
 |---|---|---|
 | Backup | The whole file, with the online backup of SQLite | The copy holds `meta` and the chain. A restore is an open, which checks the chain |
 | Export | The events in order, the journal id and the anchor | Each row holds every field of `Event` and its hash. A reader recomputes the chain |
-| Import | An export | The ULID of each event finds a duplicate. An import renumbers the events into the chain of the target. The import change adds a column for the origin, as no format before the first release needs a migration |
+| Import | An export | The ULID of each event finds a duplicate. An import gives each event a new number in the chain of the target, and keeps its `origin_journal` and `origin_seq` |
 | Archive by age | The events from the anchor to a number k | The archive is an export of that range. The file then sets `anchor_seq = k` and `anchor_hash = hash(k)`, and deletes the rows. The check of D7 already starts at the anchor |
 | Search | `text`, by `seq` | An FTS5 table that a later change builds from `events` and can build again |
 | Text and HTML logs | The events of one world | The index `events_world` |
@@ -165,7 +176,9 @@ This change builds none of them. Each one reads data that the file already holds
 | Each journal has a journal id | D4 |
 | The first message carries the journal id | D9 |
 | Each event of the file is chained by a hash | D3 |
-| A journal file that does not match its chain stops the start | D7 |
+| Each event of the file records its origin | D2, D3 |
+| A journal file that does not match its chain stops the start | D2, D7 |
+| A journal behind the client resets the client | D9 |
 | A journal file that cannot open stops the start | D7, D8 |
 | One server for each journal file | D7 |
 | The journal file is private | D7, D8 |
@@ -177,7 +190,7 @@ This change builds none of them. Each one reads data that the file already holds
 
 - `crates/mu-core/src/journal/file.rs` (new) follows `MemoryJournal` in `crates/mu-core/src/journal.rs`: one `Mutex` over the state, a `broadcast` live channel and the same reads.
 - The contract tests of the file journal use `journal_contract!` from `crates/mu-core/src/journal/contract.rs`.
-- The lock of the journal follows `lock` in `crates/mu-server/src/serve.rs`.
+- The lock helper `crates/mu-core/src/lock.rs` (new) takes the code of `lock` in `crates/mu-server/src/serve.rs`, which then calls it.
 - The default path follows the configuration directory in `crates/mu-cli/src/config.rs`, with `xdg_base` from `crates/mu-cli/src/env_path.rs`.
 - The private directory reuses `private_dir` from `crates/mu-cli/src/socket.rs`.
 - The shown journal of the status follows `shown_dir` in `crates/mu-server/src/host.rs` and `config_dir` in `crates/mu-server/src/service.rs`.
@@ -191,8 +204,9 @@ This change builds none of them. Each one reads data that the file already holds
 
 ## Invariants
 
-- I1: The numbers in the file start after the anchor and grow by 1 with no gap. Enforced: `crates/mu-core/src/journal/file.rs`. Test: the contract test `sequence_has_no_gap` on the file journal.
-- I2: The stored hash of each event equals the hash that D3 computes from the hash before it and its fields. Enforced: `crates/mu-core/src/journal/file.rs`. Test: `chain_holds_for_any_events`, a property test in `file.rs`, and `a_test_recomputes_the_chain` in `crates/mu-cli/tests/journal.rs`.
+- I1: The numbers in the file start after the anchor and grow by 1 with no gap, also after a failed append. Enforced: `crates/mu-core/src/journal/file.rs`. Test: the contract test `sequence_has_no_gap` on the file journal, `a_failed_append_keeps_the_chain` and `an_empty_file_reopens` in `file.rs`.
+- I2: The stored hash of each event equals the hash that D3 computes from the hash before it and its fields, and the chain ends at `last_seq` and `last_hash`. Enforced: `crates/mu-core/src/journal/file.rs`. Test: `chain_holds_for_any_events`, a property test in `file.rs` that also reopens the file and compares each field. Also `a_test_recomputes_the_chain` in `crates/mu-cli/tests/journal.rs`, and the refusal tests of task 2.2.
+- I9: The origin of an event that the server records is the journal id of its file and its own number. Enforced: `crates/mu-core/src/journal/file.rs`. Test: `the_origin_of_a_recorded_event` in `crates/mu-cli/tests/journal.rs`.
 - I3: An open that refuses a file does not change its bytes. Enforced: the order of D7 in `crates/mu-core/src/journal/file.rs`. Test: `a_changed_event_stops_the_start` and `a_file_that_is_not_a_journal` in `crates/mu-cli/tests/journal.rs`.
 - I4: The file never holds a password. Enforced: the mask in `crates/mu-core/src/session.rs` runs before `append`. Test: `the_file_never_holds_the_password` in `crates/mu-cli/tests/journal.rs`, which reads the bytes of the file and the WAL.
 - I5: The ids in the file sort in the order of `seq`, also after a restart. Enforced: D6 in `crates/mu-core/src/journal/file.rs`. Test: the contract test `ids_sort_in_the_order_of_seq` and `ids_after_a_reopen_sort_after_the_file` in `file.rs`.
