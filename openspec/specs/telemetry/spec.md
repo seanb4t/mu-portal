@@ -34,7 +34,7 @@ The table `[telemetry]` of `server.toml` SHALL accept the field `endpoint`, the 
 - **THEN** stderr holds the line that starts with `mu server: serving the API on`
 
 ### Requirement: Each field of server.toml is known
-`server.toml` SHALL hold only the table `telemetry`, and that table SHALL hold only `endpoint`, `protocol` and `certificate`. An unknown table or field SHALL stop the start. So SHALL a value of the wrong type, an endpoint that is not a URL, and a scheme other than `http` and `https`. So SHALL an endpoint with a query or a fragment, and an endpoint with a user or a password. The server SHALL write an error that names `server.toml` and the field, and exit with status 1. A `server.toml` that cannot be read SHALL stop the start with an error that names its path.
+`server.toml` SHALL hold only the table `telemetry`, and that table SHALL hold only `endpoint`, `protocol` and `certificate`. An unknown table or field SHALL stop the start. So SHALL a value of the wrong type. The server SHALL write an error that names `server.toml` and the field, and exit with status 1. A `server.toml` that cannot be read SHALL stop the start with an error that names its path.
 
 #### Scenario: An unknown field
 - **GIVEN** `server.toml` sets `[telemetry] endpont = "http://127.0.0.1:4318"`
@@ -59,6 +59,9 @@ The table `[telemetry]` of `server.toml` SHALL accept the field `endpoint`, the 
 - **WHEN** the user runs `mu server`
 - **THEN** stderr names `server.toml` and `telemetry.endpoint`
 - **AND** the exit status is 1
+
+### Requirement: The endpoint of server.toml is a plain http or https URL
+An `endpoint` in `server.toml` that is not a URL SHALL stop the start. So SHALL a scheme other than `http` and `https`, an endpoint with a query or a fragment, and an endpoint with a user or a password. The server SHALL write an error that names `server.toml` and the field, and exit with status 1.
 
 #### Scenario: An endpoint that is not a URL
 - **GIVEN** `server.toml` sets `[telemetry] endpoint = "not a url"`
@@ -86,7 +89,7 @@ The table `[telemetry]` of `server.toml` SHALL accept the field `endpoint`, the 
 - **AND** the exit status is 1
 
 ### Requirement: The standard variables
-The server SHALL read `OTEL_EXPORTER_OTLP_ENDPOINT` as a base URL, the same as the field `endpoint`. A value of that variable SHALL win over `server.toml`. `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` SHALL each be the full URL of one signal. The server SHALL add no path to them, and each SHALL win over the base URL for its signal. An empty variable SHALL count as unset. When the OpenTelemetry library reports that it ignores the value of a variable at the start, the server SHALL write that report to stderr as a line that names the variable. The library reports this for the compression and the temporality. The server does not check the other variables that the library reads itself.
+The server SHALL read `OTEL_EXPORTER_OTLP_ENDPOINT` as a base URL, the same as the field `endpoint`. A value of that variable SHALL win over `server.toml`. `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` SHALL each be the full URL of one signal. The server SHALL add no path to them, and each SHALL win over the base URL for its signal. An empty variable SHALL count as unset.
 
 #### Scenario: The variable wins over the file
 - **GIVEN** the fake collectors A and B, `server.toml` names A, and `OTEL_EXPORTER_OTLP_ENDPOINT` names B
@@ -110,6 +113,9 @@ The server SHALL read `OTEL_EXPORTER_OTLP_ENDPOINT` as a base URL, the same as t
 - **GIVEN** a fake collector, `server.toml` names it, and `OTEL_EXPORTER_OTLP_ENDPOINT` is empty
 - **WHEN** a server starts, serves one `Send`, and gets SIGTERM
 - **THEN** the collector got `POST /v1/traces`
+
+### Requirement: The server reports a variable that the library ignores
+When the OpenTelemetry library reports that it ignores the value of a variable at the start, the server SHALL write that report to stderr as a line that names the variable. The library reports this for the compression and the temporality. The server does not check the other variables that the library reads itself.
 
 #### Scenario: A value that the library ignores
 - **GIVEN** a fake collector, `server.toml` names it, and `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE` is `deltaa`
@@ -137,14 +143,28 @@ Each of the three endpoint variables SHALL pass the check of the field `endpoint
 - **THEN** stderr names `OTEL_EXPORTER_OTLP_ENDPOINT` and `UTF-8`
 - **AND** the exit status is 1
 
-### Requirement: The variables that turn the export off and name the service
-`OTEL_SDK_DISABLED` with the value `true`, in any case, SHALL turn the export off, whatever the endpoint. The server SHALL then read and check no other telemetry variable and no value of `[telemetry]`. An unknown table or field, or a value of the wrong type, in `server.toml` SHALL still stop the start. A value other than `true`, `false` or empty, in any case, SHALL leave the export as the other settings make it. While a signal is exported, the server SHALL then write a warning that names `OTEL_SDK_DISABLED`. With no export, it SHALL write no such warning. The resource of each export SHALL carry `service.name`. If `OTEL_SERVICE_NAME` is set and not empty, its value SHALL be that variable. Otherwise, its value SHALL be `mu`.
+### Requirement: The variable that turns the export off
+`OTEL_SDK_DISABLED` with the value `true`, in any case, SHALL turn the export off, whatever the endpoint. The server SHALL then read and check no other telemetry variable and no value of `[telemetry]`. An unknown table or field, or a value of the wrong type, in `server.toml` SHALL still stop the start.
 
 #### Scenario: The export is off
 - **GIVEN** a fake collector, `server.toml` names it, and `OTEL_SDK_DISABLED` is `TRUE`
 - **WHEN** a server starts, serves one `Send`, and gets SIGTERM
 - **THEN** the collector got no request
 - **AND** the exit status is 0
+
+#### Scenario: The export is off with a bad variable
+- **GIVEN** `OTEL_SDK_DISABLED` is `true`, and `OTEL_EXPORTER_OTLP_ENDPOINT` is `ftp://collector.example:4318`
+- **WHEN** a server starts and gets SIGTERM
+- **THEN** the exit status is 0
+
+#### Scenario: The export is off with an unknown field
+- **GIVEN** `OTEL_SDK_DISABLED` is `true`, and `server.toml` sets `[telemetry] endpont = "http://127.0.0.1:4318"`
+- **WHEN** the user runs `mu server`
+- **THEN** stderr names `server.toml` and `telemetry.endpont`
+- **AND** the exit status is 1
+
+### Requirement: A value of OTEL_SDK_DISABLED that is not true or false
+A value of `OTEL_SDK_DISABLED` other than `true`, `false` or empty, in any case, SHALL leave the export as the other settings make it. While a signal is exported, the server SHALL then write a warning that names `OTEL_SDK_DISABLED`. With no export, it SHALL write no such warning.
 
 #### Scenario: A value that is not true or false
 - **GIVEN** a fake collector, `server.toml` names it, and `OTEL_SDK_DISABLED` is `1`
@@ -157,16 +177,8 @@ Each of the three endpoint variables SHALL pass the check of the field `endpoint
 - **WHEN** a server starts, serves one `Send`, and gets SIGTERM
 - **THEN** stderr holds only the serving line
 
-#### Scenario: The export is off with a bad variable
-- **GIVEN** `OTEL_SDK_DISABLED` is `true`, and `OTEL_EXPORTER_OTLP_ENDPOINT` is `ftp://collector.example:4318`
-- **WHEN** a server starts and gets SIGTERM
-- **THEN** the exit status is 0
-
-#### Scenario: The export is off with an unknown field
-- **GIVEN** `OTEL_SDK_DISABLED` is `true`, and `server.toml` sets `[telemetry] endpont = "http://127.0.0.1:4318"`
-- **WHEN** the user runs `mu server`
-- **THEN** stderr names `server.toml` and `telemetry.endpont`
-- **AND** the exit status is 1
+### Requirement: The variable that names the service
+The resource of each export SHALL carry `service.name`. If `OTEL_SERVICE_NAME` is set and not empty, its value SHALL be that variable. Otherwise, its value SHALL be `mu`.
 
 #### Scenario: The default service name
 - **GIVEN** a fake collector that `server.toml` names, and no `OTEL_SERVICE_NAME`
@@ -233,19 +245,7 @@ With the protocol `grpc`, the endpoint that a signal uses SHALL hold no path oth
 - **AND** the exit status is 1
 
 ### Requirement: TLS for an https endpoint
-An endpoint with the scheme `https` SHALL use TLS, for both protocols. The server SHALL trust the root certificates of the system. It SHALL also trust the PEM certificates of the file that the field `certificate` names. `OTEL_EXPORTER_OTLP_CERTIFICATE` SHALL win over the field. A relative path in the field SHALL start at the configuration directory. A certificate of the file that does not parse SHALL stop the start, for both protocols. The server SHALL NOT export to a collector whose certificate it does not trust.
-
-#### Scenario: HTTPS with a certificate file
-- **GIVEN** a fake HTTPS collector with a certificate from a test authority
-- **AND** `server.toml` sets its `https://` endpoint, and `certificate` names the file of that authority
-- **WHEN** a server starts, serves one `Send`, and gets SIGTERM
-- **THEN** the collector got `POST /v1/traces` and `POST /v1/metrics`
-
-#### Scenario: A relative certificate path
-- **GIVEN** a fake HTTPS collector with a certificate from a test authority
-- **AND** `server.toml` sets its `https://` endpoint and `certificate = "certs/ca.pem"`, and `certs/ca.pem` in the configuration directory is the file of that authority
-- **WHEN** a server starts, serves one `Send`, and gets SIGTERM
-- **THEN** the collector got `POST /v1/traces`
+An endpoint with the scheme `https` SHALL use TLS, for both protocols. The server SHALL trust the root certificates of the system. The server SHALL NOT export to a collector whose certificate it does not trust.
 
 #### Scenario: gRPC with TLS
 - **GIVEN** a fake gRPC collector over TLS with a certificate from a test authority
@@ -259,6 +259,21 @@ An endpoint with the scheme `https` SHALL use TLS, for both protocols. The serve
 - **WHEN** a server starts, serves one `Send`, and gets SIGTERM
 - **THEN** the collector got no complete request
 - **AND** the exit status is 0
+
+### Requirement: A certificate file adds trusted certificates
+For an `https` endpoint, the server SHALL also trust the PEM certificates of the file that the field `certificate` names. `OTEL_EXPORTER_OTLP_CERTIFICATE` SHALL win over the field. A relative path in the field SHALL start at the configuration directory. A certificate of the file that does not parse SHALL stop the start, for both protocols.
+
+#### Scenario: HTTPS with a certificate file
+- **GIVEN** a fake HTTPS collector with a certificate from a test authority
+- **AND** `server.toml` sets its `https://` endpoint, and `certificate` names the file of that authority
+- **WHEN** a server starts, serves one `Send`, and gets SIGTERM
+- **THEN** the collector got `POST /v1/traces` and `POST /v1/metrics`
+
+#### Scenario: A relative certificate path
+- **GIVEN** a fake HTTPS collector with a certificate from a test authority
+- **AND** `server.toml` sets its `https://` endpoint and `certificate = "certs/ca.pem"`, and `certs/ca.pem` in the configuration directory is the file of that authority
+- **WHEN** a server starts, serves one `Send`, and gets SIGTERM
+- **THEN** the collector got `POST /v1/traces`
 
 #### Scenario: A missing certificate file
 - **GIVEN** `server.toml` sets an endpoint and `certificate = "/nonexistent/ca.pem"`
@@ -366,7 +381,7 @@ The server SHALL count each event of the journal in the sum `mu.journal.events`,
 - **AND** the server records 1 in `mu.subscriber.lagged`
 
 ### Requirement: Metrics of the worlds
-The server SHALL count each dropped command in the sum `mu.commands.dropped`. Its attributes SHALL be `mu.world` and `mu.drop.reason`, `depth` or `rate`. It SHALL count each script error in the sum `mu.script.errors`, with `mu.world`. It SHALL count each keepalive line in the sum `mu.keepalive.sent`, with `mu.world`. The gauge `mu.world.state` SHALL carry `mu.world` and `mu.world.state.name`, one of `connecting`, `connected`, `reconnecting` and `disconnected`. Its value SHALL be 1 for the current state of the world, and 0 for each state that it left. A world SHALL report `disconnected` from the start of the server.
+The server SHALL count each dropped command in the sum `mu.commands.dropped`. Its attributes SHALL be `mu.world` and `mu.drop.reason`, `depth` or `rate`. It SHALL count each script error in the sum `mu.script.errors`, with `mu.world`. It SHALL count each keepalive line in the sum `mu.keepalive.sent`, with `mu.world`.
 
 #### Scenario: A command past the depth limit
 - **GIVEN** a world with the depth limit of 8, and a handler that answers each event of the world with one `Echo`
@@ -386,6 +401,14 @@ The server SHALL count each dropped command in the sum `mu.commands.dropped`. It
 - **WHEN** the engine handles the 20 commands
 - **THEN** the server records no value of `mu.commands.dropped` for that world
 
+#### Scenario: The keepalive lines
+- **GIVEN** a world on a paused clock with `keepalive.mode = "interval"` and `keepalive.seconds = 60`, connected at the time 0
+- **WHEN** the clock reaches 130
+- **THEN** the server records 2 in `mu.keepalive.sent` for that world
+
+### Requirement: The gauge of the world state
+The gauge `mu.world.state` SHALL carry `mu.world` and `mu.world.state.name`, one of `connecting`, `connected`, `reconnecting` and `disconnected`. Its value SHALL be 1 for the current state of the world, and 0 for each state that it left. A world SHALL report `disconnected` from the start of the server.
+
 #### Scenario: A world that never connects
 - **GIVEN** a server that exports to a fake collector, and a configuration that holds the world `alpha/aria`
 - **WHEN** the server starts and gets SIGTERM
@@ -395,11 +418,6 @@ The server SHALL count each dropped command in the sum `mu.commands.dropped`. It
 - **GIVEN** a server with the fake world `alpha/aria` that exports to a fake collector
 - **WHEN** the world connects at the start, and the server gets SIGTERM
 - **THEN** the last export of `mu.world.state` for `alpha/aria` has the value 1 for `disconnected` and 0 for `connected`
-
-#### Scenario: The keepalive lines
-- **GIVEN** a world on a paused clock with `keepalive.mode = "interval"` and `keepalive.seconds = 60`, connected at the time 0
-- **WHEN** the clock reaches 130
-- **THEN** the server records 2 in `mu.keepalive.sent` for that world
 
 #### Scenario: A world that waits to reconnect
 - **GIVEN** a world that was connected and is now in the state `reconnecting`

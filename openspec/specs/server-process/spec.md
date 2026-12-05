@@ -6,7 +6,7 @@ Defines the life of the `mu` server process: where it listens, how one server ow
 ## Requirements
 
 ### Requirement: The server listens on a Unix socket
-`mu server` SHALL serve the API on one Unix socket. The flag `--socket <path>` and the environment variable `MU_SOCKET` name the socket, and the flag wins. An empty value of `MU_SOCKET` SHALL count as unset. Without either, the socket is `server.sock` in the directory `mu` under `XDG_RUNTIME_DIR`. If `XDG_RUNTIME_DIR` is not set, empty or relative, the directory is `mu-<uid>` under the temporary directory of the user. A relative socket path SHALL be relative to the working directory. The server SHALL write one line to stderr that names the absolute socket path.
+`mu server` SHALL serve the API on one Unix socket. The flag `--socket <path>` and the environment variable `MU_SOCKET` name the socket, and the flag wins. An empty value of `MU_SOCKET` SHALL count as unset. A relative socket path SHALL be relative to the working directory. The server SHALL write one line to stderr that names the absolute socket path.
 
 #### Scenario: The server serves the API on the named socket
 - **WHEN** the user runs `mu server --socket <dir>/s.sock`
@@ -25,13 +25,22 @@ Defines the life of the `mu` server process: where it listens, how one server ow
 - **THEN** an API call on `<dir>/flag.sock` succeeds
 - **AND** no file `<dir>/env.sock` exists
 
-#### Scenario: The default socket under the runtime directory
-- **GIVEN** `XDG_RUNTIME_DIR` is `<dir>`, and neither `MU_SOCKET` nor `--socket` is given
+#### Scenario: An empty socket variable
+- **GIVEN** `MU_SOCKET` is set to an empty value, and `XDG_RUNTIME_DIR` is `<dir>`
 - **WHEN** the user runs `mu server`
 - **THEN** an API call on `<dir>/mu/server.sock` succeeds
 
-#### Scenario: An empty socket variable
-- **GIVEN** `MU_SOCKET` is set to an empty value, and `XDG_RUNTIME_DIR` is `<dir>`
+#### Scenario: A bare socket name
+- **GIVEN** the working directory is `<dir>`, a private directory
+- **WHEN** the user runs `mu server --socket s.sock`
+- **THEN** stderr gets a line that names `<dir>/s.sock`
+- **AND** an API call on `<dir>/s.sock` succeeds
+
+### Requirement: The default socket is under the runtime directory
+Without the flag `--socket` and the variable `MU_SOCKET`, the socket SHALL be `server.sock` in the directory `mu` under `XDG_RUNTIME_DIR`. If `XDG_RUNTIME_DIR` is not set, empty or relative, the directory SHALL be `mu-<uid>` under the temporary directory of the user.
+
+#### Scenario: The default socket under the runtime directory
+- **GIVEN** `XDG_RUNTIME_DIR` is `<dir>`, and neither `MU_SOCKET` nor `--socket` is given
 - **WHEN** the user runs `mu server`
 - **THEN** an API call on `<dir>/mu/server.sock` succeeds
 
@@ -40,12 +49,6 @@ Defines the life of the `mu` server process: where it listens, how one server ow
 - **WHEN** the user runs `mu server`
 - **THEN** stderr gets a line that names an absolute socket path under the temporary directory of the user
 - **AND** no directory `<dir>/mu` exists
-
-#### Scenario: A bare socket name
-- **GIVEN** the working directory is `<dir>`, a private directory
-- **WHEN** the user runs `mu server --socket s.sock`
-- **THEN** stderr gets a line that names `<dir>/s.sock`
-- **AND** an API call on `<dir>/s.sock` succeeds
 
 ### Requirement: Only the owner can reach the socket
 The server and the client SHALL create a missing socket directory with mode 0700. The server SHALL create the socket with mode 0600. The server SHALL refuse a socket directory that another user owns, or whose mode gives access to the group or to others. For such a directory, the server SHALL write an error to stderr that names the directory. The exit status SHALL be 1.
@@ -118,7 +121,7 @@ If the server gets SIGTERM or SIGINT, it SHALL close its connections to the worl
 - **AND** no file `<dir>/s.sock` exists
 
 ### Requirement: The client starts a server
-If nothing listens on the socket of the server URL of `mu client`, the client SHALL start `mu server` for that socket and then attach to it. Nothing listens if no file is at the socket path, or if the connection is refused. Any other error of the first list of the worlds SHALL stop the client with exit status 1, and stderr SHALL name the socket and the error. The client SHALL wait for the answer to its first list at most the time of `connect_wait` of the URL, and SHALL wait for a server that it started at most the same time. A message about a server that did not answer SHALL name that time. The client SHALL NOT pass `--config` to the new server, which finds its directory from the environment that it inherits. The new server SHALL run in the background, in its own process group. The background server SHALL keep running after the client exits. Its stderr SHALL go to the file `server.log` in the socket directory.
+If nothing listens on the socket of the server URL of `mu client`, the client SHALL start `mu server` for that socket and then attach to it. Nothing listens if no file is at the socket path, or if the connection is refused. The new server SHALL run in the background, in its own process group. The background server SHALL keep running after the client exits. Its stderr SHALL go to the file `server.log` in the socket directory.
 
 #### Scenario: A client with no server starts one
 - **GIVEN** the directory `<dir>/run` does not exist
@@ -127,17 +130,20 @@ If nothing listens on the socket of the server URL of `mu client`, the client SH
 - **AND** the mode of `<dir>/run` is 0700
 - **AND** the file `<dir>/run/server.log` exists
 
-#### Scenario: No server answers in time
-- **GIVEN** a test holds the lock `<dir>/s.sock.lock`, and nothing serves `<dir>/s.sock`
-- **WHEN** the user runs `mu client --server unix://<dir>/s.sock` in a terminal
-- **THEN** after at most 5 seconds stderr contains `<dir>/s.sock` and `server.log`
-- **AND** the exit status is 1
-
 #### Scenario: Two clients start at the same time
 - **GIVEN** no server serves `<dir>/s.sock`
 - **WHEN** two clients start with `--server unix://<dir>/s.sock` at the same time
 - **THEN** the screen of each client shows `no worlds` in the top row
 - **AND** `<dir>/server.log` holds exactly one line that names `<dir>/s.sock` as the socket it serves
+
+### Requirement: The client waits for a server at most connect_wait
+An error of the first list of the worlds of `mu client`, other than nothing that listens on the socket, SHALL stop the client with exit status 1, and stderr SHALL name the socket and the error. The client SHALL wait for the answer to its first list at most the time of `connect_wait` of the URL, and SHALL wait for a server that it started at most the same time. A message about a server that did not answer SHALL name that time.
+
+#### Scenario: No server answers in time
+- **GIVEN** a test holds the lock `<dir>/s.sock.lock`, and nothing serves `<dir>/s.sock`
+- **WHEN** the user runs `mu client --server unix://<dir>/s.sock` in a terminal
+- **THEN** after at most 5 seconds stderr contains `<dir>/s.sock` and `server.log`
+- **AND** the exit status is 1
 
 #### Scenario: A server that closes the connection
 - **GIVEN** a test listens on `<dir>/s.sock`, and closes each connection as soon as it accepts it
@@ -149,6 +155,9 @@ If nothing listens on the socket of the server URL of `mu client`, the client SH
 - **GIVEN** a test listens on `<dir>/s.sock`, accepts each connection and never answers
 - **WHEN** the user runs `mu client --server "unix://<dir>/s.sock?connect_wait=0.2"` in a terminal
 - **THEN** the exit status is 1, and stderr contains `<dir>/s.sock` and `0.2`
+
+### Requirement: A started server finds its own configuration
+The client SHALL NOT pass `--config` to a server that it starts. The new server finds its directory from the environment that it inherits.
 
 #### Scenario: The started server finds the default directory
 - **GIVEN** `XDG_CONFIG_HOME` is `<dir>/xdg`, `<dir>/xdg/mu` does not exist, `MU_CONFIG` is not set, and nothing serves `<dir>/run/s.sock`

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change entry-view. Update Purpose after archive.
+Defines the entry view of the terminal client: one modal that lists the entries of the registry, in the help layout and in the palette layout, and runs the entry that the user selects. It covers the rows and their keys, the filter and its ranking, the selection, the argument step, the detail area and the page of an entry.
 
 ## Requirements
 
