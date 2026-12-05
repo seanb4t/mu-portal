@@ -9,6 +9,7 @@ pub mod event;
 pub mod framer;
 pub mod id;
 pub mod journal;
+pub mod lock;
 pub mod portal;
 mod registry;
 pub mod rules;
@@ -38,6 +39,7 @@ pub use secret::{
 };
 pub use session::{WorldState, WorldStatus};
 pub use transport::{ByteStream, TcpTransport, Transport};
+pub use ulid::Ulid;
 pub use world::{
     Backoff, Keepalive, KeepaliveMode, LineBreak, Login, Reconnect, ReconnectMode, ResolvedWorld,
 };

@@ -1057,6 +1057,10 @@ mod tests {
         fn last(&self) -> Seq {
             self.0.last()
         }
+
+        fn journal_id(&self) -> mu_core::Ulid {
+            self.0.journal_id()
+        }
     }
 
     #[tokio::test]

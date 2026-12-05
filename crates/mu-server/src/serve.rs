@@ -1,7 +1,7 @@
 //! The steps of the server process after the secrets and the socket directory: the lock,
 //! the socket, the `Portal` and the stop.
 
-use std::fs::{self, File, TryLockError};
+use std::fs::{self, File};
 use std::future::Future;
 use std::io::{self, Write as _};
 use std::os::unix::fs::{FileTypeExt as _, PermissionsExt as _};
@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mu_core::journal::DEFAULT_CAPACITY;
+use mu_core::lock::{LockError, lock_file};
 use mu_core::{Handler, Journal, MemoryJournal, Portal, WorldSetup};
 use thiserror::Error;
 use tokio::net::UnixListener;
@@ -64,17 +65,10 @@ pub fn lock_path(socket: &Path) -> PathBuf {
 /// [`ServeError::Already`] if another process holds it.
 pub fn lock(socket: &Path) -> Result<File, ServeError> {
     let path = lock_path(socket);
-    let file = File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(&path)
-        .map_err(at(&path))?;
-    match file.try_lock() {
-        Ok(()) => Ok(file),
-        Err(TryLockError::WouldBlock) => Err(ServeError::Already(socket.to_owned())),
-        Err(TryLockError::Error(source)) => Err(ServeError::Io { path, source }),
-    }
+    lock_file(&path).map_err(|error| match error {
+        LockError::Held => ServeError::Already(socket.to_owned()),
+        LockError::Io(source) => ServeError::Io { path, source },
+    })
 }
 
 /// Removes a stale socket file at `socket`, and refuses any other file.

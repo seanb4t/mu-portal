@@ -42,7 +42,8 @@ macro_rules! journal_contract {
             subscribe_from_zero,
             subscribe_from_the_next_number,
             subscribe_past_end,
-            streams_never_skip
+            streams_never_skip,
+            journal_id_is_stable
         );
     };
     (@each $make:expr, $($name:ident),+) => {
@@ -92,6 +93,16 @@ fn ready(subscription: &mut Subscription) -> Vec<u64> {
     std::iter::from_fn(|| subscription.try_next())
         .map(|item| item.expect("no error").seq.0)
         .collect()
+}
+
+/// The journal id stays the same across appends and reads, and two journals have two ids.
+pub fn journal_id_is_stable(make: Make<'_>) {
+    let journal = make();
+    let id = journal.journal_id();
+    journal.append(&new_event("alpha/aria", "one")).unwrap();
+    journal.read(Seq(1), 10).unwrap();
+    assert_eq!(journal.journal_id(), id);
+    assert_ne!(make().journal_id(), id);
 }
 
 /// The numbers start at 1 and grow by 1, across worlds.

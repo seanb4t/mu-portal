@@ -544,6 +544,10 @@ impl Journal for FlakyJournal {
     fn last(&self) -> Seq {
         self.inner.last()
     }
+
+    fn journal_id(&self) -> mu_core::Ulid {
+        self.inner.journal_id()
+    }
 }
 
 /// The log of a test, as text.

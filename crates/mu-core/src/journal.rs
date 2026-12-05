@@ -11,6 +11,7 @@ use tokio::sync::broadcast;
 use crate::event::{Event, NewEvent, Seq};
 use crate::id::WorldId;
 use crate::world::Exponential;
+use ulid::Ulid;
 
 #[cfg(any(test, feature = "contract"))]
 pub mod contract;
@@ -121,6 +122,9 @@ pub trait Journal: Send + Sync + 'static {
 
     /// The last sequence number, or 0 for an empty journal.
     fn last(&self) -> Seq;
+
+    /// The id of this journal. It does not change while the journal lives.
+    fn journal_id(&self) -> Ulid;
 }
 
 /// A capacity or a limit that [`MemoryJournal`] refuses.
@@ -168,6 +172,7 @@ impl Inner {
 pub struct MemoryJournal {
     inner: Mutex<Inner>,
     limit: usize,
+    id: Ulid,
 }
 
 impl MemoryJournal {
@@ -202,6 +207,7 @@ impl MemoryJournal {
                 ids: ulid::Generator::new(),
             }),
             limit,
+            id: Ulid::generate(),
         })
     }
 
@@ -269,6 +275,10 @@ impl Journal for MemoryJournal {
 
     fn last(&self) -> Seq {
         self.lock().last()
+    }
+
+    fn journal_id(&self) -> Ulid {
+        self.id
     }
 }
 
