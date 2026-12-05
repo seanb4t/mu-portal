@@ -1,7 +1,7 @@
 //! The steps of the server process after the secrets and the socket directory: the lock,
 //! the socket, the `Portal` and the stop.
 
-use std::fs::{self, File};
+use std::fs;
 use std::future::Future;
 use std::io::{self, Write as _};
 use std::os::unix::fs::{FileTypeExt as _, PermissionsExt as _};
@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mu_core::journal::DEFAULT_CAPACITY;
-use mu_core::lock::{LockError, lock_file};
+use mu_core::lock::{FileLock, LockError, lock_file};
 use mu_core::{Handler, Journal, MemoryJournal, Portal, WorldSetup};
 use thiserror::Error;
 use tokio::net::UnixListener;
@@ -58,12 +58,12 @@ pub fn lock_path(socket: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// Takes the lock of `socket`. The lock lasts as long as the file stays open.
+/// Takes the lock of `socket`. The lock lasts until the value is dropped.
 ///
 /// # Errors
 ///
 /// [`ServeError::Already`] if another process holds it.
-pub fn lock(socket: &Path) -> Result<File, ServeError> {
+pub fn lock(socket: &Path) -> Result<FileLock, ServeError> {
     let path = lock_path(socket);
     lock_file(&path).map_err(|error| match error {
         LockError::Held => ServeError::Already(socket.to_owned()),

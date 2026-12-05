@@ -186,8 +186,7 @@ async fn the_host_records_in_the_given_journal() {
     let (listener, port) = game().await;
     let dir = config(port, "autoconnect = true\n");
     let journal = Arc::new(MemoryJournal::new(64).unwrap());
-    let _serving =
-        Serving::start(builder(dir.path()).journal(journal.clone(), "memory".to_owned())).await;
+    let _serving = Serving::start(builder(dir.path()).journal(journal.clone())).await;
     let _game = accepted(&listener).await;
     eventually("the given journal holds the connect", || {
         connects_in(&journal).len() == 1
@@ -205,7 +204,7 @@ async fn the_host_runs_each_given_handler() {
     let second = Arc::new(Counter::new("second", &log));
     let _serving = Serving::start(
         builder(dir.path())
-            .journal(journal.clone(), "memory".to_owned())
+            .journal(journal.clone())
             .handler(first.clone())
             .handler(second.clone()),
     )
@@ -333,7 +332,8 @@ fn a_fake_world_needs_its_declared_id() {
     );
 }
 
-/// The `Hello` of a raw stream from `from_seq`, and the error that follows it, if any.
+/// The `Hello` of a raw stream from `from_seq`, and, for a `from_seq` past the end, the error
+/// that ends the stream.
 async fn hello_from(
     serving: &Serving,
     from_seq: u64,
@@ -365,8 +365,7 @@ async fn hello_carries_the_journal_id() {
     let dir = config(port, "");
     let journal = Arc::new(MemoryJournal::new(64).unwrap());
     let id = journal.journal_id().to_string();
-    let serving =
-        Serving::start(builder(dir.path()).journal(journal.clone(), "memory".to_owned())).await;
+    let serving = Serving::start(builder(dir.path()).journal(journal.clone())).await;
     let (from_one, error) = hello_from(&serving, 1).await;
     assert_eq!(
         (from_one.journal_id.as_str(), error.is_none()),

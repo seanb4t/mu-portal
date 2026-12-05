@@ -2,13 +2,14 @@
 
 use std::error::Error;
 use std::fs::{self, File, Permissions};
-use std::io;
+use std::io::{self, Read as _};
 use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use mu_config::stream::{StreamName, Streams};
+use rusqlite::config::DbConfig;
 use rusqlite::{Connection, OpenFlags, Row, Transaction, params};
 use sha3::{Digest as _, Sha3_512};
 use thiserror::Error;
@@ -18,7 +19,7 @@ use ulid::Ulid;
 use super::{DEFAULT_CAPACITY, Journal, JournalError, Opened, Page};
 use crate::event::{Event, EventKind, NewEvent, Seq, Source};
 use crate::id::WorldId;
-use crate::lock::{LockError, lock_file};
+use crate::lock::{FileLock, LockError, lock_file};
 
 /// The `application_id` of a journal file: the bytes `mujl`.
 pub const APPLICATION_ID: i64 = 0x6d75_6a6c;
@@ -53,10 +54,13 @@ CREATE INDEX events_world ON events (world, seq);
 
 const COLUMNS: &str = "seq, id, world, kind, source, text, time_ns, depth, streams";
 
+/// The first 16 bytes of each SQLite database file.
+const SQLITE_MAGIC: &[u8; 16] = b"SQLite format 3\0";
+
 /// A journal file that cannot open. Each error names the file.
 #[derive(Debug, Error)]
 pub enum OpenError {
-    /// Another process holds the lock of the file.
+    /// Another open file holds the lock of the journal file.
     #[error("another server uses the journal {}", .0.display())]
     Held(PathBuf),
     /// A file operation failed.
@@ -75,6 +79,18 @@ pub enum OpenError {
         /// The error.
         source: rusqlite::Error,
     },
+    /// The path is a symbolic link.
+    #[error("{} is a symbolic link: give the path of the file itself", .0.display())]
+    Link(PathBuf),
+    /// A file of SQLite lies next to a journal file that holds no journal, or next to any
+    /// journal file as a rollback journal. SQLite would copy its pages into the journal.
+    #[error("{} lies next to the journal {}: move it away", file.display(), path.display())]
+    Leftover {
+        /// The journal file.
+        path: PathBuf,
+        /// The file next to it.
+        file: PathBuf,
+    },
     /// The file is a database of another application.
     #[error("{} is not a mu journal", .0.display())]
     NotAJournal(PathBuf),
@@ -85,6 +101,38 @@ pub enum OpenError {
         path: PathBuf,
         /// The format of the file.
         found: i64,
+    },
+    /// SQLite kept another mode than the journal needs.
+    #[error("{}: SQLite keeps the {pragma} {found}, and the journal needs {wanted}", path.display())]
+    Mode {
+        /// The journal file.
+        path: PathBuf,
+        /// The pragma.
+        pragma: &'static str,
+        /// The mode that SQLite kept.
+        found: String,
+        /// The mode that the journal needs.
+        wanted: &'static str,
+    },
+    /// A row of the table `meta` is missing or does not read.
+    #[error("{}: the meta row {key} {reason}", path.display())]
+    Meta {
+        /// The journal file.
+        path: PathBuf,
+        /// The key of the row.
+        key: &'static str,
+        /// What is wrong with the row.
+        reason: String,
+    },
+    /// A row of the table `events` does not read as an event.
+    #[error("{}: event {seq} does not read as an event: {reason}", path.display())]
+    BadEvent {
+        /// The journal file.
+        path: PathBuf,
+        /// The number that the row holds in the chain.
+        seq: u64,
+        /// What is wrong with the row.
+        reason: String,
     },
     /// The hash chain of the file breaks.
     #[error("{}: the hash chain breaks at event {seq}", path.display())]
@@ -98,11 +146,35 @@ pub enum OpenError {
 
 /// A row that does not read as an event.
 #[derive(Debug, Error)]
-#[error("a row of the journal does not read as an event: {0}")]
-struct BadRow(String);
+#[error("event {seq} does not read as an event: {reason}")]
+struct BadRow {
+    seq: i64,
+    reason: String,
+}
 
-fn failed(error: impl Error + Send + Sync + 'static) -> JournalError {
-    JournalError::Failed(Box::new(error))
+/// An error of a journal file after its open, with the path of the file.
+#[derive(Debug, Error)]
+#[error("{}: {source}", path.display())]
+struct AtFile {
+    path: PathBuf,
+    source: Box<dyn Error + Send + Sync>,
+}
+
+/// The error `error` of the journal file at `path`.
+fn at_file(path: &Path) -> impl Fn(Box<dyn Error + Send + Sync>) -> JournalError + '_ {
+    move |source| {
+        JournalError::Failed(Box::new(AtFile {
+            path: path.to_owned(),
+            source,
+        }))
+    }
+}
+
+/// `path` with `suffix` after its last character.
+fn beside(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
 }
 
 /// The genesis hash of the journal `id`: SHA3-512 of [`GENESIS_TAG`], a zero byte and the 16
@@ -116,6 +188,13 @@ pub fn genesis(id: Ulid) -> Hash {
     hasher.finalize().into()
 }
 
+/// Where an event was first recorded: a journal and the number of the event in it.
+#[derive(Clone, Copy, Debug)]
+struct Origin {
+    journal: Ulid,
+    seq: Seq,
+}
+
 fn number(hasher: &mut Sha3_512, value: u64) {
     hasher.update(value.to_be_bytes());
 }
@@ -126,13 +205,13 @@ fn bytes(hasher: &mut Sha3_512, value: &[u8]) {
 }
 
 /// The hash of `event` with the origin `origin`, after the hash `previous`.
-fn link(previous: &Hash, event: &Event, origin: (Ulid, Seq)) -> Hash {
+fn link(previous: &Hash, event: &Event, origin: Origin) -> Hash {
     let mut hasher = Sha3_512::new();
     hasher.update(previous);
     number(&mut hasher, event.seq.0);
     hasher.update(event.id.to_bytes());
-    hasher.update(origin.0.to_bytes());
-    number(&mut hasher, origin.1.0);
+    hasher.update(origin.journal.to_bytes());
+    number(&mut hasher, origin.seq.0);
     bytes(&mut hasher, event.world.to_string().as_bytes());
     bytes(&mut hasher, event.kind.name().as_bytes());
     bytes(&mut hasher, event.source.name().as_bytes());
@@ -168,16 +247,16 @@ fn sql_seq(seq: Seq) -> i64 {
     i64::try_from(seq.0).unwrap_or(i64::MAX)
 }
 
-fn hash_of(value: &[u8]) -> Result<Hash, BadRow> {
+fn hash_of(value: &[u8]) -> Result<Hash, String> {
     value
         .try_into()
-        .map_err(|_| BadRow(format!("a hash has {} bytes", value.len())))
+        .map_err(|_| format!("a hash has {} bytes", value.len()))
 }
 
-fn ulid_of(value: &[u8]) -> Result<Ulid, BadRow> {
+fn ulid_of(value: &[u8]) -> Result<Ulid, String> {
     let bytes: [u8; 16] = value
         .try_into()
-        .map_err(|_| BadRow(format!("an id has {} bytes", value.len())))?;
+        .map_err(|_| format!("an id has {} bytes", value.len()))?;
     Ok(Ulid::from_bytes(bytes))
 }
 
@@ -194,7 +273,8 @@ fn event_of(row: &Row<'_>) -> rusqlite::Result<Result<Event, BadRow>> {
     let streams: String = row.get(8)?;
     Ok(build(
         seq, &id, &world, &kind, &source, text, time, depth, &streams,
-    ))
+    )
+    .map_err(|reason| BadRow { seq, reason }))
 }
 
 #[expect(
@@ -211,24 +291,24 @@ fn build(
     time: i64,
     depth: i64,
     streams: &str,
-) -> Result<Event, BadRow> {
+) -> Result<Event, String> {
     let names = streams
         .split(' ')
         .map(StreamName::new)
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|reason| BadRow(reason.to_owned()))?;
+        .map_err(str::to_owned)?;
     Ok(Event {
-        seq: Seq(u64::try_from(seq).map_err(|_| BadRow(format!("the number {seq}")))?),
+        seq: Seq(u64::try_from(seq).map_err(|_| format!("the number {seq}"))?),
         id: ulid_of(id)?,
         world: world
             .parse::<WorldId>()
-            .map_err(|error| BadRow(error.to_string()))?,
-        kind: EventKind::from_name(kind).ok_or_else(|| BadRow(format!("the kind {kind}")))?,
-        source: Source::from_name(source).ok_or_else(|| BadRow(format!("the source {source}")))?,
+            .map_err(|error| error.to_string())?,
+        kind: EventKind::from_name(kind).ok_or_else(|| format!("the kind {kind}"))?,
+        source: Source::from_name(source).ok_or_else(|| format!("the source {source}"))?,
         text,
         time: time_of(time),
-        depth: u8::try_from(depth).map_err(|_| BadRow(format!("the depth {depth}")))?,
-        streams: Streams::new(names).map_err(BadRow)?,
+        depth: u8::try_from(depth).map_err(|_| format!("the depth {depth}"))?,
+        streams: Streams::new(names)?,
     })
 }
 
@@ -251,24 +331,42 @@ impl Inner {
             Err(overflow) => overflow.commit_overflow_increment(),
         };
         match self.last_id {
-            Some(last) if id <= last => last.increment().unwrap_or(id),
+            // The last id of its millisecond moves on to the next millisecond.
+            Some(last) if id <= last => last
+                .increment()
+                .unwrap_or_else(|_| Ulid::from_parts(last.timestamp_ms() + 1, 0)),
             _ => id,
         }
     }
 
-    fn rows(&self, sql: &str, params: impl rusqlite::Params) -> Result<Vec<Event>, JournalError> {
-        let mut statement = self.conn.prepare_cached(sql).map_err(failed)?;
-        let rows = statement.query_map(params, event_of).map_err(failed)?;
+    fn rows(
+        &self,
+        path: &Path,
+        sql: &str,
+        params: impl rusqlite::Params,
+    ) -> Result<Vec<Event>, JournalError> {
+        let failed = at_file(path);
+        let mut statement = self
+            .conn
+            .prepare_cached(sql)
+            .map_err(|error| failed(error.into()))?;
+        let rows = statement
+            .query_map(params, event_of)
+            .map_err(|error| failed(error.into()))?;
         let mut events = Vec::new();
         for row in rows {
-            events.push(row.map_err(failed)?.map_err(failed)?);
+            let event = row
+                .map_err(|error| failed(error.into()))?
+                .map_err(|error| failed(error.into()))?;
+            events.push(event);
         }
         Ok(events)
     }
 
-    fn from(&self, from: Seq, limit: usize) -> Result<Vec<Event>, JournalError> {
+    fn from(&self, path: &Path, from: Seq, limit: usize) -> Result<Vec<Event>, JournalError> {
         let sql = format!("SELECT {COLUMNS} FROM events WHERE seq >= ?1 ORDER BY seq LIMIT ?2");
         self.rows(
+            path,
             &sql,
             params![sql_seq(from.max(self.first)), limit_of(limit)],
         )
@@ -277,7 +375,7 @@ impl Inner {
     fn insert(
         tx: &Transaction<'_>,
         event: &Event,
-        origin: (Ulid, Seq),
+        origin: Origin,
         hash: &Hash,
     ) -> rusqlite::Result<()> {
         tx.execute(
@@ -286,8 +384,8 @@ impl Inner {
             params![
                 sql_seq(event.seq),
                 &event.id.to_bytes()[..],
-                &origin.0.to_bytes()[..],
-                sql_seq(origin.1),
+                &origin.journal.to_bytes()[..],
+                sql_seq(origin.seq),
                 event.world.to_string(),
                 event.kind.name(),
                 event.source.name(),
@@ -319,7 +417,10 @@ fn limit_of(limit: usize) -> i64 {
 pub struct FileJournal {
     inner: Mutex<Inner>,
     id: Ulid,
-    _lock: File,
+    path: PathBuf,
+    // The connection in `inner` must close before the lock goes, so a second server cannot
+    // open the file while this one still writes it. Fields drop in order: keep this one last.
+    _lock: FileLock,
 }
 
 /// What the check of an existing file found.
@@ -331,10 +432,18 @@ struct Checked {
     last_id: Option<Ulid>,
 }
 
+/// The flags of each connection to a journal file. The open refuses a link at the file
+/// itself. `SQLITE_OPEN_NOFOLLOW` would also refuse a link among the directories, such as
+/// `/var` on macOS.
+fn open_flags() -> OpenFlags {
+    OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX
+}
+
 impl FileJournal {
-    /// Opens the journal file at `path`, or creates it. It takes the lock `<path>.lock`, checks
-    /// the format and the hash chain of an existing file with no write, and then sets the file
-    /// to WAL mode with the mode 0600.
+    /// Opens the journal file at `path`. A missing file, or a file of zero bytes, is set up as a
+    /// new journal first. The open takes the lock `<path>.lock`, gives the file the permissions
+    /// 0600, checks the format and the hash chain of the file with no write, and then sets
+    /// `journal_mode` to WAL. The WAL file gets the permissions 0600 too.
     ///
     /// # Errors
     ///
@@ -348,9 +457,7 @@ impl FileJournal {
             path: path.to_owned(),
             source,
         };
-        let mut lock_path = path.as_os_str().to_owned();
-        lock_path.push(".lock");
-        let lock_path = PathBuf::from(lock_path);
+        let lock_path = beside(path, ".lock");
         let lock = lock_file(&lock_path).map_err(|error| match error {
             LockError::Held => OpenError::Held(path.to_owned()),
             LockError::Io(source) => OpenError::Io {
@@ -358,44 +465,39 @@ impl FileJournal {
                 source,
             },
         })?;
-        let fresh = match fs::metadata(path) {
+        let fresh = match fs::symlink_metadata(path) {
+            Ok(metadata) if metadata.is_symlink() => return Err(OpenError::Link(path.to_owned())),
             Ok(metadata) => metadata.len() == 0,
             Err(error) if error.kind() == io::ErrorKind::NotFound => true,
             Err(error) => return Err(io(path)(error)),
         };
+        // A journal file is always in WAL mode, so a rollback journal next to it is not ours.
+        // A WAL file is ours only next to a journal with data.
+        leftover(path, "-journal")?;
         if fresh {
-            File::options()
-                .create(true)
-                .truncate(true)
-                .write(true)
-                .mode(0o600)
-                .open(path)
-                .map_err(io(path))?;
+            leftover(path, "-wal")?;
+            create(path)?;
         }
-        let mut conn = Connection::open_with_flags(
-            path,
-            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-        .map_err(sqlite)?;
-        conn.pragma_update_and_check(None, "locking_mode", "EXCLUSIVE", |row| {
-            row.get::<_, String>(0)
-        })
-        .map_err(sqlite)?;
-        let checked = if fresh {
-            create(&mut conn).map_err(sqlite)?
-        } else {
-            check(&conn, path)?
-        };
-        conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get::<_, String>(0))
+        // The WAL that SQLite makes takes the permissions of the file.
+        private(path)?;
+        let conn = Connection::open_with_flags(path, open_flags()).map_err(sqlite)?;
+        // Before the first read, so SQLite keeps the WAL index in memory and makes no `-shm`.
+        pragma(&conn, path, "locking_mode", "EXCLUSIVE", "exclusive")?;
+        // A refused file keeps its bytes: its close copies no WAL into it.
+        conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
             .map_err(sqlite)?;
+        let checked = check(&conn, path)?;
+        pragma(&conn, path, "journal_mode", "WAL", "wal")?;
         conn.pragma_update(None, "synchronous", "NORMAL")
             .map_err(sqlite)?;
-        private(path)?;
-        let mut wal = path.as_os_str().to_owned();
-        wal.push("-wal");
-        let wal = PathBuf::from(wal);
-        if wal.exists() {
-            private(&wal)?;
+        conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)
+            .map_err(sqlite)?;
+        let wal = beside(path, "-wal");
+        match fs::symlink_metadata(&wal) {
+            Ok(metadata) if metadata.is_symlink() => return Err(OpenError::Link(wal)),
+            Ok(_) => private(&wal)?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(io(&wal)(error)),
         }
         let (live, _) = broadcast::channel(DEFAULT_CAPACITY);
         Ok(Self {
@@ -409,14 +511,98 @@ impl FileJournal {
                 last_id: checked.last_id,
             }),
             id: checked.id,
+            path: path.to_owned(),
             _lock: lock,
         })
+    }
+
+    /// The check of a restart: reads the header of the file at `path` with no lock, and checks
+    /// that it is a journal of this format. A missing file or a file of zero bytes passes,
+    /// because the open sets it up. The running server can hold the lock of the file.
+    ///
+    /// # Errors
+    ///
+    /// An [`OpenError`] that names the file.
+    pub fn check_header(path: &Path) -> Result<(), OpenError> {
+        let io = |source| OpenError::Io {
+            path: path.to_owned(),
+            source,
+        };
+        match fs::symlink_metadata(path) {
+            Ok(metadata) if metadata.is_symlink() => return Err(OpenError::Link(path.to_owned())),
+            Ok(metadata) if metadata.len() == 0 => return Ok(()),
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(io(error)),
+        }
+        let mut header = Vec::with_capacity(100);
+        File::open(path)
+            .and_then(|file| file.take(100).read_to_end(&mut header))
+            .map_err(io)?;
+        let field = |at: usize| {
+            header
+                .get(at..at + 4)
+                .and_then(|bytes| <[u8; 4]>::try_from(bytes).ok())
+                .map(|bytes| i64::from(i32::from_be_bytes(bytes)))
+        };
+        // The header keeps `user_version` at byte 60 and `application_id` at byte 68.
+        if !header.starts_with(SQLITE_MAGIC) || field(68) != Some(APPLICATION_ID) {
+            return Err(OpenError::NotAJournal(path.to_owned()));
+        }
+        match field(60) {
+            Some(FORMAT) => Ok(()),
+            found => Err(OpenError::Format {
+                path: path.to_owned(),
+                found: found.unwrap_or(0),
+            }),
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
         // A panic under the lock leaves the connection and the counters as the last commit
         // left them, so the data stays usable.
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Sets the pragma `name` to `value`, and refuses the file if SQLite keeps another mode than
+/// `wanted`.
+fn pragma(
+    conn: &Connection,
+    path: &Path,
+    name: &'static str,
+    value: &str,
+    wanted: &'static str,
+) -> Result<(), OpenError> {
+    let found: String = conn
+        .pragma_update_and_check(None, name, value, |row| row.get(0))
+        .map_err(|source| OpenError::Sqlite {
+            path: path.to_owned(),
+            source,
+        })?;
+    if found.eq_ignore_ascii_case(wanted) {
+        Ok(())
+    } else {
+        Err(OpenError::Mode {
+            path: path.to_owned(),
+            pragma: name,
+            found,
+            wanted,
+        })
+    }
+}
+
+/// Refuses a file `<path><suffix>` that holds data.
+fn leftover(path: &Path, suffix: &str) -> Result<(), OpenError> {
+    let file = beside(path, suffix);
+    match fs::symlink_metadata(&file) {
+        Ok(metadata) if metadata.is_symlink() || metadata.len() > 0 => Err(OpenError::Leftover {
+            path: path.to_owned(),
+            file,
+        }),
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(source) => Err(OpenError::Io { path: file, source }),
     }
 }
 
@@ -427,8 +613,59 @@ fn private(path: &Path) -> Result<(), OpenError> {
     })
 }
 
+/// Removes the file or the link at `path`, if there is one.
+fn remove(path: &Path) -> Result<(), OpenError> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(OpenError::Io {
+            path: path.to_owned(),
+            source: error,
+        }),
+        _ => Ok(()),
+    }
+}
+
+/// Sets up a new journal in `<path>.new` and renames it to `path`. So a crash leaves no half
+/// made journal at `path`, only a `<path>.new` that the next open makes again. The caller holds
+/// the lock of `path`.
+fn create(path: &Path) -> Result<(), OpenError> {
+    let new = beside(path, ".new");
+    let sqlite = |source| OpenError::Sqlite {
+        path: new.clone(),
+        source,
+    };
+    for stale in [&new, &beside(&new, "-journal"), &beside(&new, "-wal")] {
+        remove(stale)?;
+    }
+    File::options()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(&new)
+        .map_err(|source| OpenError::Io {
+            path: new.clone(),
+            source,
+        })?;
+    let mut conn = Connection::open_with_flags(&new, open_flags()).map_err(sqlite)?;
+    pragma(&conn, &new, "locking_mode", "EXCLUSIVE", "exclusive")?;
+    write_schema(&mut conn).map_err(sqlite)?;
+    pragma(&conn, &new, "journal_mode", "WAL", "wal")?;
+    // The close copies the WAL into the file and removes the WAL.
+    conn.close().map_err(|(_, source)| sqlite(source))?;
+    fs::rename(&new, path).map_err(|source| OpenError::Io {
+        path: path.to_owned(),
+        source,
+    })?;
+    let dir = path.parent().unwrap_or_else(|| Path::new("/"));
+    File::open(dir)
+        .and_then(|dir| dir.sync_all())
+        .map_err(|source| OpenError::Io {
+            path: dir.to_owned(),
+            source,
+        })
+}
+
 /// Writes the format, the schema and the `meta` rows of a new journal in one transaction.
-fn create(conn: &mut Connection) -> rusqlite::Result<Checked> {
+fn write_schema(conn: &mut Connection) -> rusqlite::Result<()> {
     let id = Ulid::generate();
     let genesis = genesis(id);
     let created_ms = i64::try_from(id.timestamp_ms()).unwrap_or(i64::MAX);
@@ -444,13 +681,60 @@ fn create(conn: &mut Connection) -> rusqlite::Result<Checked> {
     insert.execute(params!["last_seq", 0_i64])?;
     insert.execute(params!["last_hash", &genesis[..]])?;
     drop(insert);
-    tx.commit()?;
-    Ok(Checked {
-        id,
-        first: Seq(0),
-        last: Seq(0),
-        last_hash: genesis,
-        last_id: None,
+    tx.commit()
+}
+
+/// The rows of the table `meta` that the check reads.
+struct Meta {
+    id: Ulid,
+    anchor_seq: u64,
+    anchor_hash: Hash,
+    last_seq: u64,
+    last_hash: Hash,
+}
+
+/// Reads the rows of the table `meta`, and refuses a row that is missing or does not read.
+fn read_meta(conn: &Connection, path: &Path) -> Result<Meta, OpenError> {
+    let sqlite = |source| OpenError::Sqlite {
+        path: path.to_owned(),
+        source,
+    };
+    let bad_meta = |key: &'static str, reason: &str| OpenError::Meta {
+        path: path.to_owned(),
+        key,
+        reason: reason.to_owned(),
+    };
+    let meta = |key: &'static str| -> Result<rusqlite::types::Value, OpenError> {
+        match conn.query_row("SELECT value FROM meta WHERE key = ?1", [key], |row| {
+            row.get(0)
+        }) {
+            Err(rusqlite::Error::QueryReturnedNoRows) => Err(bad_meta(key, "is missing")),
+            other => other.map_err(sqlite),
+        }
+    };
+    let text = |key: &'static str| match meta(key)? {
+        rusqlite::types::Value::Text(text) => Ok(text),
+        _ => Err(bad_meta(key, "is not text")),
+    };
+    let integer = |key: &'static str| match meta(key)? {
+        rusqlite::types::Value::Integer(value) => {
+            u64::try_from(value).map_err(|_| bad_meta(key, "is negative"))
+        }
+        _ => Err(bad_meta(key, "is not an integer")),
+    };
+    let blob = |key: &'static str| match meta(key)? {
+        rusqlite::types::Value::Blob(value) => {
+            hash_of(&value).map_err(|reason| bad_meta(key, &format!("is not a hash: {reason}")))
+        }
+        _ => Err(bad_meta(key, "is not a hash")),
+    };
+    Ok(Meta {
+        id: Ulid::from_string(&text("journal_id")?)
+            .map_err(|error| bad_meta("journal_id", &format!("is not a ULID: {error}")))?,
+        anchor_seq: integer("anchor_seq")?,
+        anchor_hash: blob("anchor_hash")?,
+        last_seq: integer("last_seq")?,
+        last_hash: blob("last_hash")?,
     })
 }
 
@@ -479,29 +763,14 @@ fn check(conn: &Connection, path: &Path) -> Result<Checked, OpenError> {
             found: format,
         });
     }
-    let meta = |key: &str| -> Result<rusqlite::types::Value, OpenError> {
-        conn.query_row("SELECT value FROM meta WHERE key = ?1", [key], |row| {
-            row.get(0)
-        })
-        .map_err(sqlite)
-    };
-    let text = |key: &str| match meta(key)? {
-        rusqlite::types::Value::Text(text) => Ok(text),
-        _ => Err(chain(1)),
-    };
-    let integer = |key: &str| match meta(key)? {
-        rusqlite::types::Value::Integer(value) => u64::try_from(value).map_err(|_| chain(1)),
-        _ => Err(chain(1)),
-    };
-    let blob = |key: &str| match meta(key)? {
-        rusqlite::types::Value::Blob(value) => hash_of(&value).map_err(|_| chain(1)),
-        _ => Err(chain(1)),
-    };
-    let id = Ulid::from_string(&text("journal_id")?).map_err(|_| chain(1))?;
-    let anchor_seq = integer("anchor_seq")?;
-    let anchor_hash = blob("anchor_hash")?;
-    let last_seq = integer("last_seq")?;
-    let last_hash = blob("last_hash")?;
+    let Meta {
+        id,
+        anchor_seq,
+        anchor_hash,
+        last_seq,
+        last_hash,
+    } = read_meta(conn, path)?;
+    // The genesis covers the journal id, so a changed id breaks the chain at its start.
     if anchor_seq == 0 && anchor_hash != genesis(id) {
         return Err(chain(1));
     }
@@ -516,19 +785,26 @@ fn check(conn: &Connection, path: &Path) -> Result<Checked, OpenError> {
     let mut last_id = None;
     while let Some(row) = rows.next().map_err(sqlite)? {
         let expected = seq + 1;
-        let Ok(event) = event_of(row).map_err(sqlite)? else {
-            return Err(chain(expected));
+        let bad_event = |reason: String| OpenError::BadEvent {
+            path: path.to_owned(),
+            seq: expected,
+            reason,
         };
+        let event = event_of(row)
+            .map_err(sqlite)?
+            .map_err(|error| bad_event(error.reason))?;
         if event.seq.0 != expected {
             return Err(chain(expected));
         }
         let origin_journal: Vec<u8> = row.get(9).map_err(sqlite)?;
         let origin_seq: i64 = row.get(10).map_err(sqlite)?;
         let stored: Vec<u8> = row.get(11).map_err(sqlite)?;
-        let origin = (
-            ulid_of(&origin_journal).map_err(|_| chain(expected))?,
-            Seq(u64::try_from(origin_seq).map_err(|_| chain(expected))?),
-        );
+        let origin = Origin {
+            journal: ulid_of(&origin_journal)
+                .map_err(|reason| bad_event(format!("the origin: {reason}")))?,
+            seq: Seq(u64::try_from(origin_seq)
+                .map_err(|_| bad_event(format!("the origin number {origin_seq}")))?),
+        };
         let computed = link(&hash, &event, origin);
         if stored != computed {
             return Err(chain(expected));
@@ -541,7 +817,15 @@ fn check(conn: &Connection, path: &Path) -> Result<Checked, OpenError> {
         return Err(chain(seq.min(last_seq) + 1));
     }
     if hash != last_hash {
-        return Err(chain(seq.max(1)));
+        return Err(if seq == anchor_seq {
+            OpenError::Meta {
+                path: path.to_owned(),
+                key: "last_hash",
+                reason: "is not the hash of the anchor".to_owned(),
+            }
+        } else {
+            chain(seq)
+        });
     }
     Ok(Checked {
         id,
@@ -558,6 +842,7 @@ fn check(conn: &Connection, path: &Path) -> Result<Checked, OpenError> {
 
 impl Journal for FileJournal {
     fn append(&self, event: &NewEvent) -> Result<Event, JournalError> {
+        let failed = at_file(&self.path);
         let mut inner = self.lock();
         let time = SystemTime::now();
         let id = inner.next_id(time);
@@ -572,11 +857,17 @@ impl Journal for FileJournal {
             depth: event.depth,
             streams: event.streams.clone(),
         };
-        let origin = (self.id, event.seq);
+        let origin = Origin {
+            journal: self.id,
+            seq: event.seq,
+        };
         let hash = link(&inner.last_hash, &event, origin);
-        let tx = inner.conn.transaction().map_err(failed)?;
-        Inner::insert(&tx, &event, origin, &hash).map_err(failed)?;
-        tx.commit().map_err(failed)?;
+        let tx = inner
+            .conn
+            .transaction()
+            .map_err(|error| failed(error.into()))?;
+        Inner::insert(&tx, &event, origin, &hash).map_err(|error| failed(error.into()))?;
+        tx.commit().map_err(|error| failed(error.into()))?;
         if inner.first == Seq(0) {
             inner.first = event.seq;
         }
@@ -591,7 +882,7 @@ impl Journal for FileJournal {
     fn read(&self, from: Seq, limit: usize) -> Result<Page, JournalError> {
         let inner = self.lock();
         Ok(Page {
-            events: inner.from(from, limit)?,
+            events: inner.from(&self.path, from, limit)?,
             first: inner.first,
             last: inner.last,
         })
@@ -608,6 +899,7 @@ impl Journal for FileJournal {
             "SELECT {COLUMNS} FROM events WHERE world = ?1 AND seq >= ?2 ORDER BY seq LIMIT ?3"
         );
         inner.rows(
+            &self.path,
             &sql,
             params![
                 world.to_string(),
@@ -623,7 +915,7 @@ impl Journal for FileJournal {
             first: inner.first,
             last: inner.last,
             live: inner.live.subscribe(),
-            events: inner.from(from, limit)?,
+            events: inner.from(&self.path, from, limit)?,
         })
     }
 
@@ -633,6 +925,10 @@ impl Journal for FileJournal {
 
     fn journal_id(&self) -> Ulid {
         self.id
+    }
+
+    fn file(&self) -> Option<&Path> {
+        Some(&self.path)
     }
 }
 
@@ -868,7 +1164,11 @@ mod tests {
             .pragma_update(None, "max_page_count", pages)
             .unwrap();
         let large = "x".repeat(64 * 1024);
-        assert!(journal.append(&new_event("alpha/aria", &large)).is_err());
+        let error = journal
+            .append(&new_event("alpha/aria", &large))
+            .unwrap_err();
+        let cause = error.cause();
+        assert!(cause.contains(&path.display().to_string()), "{cause}");
         journal
             .lock()
             .conn
@@ -909,7 +1209,214 @@ mod tests {
         );
     }
 
-    /// The hash of D3, written again here from the byte layout, apart from [`link`].
+    #[test]
+    fn a_refused_file_keeps_its_wal() {
+        let (_dir, path) = file_of(5);
+        // A hand edit that ends with no checkpoint, as a crash of its process does.
+        let conn = Connection::open(&path).unwrap();
+        conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+            .unwrap();
+        conn.execute_batch("UPDATE events SET text = 'x' WHERE seq = 3")
+            .unwrap();
+        drop(conn);
+        let wal = beside(&path, "-wal");
+        let wal_before = fs::read(&wal).unwrap();
+        assert_ne!(wal_before.len(), 0, "the edit left a WAL");
+        refused_at(&path, 3);
+        assert_eq!(fs::read(&wal).unwrap(), wal_before);
+    }
+
+    #[test]
+    fn a_wal_next_to_a_missing_file_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("j.db");
+        fs::write(beside(&path, "-wal"), b"pages").unwrap();
+        let error = FileJournal::open(&path).err().expect("the open is refused");
+        assert!(matches!(error, OpenError::Leftover { .. }), "{error}");
+        assert!(error.to_string().contains("j.db-wal"), "{error}");
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_rollback_journal_next_to_a_file_is_refused() {
+        let (_dir, path) = file_of(1);
+        fs::write(beside(&path, "-journal"), b"pages").unwrap();
+        let before = fs::read(&path).unwrap();
+        let error = FileJournal::open(&path).err().expect("the open is refused");
+        assert!(matches!(error, OpenError::Leftover { .. }), "{error}");
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn a_new_file_of_an_earlier_crash_is_made_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("j.db");
+        let new = beside(&path, ".new");
+        fs::write(&new, b"half").unwrap();
+        fs::write(beside(&new, "-journal"), b"pages").unwrap();
+        let journal = FileJournal::open(&path).unwrap();
+        assert_eq!(
+            journal.append(&new_event("alpha/aria", "1")).unwrap().seq,
+            Seq(1)
+        );
+        assert!(!new.exists());
+        assert!(!beside(&new, "-journal").exists());
+    }
+
+    #[test]
+    fn a_linked_file_is_refused() {
+        let (_dir, target) = file_of(1);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("j.db");
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+        let error = FileJournal::open(&path).err().expect("the open is refused");
+        assert!(matches!(error, OpenError::Link(_)), "{error}");
+    }
+
+    #[test]
+    fn a_refused_file_is_private() {
+        let (_dir, path) = file_of(2);
+        edit(&path, "UPDATE events SET text = 'x' WHERE seq = 2");
+        fs::set_permissions(&path, Permissions::from_mode(0o644)).unwrap();
+        refused_at(&path, 2);
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+
+    #[test]
+    fn a_bad_meta_row_names_its_key() {
+        let cases = [
+            (
+                "UPDATE meta SET value = 'x' WHERE key = 'last_seq'",
+                "last_seq",
+            ),
+            (
+                "UPDATE meta SET value = 'x' WHERE key = 'journal_id'",
+                "journal_id",
+            ),
+            ("DELETE FROM meta WHERE key = 'anchor_hash'", "anchor_hash"),
+            (
+                "UPDATE meta SET value = x'00' WHERE key = 'last_hash'",
+                "last_hash",
+            ),
+        ];
+        for (sql, key) in cases {
+            let (_dir, path) = file_of(2);
+            edit(&path, sql);
+            let error = FileJournal::open(&path).err().expect("the open is refused");
+            assert!(
+                matches!(&error, OpenError::Meta { key: found, .. } if *found == key),
+                "{sql}: {error}"
+            );
+            assert!(error.to_string().contains(key), "{error}");
+        }
+    }
+
+    #[test]
+    fn an_empty_journal_with_another_last_hash_names_the_row() {
+        let (_dir, path) = file_of(0);
+        edit(
+            &path,
+            "UPDATE meta SET value = zeroblob(64) WHERE key = 'last_hash'",
+        );
+        let error = FileJournal::open(&path).err().expect("the open is refused");
+        assert!(
+            matches!(
+                error,
+                OpenError::Meta {
+                    key: "last_hash",
+                    ..
+                }
+            ),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_row_that_is_no_event_names_its_cause() {
+        let (_dir, path) = file_of(3);
+        edit(&path, "UPDATE events SET kind = 'nope' WHERE seq = 2");
+        let error = FileJournal::open(&path).err().expect("the open is refused");
+        assert!(
+            matches!(error, OpenError::BadEvent { seq: 2, .. }),
+            "{error}"
+        );
+        let text = error.to_string();
+        assert!(
+            text.contains("event 2") && text.contains("the kind nope"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_mode_that_sqlite_keeps_is_refused() {
+        let conn = Connection::open_in_memory().unwrap();
+        let error = pragma(&conn, Path::new("j.db"), "journal_mode", "WAL", "wal").unwrap_err();
+        assert!(
+            matches!(&error, OpenError::Mode { found, .. } if found == "memory"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn the_last_id_of_a_millisecond_moves_on() {
+        let (_dir, path) = file_of(0);
+        let journal = FileJournal::open(&path).unwrap();
+        let now = SystemTime::now();
+        let ms = u64::try_from(
+            now.duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap()
+                .as_millis(),
+        )
+        .unwrap();
+        let last = Ulid::from_parts(ms, (1 << 80) - 1);
+        journal.lock().last_id = Some(last);
+        let id = journal.lock().next_id(now);
+        assert!(id > last, "{id} {last}");
+    }
+
+    #[test]
+    fn the_file_is_named() {
+        let (_dir, path) = file_of(0);
+        let journal = FileJournal::open(&path).unwrap();
+        assert_eq!(journal.file(), Some(path.as_path()));
+    }
+
+    #[test]
+    fn the_header_check_of_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(FileJournal::check_header(&dir.path().join("none.db")).is_ok());
+        let empty = dir.path().join("empty.db");
+        File::create(&empty).unwrap();
+        assert!(FileJournal::check_header(&empty).is_ok());
+        let (_held_dir, held) = file_of(2);
+        let _open = FileJournal::open(&held).unwrap();
+        assert!(FileJournal::check_header(&held).is_ok());
+        let (_format_dir, format) = file_of(1);
+        edit(&format, "PRAGMA user_version = 2");
+        assert!(matches!(
+            FileJournal::check_header(&format),
+            Err(OpenError::Format { found: 2, .. })
+        ));
+        let other = dir.path().join("other.db");
+        edit(
+            &other,
+            "PRAGMA application_id = 7; CREATE TABLE t (x INTEGER);",
+        );
+        assert!(matches!(
+            FileJournal::check_header(&other),
+            Err(OpenError::NotAJournal(_))
+        ));
+        let text = dir.path().join("text.db");
+        fs::write(&text, b"not a database").unwrap();
+        assert!(matches!(
+            FileJournal::check_header(&text),
+            Err(OpenError::NotAJournal(_))
+        ));
+    }
+
+    /// The hash of an event, written again here from the byte layout of the decision page
+    /// `docs/src/content/docs/decisions/journal-storage.md`, apart from [`link`].
     fn expected_hash(previous: &[u8], row: &rusqlite::Row<'_>) -> Vec<u8> {
         fn len(value: &[u8]) -> [u8; 8] {
             (value.len() as u64).to_be_bytes()

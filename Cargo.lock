@@ -2002,6 +2002,7 @@ dependencies = [
  "serde-saphyr",
  "serde_json",
  "sha3",
+ "signal-hook",
  "syn 3.0.10",
  "tempfile",
  "thiserror 2.0.21",
@@ -2031,6 +2032,7 @@ dependencies = [
  "mu-proto",
  "thiserror 2.0.21",
  "tokio",
+ "ulid",
 ]
 
 [[package]]
@@ -2066,6 +2068,7 @@ dependencies = [
  "serde",
  "serde_path_to_error",
  "sha3",
+ "strum",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -3065,15 +3068,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rsqlite-vfs"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7"
-dependencies = [
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "rusqlite"
 version = "0.43.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3085,7 +3079,6 @@ dependencies = [
  "hashlink",
  "libsqlite3-sys",
  "smallvec",
- "sqlite-wasm-rs",
 ]
 
 [[package]]
@@ -3542,16 +3535,6 @@ name = "sponge-cursor"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a0219bd7d979d58245a4f41f695e1ac9f8befdffadd7f61f1bae9e39abc6620"
-
-[[package]]
-name = "sqlite-wasm-rs"
-version = "0.6.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6cd504cecbfe7eef649988840f9a6cb768d11085efec138f8e99f160632d867"
-dependencies = [
- "cc",
- "rsqlite-vfs",
-]
 
 [[package]]
 name = "stable_deref_trait"

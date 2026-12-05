@@ -3705,6 +3705,21 @@ fn a_change_during_a_list_asks_again() {
 }
 
 #[test]
+fn a_resume_asks_for_the_list_again() {
+    let mut model = model();
+    list_changes(&mut model, 3);
+    update(&mut model, listed(&["alpha/aria", "beta/bryn"]));
+    let resumed = update(&mut model, Msg::Client(ClientEvent::Resumed));
+    update(&mut model, listed(&["alpha/aria", "beta/bryn"]));
+    // The new instance counts from 0, so its first change is 1 again.
+    let first = list_changes(&mut model, 1);
+    assert_eq!(
+        (resumed, first),
+        (vec![Effect::ListWorlds], vec![Effect::ListWorlds])
+    );
+}
+
+#[test]
 fn a_removed_world_loses_its_tab_and_focus() {
     let mut model = model();
     press(&mut model, KeyCode::Char('n'), Modifiers::CONTROL);

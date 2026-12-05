@@ -1846,7 +1846,10 @@ fn on_client(model: &mut Model, item: ClientEvent) -> Vec<Effect> {
         }
         ClientEvent::Resumed => {
             model.lost = false;
-            Vec::new()
+            // The stream can resume on a new server instance with the same journal file, and
+            // a new instance counts the changes of its list from 0. So the list is asked again.
+            model.list_changes = 0;
+            list_again(model).into_iter().collect()
         }
         ClientEvent::StoreHash(hash) => {
             model.latest_hash = Some(hash);

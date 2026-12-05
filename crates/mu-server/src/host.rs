@@ -98,7 +98,7 @@ impl WorldRecipe {
 pub struct HostBuilder {
     dir: Option<PathBuf>,
     snapshot: DirSnapshot,
-    journal: Option<(Arc<dyn Journal>, String)>,
+    journal: Option<Arc<dyn Journal>>,
     handlers: Vec<Arc<dyn Handler>>,
     secrets: Option<Secrets>,
     server_check: ServerCheck,
@@ -124,12 +124,11 @@ impl HostBuilder {
         }
     }
 
-    /// The journal of the events, and the text that `GetServerStatus` reports for it: the
-    /// absolute path of a journal file, or `memory`. The default is the memory journal of the
-    /// server, reported as `memory`.
+    /// The journal of the events. The default is the memory journal of the server.
+    /// `GetServerStatus` reports the file of the journal, or `memory`.
     #[must_use]
-    pub fn journal(mut self, journal: Arc<dyn Journal>, shown: String) -> Self {
-        self.journal = Some((journal, shown));
+    pub fn journal(mut self, journal: Arc<dyn Journal>) -> Self {
+        self.journal = Some(journal);
         self
     }
 
@@ -259,7 +258,7 @@ pub struct Host {
     global_rules: Rules,
     recipe: Arc<WorldRecipe>,
     secrets: Secrets,
-    journal: Option<(Arc<dyn Journal>, String)>,
+    journal: Option<Arc<dyn Journal>>,
     handlers: Vec<Arc<dyn Handler>>,
     shown_dir: Option<String>,
     record: BTreeMap<WorldId, bool>,
@@ -347,9 +346,10 @@ impl Host {
             as_before(&mut fake.world);
             WorldSetup::new(fake.world, fake.password, fake.transport)
         }));
-        let (journal, shown_journal) = self
-            .journal
-            .unwrap_or_else(|| (Arc::new(server_journal()), MEMORY.to_owned()));
+        let journal = self.journal.unwrap_or_else(|| Arc::new(server_journal()));
+        let shown_journal = journal
+            .file()
+            .map_or_else(|| MEMORY.to_owned(), |file| file.display().to_string());
         let parts = Parts {
             worlds,
             store: Arc::new(self.store),

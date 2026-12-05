@@ -319,8 +319,8 @@ async fn with_global(global: &str) -> (Session, support::ConfigDir) {
     (on_config(&dir).await, dir)
 }
 
-/// A server on the configuration `dir` with the fake world `alpha/aria`, after its greeting.
-/// A server with a memory journal on the configuration directory `dir`.
+/// A server with a memory journal on the configuration `dir`, with the fake world `alpha/aria`,
+/// after its greeting.
 async fn on_config(dir: &support::ConfigDir) -> Session {
     let builder = ServerBuilder::new()
         .arg("--config")
@@ -552,7 +552,7 @@ async fn a_live_event_and_a_replay() {
 
 // The journal file of the server.
 
-/// A server in `dir` with the fake world `alpha/aria`, which reads no journal variable.
+/// A server in `dir` with the fake world `alpha/aria`, with no journal variable set.
 fn in_dir(dir: &Arc<TempDir>) -> ServerBuilder {
     ServerBuilder::new()
         .in_dir(dir)
@@ -576,8 +576,8 @@ async fn stop(mut server: ServerProcess) {
     server.wait_exit().await;
 }
 
-/// The `Hello` of a stream of `server` from `from_seq`, and the error that ends the stream
-/// right after it, if any.
+/// The `Hello` of a stream of `server` from `from_seq`, and, for a `from_seq` past the end, the
+/// error that ends the stream right after it.
 async fn hello_of(server: &ServerProcess, from_seq: u64) -> (Hello, Option<String>) {
     let mut stream = server.client().subscribe(from_seq).await.unwrap();
     let hello = match stream
@@ -779,8 +779,8 @@ async fn the_journal_id_in_the_first_message() {
 /// The events of [`five_events`] in the file: the five events and the disconnect of the stop.
 const RECORDED: i64 = 6;
 
-/// Records the events 1 to 5 of `alpha/aria` in `<dir>/j.db`, the last one the echo of `before`,
-/// and stops the server, which records the disconnect as event 6.
+/// Records the events 1 to 5 of `alpha/aria` in `<dir>/j.db`, the last one the game's line
+/// `You say, "before"`, and stops the server, which records the disconnect as event 6.
 async fn five_events(dir: &Arc<TempDir>) -> PathBuf {
     let mut session = Session::start(on_file(dir, "j.db")).await;
     session.welcome("alpha/aria").await;
@@ -816,7 +816,8 @@ fn with_length(value: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The encoding of the event in `row`, by the byte layout of the decision page.
+/// The encoding of the event in `row`, by the byte layout of the decision page
+/// `docs/src/content/docs/decisions/journal-storage.md`.
 fn encode(row: &rusqlite::Row<'_>) -> Vec<u8> {
     let column = |name: &str| -> rusqlite::types::Value { row.get(name).unwrap() };
     let integer = |name: &str| match column(name) {
@@ -940,6 +941,77 @@ async fn a_file_that_is_not_a_journal() {
     fs::write(&path, "not a journal").unwrap();
     refused(&dir, &path).await;
     assert_eq!(fs::read_to_string(&path).unwrap(), "not a journal");
+}
+
+#[tokio::test]
+async fn a_wal_with_no_journal() {
+    let dir = shared_dir();
+    let path = dir.path().join("j.db");
+    let wal = dir.path().join("j.db-wal");
+    fs::write(&wal, "pages").unwrap();
+    let text = refused(&dir, &path).await;
+    assert!(text.contains(&wal.display().to_string()), "{text}");
+    assert!(!path.exists());
+    assert_eq!(fs::read_to_string(&wal).unwrap(), "pages");
+}
+
+#[tokio::test]
+async fn a_linked_journal_file() {
+    let dir = shared_dir();
+    let target = dir.path().join("real.db");
+    let path = dir.path().join("j.db");
+    std::os::unix::fs::symlink(&target, &path).unwrap();
+    let text = refused(&dir, &path).await;
+    assert!(text.contains("symbolic link"), "{text}");
+    assert!(!target.exists());
+}
+
+#[tokio::test]
+async fn a_shared_directory_above_the_file() {
+    let dir = shared_dir();
+    let shared = dir.path().join("shared");
+    fs::create_dir(&shared).unwrap();
+    fs::set_permissions(&shared, fs::Permissions::from_mode(0o777)).unwrap();
+    let output = ServerBuilder::new()
+        .in_dir(&dir)
+        .journal_file(&shared.join("mu").join("j.db"))
+        .output()
+        .await;
+    let text = stderr(&output);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(text.contains(&shared.display().to_string()), "{text}");
+    assert!(!shared.join("mu").exists());
+}
+
+#[tokio::test]
+async fn the_check_of_a_restart_reads_the_file() {
+    let dir = shared_dir();
+    let path = dir.path().join("j.db");
+    fs::write(&path, "not a journal").unwrap();
+    let output = ServerBuilder::new()
+        .in_dir(&dir)
+        .journal_file(&path)
+        .arg("--check")
+        .output()
+        .await;
+    let text = stderr(&output);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(text.contains(&path.display().to_string()), "{text}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "not a journal");
+}
+
+#[tokio::test]
+async fn a_missing_directory_passes_the_check() {
+    let dir = shared_dir();
+    let mu = dir.path().join("mu");
+    let output = ServerBuilder::new()
+        .in_dir(&dir)
+        .journal_file(&mu.join("j.db"))
+        .arg("--check")
+        .output()
+        .await;
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(!mu.exists());
 }
 
 #[tokio::test]

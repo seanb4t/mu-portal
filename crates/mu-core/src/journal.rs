@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 use std::error::Error;
+use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -125,8 +126,15 @@ pub trait Journal: Send + Sync + 'static {
     /// The last sequence number, or 0 for an empty journal.
     fn last(&self) -> Seq;
 
-    /// The id of this journal. It does not change while the journal lives.
+    /// The id of this journal. It never changes for one journal, and a journal file keeps it
+    /// across a reopen. The id names the journal, not its history: a copy of a journal file
+    /// keeps the id, but the two copies can then record different events.
     fn journal_id(&self) -> Ulid;
+
+    /// The file that keeps this journal, or none for a journal in memory.
+    fn file(&self) -> Option<&Path> {
+        None
+    }
 }
 
 /// A capacity or a limit that [`MemoryJournal`] refuses.

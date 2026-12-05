@@ -64,6 +64,7 @@ const ALLOWED_CRATES: &[(&str, &[&str])] = &[
             "serde",
             "serde_path_to_error",
             "sha3",
+            "strum",
             "tempfile",
             "thiserror",
             "tokio",
@@ -114,6 +115,7 @@ const ALLOWED_CRATES: &[(&str, &[&str])] = &[
             "http",
             "thiserror",
             "tokio",
+            "ulid",
         ],
     ),
     (
@@ -166,6 +168,7 @@ const ALLOWED_CRATES: &[(&str, &[&str])] = &[
             "serde-saphyr",
             "serde_json",
             "sha3",
+            "signal-hook",
             "syn",
             "tempfile",
             "thiserror",

@@ -28,6 +28,7 @@ impl fmt::Display for Seq {
 
 /// What an event records.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(test, derive(strum::EnumIter))]
 pub enum EventKind {
     /// The world connected.
     Connected,
@@ -66,7 +67,8 @@ impl EventKind {
         Self::ScriptError,
     ];
 
-    /// The snake-case name of the kind, for the telemetry.
+    /// The snake-case name of the kind, for the telemetry and the journal file. A journal file
+    /// stores and hashes this name, so a changed name breaks the chain of each existing file.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -92,6 +94,7 @@ impl EventKind {
 
 /// Who an event comes from. Each event has exactly one source.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(test, derive(strum::EnumIter))]
 pub enum Source {
     /// The game.
     Game,
@@ -115,7 +118,8 @@ impl Source {
         Self::Credential,
     ];
 
-    /// The snake-case name of the source.
+    /// The snake-case name of the source. A journal file stores and hashes this name, so a
+    /// changed name breaks the chain of each existing file.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -221,6 +225,19 @@ mod tests {
             assert_eq!(Source::of(kind, Origin::System), Source::System);
         }
         assert_eq!(fixed.len() + 2, EventKind::ALL.len());
+    }
+
+    #[test]
+    fn all_holds_each_kind_and_source() {
+        use strum::IntoEnumIterator as _;
+        assert_eq!(EventKind::iter().collect::<Vec<_>>(), EventKind::ALL);
+        assert_eq!(Source::iter().collect::<Vec<_>>(), Source::ALL);
+    }
+
+    #[test]
+    fn each_source_has_a_name() {
+        let names: Vec<_> = Source::ALL.into_iter().map(Source::name).collect();
+        assert_eq!(names, ["game", "player", "script", "system", "credential"]);
     }
 
     #[test]
