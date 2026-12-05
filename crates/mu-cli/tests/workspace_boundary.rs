@@ -176,6 +176,7 @@ const ALLOWED_CRATES: &[(&str, &[&str])] = &[
             "tracing",
             "tracing-opentelemetry",
             "tracing-subscriber",
+            "ulid",
             "unicode-width",
             "url",
             "vergen-gitcl",

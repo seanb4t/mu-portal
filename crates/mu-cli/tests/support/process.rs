@@ -190,8 +190,13 @@ impl ServerBuilder {
 
     /// Keeps the journal in the file `j.db` of `dir`, with no `MU_MEMORY_JOURNAL`.
     pub fn journal_in(self, dir: &Path) -> Self {
+        self.journal_file(&dir.join("j.db"))
+    }
+
+    /// Keeps the journal in the file `path`, with no `MU_MEMORY_JOURNAL`.
+    pub fn journal_file(self, path: &Path) -> Self {
         self.arg("--journal")
-            .arg(dir.join("j.db"))
+            .arg(path)
             .env("MU_MEMORY_JOURNAL", None::<OsString>)
     }
 
@@ -464,6 +469,25 @@ pub fn server_url(socket: &Path) -> String {
     format!("unix://{}", url.path())
 }
 
+/// Runs `mu server restart --force` on the server at `socket`, and waits until the new run
+/// serves.
+pub async fn restart(socket: &Path) {
+    let url = server_url(socket);
+    let command = super::mu_command(&["server", "restart", "--force", "--server", &url], &[]);
+    let output = wait_until(
+        BOUND,
+        "the restart",
+        tokio::process::Command::from(command).output(),
+    )
+    .await
+    .expect("the mu binary runs");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 /// A server with its client and one open event stream, and every event the stream gave.
 pub struct Session {
     /// The server.
@@ -477,7 +501,11 @@ pub struct Session {
 impl Session {
     /// Starts the server of `builder` and opens a stream from the first event.
     pub async fn start(builder: ServerBuilder) -> Self {
-        let server = builder.start().await;
+        Self::on(builder.start().await)
+    }
+
+    /// A new stream from the first event on the running `server`.
+    pub fn on(server: ServerProcess) -> Self {
         let client = server.client();
         let events = Box::pin(client.events());
         Self {

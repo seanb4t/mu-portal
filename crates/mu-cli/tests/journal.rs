@@ -1,9 +1,22 @@
 //! The scenarios of the event-journal capability, run on the built binary.
 
-use mu_proto::__buffa::oneof::subscribe_response::Message;
-use mu_proto::{EventKind, Source, SubscribeResponse};
+use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use support::process::{BOUND, PW, ServerBuilder, Session, TWO_WORLDS, read_until, wait_until};
+use mu_proto::__buffa::oneof::subscribe_response::Message;
+use mu_proto::{EventKind, Hello, Source, SubscribeResponse};
+use rusqlite::Connection;
+use rustix::process::Signal;
+use sha3::{Digest as _, Sha3_512};
+use tempfile::TempDir;
+use ulid::Ulid;
+
+use support::process::{
+    BOUND, PW, ServerBuilder, ServerProcess, Session, TWO_WORLDS, private_tempdir, read_until,
+    restart, wait_until,
+};
 use support::{rule, stderr};
 
 mod support;
@@ -534,4 +547,527 @@ async fn a_live_event_and_a_replay() {
             (vec!["main"], vec!["main"]),
         )
     );
+}
+
+// The journal file of the server.
+
+/// A server in `dir` with the fake world `alpha/aria`, which reads no journal variable.
+fn in_dir(dir: &Arc<TempDir>) -> ServerBuilder {
+    ServerBuilder::new()
+        .in_dir(dir)
+        .env("MU_MEMORY_JOURNAL", None::<&str>)
+        .fake_worlds(&["alpha/aria"])
+}
+
+/// A server in `dir` with the journal file `name` of `dir`.
+fn on_file(dir: &Arc<TempDir>, name: &str) -> ServerBuilder {
+    in_dir(dir).journal_file(&dir.path().join(name))
+}
+
+/// A new private directory for the servers of one test.
+fn shared_dir() -> Arc<TempDir> {
+    Arc::new(private_tempdir())
+}
+
+/// Stops `server` with SIGTERM and waits for its exit.
+async fn stop(mut server: ServerProcess) {
+    server.signal(Signal::TERM);
+    server.wait_exit().await;
+}
+
+/// The `Hello` of a stream of `server` from `from_seq`, and the error that ends the stream
+/// right after it, if any.
+async fn hello_of(server: &ServerProcess, from_seq: u64) -> (Hello, Option<String>) {
+    let mut stream = server.client().subscribe(from_seq).await.unwrap();
+    let hello = match stream
+        .next()
+        .await
+        .unwrap()
+        .and_then(|message| message.message)
+    {
+        Some(Message::Hello(hello)) => *hello,
+        other => panic!("not a Hello: {other:?}"),
+    };
+    let ended = if from_seq > hello.last_seq + 1 {
+        Some(stream.next().await.unwrap_err().code.to_owned())
+    } else {
+        None
+    };
+    (hello, ended)
+}
+
+/// Exits with the status 2 and writes the usage error of the journal.
+fn usage_error(output: &std::process::Output) {
+    assert_eq!(output.status.code(), Some(2), "{}", stderr(output));
+    assert!(stderr(output).contains("the journal is either a file or memory"));
+}
+
+#[tokio::test]
+async fn the_default_file() {
+    let dir = shared_dir();
+    let state = dir.path().join("state");
+    let _server = in_dir(&dir)
+        .env("XDG_STATE_HOME", Some(&state))
+        .start()
+        .await;
+    assert!(state.join("mu/journal.db").is_file());
+}
+
+#[tokio::test]
+async fn the_default_file_with_no_state_directory() {
+    let dir = shared_dir();
+    let home = dir.path().join("home");
+    let _server = in_dir(&dir)
+        .env("XDG_STATE_HOME", Some(""))
+        .env("HOME", Some(&home))
+        .start()
+        .await;
+    assert!(home.join(".local/state/mu/journal.db").is_file());
+}
+
+#[tokio::test]
+async fn the_flag_names_the_file() {
+    let dir = shared_dir();
+    let other = dir.path().join("other.db");
+    let _server = on_file(&dir, "j.db")
+        .env("MU_JOURNAL", Some(&other))
+        .start()
+        .await;
+    assert!(dir.path().join("j.db").is_file());
+    assert!(!other.exists());
+}
+
+#[tokio::test]
+async fn a_memory_journal_writes_no_file() {
+    let dir = shared_dir();
+    let state = dir.path().join("state");
+    let builder = in_dir(&dir)
+        .arg("--memory-journal")
+        .env("XDG_STATE_HOME", Some(&state));
+    let mut session = Session::start(builder).await;
+    session.welcome("alpha/aria").await;
+    session.client.send("alpha/aria", "hi").await.unwrap();
+    session
+        .until("the player event hi", |event| {
+            event.source == Source::SOURCE_PLAYER && event.text == "hi"
+        })
+        .await;
+    assert!(!state.join("mu/journal.db").exists());
+}
+
+#[tokio::test]
+async fn both_kinds_of_journal() {
+    let builder = ServerBuilder::new();
+    let file = builder.dir().join("j.db");
+    let output = builder
+        .arg("--memory-journal")
+        .journal_file(&file)
+        .output()
+        .await;
+    usage_error(&output);
+    assert!(!file.exists());
+}
+
+#[tokio::test]
+async fn both_journal_variables() {
+    let builder = ServerBuilder::new();
+    let file = builder.dir().join("j.db");
+    let output = builder
+        .env("MU_MEMORY_JOURNAL", Some("true"))
+        .env("MU_JOURNAL", Some(&file))
+        .output()
+        .await;
+    usage_error(&output);
+    assert!(!file.exists());
+}
+
+#[tokio::test]
+async fn a_flag_wins_over_the_variable_of_the_other_kind() {
+    let dir = shared_dir();
+    let other = dir.path().join("other.db");
+    let server = in_dir(&dir)
+        .arg("--memory-journal")
+        .env("MU_JOURNAL", Some(&other))
+        .start()
+        .await;
+    let status = server.client().server_status().await.unwrap();
+    assert_eq!(status.journal, "memory");
+    assert!(!other.exists());
+}
+
+#[tokio::test]
+async fn events_outlive_a_restart() {
+    let dir = shared_dir();
+    let mut first = Session::start(on_file(&dir, "j.db")).await;
+    first.welcome("alpha/aria").await;
+    first.client.send("alpha/aria", "before").await.unwrap();
+    first.line("alpha/aria", "You say, \"before\"").await;
+    let before = first
+        .until("the player event before", |event| {
+            event.source == Source::SOURCE_PLAYER && event.text == "before"
+        })
+        .await;
+    let last = first.seen().last().unwrap().seq;
+    stop(first.server).await;
+
+    let mut second = Session::start(on_file(&dir, "j.db")).await;
+    let kept = second
+        .until("the player event before", |event| {
+            event.source == Source::SOURCE_PLAYER && event.text == "before"
+        })
+        .await;
+    assert_eq!(kept, before);
+    let next = second
+        .until("the first new event", |event| event.seq > last)
+        .await;
+    assert_eq!(next.seq, last + 1);
+}
+
+#[tokio::test]
+async fn the_journal_id_of_a_file_outlives_a_restart() {
+    let dir = shared_dir();
+    let first = on_file(&dir, "j.db").start().await;
+    let (before, _) = hello_of(&first, 1).await;
+    stop(first).await;
+    let second = on_file(&dir, "j.db").start().await;
+    let (after, _) = hello_of(&second, 1).await;
+    assert_eq!(after.journal_id.len(), 26, "{}", after.journal_id);
+    assert_eq!(after.journal_id, before.journal_id);
+    assert_ne!(after.instance_id, before.instance_id);
+}
+
+#[tokio::test]
+async fn a_new_file_has_a_new_journal_id() {
+    let dir = shared_dir();
+    let first = on_file(&dir, "a.db").start().await;
+    let (before, _) = hello_of(&first, 1).await;
+    stop(first).await;
+    let second = on_file(&dir, "b.db").start().await;
+    let (after, _) = hello_of(&second, 1).await;
+    assert_ne!(after.journal_id, before.journal_id);
+}
+
+#[tokio::test]
+async fn a_memory_journal_has_a_new_journal_id_at_each_start() {
+    let dir = shared_dir();
+    let first = in_dir(&dir).arg("--memory-journal").start().await;
+    let (before, _) = hello_of(&first, 1).await;
+    stop(first).await;
+    let second = in_dir(&dir).arg("--memory-journal").start().await;
+    let (after, _) = hello_of(&second, 1).await;
+    assert_eq!(after.journal_id.len(), 26, "{}", after.journal_id);
+    assert_ne!(after.journal_id, before.journal_id);
+}
+
+#[tokio::test]
+async fn the_journal_id_in_the_first_message() {
+    let dir = shared_dir();
+    let server = on_file(&dir, "j.db").start().await;
+    let (from_one, ended) = hello_of(&server, 1).await;
+    assert_eq!(from_one.journal_id.len(), 26, "{}", from_one.journal_id);
+    assert_ne!(from_one.instance_id, "");
+    assert_eq!(ended, None);
+    let (past_end, ended) = hello_of(&server, 99).await;
+    assert_eq!(past_end.journal_id, from_one.journal_id);
+    assert_eq!(ended.as_deref(), Some("out_of_range"));
+}
+
+// The hash chain, the origin and the refusals of a journal file.
+
+/// The events of [`five_events`] in the file: the five events and the disconnect of the stop.
+const RECORDED: i64 = 6;
+
+/// Records the events 1 to 5 of `alpha/aria` in `<dir>/j.db`, the last one the echo of `before`,
+/// and stops the server, which records the disconnect as event 6.
+async fn five_events(dir: &Arc<TempDir>) -> PathBuf {
+    let mut session = Session::start(on_file(dir, "j.db")).await;
+    session.welcome("alpha/aria").await;
+    session.client.send("alpha/aria", "before").await.unwrap();
+    session.line("alpha/aria", "You say, \"before\"").await;
+    assert_eq!(session.seen().last().map(|event| event.seq), Some(5));
+    stop(session.server).await;
+    dir.path().join("j.db")
+}
+
+/// The 16 bytes of the journal id that the file at `path` stores.
+fn journal_id_bytes(path: &Path) -> [u8; 16] {
+    let text: String = Connection::open(path)
+        .unwrap()
+        .query_row(
+            "SELECT value FROM meta WHERE key = 'journal_id'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    Ulid::from_string(&text).unwrap().to_bytes()
+}
+
+/// `value` as 8 bytes, big-endian.
+fn be(value: i64) -> [u8; 8] {
+    value.to_be_bytes()
+}
+
+/// The length of `value` as 8 bytes, big-endian, then `value`.
+fn with_length(value: &[u8]) -> Vec<u8> {
+    let mut out = be(i64::try_from(value.len()).unwrap()).to_vec();
+    out.extend_from_slice(value);
+    out
+}
+
+/// The encoding of the event in `row`, by the byte layout of the decision page.
+fn encode(row: &rusqlite::Row<'_>) -> Vec<u8> {
+    let column = |name: &str| -> rusqlite::types::Value { row.get(name).unwrap() };
+    let integer = |name: &str| match column(name) {
+        rusqlite::types::Value::Integer(value) => value,
+        other => panic!("{name} is {other:?}"),
+    };
+    let blob = |name: &str| match column(name) {
+        rusqlite::types::Value::Blob(value) => value,
+        other => panic!("{name} is {other:?}"),
+    };
+    let text = |name: &str| match column(name) {
+        rusqlite::types::Value::Text(value) => value,
+        other => panic!("{name} is {other:?}"),
+    };
+    let mut out = be(integer("seq")).to_vec();
+    out.extend(blob("id"));
+    out.extend(blob("origin_journal"));
+    out.extend(be(integer("origin_seq")));
+    for name in ["world", "kind", "source", "text"] {
+        out.extend(with_length(text(name).as_bytes()));
+    }
+    out.extend(be(integer("time_ns")));
+    out.extend(be(integer("depth")));
+    let streams = text("streams");
+    let names: Vec<&str> = streams.split(' ').collect();
+    out.extend(be(i64::try_from(names.len()).unwrap()));
+    for name in names {
+        out.extend(with_length(name.as_bytes()));
+    }
+    out
+}
+
+#[tokio::test]
+async fn a_test_recomputes_the_chain() {
+    let dir = shared_dir();
+    let path = five_events(&dir).await;
+    let mut genesis = b"mu-journal-v1\0".to_vec();
+    genesis.extend(journal_id_bytes(&path));
+    let mut previous = Sha3_512::digest(&genesis).to_vec();
+    let conn = Connection::open(&path).unwrap();
+    let mut statement = conn.prepare("SELECT * FROM events ORDER BY seq").unwrap();
+    let mut rows = statement.query([]).unwrap();
+    let mut count = 0;
+    while let Some(row) = rows.next().unwrap() {
+        let mut message = previous.clone();
+        message.extend(encode(row));
+        let computed = Sha3_512::digest(&message).to_vec();
+        let stored: Vec<u8> = row.get("hash").unwrap();
+        count += 1;
+        assert_eq!(stored, computed, "event {count}");
+        previous = stored;
+    }
+    assert_eq!(count, RECORDED);
+}
+
+#[tokio::test]
+async fn the_origin_of_a_recorded_event() {
+    let dir = shared_dir();
+    let path = five_events(&dir).await;
+    let id = journal_id_bytes(&path).to_vec();
+    let conn = Connection::open(&path).unwrap();
+    let mut statement = conn
+        .prepare("SELECT seq, origin_journal, origin_seq FROM events ORDER BY seq")
+        .unwrap();
+    let origins: Vec<(i64, Vec<u8>, i64)> = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(i64::try_from(origins.len()).unwrap(), RECORDED);
+    for (seq, journal, origin_seq) in origins {
+        assert_eq!((journal, origin_seq), (id.clone(), seq), "event {seq}");
+    }
+}
+
+/// Runs a server on the journal file `path` to its exit, and checks that it exits with 1,
+/// that stderr names `path`, and that the file keeps its bytes. It returns stderr.
+async fn refused(dir: &Arc<TempDir>, path: &Path) -> String {
+    let before = fs::read(path).ok();
+    let output = ServerBuilder::new()
+        .in_dir(dir)
+        .journal_file(path)
+        .output()
+        .await;
+    let text = stderr(&output);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(text.contains(&path.display().to_string()), "{text}");
+    assert_eq!(fs::read(path).ok(), before);
+    text
+}
+
+#[tokio::test]
+async fn a_changed_event_stops_the_start() {
+    let dir = shared_dir();
+    let path = five_events(&dir).await;
+    Connection::open(&path)
+        .unwrap()
+        .execute("UPDATE events SET text = 'changed' WHERE seq = 3", [])
+        .unwrap();
+    let text = refused(&dir, &path).await;
+    assert!(text.contains("event 3"), "{text}");
+    assert!(!text.contains("event 4"), "{text}");
+}
+
+#[tokio::test]
+async fn a_deleted_last_event_stops_the_start() {
+    let dir = shared_dir();
+    let path = five_events(&dir).await;
+    Connection::open(&path)
+        .unwrap()
+        .execute("DELETE FROM events WHERE seq = ?1", [RECORDED])
+        .unwrap();
+    let text = refused(&dir, &path).await;
+    assert!(text.contains(&format!("event {RECORDED}")), "{text}");
+}
+
+#[tokio::test]
+async fn a_file_that_is_not_a_journal() {
+    let dir = shared_dir();
+    let path = dir.path().join("j.db");
+    fs::write(&path, "not a journal").unwrap();
+    refused(&dir, &path).await;
+    assert_eq!(fs::read_to_string(&path).unwrap(), "not a journal");
+}
+
+#[tokio::test]
+async fn a_directory_that_cannot_be_made() {
+    let dir = shared_dir();
+    let file = dir.path().join("f");
+    fs::write(&file, "").unwrap();
+    let output = ServerBuilder::new()
+        .in_dir(&dir)
+        .journal_file(&file.join("j.db"))
+        .output()
+        .await;
+    let text = stderr(&output);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(text.contains(&file.display().to_string()), "{text}");
+}
+
+#[tokio::test]
+async fn two_servers_on_one_file() {
+    let dir = shared_dir();
+    let path = dir.path().join("j.db");
+    let first = on_file(&dir, "j.db").start().await;
+    let output = ServerBuilder::new()
+        .in_dir(&dir)
+        .socket_flag(Some(dir.path().join("b.sock")))
+        .journal_file(&path)
+        .output()
+        .await;
+    let text = stderr(&output);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(text.contains(&path.display().to_string()), "{text}");
+    assert!(text.contains("another server uses the journal"), "{text}");
+    first.client().server_status().await.unwrap();
+}
+
+/// The mode bits of the file or directory at `path`.
+fn mode(path: &Path) -> u32 {
+    fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+#[tokio::test]
+async fn a_new_file_and_its_directory() {
+    let dir = shared_dir();
+    let state = dir.path().join("state");
+    let mut session = Session::start(in_dir(&dir).journal_file(&state.join("j.db"))).await;
+    session.welcome("alpha/aria").await;
+    assert_eq!(mode(&state), 0o700);
+    assert_eq!(mode(&state.join("j.db")), 0o600);
+    assert_eq!(mode(&state.join("j.db-wal")), 0o600);
+    assert!(!state.join("j.db-shm").exists());
+}
+
+#[tokio::test]
+async fn an_existing_file_becomes_private() {
+    let dir = shared_dir();
+    let path = five_events(&dir).await;
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    let _server = on_file(&dir, "j.db").start().await;
+    assert_eq!(mode(&path), 0o600);
+}
+
+#[tokio::test]
+async fn an_open_directory() {
+    let dir = shared_dir();
+    let open = dir.path().join("open");
+    fs::create_dir(&open).unwrap();
+    fs::set_permissions(&open, fs::Permissions::from_mode(0o755)).unwrap();
+    let output = ServerBuilder::new()
+        .in_dir(&dir)
+        .journal_file(&open.join("j.db"))
+        .output()
+        .await;
+    let text = stderr(&output);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(text.contains(&open.display().to_string()), "{text}");
+    assert!(!open.join("j.db").exists());
+}
+
+#[tokio::test]
+async fn the_file_never_holds_the_password() {
+    let dir = shared_dir();
+    let state = dir.path().join("state");
+    let mut session = Session::start(in_dir(&dir).journal_file(&state.join("j.db"))).await;
+    session.welcome("alpha/aria").await;
+    session
+        .client
+        .send("alpha/aria", &format!("my pw is {PW}"))
+        .await
+        .unwrap();
+    session
+        .line("alpha/aria", "You say, \"my pw is ****\"")
+        .await;
+    for name in ["j.db", "j.db-wal"] {
+        let bytes = fs::read(state.join(name)).unwrap();
+        assert!(
+            !bytes
+                .windows(PW.len())
+                .any(|window| window == PW.as_bytes()),
+            "{name} holds the password"
+        );
+    }
+}
+
+#[tokio::test]
+async fn ids_after_a_restart_with_a_journal_file() {
+    let dir = shared_dir();
+    let mut session = Session::start(on_file(&dir, "j.db")).await;
+    session.welcome("alpha/aria").await;
+    session.client.send("alpha/aria", "before").await.unwrap();
+    session.line("alpha/aria", "You say, \"before\"").await;
+    let before: Vec<(u64, String)> = session
+        .seen()
+        .iter()
+        .map(|event| (event.seq, event.id.clone()))
+        .collect();
+    assert_eq!(before.len(), 5);
+
+    restart(session.server.socket()).await;
+    session.client.send("alpha/aria", "after").await.unwrap();
+    let mut fresh = Session::on(session.server);
+    fresh.line("alpha/aria", "You say, \"after\"").await;
+    let kept: Vec<(u64, String)> = fresh
+        .seen()
+        .iter()
+        .take(5)
+        .map(|event| (event.seq, event.id.clone()))
+        .collect();
+    assert_eq!(kept, before);
+    let old = ids_of(&fresh.seen()[..5]);
+    let new = ids_of(&fresh.seen()[5..]);
+    assert!(old.is_disjoint(&new), "{old:?} {new:?}");
+    assert_eq!(new.len(), fresh.seen().len() - 5);
 }

@@ -7,7 +7,9 @@ use futures::{Stream, StreamExt as _};
 use mu_client::{ClientEvent, PortalClient};
 use rustix::process::Signal;
 
-use support::process::{BOUND, Relay, ServerBuilder, ServerProcess, greeting, wait_until};
+use support::process::{
+    BOUND, Relay, ServerBuilder, ServerProcess, greeting, private_tempdir, restart, wait_until,
+};
 
 mod support;
 
@@ -30,7 +32,11 @@ struct Rig {
 
 impl Rig {
     async fn start() -> Self {
-        let server = builder().start().await;
+        Self::start_with(builder()).await
+    }
+
+    async fn start_with(builder: ServerBuilder) -> Self {
+        let server = builder.start().await;
         let relay = Relay::start(&server.dir().path().join("relay.sock"), server.socket());
         let events = Box::pin(PortalClient::unix(relay.socket()).events());
         Self {
@@ -175,4 +181,48 @@ async fn resume_after_server_restart() {
 #[tokio::test]
 async fn resume_after_clean_end() {
     resets_after(Signal::TERM).await;
+}
+
+#[tokio::test]
+async fn resume_after_restart_with_a_journal_file() {
+    let dir = std::sync::Arc::new(private_tempdir());
+    let builder = ServerBuilder::new()
+        .in_dir(&dir)
+        .journal_in(dir.path())
+        .fake_worlds(&["alpha/aria"]);
+    let mut rig = Rig::start_with(builder).await;
+    rig.until("the first hello", |item| {
+        matches!(item, ClientEvent::Reset { .. })
+    })
+    .await;
+    rig.send("before").await;
+    rig.line("You say, \"before\"").await;
+    assert_eq!(Rig::seqs(&rig.seen), [1, 2, 3, 4, 5]);
+
+    restart(rig.server.socket()).await;
+    rig.until("the resume", |item| *item == ClientEvent::Resumed)
+        .await;
+    rig.send("after").await;
+    rig.line("You say, \"after\"").await;
+
+    let resets = rig
+        .seen
+        .iter()
+        .filter(|item| matches!(item, ClientEvent::Reset { .. }))
+        .count();
+    assert_eq!(resets, 1, "{:?}", rig.seen);
+    assert!(
+        rig.seen
+            .iter()
+            .any(|item| matches!(item, ClientEvent::Event(event) if event.text == "before"))
+    );
+    let seqs = Rig::seqs(&rig.seen);
+    let want: Vec<u64> = (1..=seqs.len() as u64).collect();
+    assert_eq!(seqs, want, "each number once, in order, with no gap");
+    let after = rig
+        .seen
+        .iter()
+        .filter(|item| matches!(item, ClientEvent::Event(event) if event.text == "after"))
+        .count();
+    assert_eq!(after, 1);
 }
