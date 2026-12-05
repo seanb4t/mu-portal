@@ -606,24 +606,21 @@ fn usage_error(output: &std::process::Output) {
 #[tokio::test]
 async fn the_default_file() {
     let dir = shared_dir();
-    let state = dir.path().join("state");
-    let _server = in_dir(&dir)
-        .env("XDG_STATE_HOME", Some(&state))
-        .start()
-        .await;
-    assert!(state.join("mu/journal.db").is_file());
+    let data = dir.path().join("data");
+    let _server = in_dir(&dir).env("XDG_DATA_HOME", Some(&data)).start().await;
+    assert!(data.join("mu/journal.db").is_file());
 }
 
 #[tokio::test]
-async fn the_default_file_with_no_state_directory() {
+async fn the_default_file_with_no_data_directory() {
     let dir = shared_dir();
     let home = dir.path().join("home");
     let _server = in_dir(&dir)
-        .env("XDG_STATE_HOME", Some(""))
+        .env("XDG_DATA_HOME", Some(""))
         .env("HOME", Some(&home))
         .start()
         .await;
-    assert!(home.join(".local/state/mu/journal.db").is_file());
+    assert!(home.join(".local/share/mu/journal.db").is_file());
 }
 
 #[tokio::test]
@@ -641,11 +638,11 @@ async fn the_flag_names_the_file() {
 #[tokio::test]
 async fn a_memory_journal_writes_no_file() {
     let dir = shared_dir();
-    let state = dir.path().join("state");
+    let data = dir.path().join("data");
     let builder = in_dir(&dir)
         .arg("--journal-kind")
         .arg("memory")
-        .env("XDG_STATE_HOME", Some(&state));
+        .env("XDG_DATA_HOME", Some(&data));
     let mut session = Session::start(builder).await;
     session.welcome("alpha/aria").await;
     session.client.send("alpha/aria", "hi").await.unwrap();
@@ -654,7 +651,7 @@ async fn a_memory_journal_writes_no_file() {
             event.source == Source::SOURCE_PLAYER && event.text == "hi"
         })
         .await;
-    assert!(!state.join("mu/journal.db").exists());
+    assert!(!data.join("mu/journal.db").exists());
 }
 
 #[tokio::test]
@@ -1100,7 +1097,7 @@ async fn a_second_server_on_a_socket_with_a_journal_file() {
 async fn the_default_file_with_no_home() {
     let output = ServerBuilder::new()
         .env("MU_JOURNAL_KIND", None::<&str>)
-        .env("XDG_STATE_HOME", None::<&str>)
+        .env("XDG_DATA_HOME", None::<&str>)
         .env("HOME", None::<&str>)
         .output()
         .await;

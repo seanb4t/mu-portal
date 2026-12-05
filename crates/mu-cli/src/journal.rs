@@ -70,14 +70,14 @@ impl JournalArgs {
     }
 }
 
-/// `mu/journal.db` under the value `state_home` of `XDG_STATE_HOME`, else
-/// `.local/state/mu/journal.db` under the value `home` of `HOME`. An empty or relative value
+/// `mu/journal.db` under the value `data_home` of `XDG_DATA_HOME`, else
+/// `.local/share/mu/journal.db` under the value `home` of `HOME`. An empty or relative value
 /// counts as unset.
 #[must_use]
-pub fn default_journal(state_home: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
-    xdg_base(state_home)
+pub fn default_journal(data_home: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
+    xdg_base(data_home)
         .map(|base| base.join("mu"))
-        .or_else(|| xdg_base(home).map(|home| home.join(".local").join("state").join("mu")))
+        .or_else(|| xdg_base(home).map(|home| home.join(".local").join("share").join("mu")))
         .map(|dir| dir.join("journal.db"))
 }
 
@@ -85,17 +85,17 @@ pub fn default_journal(state_home: Option<OsString>, home: Option<OsString>) -> 
 ///
 /// # Errors
 ///
-/// A text for a default file with no state directory and no home directory.
+/// A text for a default file with no data directory and no home directory.
 pub fn journal_path(choice: &Choice) -> Result<Option<PathBuf>, String> {
     let path = match choice {
         Choice::Memory => return Ok(None),
         Choice::File(path) => path.clone(),
         Choice::Default => default_journal(
-            std::env::var_os("XDG_STATE_HOME"),
+            std::env::var_os("XDG_DATA_HOME"),
             std::env::var_os("HOME"),
         )
         .ok_or_else(|| {
-            "the journal file has no directory: set XDG_STATE_HOME or HOME, or give --journal-file"
+            "the journal file has no directory: set XDG_DATA_HOME or HOME, or give --journal-file"
                 .to_owned()
         })?,
     };
@@ -172,13 +172,13 @@ mod tests {
     #[test]
     fn the_default_file() {
         assert_eq!(
-            default_journal(Some("/state".into()), Some("/home/a".into())),
-            Some(PathBuf::from("/state/mu/journal.db"))
+            default_journal(Some("/data".into()), Some("/home/a".into())),
+            Some(PathBuf::from("/data/mu/journal.db"))
         );
-        for state in [None, Some("".into()), Some("state".into())] {
+        for data in [None, Some("".into()), Some("data".into())] {
             assert_eq!(
-                default_journal(state, Some("/home/a".into())),
-                Some(PathBuf::from("/home/a/.local/state/mu/journal.db"))
+                default_journal(data, Some("/home/a".into())),
+                Some(PathBuf::from("/home/a/.local/share/mu/journal.db"))
             );
         }
         assert_eq!(default_journal(None, None), None);

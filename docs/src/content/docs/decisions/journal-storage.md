@@ -7,7 +7,7 @@ sidebar:
 
 ## Decision
 
-The server keeps its journal in one SQLite file. The file keeps every event with no limit. A journal in memory is still there for tests and on request, with `--journal-kind memory`. `--journal-file` names the file, and only with the kind `db`. A magic file name such as `memory` would take a name away from the files, so the kind has its own flag.
+The server keeps its journal in one SQLite file. The file keeps every event with no limit. The default file is `mu/journal.db` under `XDG_DATA_HOME`, and not under `XDG_STATE_HOME`, because the journal is user data that a backup and an export read. XDG keeps the state directory for logs and history that a user can lose. A journal in memory is still there for tests and on request, with `--journal-kind memory`. `--journal-file` names the file, and only with the kind `db`. A magic file name such as `memory` would take a name away from the files, so the kind has its own flag.
 
 The crate `rusqlite` holds the database code, with the SQLite that it bundles. So Linux and macOS run the same SQLite release, with FTS5 for a later search.
 

@@ -30,7 +30,7 @@ If a server already runs, `start` says so and exits with status 0. It does not a
 
 ## The journal
 
-The server records each event in its journal. By default, the journal is the file `mu/journal.db` under `XDG_STATE_HOME`. If `XDG_STATE_HOME` is unset, empty or relative, the file is `.local/state/mu/journal.db` under `HOME`. The server creates the file and its directory.
+The server records each event in its journal. By default, the journal is the file `mu/journal.db` under `XDG_DATA_HOME`. If `XDG_DATA_HOME` is unset, empty or relative, the file is `.local/share/mu/journal.db` under `HOME`. The server creates the file and its directory.
 
 | Flag | Variable | What it does |
 |---|---|---|
@@ -94,7 +94,7 @@ version: <version> (<commit> <date>)
 this mu: <version> (<commit> <date>)
 build:   same
 config:  /home/you/.config/mu
-journal: /home/you/.local/state/mu/journal.db
+journal: /home/you/.local/share/mu/journal.db
 worlds:  2 connected of 5
 ```
 
