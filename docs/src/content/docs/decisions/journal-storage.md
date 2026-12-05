@@ -99,7 +99,7 @@ The server opens the file in these steps. Each failure stops the start with stat
 
 1. The server makes the directory of the file with the mode 0700. It refuses a directory above the file that another user than root owns, or that the group or others can write with no sticky bit. Such a user can put another directory in its place.
 2. The server takes the lock `<file>.lock`. If another server holds it, the error says that another server uses the journal.
-3. The server refuses a symbolic link at the path of the file. A link can point the journal at a file that the user did not name.
+3. The server refuses a symbolic link at the path of the file. A link can point the journal at a file that the user did not name. It also refuses a directory or another thing that is not a plain file, and changes nothing there.
 4. The server refuses a `<file>-journal` that holds data. A journal file is always in WAL mode, so a rollback journal next to it is not part of the journal, and SQLite copies its pages into the file at the open.
 5. If no file exists, or the file has zero bytes, the server refuses a `<file>-wal` that holds data, for the same reason. Then it sets up the new journal in `<file>.new` with the mode 0600, writes the schema in one transaction, and renames `<file>.new` to the file. So a crash leaves no half-made journal, only a `<file>.new` that the next open makes again.
 6. The server gives the file the mode 0600 before SQLite opens it, so the WAL that SQLite makes gets the same mode.

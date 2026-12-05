@@ -967,6 +967,20 @@ async fn a_linked_journal_file() {
 }
 
 #[tokio::test]
+async fn a_directory_at_the_path_of_the_file() {
+    let dir = shared_dir();
+    let path = dir.path().join("j.db");
+    fs::create_dir(&path).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    let text = refused(&dir, &path).await;
+    assert!(text.contains("not a file"), "{text}");
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o755
+    );
+}
+
+#[tokio::test]
 async fn a_shared_directory_above_the_file() {
     let dir = shared_dir();
     let shared = dir.path().join("shared");

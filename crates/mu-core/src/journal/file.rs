@@ -82,6 +82,9 @@ pub enum OpenError {
     /// The path is a symbolic link.
     #[error("{} is a symbolic link: give the path of the file itself", .0.display())]
     Link(PathBuf),
+    /// The path is a directory or another thing that is not a plain file.
+    #[error("{} is not a file", .0.display())]
+    NotAFile(PathBuf),
     /// A file of SQLite lies next to a journal file that holds no journal, or next to any
     /// journal file as a rollback journal. SQLite would copy its pages into the journal.
     #[error("{} lies next to the journal {}: move it away", file.display(), path.display())]
@@ -449,10 +452,6 @@ impl FileJournal {
     ///
     /// An [`OpenError`] that names the file.
     pub fn open(path: &Path) -> Result<Self, OpenError> {
-        let io = |at: &Path| {
-            let at = at.to_owned();
-            move |source| OpenError::Io { path: at, source }
-        };
         let sqlite = |source| OpenError::Sqlite {
             path: path.to_owned(),
             source,
@@ -465,12 +464,7 @@ impl FileJournal {
                 source,
             },
         })?;
-        let fresh = match fs::symlink_metadata(path) {
-            Ok(metadata) if metadata.is_symlink() => return Err(OpenError::Link(path.to_owned())),
-            Ok(metadata) => metadata.len() == 0,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => true,
-            Err(error) => return Err(io(path)(error)),
-        };
+        let fresh = plain_file(path)?.is_none_or(|metadata| metadata.len() == 0);
         // A journal file is always in WAL mode, so a rollback journal next to it is not ours.
         // A WAL file is ours only next to a journal with data.
         leftover(path, "-journal")?;
@@ -493,11 +487,8 @@ impl FileJournal {
         conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)
             .map_err(sqlite)?;
         let wal = beside(path, "-wal");
-        match fs::symlink_metadata(&wal) {
-            Ok(metadata) if metadata.is_symlink() => return Err(OpenError::Link(wal)),
-            Ok(_) => private(&wal)?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(io(&wal)(error)),
+        if plain_file(&wal)?.is_some() {
+            private(&wal)?;
         }
         let (live, _) = broadcast::channel(DEFAULT_CAPACITY);
         Ok(Self {
@@ -528,12 +519,8 @@ impl FileJournal {
             path: path.to_owned(),
             source,
         };
-        match fs::symlink_metadata(path) {
-            Ok(metadata) if metadata.is_symlink() => return Err(OpenError::Link(path.to_owned())),
-            Ok(metadata) if metadata.len() == 0 => return Ok(()),
-            Ok(_) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(io(error)),
+        if plain_file(path)?.is_none_or(|metadata| metadata.len() == 0) {
+            return Ok(());
         }
         let mut header = Vec::with_capacity(100);
         File::open(path)
@@ -603,6 +590,21 @@ fn leftover(path: &Path, suffix: &str) -> Result<(), OpenError> {
         Ok(_) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(source) => Err(OpenError::Io { path: file, source }),
+    }
+}
+
+/// The metadata of the plain file at `path`, or none if nothing is there. A link, a directory
+/// or another thing that is not a plain file is refused, so the open changes none of them.
+fn plain_file(path: &Path) -> Result<Option<fs::Metadata>, OpenError> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_symlink() => Err(OpenError::Link(path.to_owned())),
+        Ok(metadata) if !metadata.is_file() => Err(OpenError::NotAFile(path.to_owned())),
+        Ok(metadata) => Ok(Some(metadata)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(source) => Err(OpenError::Io {
+            path: path.to_owned(),
+            source,
+        }),
     }
 }
 
@@ -1271,6 +1273,18 @@ mod tests {
         std::os::unix::fs::symlink(&target, &path).unwrap();
         let error = FileJournal::open(&path).err().expect("the open is refused");
         assert!(matches!(error, OpenError::Link(_)), "{error}");
+    }
+
+    #[test]
+    fn a_directory_is_refused_and_keeps_its_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("j.db");
+        fs::create_dir(&path).unwrap();
+        fs::set_permissions(&path, Permissions::from_mode(0o755)).unwrap();
+        let error = FileJournal::open(&path).err().expect("the open is refused");
+        assert!(matches!(error, OpenError::NotAFile(_)), "{error}");
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o755);
     }
 
     #[test]

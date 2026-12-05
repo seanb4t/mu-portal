@@ -48,7 +48,7 @@ The journal masks the configured login password of each world. It keeps each oth
 The server does not start, and exits with status 1, in these cases. The error names the file or the directory.
 
 - Another server uses the file.
-- The path of the file is a symbolic link.
+- The path of the file is a symbolic link, a directory or another thing that is not a plain file.
 - The file is not a journal of mu, or has another format.
 - A file of SQLite lies next to the journal: a `-journal` file, or a `-wal` file next to a journal with no data. The error names that file.
 - An event of the file does not match its hash. The error names the first bad event, as `event <n>`.
