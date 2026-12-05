@@ -34,10 +34,10 @@ The server records each event in its journal. By default, the journal is the fil
 
 | Flag | Variable | What it does |
 |---|---|---|
-| `--journal <path>` | `MU_JOURNAL` | Keeps the journal in another file |
-| `--memory-journal` | `MU_MEMORY_JOURNAL=true` | Keeps the journal in memory, with no file. A restart loses it |
+| `--journal-kind <db\|memory>` | `MU_JOURNAL_KIND` | Chooses the kind of journal. `db`, the default, is a SQLite file. `memory` keeps the journal in memory, with no file, and a restart loses it |
+| `--journal-file <path>` | `MU_JOURNAL_FILE` | Keeps the journal of the kind `db` in another file |
 
-A flag wins over a variable. `--journal` together with `--memory-journal` is a usage error with status 2. With no journal flag, `MU_JOURNAL` together with `MU_MEMORY_JOURNAL=true` is the same usage error.
+A flag wins over its variable. A journal file with the kind `memory` is a usage error with status 2, also when the file comes from `MU_JOURNAL_FILE`.
 
 The file keeps every event across a restart, with no limit. Each journal has a journal id. A client that reads the same journal after a restart keeps its events and reads on from the next number.
 
@@ -78,7 +78,7 @@ To apply a change of a world with no restart, run `mu config reload`, as [Config
 A restart loses these things:
 
 - the sessions with the games, which start again with a new login
-- the lines that the server recorded, only with `--memory-journal`
+- the lines that the server recorded, only with `--journal-kind memory`
 - the game text in the panes of each attached client
 - the lines that wait in a client to be sent, which go back to the editor
 
