@@ -121,7 +121,7 @@ At start, the server SHALL check the hash of each event in the journal file, and
 - **AND** the exit status is 1
 
 ### Requirement: A journal file that cannot open stops the start
-If the server cannot open or create its journal file, it SHALL exit with status 1. Its error on stderr SHALL name the file and the cause. It SHALL NOT fall back to a memory journal. A symbolic link at the path of the file SHALL stop the start. A `-journal` file that holds data next to the file SHALL stop the start. A `-wal` file that holds data next to a missing or empty file SHALL stop the start, and its error SHALL name the `-wal` file. The server SHALL NOT change these files.
+If the server cannot open or create its journal file, it SHALL exit with status 1, and its error on stderr SHALL name the file and the cause. It SHALL NOT fall back to a memory journal. A path that is a symbolic link or not a plain file SHALL stop the start. A `-journal` file with data next to the file SHALL stop the start, and so SHALL a `-wal` file with data next to a missing or empty file, with an error that names the `-wal` file. The server SHALL NOT change these paths.
 
 #### Scenario: A file that is not a journal
 - **GIVEN** `<dir>/j.db` holds the text `not a journal`
@@ -143,6 +143,13 @@ If the server cannot open or create its journal file, it SHALL exit with status 
 - **THEN** stderr contains `<dir>/j.db` and `symbolic link`
 - **AND** the exit status is 1
 - **AND** no file `<dir>/real.db` exists
+
+#### Scenario: A directory at the path of the file
+- **GIVEN** `<dir>/j.db` is a directory with the mode 0755
+- **WHEN** the user runs `mu server --socket <dir>/s.sock --journal-file <dir>/j.db`
+- **THEN** stderr contains `<dir>/j.db` and `not a file`
+- **AND** the exit status is 1
+- **AND** `<dir>/j.db` keeps the mode 0755
 
 #### Scenario: A directory that cannot be made
 - **GIVEN** `<dir>/f` is a file
