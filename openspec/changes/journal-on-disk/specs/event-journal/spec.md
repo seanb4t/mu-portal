@@ -1,17 +1,17 @@
 ## ADDED Requirements
 
 ### Requirement: The server keeps its journal in a file
-By default, `mu server` SHALL keep its journal in the file `mu/journal.db` under `XDG_STATE_HOME`. An empty or relative `XDG_STATE_HOME` SHALL count as unset, and then the file SHALL be `.local/state/mu/journal.db` under `HOME`. This is the kind `db` of `--journal-kind`, the default. `--journal-file <path>`, then `MU_JOURNAL_FILE`, SHALL name another file. If the file does not exist, the server SHALL create it.
+By default, `mu server` SHALL keep its journal in the file `mu/journal.db` under `XDG_DATA_HOME`. An empty or relative `XDG_DATA_HOME` SHALL count as unset, and then the file SHALL be `.local/share/mu/journal.db` under `HOME`. This is the kind `db` of `--journal-kind`, the default. `--journal-file <path>`, then `MU_JOURNAL_FILE`, SHALL name another file. If the file does not exist, the server SHALL create it.
 
 #### Scenario: The default file
-- **GIVEN** `XDG_STATE_HOME` is `<dir>/state`, and no `--journal-kind`, `MU_JOURNAL_KIND`, `--journal-file` or `MU_JOURNAL_FILE` is set
+- **GIVEN** `XDG_DATA_HOME` is `<dir>/data`, and no `--journal-kind`, `MU_JOURNAL_KIND`, `--journal-file` or `MU_JOURNAL_FILE` is set
 - **WHEN** the user runs `mu server --socket <dir>/s.sock --fake-world alpha/aria`
-- **THEN** the file `<dir>/state/mu/journal.db` exists while the server serves
+- **THEN** the file `<dir>/data/mu/journal.db` exists while the server serves
 
-#### Scenario: The default file with no state directory
-- **GIVEN** `XDG_STATE_HOME` is empty and `HOME` is `<dir>/home`
+#### Scenario: The default file with no data directory
+- **GIVEN** `XDG_DATA_HOME` is empty and `HOME` is `<dir>/home`
 - **WHEN** the user runs `mu server --socket <dir>/s.sock --fake-world alpha/aria`
-- **THEN** the file `<dir>/home/.local/state/mu/journal.db` exists while the server serves
+- **THEN** the file `<dir>/home/.local/share/mu/journal.db` exists while the server serves
 
 #### Scenario: The flag names the file
 - **GIVEN** `MU_JOURNAL_FILE` is `<dir>/other.db`
@@ -23,10 +23,10 @@ By default, `mu server` SHALL keep its journal in the file `mu/journal.db` under
 `--journal-kind memory`, or `MU_JOURNAL_KIND` with the value `memory`, SHALL make the server keep its journal in memory and write no journal file. A journal file, from `--journal-file` or from `MU_JOURNAL_FILE`, together with the kind `memory` SHALL be a usage error with exit status 2.
 
 #### Scenario: A memory journal writes no file
-- **GIVEN** `XDG_STATE_HOME` is `<dir>/state`
+- **GIVEN** `XDG_DATA_HOME` is `<dir>/data`
 - **WHEN** the user runs `mu server --socket <dir>/s.sock --journal-kind memory --fake-world alpha/aria`, and a client sends `hi` to `alpha/aria`
 - **THEN** the stream holds the player event `hi`
-- **AND** no file `<dir>/state/mu/journal.db` exists
+- **AND** no file `<dir>/data/mu/journal.db` exists
 
 #### Scenario: A journal file with a memory journal
 - **WHEN** the user runs `mu server --socket <dir>/s.sock --journal-kind memory --journal-file <dir>/j.db`
@@ -144,9 +144,9 @@ Only one server SHALL use a journal file at a time. A second server that names t
 The server SHALL give the journal file the mode 0600. If the directory of the file does not exist, the server SHALL create it with the mode 0700. An existing directory can give access to the group or to others, or another user can own it. Then the server SHALL exit with status 1, with an error that names the directory.
 
 #### Scenario: A new file and its directory
-- **GIVEN** no directory `<dir>/state` exists
+- **GIVEN** no directory `<dir>/data` exists
 - **WHEN** the user runs `mu server --socket <dir>/s.sock --journal-file <dir>/state/j.db`
-- **THEN** the mode of `<dir>/state` is 0700 and the mode of `<dir>/state/j.db` is 0600
+- **THEN** the mode of `<dir>/data` is 0700 and the mode of `<dir>/state/j.db` is 0600
 
 #### Scenario: An open directory
 - **GIVEN** the directory `<dir>/open` has the mode 0755

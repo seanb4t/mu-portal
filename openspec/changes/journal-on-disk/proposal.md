@@ -7,7 +7,7 @@ GitHub issue #57 tracks this change. Today `mu server` keeps its journal only in
 ## What Changes
 
 - A second implementation of the `Journal` trait keeps the events in one SQLite file. It runs the contract tests of the trait.
-- `mu server` keeps its journal on disk by default, at `mu/journal.db` under the XDG state directory. `--journal-kind` and `MU_JOURNAL_KIND` choose the kind: `db`, the default, or `memory`. `--journal-file <path>` and `MU_JOURNAL_FILE` name another file for the kind `db`. The kind `memory` keeps the memory ring buffer of 100,000 events and writes no file.
+- `mu server` keeps its journal on disk by default, at `mu/journal.db` under the XDG data directory. `--journal-kind` and `MU_JOURNAL_KIND` choose the kind: `db`, the default, or `memory`. `--journal-file <path>` and `MU_JOURNAL_FILE` name another file for the kind `db`. The kind `memory` keeps the memory ring buffer of 100,000 events and writes no file.
 - A restart of the server keeps the sequence. The next event after a restart takes the number after the last event in the file.
 - Each journal has a journal id. The id is a ULID. At the creation of the file, the server makes the id and stores it in the file. A memory journal gets a new journal id at each start.
 - **BREAKING** (API): `Hello` gets the field `journal_id`. If the journal id changes, a client resets its events. A new server instance id alone no longer resets them. `instance_id` stays one id for each start of the process, so the `mu server` verbs still find a restart by it.
@@ -32,7 +32,7 @@ None.
 
 - `crates/mu-core`: a new module for the SQLite journal, beside `MemoryJournal`. It runs `journal_contract!`. The memory journal gets a journal id.
 - `crates/mu-server`: the lock of the socket uses a lock helper of `mu-core`. The host takes the journal that its caller opens, and `service.rs` sends `journal_id` in `Hello`, and the journal file or `memory` in `GetServerStatus`.
-- `crates/mu-cli`: the flags and variables of the journal, the default path under the state directory, the private directory, and the status line. The test support sets `MU_JOURNAL_KIND=memory` for each `mu` that a test starts, so that no test writes a journal of the developer.
+- `crates/mu-cli`: the flags and variables of the journal, the default path under the data directory, the private directory, and the status line. The test support sets `MU_JOURNAL_KIND=memory` for each `mu` that a test starts, so that no test writes a journal of the developer.
 - `crates/mu-proto`: the field `journal_id` of `Hello`, and the field `journal` of `GetServerStatusResponse`.
 - `crates/mu-client`: the reset follows the journal id, and a journal behind the client resets it.
 - Dependencies: `rusqlite` with its bundled SQLite, and `sha3`, both new in `[workspace.dependencies]` and allowed for `mu-core`.
@@ -40,7 +40,7 @@ None.
 
 ## Choices the owner will notice
 
-- The default file is `$XDG_STATE_HOME/mu/journal.db`. With no `XDG_STATE_HOME`, it is `~/.local/state/mu/journal.db`, on macOS too, as the configuration directory follows XDG on macOS.
+- The default file is `$XDG_DATA_HOME/mu/journal.db`. With no `XDG_DATA_HOME`, it is `~/.local/share/mu/journal.db`, on macOS too, as the configuration directory follows XDG on macOS. The journal is the source of truth of the play, with backup and export, so it is user data and not the state of the program, which XDG keeps for logs and history.
 - The disk journal keeps every event. The file grows with play, and no setting limits it in this change.
 - With a disk journal, an attached client keeps its events across `mu server restart`. It reads only the events after the last one it read.
 - A crash of `mu` loses no recorded event. A crash or a power loss of the machine can lose the last events before a checkpoint. It does not damage the file. The design names the SQLite pragmas behind this.
