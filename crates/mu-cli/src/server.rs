@@ -239,6 +239,13 @@ fn load_worlds(
     match journal_path(journal)? {
         Some(path) if args.check => check_journal(&path)?,
         Some(path) => {
+            // A second server on a served socket must name the socket, so the lock of the
+            // socket is tried before the lock of the journal. `serve` takes it again.
+            let socket = args
+                .socket
+                .private_socket()
+                .map_err(|error| error.to_string())?;
+            drop(mu_server::serve::lock(&socket).map_err(|error| error.to_string())?);
             let (journal, shown) = open_journal(&path)?;
             builder = builder.journal(journal, shown);
         }

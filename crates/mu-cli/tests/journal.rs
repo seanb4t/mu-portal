@@ -707,8 +707,13 @@ async fn events_outlive_a_restart() {
             event.source == Source::SOURCE_PLAYER && event.text == "before"
         })
         .await;
-    let last = first.seen().last().unwrap().seq;
     stop(first.server).await;
+    // The stop records the disconnect, so the file holds more than the stream read.
+    let last: i64 = Connection::open(dir.path().join("j.db"))
+        .unwrap()
+        .query_row("SELECT max(seq) FROM events", [], |row| row.get(0))
+        .unwrap();
+    let last = u64::try_from(last).unwrap();
 
     let mut second = Session::start(on_file(&dir, "j.db")).await;
     let kept = second
@@ -721,6 +726,7 @@ async fn events_outlive_a_restart() {
         .until("the first new event", |event| event.seq > last)
         .await;
     assert_eq!(next.seq, last + 1);
+    assert_eq!(next.kind, EventKind::EVENT_KIND_CONNECTED);
 }
 
 #[tokio::test]
@@ -1070,4 +1076,23 @@ async fn ids_after_a_restart_with_a_journal_file() {
     let new = ids_of(&fresh.seen()[5..]);
     assert!(old.is_disjoint(&new), "{old:?} {new:?}");
     assert_eq!(new.len(), fresh.seen().len() - 5);
+}
+
+#[tokio::test]
+async fn a_second_server_on_a_socket_with_a_journal_file() {
+    let dir = shared_dir();
+    let first = on_file(&dir, "j.db").start().await;
+    let output = ServerBuilder::new()
+        .in_dir(&dir)
+        .journal_file(&dir.path().join("j.db"))
+        .output()
+        .await;
+    let text = stderr(&output);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(
+        text.contains(&first.socket().display().to_string()),
+        "{text}"
+    );
+    assert!(text.contains("already"), "{text}");
+    first.client().server_status().await.unwrap();
 }
