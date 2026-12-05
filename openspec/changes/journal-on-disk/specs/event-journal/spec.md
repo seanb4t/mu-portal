@@ -1,10 +1,10 @@
 ## ADDED Requirements
 
 ### Requirement: The server keeps its journal in a file
-By default, `mu server` SHALL keep its journal in the file `mu/journal.db` under `XDG_STATE_HOME`. An empty or relative `XDG_STATE_HOME` SHALL count as unset, and then the file SHALL be `.local/state/mu/journal.db` under `HOME`. `--journal <path>`, then `MU_JOURNAL`, SHALL name another file. If the file does not exist, the server SHALL create it.
+By default, `mu server` SHALL keep its journal in the file `mu/journal.db` under `XDG_STATE_HOME`. An empty or relative `XDG_STATE_HOME` SHALL count as unset, and then the file SHALL be `.local/state/mu/journal.db` under `HOME`. This is the kind `db` of `--journal-kind`, the default. `--journal-file <path>`, then `MU_JOURNAL_FILE`, SHALL name another file. If the file does not exist, the server SHALL create it.
 
 #### Scenario: The default file
-- **GIVEN** `XDG_STATE_HOME` is `<dir>/state`, and no `--journal`, `MU_JOURNAL`, `--memory-journal` or `MU_MEMORY_JOURNAL` is set
+- **GIVEN** `XDG_STATE_HOME` is `<dir>/state`, and no `--journal-kind`, `MU_JOURNAL_KIND`, `--journal-file` or `MU_JOURNAL_FILE` is set
 - **WHEN** the user runs `mu server --socket <dir>/s.sock --fake-world alpha/aria`
 - **THEN** the file `<dir>/state/mu/journal.db` exists while the server serves
 
@@ -14,73 +14,69 @@ By default, `mu server` SHALL keep its journal in the file `mu/journal.db` under
 - **THEN** the file `<dir>/home/.local/state/mu/journal.db` exists while the server serves
 
 #### Scenario: The flag names the file
-- **GIVEN** `MU_JOURNAL` is `<dir>/other.db`
-- **WHEN** the user runs `mu server --socket <dir>/s.sock --journal <dir>/j.db --fake-world alpha/aria`
+- **GIVEN** `MU_JOURNAL_FILE` is `<dir>/other.db`
+- **WHEN** the user runs `mu server --socket <dir>/s.sock --journal-file <dir>/j.db --fake-world alpha/aria`
 - **THEN** the file `<dir>/j.db` exists while the server serves
 - **AND** no file `<dir>/other.db` exists
 
 ### Requirement: The server keeps its journal in memory on request
-`--memory-journal`, or `MU_MEMORY_JOURNAL` with the value `true`, SHALL make the server keep its journal in memory and write no journal file. A flag SHALL win over a variable. `--memory-journal` together with `--journal` SHALL be a usage error with exit status 2. With no journal flag, `MU_MEMORY_JOURNAL=true` together with `MU_JOURNAL` SHALL be the same usage error.
+`--journal-kind memory`, or `MU_JOURNAL_KIND` with the value `memory`, SHALL make the server keep its journal in memory and write no journal file. A journal file, from `--journal-file` or from `MU_JOURNAL_FILE`, together with the kind `memory` SHALL be a usage error with exit status 2.
 
 #### Scenario: A memory journal writes no file
 - **GIVEN** `XDG_STATE_HOME` is `<dir>/state`
-- **WHEN** the user runs `mu server --socket <dir>/s.sock --memory-journal --fake-world alpha/aria`, and a client sends `hi` to `alpha/aria`
+- **WHEN** the user runs `mu server --socket <dir>/s.sock --journal-kind memory --fake-world alpha/aria`, and a client sends `hi` to `alpha/aria`
 - **THEN** the stream holds the player event `hi`
 - **AND** no file `<dir>/state/mu/journal.db` exists
 
-#### Scenario: Both kinds of journal
-- **WHEN** the user runs `mu server --socket <dir>/s.sock --memory-journal --journal <dir>/j.db`
+#### Scenario: A journal file with a memory journal
+- **WHEN** the user runs `mu server --socket <dir>/s.sock --journal-kind memory --journal-file <dir>/j.db`
 - **THEN** the exit status is 2
+- **AND** no file `<dir>/j.db` exists
 
-#### Scenario: Both journal variables
-- **GIVEN** `MU_MEMORY_JOURNAL` is `true` and `MU_JOURNAL` is `<dir>/j.db`
-- **WHEN** the user runs `mu server --socket <dir>/s.sock`
+#### Scenario: A journal file variable with a memory journal
+- **GIVEN** `MU_JOURNAL_FILE` is `<dir>/j.db`
+- **WHEN** the user runs `mu server --socket <dir>/s.sock --journal-kind memory`
 - **THEN** the exit status is 2
-
-#### Scenario: A flag wins over the variable of the other kind
-- **GIVEN** `MU_JOURNAL` is `<dir>/other.db`
-- **WHEN** the user runs `mu server --socket <dir>/s.sock --memory-journal --fake-world alpha/aria`
-- **THEN** the server serves with a memory journal
-- **AND** no file `<dir>/other.db` exists
+- **AND** no file `<dir>/j.db` exists
 
 ### Requirement: The journal file keeps each event across a restart
 A server that opens a journal file SHALL keep each event that the file holds, with its sequence number, its id and its fields. The next event that it records SHALL take the number after the last number in the file. The file SHALL keep every event, with no limit.
 
 #### Scenario: Events outlive a restart
-- **GIVEN** a server with `--journal <dir>/j.db` and the fake world `alpha/aria` recorded events 1 to 5, and one of them is the player event `before`
-- **WHEN** the server stops, a new server starts with `--journal <dir>/j.db` and the fake world `alpha/aria`, and a client reads the stream from sequence 1
+- **GIVEN** a server with `--journal-file <dir>/j.db` and the fake world `alpha/aria` recorded events 1 to 5, and one of them is the player event `before`
+- **WHEN** the server stops, a new server starts with `--journal-file <dir>/j.db` and the fake world `alpha/aria`, and a client reads the stream from sequence 1
 - **THEN** the stream holds the player event `before` with the same sequence number and the same `id` as before the restart
 - **AND** the first event that the new server records has the sequence number 6
 
 #### Scenario: A read of one world after a restart
-- **GIVEN** a server with `--journal <dir>/j.db` recorded `a1` for `alpha/aria` and `b1` for `beta/bryn`, and then stopped
-- **WHEN** a new server starts with `--journal <dir>/j.db`, and a caller reads the events of `alpha/aria` from sequence 1
+- **GIVEN** a server with `--journal-file <dir>/j.db` recorded `a1` for `alpha/aria` and `b1` for `beta/bryn`, and then stopped
+- **WHEN** a new server starts with `--journal-file <dir>/j.db`, and a caller reads the events of `alpha/aria` from sequence 1
 - **THEN** the read gives `a1` and no event of `beta/bryn`
 
 ### Requirement: Each journal has a journal id
 Each journal SHALL have a journal id, a ULID. At the creation of a journal file, the server SHALL make the id and store it in the file. A server that opens the same file again SHALL report the same id. A memory journal SHALL get a new id at each start of the server.
 
 #### Scenario: The journal id of a file outlives a restart
-- **GIVEN** a server with `--journal <dir>/j.db` served, and a client read the journal id from the first message of a stream
-- **WHEN** the server restarts with `--journal <dir>/j.db`, and the client subscribes again
+- **GIVEN** a server with `--journal-file <dir>/j.db` served, and a client read the journal id from the first message of a stream
+- **WHEN** the server restarts with `--journal-file <dir>/j.db`, and the client subscribes again
 - **THEN** the first message carries the same journal id, as 26 characters
 - **AND** it carries a different server instance id
 
 #### Scenario: A new file has a new journal id
-- **GIVEN** a server with `--journal <dir>/a.db` served, and a client read its journal id
-- **WHEN** the server restarts with `--journal <dir>/b.db`, and the client subscribes again
+- **GIVEN** a server with `--journal-file <dir>/a.db` served, and a client read its journal id
+- **WHEN** the server restarts with `--journal-file <dir>/b.db`, and the client subscribes again
 - **THEN** the first message carries a different journal id
 
 #### Scenario: A memory journal has a new journal id at each start
-- **GIVEN** a server with `--memory-journal` served, and a client read its journal id
-- **WHEN** the server restarts with `--memory-journal`, and the client subscribes again
+- **GIVEN** a server with `--journal-kind memory` served, and a client read its journal id
+- **WHEN** the server restarts with `--journal-kind memory`, and the client subscribes again
 - **THEN** the first message carries a different journal id
 
 ### Requirement: The first message carries the journal id
 The first message of each stream SHALL carry the journal id, beside the id of the server instance.
 
 #### Scenario: The journal id in the first message
-- **GIVEN** a server with `--journal <dir>/j.db` and the fake world `alpha/aria` serves
+- **GIVEN** a server with `--journal-file <dir>/j.db` and the fake world `alpha/aria` serves
 - **WHEN** a client subscribes from sequence 1
 - **THEN** the first message carries a journal id of 26 characters and a server instance id
 - **AND** a stream from sequence 99 carries the same journal id in its first message, and then ends with the code `out_of_range`
@@ -89,7 +85,7 @@ The first message of each stream SHALL carry the journal id, beside the id of th
 Each event in a journal file SHALL record its origin: the journal id and the sequence number under which a journal first recorded it. An event that the server records SHALL have the journal id of its own file and its own sequence number as its origin. The hash of the event SHALL cover its origin.
 
 #### Scenario: The origin of a recorded event
-- **GIVEN** a server with `--journal <dir>/j.db` and the fake world `alpha/aria` recorded events 1 to 5, and then stopped
+- **GIVEN** a server with `--journal-file <dir>/j.db` and the fake world `alpha/aria` recorded events 1 to 5, and then stopped
 - **WHEN** a test reads the journal id and each event from `<dir>/j.db`
 - **THEN** the origin of each event is the journal id of the file and the sequence number of that event
 
@@ -97,7 +93,7 @@ Each event in a journal file SHALL record its origin: the journal id and the seq
 Each event in a journal file SHALL carry a SHA3-512 hash. The hash of event n SHALL cover the hash of event n-1 and each field of event n. The hash before the first event SHALL be the SHA3-512 hash of the text `mu-journal-v1`, a zero byte and the 16 bytes of the journal id. The decision page for the journal storage states the encoding.
 
 #### Scenario: A test recomputes the chain
-- **GIVEN** a server with `--journal <dir>/j.db` and the fake world `alpha/aria` recorded events 1 to 5, and then stopped
+- **GIVEN** a server with `--journal-file <dir>/j.db` and the fake world `alpha/aria` recorded events 1 to 5, and then stopped
 - **WHEN** a test reads the journal id and each event from `<dir>/j.db`, and computes each hash from the journal id and the fields
 - **THEN** each hash that the test computes equals the hash that the file holds for that event
 
@@ -106,7 +102,7 @@ At start, the server SHALL check the hash of each event in the journal file, and
 
 #### Scenario: A changed event
 - **GIVEN** a journal file `<dir>/j.db` with events 1 to 5, and a test changed the text of event 3 in the file
-- **WHEN** the user runs `mu server --socket <dir>/s.sock --journal <dir>/j.db`
+- **WHEN** the user runs `mu server --socket <dir>/s.sock --journal-file <dir>/j.db`
 - **THEN** stderr contains `<dir>/j.db` and `event 3`
 - **AND** stderr does not contain `event 4`
 - **AND** the exit status is 1
@@ -114,7 +110,7 @@ At start, the server SHALL check the hash of each event in the journal file, and
 
 #### Scenario: A deleted last event
 - **GIVEN** a journal file `<dir>/j.db` with events 1 to 5, and a test deleted event 5 from the file
-- **WHEN** the user runs `mu server --socket <dir>/s.sock --journal <dir>/j.db`
+- **WHEN** the user runs `mu server --socket <dir>/s.sock --journal-file <dir>/j.db`
 - **THEN** stderr contains `<dir>/j.db` and `event 5`
 - **AND** the exit status is 1
 
@@ -123,14 +119,14 @@ If the server cannot open or create its journal file, it SHALL exit with status 
 
 #### Scenario: A file that is not a journal
 - **GIVEN** `<dir>/j.db` holds the text `not a journal`
-- **WHEN** the user runs `mu server --socket <dir>/s.sock --journal <dir>/j.db`
+- **WHEN** the user runs `mu server --socket <dir>/s.sock --journal-file <dir>/j.db`
 - **THEN** stderr contains `<dir>/j.db`
 - **AND** the exit status is 1
 - **AND** `<dir>/j.db` still holds the text `not a journal`
 
 #### Scenario: A directory that cannot be made
 - **GIVEN** `<dir>/f` is a file
-- **WHEN** the user runs `mu server --socket <dir>/s.sock --journal <dir>/f/j.db`
+- **WHEN** the user runs `mu server --socket <dir>/s.sock --journal-file <dir>/f/j.db`
 - **THEN** stderr contains `<dir>/f`
 - **AND** the exit status is 1
 
@@ -138,8 +134,8 @@ If the server cannot open or create its journal file, it SHALL exit with status 
 Only one server SHALL use a journal file at a time. A second server that names the same file SHALL exit with status 1. Its error SHALL name the file and say that another server uses it.
 
 #### Scenario: Two servers on one file
-- **GIVEN** a server serves `<dir>/a.sock` with `--journal <dir>/j.db`
-- **WHEN** the user runs `mu server --socket <dir>/b.sock --journal <dir>/j.db`
+- **GIVEN** a server serves `<dir>/a.sock` with `--journal-file <dir>/j.db`
+- **WHEN** the user runs `mu server --socket <dir>/b.sock --journal-file <dir>/j.db`
 - **THEN** stderr contains `<dir>/j.db`
 - **AND** the exit status is 1
 - **AND** the first server still serves `<dir>/a.sock`
@@ -149,12 +145,12 @@ The server SHALL give the journal file the mode 0600. If the directory of the fi
 
 #### Scenario: A new file and its directory
 - **GIVEN** no directory `<dir>/state` exists
-- **WHEN** the user runs `mu server --socket <dir>/s.sock --journal <dir>/state/j.db`
+- **WHEN** the user runs `mu server --socket <dir>/s.sock --journal-file <dir>/state/j.db`
 - **THEN** the mode of `<dir>/state` is 0700 and the mode of `<dir>/state/j.db` is 0600
 
 #### Scenario: An open directory
 - **GIVEN** the directory `<dir>/open` has the mode 0755
-- **WHEN** the user runs `mu server --socket <dir>/s.sock --journal <dir>/open/j.db`
+- **WHEN** the user runs `mu server --socket <dir>/s.sock --journal-file <dir>/open/j.db`
 - **THEN** stderr contains `<dir>/open`
 - **AND** the exit status is 1
 - **AND** no file `<dir>/open/j.db` exists
@@ -178,15 +174,15 @@ A client that loses its stream SHALL subscribe again from the sequence number af
 - **THEN** the client reads each sequence number once, in order, with no gap
 
 #### Scenario: Resume after a restart of the server
-- **GIVEN** a client read events 1 to 5 from a server with `--memory-journal`, and one of them has the text `before`
-- **WHEN** the server restarts with `--memory-journal`, a test sends `after` to `alpha/aria`, and the client resumes
+- **GIVEN** a client read events 1 to 5 from a server with `--journal-kind memory`, and one of them has the text `before`
+- **WHEN** the server restarts with `--journal-kind memory`, a test sends `after` to `alpha/aria`, and the client resumes
 - **THEN** the first message of the new stream carries a different journal id
 - **AND** the first event that the client holds after the reset has the sequence number 1
 - **AND** the client holds no event with the text `before`
 
 #### Scenario: Resume after a restart of a server with a journal file
-- **GIVEN** a client read events 1 to 5 from a server with `--journal <dir>/j.db`, and one of them has the text `before`
-- **WHEN** the server restarts with `--journal <dir>/j.db`, a test sends `after` to `alpha/aria`, and the client resumes
+- **GIVEN** a client read events 1 to 5 from a server with `--journal-file <dir>/j.db`, and one of them has the text `before`
+- **WHEN** the server restarts with `--journal-file <dir>/j.db`, a test sends `after` to `alpha/aria`, and the client resumes
 - **THEN** the client does not reset, and it still holds the event with the text `before`
 - **AND** the next event that the client reads has the sequence number 6
 - **AND** the client reads the event with the text `after` once, with no gap before it
@@ -207,13 +203,13 @@ Each event SHALL carry the field `id`. The `id` SHALL be a ULID, and the server 
 - **AND** no two events on the stream have the same `id`
 
 #### Scenario: Ids after a restart
-- **GIVEN** a client read the ids of the events of a server with `--memory-journal` and the fake world `alpha/aria`
+- **GIVEN** a client read the ids of the events of a server with `--journal-kind memory` and the fake world `alpha/aria`
 - **AND** the server then restarted with the same flags
 - **WHEN** the client reads the stream from sequence 1
 - **THEN** no event on the new stream has an `id` that the client read before
 
 #### Scenario: Ids after a restart with a journal file
-- **GIVEN** a client read the events 1 to 5 and their ids from a server with `--journal <dir>/j.db`, and the server then restarted with `--journal <dir>/j.db`
+- **GIVEN** a client read the events 1 to 5 and their ids from a server with `--journal-file <dir>/j.db`, and the server then restarted with `--journal-file <dir>/j.db`
 - **WHEN** a test sends `after` to `alpha/aria`, and the client reads the stream from sequence 1
 - **THEN** the events 1 to 5 carry the same ids as before the restart
 - **AND** no event after event 5 has an id that the client read before

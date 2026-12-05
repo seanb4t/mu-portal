@@ -124,11 +124,11 @@ The steps 3 and 4 make no write, so a refused file keeps its bytes. `journal_mod
 
 `mu-core` owns the journal rules: the layout, the chain, the lock, the mode and the open. `mu-cli` only composes, as the Contributing page for the workspace asks:
 
-- It reads `--journal`, `MU_JOURNAL`, `--memory-journal` and `MU_MEMORY_JOURNAL` in `ServerArgs`. It resolves them after the parse, and not with `conflicts_with`, because clap counts a value from a variable as a flag. A flag wins over a variable. Two flags, or two variables with no flag, give the usage error with status 2.
+- It reads `--journal-kind` with `MU_JOURNAL_KIND`, a value enum of `db` and `memory` with the default `db`, and `--journal-file` with `MU_JOURNAL_FILE`, through the `env` of clap. A flag wins over its variable. After the parse, a journal file with the kind `memory` gives the usage error with status 2. Clap counts a value from a variable as given, so the variable `MU_JOURNAL_FILE` gives the same error. One kind flag replaces a pair of flags, a file and a memory flag, because a pair needs a rule for both at once. A magic file name such as `memory` would take a name away from the files.
 - It finds the default path with `xdg_base` in `crates/mu-cli/src/env_path.rs`, as `crates/mu-cli/src/config.rs` finds the configuration directory.
 - It makes the parent directory with `private_dir` in `crates/mu-cli/src/socket.rs`, as for the socket.
 - It opens the journal and gives it to the host with `HostBuilder::journal`.
-- It makes the shown journal text absolute, as `shown_dir` in `crates/mu-cli/src/config.rs` does for the configuration directory, so a relative `--journal` shows as an absolute path.
+- It makes the shown journal text absolute, as `shown_dir` in `crates/mu-cli/src/config.rs` does for the configuration directory, so a relative `--journal-file` shows as an absolute path.
 - `--check` resolves the path and checks the directory, but does not open the file, because the old server holds the lock.
 
 The host takes a shown journal text, as it takes the shown configuration directory, and `GetServerStatus` returns it.
@@ -139,7 +139,7 @@ The host takes a shown journal text, as it takes the shown configuration directo
 
 ### D10: Tests and the environment of tests
 
-`test_env` in `crates/mu-cli/tests/support/mod.rs` sets `MU_MEMORY_JOURNAL=true` and removes `MU_JOURNAL`. So no test writes to the journal of the developer, and the tests of other features keep their speed. The tests of this change remove `MU_MEMORY_JOURNAL` and name a file in a temporary directory.
+`test_env` in `crates/mu-cli/tests/support/mod.rs` sets `MU_JOURNAL_KIND=memory` and removes `MU_JOURNAL_FILE`. So no test writes to the journal of the developer, and the tests of other features keep their speed. The tests of this change set the kind `db` and name a file in a temporary directory.
 
 ### D11: Docs
 

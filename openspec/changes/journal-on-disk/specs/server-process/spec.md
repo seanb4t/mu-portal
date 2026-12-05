@@ -10,6 +10,6 @@
 - **AND** the exit status is 0
 
 #### Scenario: A server with a memory journal
-- **GIVEN** a server with `--memory-journal` serves `<dir>/s.sock`
+- **GIVEN** a server with `--journal-kind memory` serves `<dir>/s.sock`
 - **WHEN** the user runs `mu server status --server unix://<dir>/s.sock`
 - **THEN** stdout holds a line that contains `journal` and `memory`

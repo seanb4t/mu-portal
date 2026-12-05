@@ -6,7 +6,7 @@ The ask is the `goal` of `.openspec.yaml`, in the requester's words.
 
 ### Q1: Where does the disk journal live, and is it the default for `mu server`?
 
-**Answer:** Disk by default. `mu server` opens `$XDG_STATE_HOME/mu/journal.db`, or `~/.local/state/mu/journal.db`. `--journal <path>` or `MU_JOURNAL` names another file. `--memory-journal` keeps the ring of 100,000 events in memory and writes no file. Tests set their own journal.
+**Answer:** Disk by default. `mu server` opens `$XDG_STATE_HOME/mu/journal.db`, or `~/.local/state/mu/journal.db`. `--journal-file <path>` or `MU_JOURNAL_FILE` names another file. `--journal-kind memory` keeps the ring of 100,000 events in memory and writes no file. Tests set their own journal.
 
 ### Q2: After a restart the sequence goes on from the file. How does a client tell a new journal from a restart?
 
