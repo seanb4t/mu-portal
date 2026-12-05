@@ -43,14 +43,19 @@ The file keeps every event across a restart, with no limit. Each journal has a j
 
 The file has the mode 0600, and a new directory has the mode 0700. Only one server can use a file at a time.
 
+The journal masks the configured login password of each world. It keeps each other line as you typed it, because any line can hold a secret and no rule can find each one.
+
 The server does not start, and exits with status 1, in these cases. The error names the file or the directory.
 
 - Another server uses the file.
+- The path of the file is a symbolic link.
 - The file is not a journal of mu, or has another format.
+- A file of SQLite lies next to the journal: a `-journal` file, or a `-wal` file next to a journal with no data. The error names that file.
 - An event of the file does not match its hash. The error names the first bad event, as `event <n>`.
 - The directory of the file cannot be made, or it gives access to the group or to others, or another user owns it.
+- A directory above the file belongs to another user than root, or the group or others can write it with no sticky bit.
 
-The server does not change a file that it refuses. If you do not need the old events, move the file away and start the server again. The [journal storage decision](/decisions/journal-storage/) describes the file and its hash chain.
+The server does not change a file that it refuses, or its `-wal` file. If you do not need the old events, move the file away and start the server again. The [journal storage decision](/decisions/journal-storage/) describes the file and its hash chain.
 
 ## Stop and restart live worlds
 
@@ -62,7 +67,7 @@ To end the sessions of those worlds, add `--force`.
 
 ## What a restart does
 
-1. The server runs its own command in a check mode. The check reads the configuration and the directory of the journal file. It opens no socket, no world and no journal file, because the running server holds the lock of the file.
+1. The server runs its own command in a check mode. The check reads the configuration, the directories of the journal file and the first bytes of the file. It opens no socket, no world and no journal, because the running server holds the lock of the file.
 2. If the check fails, or takes 4 seconds, the server keeps running. `restart` prints the reason. The check also fails if the configuration directory is gone.
 3. The server stops its worlds.
 4. The server runs its command again, in the same process.

@@ -7,13 +7,13 @@ sidebar:
 
 ## Decision
 
-The server keeps its journal in one SQLite file. The file keeps every event with no limit. The default file is `mu/journal.db` under `XDG_DATA_HOME`, and not under `XDG_STATE_HOME`, because the journal is user data that a backup and an export read. XDG keeps the state directory for logs and history that a user can lose. A journal in memory is still there for tests and on request, with `--journal-kind memory`. `--journal-file` names the file, and only with the kind `db`. A magic file name such as `memory` would take a name away from the files, so the kind has its own flag.
+The server keeps its journal in one SQLite file. The file keeps every event with no limit. The default file is `mu/journal.db` under `XDG_DATA_HOME`, and not under `XDG_STATE_HOME`, because the journal is user data that a backup and an export read. XDG keeps the state directory for logs and history that a user can lose. A journal in memory is still there for tests and on request, with `--journal-kind memory`. `--journal-file` names the file, and only with the kind `db`. A magic file name such as `memory` takes a name away from the files, so the kind has its own flag.
 
 The crate `rusqlite` holds the database code, with the SQLite that it bundles. So Linux and macOS run the same SQLite release, with FTS5 for a later search.
 
 Each event of the file carries a SHA3-512 hash. The hash of one event covers the hash of the event before it, so the events form a chain. At each start, the server computes the chain again. A file that does not match stops the start.
 
-Each journal has a journal id, a ULID. A ULID is an id of 26 characters, and ULIDs sort by the time of their creation. A journal file keeps its id across a restart. A memory journal gets a new id at each start. The first message of each stream carries the journal id, so a client can tell a new journal from the same journal.
+Each journal has a journal id, a ULID. A ULID is an id of 26 characters, and ULIDs sort by the time of their creation. A journal file keeps its id across a restart. A memory journal gets a new id at each start. The first message of each stream carries the journal id, so a client can tell a new journal from the same journal. The id names the journal, not its history: a copy of a journal file keeps the id, and the two copies can then record different events.
 
 ## The file
 
@@ -41,7 +41,7 @@ The table `events` holds one row for each event:
 | `world` | The world id, as `game/character` |
 | `kind` | The snake-case name of the kind of event |
 | `source` | The snake-case name of the source |
-| `text` | The text, with the password of the world masked |
+| `text` | The text, with the configured login password of the world masked |
 | `time_ns` | Nanoseconds since the Unix epoch |
 | `depth` | The depth of the command chain that made the event |
 | `streams` | The stream names, joined by one space |
@@ -97,13 +97,20 @@ A fixed byte layout replaced a standard encoding. Deterministic CBOR and JSON ca
 
 The server opens the file in these steps. Each failure stops the start with status 1, and its error names the file and the cause.
 
-1. The server takes the lock `<file>.lock`. If another server holds it, the error says that another server uses the journal.
-2. If no file exists, or the file has zero bytes, the server creates it with the mode 0600 and writes the schema in one transaction.
-3. The server reads the application id and the format, and refuses a file that is not a journal.
-4. The server computes the chain again from the anchor. It refuses at the first event whose hash does not match, as `event <n>`. It also refuses a chain that does not end at `last_seq` with `last_hash`.
-5. The server sets the WAL mode and gives the file and its WAL the mode 0600.
+1. The server makes the directory of the file with the mode 0700. It refuses a directory above the file that another user than root owns, or that the group or others can write with no sticky bit. Such a user can put another directory in its place.
+2. The server takes the lock `<file>.lock`. If another server holds it, the error says that another server uses the journal.
+3. The server refuses a symbolic link at the path of the file. A link can point the journal at a file that the user did not name.
+4. The server refuses a `<file>-journal` that holds data. A journal file is always in WAL mode, so a rollback journal next to it is not part of the journal, and SQLite copies its pages into the file at the open.
+5. If no file exists, or the file has zero bytes, the server refuses a `<file>-wal` that holds data, for the same reason. Then it sets up the new journal in `<file>.new` with the mode 0600, writes the schema in one transaction, and renames `<file>.new` to the file. So a crash leaves no half-made journal, only a `<file>.new` that the next open makes again.
+6. The server gives the file the mode 0600 before SQLite opens it, so the WAL that SQLite makes gets the same mode.
+7. The server sets `locking_mode = EXCLUSIVE`, and makes sure that SQLite kept it.
+8. The server reads the application id, the format and the rows of `meta`. It refuses a file that is not a journal, and a row that is missing or does not read. The error names the row.
+9. The server computes the chain again from the anchor. It refuses at the first event that does not read or whose hash does not match, as `event <n>`. It also refuses a chain that does not end at `last_seq` with `last_hash`.
+10. The server sets the WAL mode, and makes sure that SQLite kept it. It gives the WAL the mode 0600.
 
-The steps 3 and 4 write nothing, so a refused file keeps its bytes.
+The steps 8 and 9 write nothing. When the server refuses a file, SQLite does not copy the WAL into the file at the close. So a refused file and its WAL keep their bytes, also after a crash.
+
+The check of a restart runs before the old server stops, so it cannot take the lock. It checks the directories, and it reads the first 100 bytes of the file: the mark of SQLite, the application id and the format. It does not compute the chain. A file that goes bad after the check stops the new start.
 
 The server sets `locking_mode = EXCLUSIVE` before the first read. So SQLite keeps the WAL index in memory and makes no `-shm` file, and no other process can write the file while the server runs.
 
@@ -122,6 +129,12 @@ Later changes build these readers. Each one reads data that the file already hol
 | Search | `text`, by `seq` | An FTS5 table that a later change builds from `events` and can build again |
 | Text and HTML logs | The events of one world | The index `events_world` |
 | Signatures | The hash of the last event | An ML-DSA signature over the journal id, a number and its hash signs each event up to that number |
+
+A later change can also prove the history to a client. Each event on the stream can carry its hash, and the first message of a stream can carry the hash before its first event. Then a client knows that a resume continues the same history, and not only the same journal id. A server identity that a client can check, and an ML-DSA signature over the hash of the last event, can use the same chain. The file already holds each hash that this needs.
+
+## What the journal masks
+
+The journal masks one secret: the configured login password of each world. The server masks it in the login line before the append, so the journal records the login line with no password. The journal keeps each other line as it was typed. In a game, any line can hold a secret, such as a page to another player, and no rule can find each one. So the journal does not try to find them. To keep a secret out of the journal, do not type it into a world.
 
 ## Reason
 
