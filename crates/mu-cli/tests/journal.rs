@@ -1095,3 +1095,16 @@ async fn a_second_server_on_a_socket_with_a_journal_file() {
     assert!(text.contains("already"), "{text}");
     first.client().server_status().await.unwrap();
 }
+
+#[tokio::test]
+async fn the_default_file_with_no_home() {
+    let output = ServerBuilder::new()
+        .env("MU_JOURNAL_KIND", None::<&str>)
+        .env("XDG_STATE_HOME", None::<&str>)
+        .env("HOME", None::<&str>)
+        .output()
+        .await;
+    let text = stderr(&output);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(text.contains("give --journal-file"), "{text}");
+}

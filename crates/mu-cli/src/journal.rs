@@ -95,7 +95,7 @@ pub fn journal_path(choice: &Choice) -> Result<Option<PathBuf>, String> {
             std::env::var_os("HOME"),
         )
         .ok_or_else(|| {
-            "the journal file has no directory: set XDG_STATE_HOME or HOME, or give --journal"
+            "the journal file has no directory: set XDG_STATE_HOME or HOME, or give --journal-file"
                 .to_owned()
         })?,
     };
