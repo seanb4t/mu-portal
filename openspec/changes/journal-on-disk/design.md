@@ -74,7 +74,7 @@ The file stores the kind and the source by name and not by number. So a new orde
 
 `hash(n) = SHA3-512(hash(n-1) || encode(event n))`, with `hash(0) = genesis`.
 
-`encode` writes the fields in a fixed order. A number is 8 bytes, big-endian. A text or a byte string is its length as 8 bytes, big-endian, then its bytes. The order is `seq`, `id` (16 bytes), `origin_journal` (16 bytes), `origin_seq`, `world`, the `kind` name, the `source` name and `text`. Then come `time_ns`, `depth`, the count of streams and each stream name.
+`encode` writes the fields in a fixed order. A number is a signed 64-bit integer in 8 bytes, big-endian, so a time before the Unix epoch is negative. A text or a byte string is its length as 8 bytes, big-endian, then its bytes. The order is `seq`, `id` (16 bytes), `origin_journal` (16 bytes), `origin_seq`, `world`, the `kind` name, the `source` name and `text`. Then come `time_ns`, `depth`, the count of streams and each stream name.
 
 An event that this server records has the journal id of the file and its own `seq` as its origin. An import keeps the origin of the source. So no origin is ever empty, and the hash of an imported event still names where it came from.
 
@@ -239,3 +239,4 @@ The journal masks one secret: the configured login password of each world, in th
 - A clock that moves back by more than the time between two events within one run. The ULID generator of the `ulid` crate keeps the order within a run.
 - A file that grows past the free space of the disk. An append then fails, and the session retries and halts the world as the existing requirement says.
 - A journal on a network file system. The lock and SQLite assume a local disk.
+- A copy of a journal file that keeps the journal id but records other events after the resume point of a client. The client resumes on the other history. D9 states the case, and #325 covers a server id that a client can verify.

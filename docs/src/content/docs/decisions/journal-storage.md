@@ -72,7 +72,7 @@ hash(n) = SHA3-512(hash(n - 1) || encode(event n))
 hash(0) = genesis
 ```
 
-The encoding writes these fields in this order. A number is 8 bytes, big-endian. A text is its length in bytes as a number, then its bytes in UTF-8.
+The encoding writes these fields in this order. A number is a signed 64-bit integer in 8 bytes, big-endian, so a time before the Unix epoch is negative. A text is its length in bytes as a number, then its bytes in UTF-8.
 
 1. `seq`, a number
 2. `id`, 16 bytes

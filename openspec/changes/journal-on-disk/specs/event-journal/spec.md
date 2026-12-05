@@ -46,7 +46,7 @@ A server that opens a journal file SHALL keep each event that the file holds, wi
 - **GIVEN** a server with `--journal-file <dir>/j.db` and the fake world `alpha/aria` recorded events 1 to 5, and one of them is the player event `before`
 - **WHEN** the server stops, a new server starts with `--journal-file <dir>/j.db` and the fake world `alpha/aria`, and a client reads the stream from sequence 1
 - **THEN** the stream holds the player event `before` with the same sequence number and the same `id` as before the restart
-- **AND** the first event that the new server records has the sequence number 6
+- **AND** the first event that the new server records has the number after the last number in the file
 
 #### Scenario: A read of one world after a restart
 - **GIVEN** a server with `--journal-file <dir>/j.db` recorded `a1` for `alpha/aria` and `b1` for `beta/bryn`, and then stopped
