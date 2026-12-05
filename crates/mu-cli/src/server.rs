@@ -6,8 +6,11 @@ use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use clap::Args;
+use clap::CommandFactory as _;
 use mu_core::world::DirSnapshot;
 use mu_core::{LineBreak, Reconnect, ResolvedWorld, SecretRef, WorldId, load_password};
 use mu_fake_server::FakeTransport;
@@ -18,6 +21,7 @@ use tracing_subscriber::util::SubscriberInitExt as _;
 
 use crate::build_info::{binary_mark, version_line};
 use crate::config::{ConfigArgs, shown_dir};
+use crate::journal::{Choice, JournalArgs, check_journal, journal_path, open_journal};
 use crate::restart::{self, RESTART_ENV};
 use crate::server_config;
 use crate::server_control::{self, Action};
@@ -36,6 +40,9 @@ pub struct ServerArgs {
 
     #[command(flatten)]
     config: ConfigArgs,
+
+    #[command(flatten)]
+    journal: JournalArgs,
 
     /// A fake world for tests: `<id>=env:<NAME>`. The flag can repeat.
     #[arg(long = "fake-world", hide = true, value_name = "ID=env:NAME", value_parser = parse_fake_world)]
@@ -75,11 +82,33 @@ fn fail(error: &dyn std::fmt::Display) -> ExitCode {
 /// The flag of the check of a restart.
 const CHECK_FLAG: &str = "--check";
 
+/// How long a restart waits for the tasks of the server to end, so that the journal closes
+/// before the `exec`.
+const CLOSE_BOUND: Duration = Duration::from_secs(5);
+
+/// The usage error `reason` of `mu server`, with its usage.
+fn usage_error(reason: &str) -> ExitCode {
+    let mut cli = crate::Cli::command();
+    cli.build();
+    let command = cli
+        .find_subcommand_mut("server")
+        .expect("mu server is a verb");
+    // A failed print of the error leaves the exit status, as for any usage error of clap.
+    let _ = command
+        .error(clap::error::ErrorKind::ArgumentConflict, reason)
+        .print();
+    ExitCode::from(2)
+}
+
 /// Runs a verb of `mu server`, or the server until a signal or the API stops it.
 pub fn run(args: &ServerArgs) -> ExitCode {
     if let Some(action) = &args.action {
         return server_control::run(action);
     }
+    let journal = match args.journal.choice() {
+        Ok(journal) => journal,
+        Err(reason) => return usage_error(reason),
+    };
     // The mark of the file that this process started from, before an upgrade can change it.
     let (binary_size, binary_modified_ns) = binary_mark();
     let identity = Identity {
@@ -90,31 +119,50 @@ pub fn run(args: &ServerArgs) -> ExitCode {
     // The crypto provider of the process, for reqwest and tonic. A second call finds it installed.
     let _ = rustls::crypto::ring::default_provider().install_default();
     if args.check {
-        return match load(args, |_| Ok(())) {
+        return match load(args, &journal, |_| Ok(())) {
             Ok(_) => ExitCode::SUCCESS,
             Err(error) => fail(&error),
         };
     }
     let mut providers = None;
-    let loaded = load(args, |export| {
+    let loaded = load(args, &journal, |export| {
         let started = start_telemetry(export)?;
         providers = Some(started);
         Ok(())
     });
-    // The runtime lives until after the shutdown of the telemetry, so a signal during that
-    // shutdown still counts.
     let served = loaded.and_then(|loaded| serve_worlds(loaded, identity));
     // The reason of a failed start reaches the log before the telemetry stops.
     let failed = served.as_ref().err().map(|error| fail(error));
+    let ending = served.map(|served| {
+        if matches!(served.ending, Ending::Restart(_)) {
+            close(served.runtime);
+        }
+        (served.ending, served.signalled)
+    });
     if let Some(providers) = providers {
         providers.shutdown(STOP_BOUND);
     }
-    match served {
-        Ok(served) => match next(served.ending, *served.signalled.borrow()) {
+    match ending {
+        // The flag sees a signal at any time until here, also during the close and the stop
+        // of the telemetry.
+        Ok((ending, signalled)) => match next(ending, signalled.load(Ordering::SeqCst)) {
             Next::Exit => ExitCode::SUCCESS,
             Next::RunAgain(record) => run_again(&record),
         },
         Err(_) => failed.unwrap_or(ExitCode::FAILURE),
+    }
+}
+
+/// Ends the tasks of `runtime`. The tasks hold the journal, so their end closes it before the
+/// `exec` of a restart. A close that takes [`CLOSE_BOUND`] gets a warning.
+fn close(runtime: Runtime) {
+    let started = Instant::now();
+    runtime.shutdown_timeout(CLOSE_BOUND);
+    if started.elapsed() >= CLOSE_BOUND {
+        tracing::warn!(
+            bound_s = CLOSE_BOUND.as_secs(),
+            "the tasks of the server did not end in time, so the journal can close at the exec"
+        );
     }
 }
 
@@ -154,10 +202,11 @@ struct Loaded {
 }
 
 /// The load of a start, which the check of a restart runs too: the snapshot, `server.toml`,
-/// the store, the worlds and the private socket directory. `telemetry` runs once
-/// `server.toml` is read.
+/// the store, the journal of `journal`, the worlds and the private socket directory.
+/// `telemetry` runs once `server.toml` is read.
 fn load(
     args: &ServerArgs,
+    journal: &Choice,
     telemetry: impl FnOnce(Option<&Export>) -> Result<(), String>,
 ) -> Result<Loaded, String> {
     // `server.toml` and the variables decide the export before the socket opens. `telemetry`
@@ -177,17 +226,21 @@ fn load(
     })
     .map_err(|error| error.to_string())?;
     telemetry(export.as_ref())?;
-    load_worlds(args, dir.as_deref(), snapshot)
+    load_worlds(args, journal, dir.as_deref(), snapshot)
 }
 
-/// Opens the host over `snapshot`, the snapshot of `dir`, gives it the record of a restart and
-/// the fake worlds, and makes the socket directory private.
+/// Opens the journal of `journal` and the host over `snapshot`, the snapshot of `dir`, gives the
+/// host the record of a restart and the fake worlds, and makes the socket directory private.
+/// The check of a restart checks the directories and the header of a journal file, and takes
+/// no lock: the running server holds it.
 fn load_worlds(
     args: &ServerArgs,
+    journal: &Choice,
     dir: Option<&Path>,
     snapshot: DirSnapshot,
 ) -> Result<Loaded, String> {
-    // The worlds resolve first, so a bad world file stops the start before the socket opens.
+    // The worlds resolve in `open`, before the socket opens, so a bad world file stops the
+    // start before the server serves. A journal file opens before them.
     let check_dir = dir.map(Path::to_path_buf);
     let check: ServerCheck = Box::new(move |entry| {
         server_config::check(check_dir.as_deref(), entry, |name| std::env::var_os(name))
@@ -200,6 +253,20 @@ fn load_worlds(
         .fake_ids(args.fake_worlds.iter().map(|fake| fake.id.clone()));
     if let Some(shown) = dir.map(shown_dir) {
         builder = builder.shown_dir(shown);
+    }
+    match journal_path(journal)? {
+        Some(path) if args.check => check_journal(&path)?,
+        Some(path) => {
+            // When another server serves this socket, the error names the socket and not the
+            // journal. So the socket lock is tried first, then released: `serve` takes it again.
+            let socket = args
+                .socket
+                .private_socket()
+                .map_err(|error| error.to_string())?;
+            drop(mu_server::serve::lock(&socket).map_err(|error| error.to_string())?);
+            builder = builder.journal(open_journal(&path)?);
+        }
+        None => {}
     }
     let mut host = builder.open().map_err(|error| error.to_string())?;
     // The record of a restart says which worlds connect at this start.
@@ -245,22 +312,26 @@ fn restart_record(value: Option<OsString>) -> BTreeMap<WorldId, bool> {
     })
 }
 
-/// A server that stopped, with the runtime that still listens for signals.
+/// A server that stopped, with its runtime and the flag of a signal.
 struct Served {
     ending: Ending,
-    signalled: watch::Receiver<bool>,
-    _runtime: Runtime,
+    signalled: Arc<AtomicBool>,
+    runtime: Runtime,
 }
 
 /// Opens the socket and serves until a signal or the API stops the server.
 fn serve_worlds(loaded: Loaded, identity: Identity) -> Result<Served, String> {
     let runtime = Runtime::new().map_err(|error| error.to_string())?;
-    let (signal_sender, signalled) = watch::channel(false);
-    let mut stop = signalled.clone();
+    let (signal_sender, mut stop) = watch::channel(false);
+    // Tokio keeps its handler for the life of the process, and it acts on a signal only while
+    // the runtime runs. The flag also sees a signal after the runtime ended, before an exec.
+    let signalled = Arc::new(AtomicBool::new(false));
+    for signal in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGINT] {
+        signal_hook::flag::register(signal, Arc::clone(&signalled))
+            .map_err(|error| format!("the handler of a signal: {error}"))?;
+    }
     let ending = runtime.block_on(async {
         let signal = mu_server::signals().map_err(|error| error.to_string())?;
-        // This task, and not the server, listens: Tokio keeps its handler for the life of the
-        // process, so a signal after the server returns must still be seen before an exec.
         tokio::spawn(async move {
             signal.await;
             signal_sender.send_replace(true);
@@ -279,7 +350,7 @@ fn serve_worlds(loaded: Loaded, identity: Identity) -> Result<Served, String> {
     Ok(Served {
         ending,
         signalled,
-        _runtime: runtime,
+        runtime,
     })
 }
 

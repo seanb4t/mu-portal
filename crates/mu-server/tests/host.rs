@@ -331,3 +331,50 @@ fn a_fake_world_needs_its_declared_id() {
         ]
     );
 }
+
+/// The `Hello` of a raw stream from `from_seq`, and, for a `from_seq` past the end, the error
+/// that ends the stream.
+async fn hello_from(
+    serving: &Serving,
+    from_seq: u64,
+) -> (proto::Hello, Option<connectrpc::ConnectError>) {
+    let mut stream = serving
+        .client()
+        .subscribe(proto::SubscribeRequest {
+            from_seq,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let first = stream.message().await.unwrap().unwrap().to_owned_message();
+    let Some(proto::__buffa::oneof::subscribe_response::Message::Hello(hello)) = first.message
+    else {
+        panic!("not a Hello: {first:?}");
+    };
+    let next = if hello.last_seq < from_seq.saturating_sub(1) {
+        stream.message().await.err()
+    } else {
+        None
+    };
+    (*hello, next)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hello_carries_the_journal_id() {
+    let (_listener, port) = game().await;
+    let dir = config(port, "");
+    let journal = Arc::new(MemoryJournal::new(64).unwrap());
+    let id = journal.journal_id().to_string();
+    let serving = Serving::start(builder(dir.path()).journal(journal.clone())).await;
+    let (from_one, error) = hello_from(&serving, 1).await;
+    assert_eq!(
+        (from_one.journal_id.as_str(), error.is_none()),
+        (id.as_str(), true)
+    );
+    let (past_end, error) = hello_from(&serving, 5).await;
+    assert_eq!(past_end.journal_id, id);
+    assert_eq!(
+        error.expect("the stream fails past the end").code,
+        connectrpc::ErrorCode::OutOfRange
+    );
+}

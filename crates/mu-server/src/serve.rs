@@ -1,7 +1,7 @@
 //! The steps of the server process after the secrets and the socket directory: the lock,
 //! the socket, the `Portal` and the stop.
 
-use std::fs::{self, File, TryLockError};
+use std::fs;
 use std::future::Future;
 use std::io::{self, Write as _};
 use std::os::unix::fs::{FileTypeExt as _, PermissionsExt as _};
@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mu_core::journal::DEFAULT_CAPACITY;
+use mu_core::lock::{FileLock, LockError, lock_file};
 use mu_core::{Handler, Journal, MemoryJournal, Portal, WorldSetup};
 use thiserror::Error;
 use tokio::net::UnixListener;
@@ -16,7 +17,7 @@ use tokio::sync::{oneshot, watch};
 
 use crate::control::{Control, Ending, Kind, records};
 use crate::host::WorldRecipe;
-use crate::service::PortalApi;
+use crate::service::{PortalApi, Shown};
 use crate::store::Store;
 
 /// The start of the line that the server writes to stderr when it serves. The line goes on
@@ -57,24 +58,17 @@ pub fn lock_path(socket: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// Takes the lock of `socket`. The lock lasts as long as the file stays open.
+/// Takes the lock of `socket`. The lock lasts until the value is dropped.
 ///
 /// # Errors
 ///
 /// [`ServeError::Already`] if another process holds it.
-pub fn lock(socket: &Path) -> Result<File, ServeError> {
+pub fn lock(socket: &Path) -> Result<FileLock, ServeError> {
     let path = lock_path(socket);
-    let file = File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(&path)
-        .map_err(at(&path))?;
-    match file.try_lock() {
-        Ok(()) => Ok(file),
-        Err(TryLockError::WouldBlock) => Err(ServeError::Already(socket.to_owned())),
-        Err(TryLockError::Error(source)) => Err(ServeError::Io { path, source }),
-    }
+    lock_file(&path).map_err(|error| match error {
+        LockError::Held => ServeError::Already(socket.to_owned()),
+        LockError::Io(source) => ServeError::Io { path, source },
+    })
 }
 
 /// Removes a stale socket file at `socket`, and refuses any other file.
@@ -110,8 +104,8 @@ pub(crate) struct Parts {
     pub journal: Arc<dyn Journal>,
     /// The server handlers, in order.
     pub handlers: Vec<Arc<dyn Handler>>,
-    /// The configuration directory that `ListWorlds` reports.
-    pub config_dir: Option<String>,
+    /// The texts that the API reports.
+    pub shown: Shown,
 }
 
 /// Runs steps 3 to 7 of the server: lock, clear, bind with mode 0600, write the line on
@@ -119,8 +113,8 @@ pub(crate) struct Parts {
 /// `store`, and a reload or an add makes the setup of a world with `recipe`. It serves until
 /// `shutdown` resolves or the API accepts a stop or a restart through `control`, and returns
 /// which ending that is.
-/// Then it stops each world, ends each stream and removes the socket file. `ListWorlds`
-/// returns `config_dir`.
+/// Then it stops each world, ends each stream and removes the socket file. The API reports the
+/// texts of `shown`.
 ///
 /// The parent of `socket` must be a private directory: owned by this user, with mode 0700.
 /// Only that directory keeps other users from the socket before its mode changes to 0600.
@@ -154,7 +148,7 @@ pub(crate) async fn serve(
         recipe,
         journal,
         handlers,
-        config_dir,
+        shown,
     } = parts;
     let portal = Portal::start(journal, worlds, handlers);
     portal.connect_at_start().await;
@@ -166,7 +160,7 @@ pub(crate) async fn serve(
         stop_receiver,
         store,
         recipe,
-        config_dir,
+        shown,
         Arc::clone(&control),
     );
     let (ending_sender, ending) = oneshot::channel();

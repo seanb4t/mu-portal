@@ -293,6 +293,10 @@ impl Journal for Counted {
         self.lasts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.journal.last()
     }
+
+    fn journal_id(&self) -> mu_core::Ulid {
+        self.journal.journal_id()
+    }
 }
 
 /// The number of reads of the journal head while a stream sends one event.

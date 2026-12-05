@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 use std::error::Error;
+use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -11,11 +12,14 @@ use tokio::sync::broadcast;
 use crate::event::{Event, NewEvent, Seq};
 use crate::id::WorldId;
 use crate::world::Exponential;
+use ulid::Ulid;
 
 #[cfg(any(test, feature = "contract"))]
 pub mod contract;
+pub mod file;
 mod subscription;
 
+pub use file::FileJournal;
 pub use subscription::{StreamError, Subscription};
 
 /// The capacity of the live channel of the server.
@@ -121,6 +125,16 @@ pub trait Journal: Send + Sync + 'static {
 
     /// The last sequence number, or 0 for an empty journal.
     fn last(&self) -> Seq;
+
+    /// The id of this journal. It never changes for one journal, and a journal file keeps it
+    /// across a reopen. The id names the journal, not its history: a copy of a journal file
+    /// keeps the id, but the two copies can then record different events.
+    fn journal_id(&self) -> Ulid;
+
+    /// The file that keeps this journal, or none for a journal in memory.
+    fn file(&self) -> Option<&Path> {
+        None
+    }
 }
 
 /// A capacity or a limit that [`MemoryJournal`] refuses.
@@ -168,6 +182,7 @@ impl Inner {
 pub struct MemoryJournal {
     inner: Mutex<Inner>,
     limit: usize,
+    id: Ulid,
 }
 
 impl MemoryJournal {
@@ -202,6 +217,7 @@ impl MemoryJournal {
                 ids: ulid::Generator::new(),
             }),
             limit,
+            id: Ulid::generate(),
         })
     }
 
@@ -269,6 +285,10 @@ impl Journal for MemoryJournal {
 
     fn last(&self) -> Seq {
         self.lock().last()
+    }
+
+    fn journal_id(&self) -> Ulid {
+        self.id
     }
 }
 

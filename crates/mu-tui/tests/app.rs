@@ -236,7 +236,7 @@ fn notice_shows_once_after_a_reset_that_follows_the_first_world_event() {
     on_event(
         &mut app,
         ClientEvent::Reset {
-            instance_id: "i".to_owned(),
+            journal_id: "i".to_owned(),
         },
     );
     assert_eq!(rows(&mut app), [LIST_FAILED]);
@@ -676,7 +676,7 @@ fn reset_clears_each_pane() {
     on_event(
         &mut app,
         ClientEvent::Reset {
-            instance_id: "i".to_owned(),
+            journal_id: "i".to_owned(),
         },
     );
     on_event(&mut app, game("alpha/aria", "after"));
@@ -900,7 +900,7 @@ proptest! {
                 Step::Previous => { press(&mut app, ctrl('p')); }
                 Step::Enter => { press(&mut app, key(KeyCode::Enter)); }
                 Step::Line(n) => on_event(&mut app, game(IDS[n], "line")),
-                Step::Reset => on_event(&mut app, ClientEvent::Reset { instance_id: "i".to_owned() }),
+                Step::Reset => on_event(&mut app, ClientEvent::Reset { journal_id: "i".to_owned() }),
                 Step::Lost => on_event(&mut app, ClientEvent::Lost),
             }
             let ids = app.world_ids();
@@ -1179,7 +1179,7 @@ fn hint_does_not_come_back_after_a_reset() {
     on_event(
         &mut app,
         ClientEvent::Reset {
-            instance_id: "i".to_owned(),
+            journal_id: "i".to_owned(),
         },
     );
     assert!(!shows(&mut app, "sets no line break"));
@@ -1289,7 +1289,7 @@ fn the_server_resets_while_lines_wait() {
     on_event(
         &mut app,
         ClientEvent::Reset {
-            instance_id: "i".to_owned(),
+            journal_id: "i".to_owned(),
         },
     );
     assert_eq!(app.input(), "two");
@@ -1411,7 +1411,7 @@ fn one_list_at_a_time() {
 fn reset_asks_for_the_list() {
     let mut app = listed();
     let reset = ClientEvent::Reset {
-        instance_id: "i".to_owned(),
+        journal_id: "i".to_owned(),
     };
     assert_eq!(update(&mut app, Msg::Client(reset)), [Effect::ListWorlds]);
 }
@@ -1484,7 +1484,7 @@ fn notice_of_the_returned_lines_does_not_come_back_after_a_reset() {
     support::dismiss(&mut app);
     assert!(has_line(&mut app, support::ERROR, "lines that waited"));
     let reset = ClientEvent::Reset {
-        instance_id: "i".to_owned(),
+        journal_id: "i".to_owned(),
     };
     on_event(&mut app, reset);
     // The reset clears the pane and does not bring hints back, and nothing waits any more, so no
@@ -1497,7 +1497,7 @@ fn reset_during_a_list_asks_again_after_its_reply() {
     // The new world asked for a list, and its reply did not come yet.
     let mut app = unlisted_world();
     let reset = ClientEvent::Reset {
-        instance_id: "i".to_owned(),
+        journal_id: "i".to_owned(),
     };
     on_event(&mut app, reset);
     let after = update(&mut app, Msg::Listed(Err("old server".to_owned())));
@@ -2453,7 +2453,7 @@ fn the_first_list_fails() {
 fn a_reset_during_the_first_list() {
     let mut app = starting();
     let reset = ClientEvent::Reset {
-        instance_id: "i".to_owned(),
+        journal_id: "i".to_owned(),
     };
     assert_eq!(update(&mut app, Msg::Client(reset)), []);
     let alpha = || Ok(vec![world_of("alpha/aria")]);
@@ -6113,7 +6113,13 @@ fn a_reload_changes_the_tabs() {
     let mut app = app(&["alpha/aria"]);
     let tabs = |app: &mut Model| screen(app).remove(0);
     let listed = |app: &mut Model, count: u64, worlds: &[&str]| {
-        let asked = update(app, Msg::Client(ClientEvent::ListChanges(count)));
+        let asked = update(
+            app,
+            Msg::Client(ClientEvent::ListChanges {
+                instance_id: "i".to_owned(),
+                count,
+            }),
+        );
         assert_eq!(asked, [Effect::ListWorlds]);
         let worlds = worlds.iter().map(|world| world_of(world)).collect();
         update(app, Msg::Listed(Ok(worlds)));

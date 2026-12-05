@@ -43,7 +43,7 @@ The server speaks gRPC too, so a gRPC client works against it without a change. 
 - A connection that stops without a close, for example a phone that loses its network. Only an HTTP/2 keep-alive or a deadline finds such a connection. The spike cut connections with a close only.
 - A connection between two hosts. Every TCP test used the loopback address.
 - TLS, and the Tailscale transport of issue 6.
-- A restart of the server. The log is in memory, so a restart loses it. The journal decision covers a log that lasts.
+- A restart of the server. When this decision was made, the log was in memory, so a restart lost it. The [journal storage](/decisions/journal-storage/) decision covers a journal that lasts.
 - A subscriber that falls behind the live channel. The code ends its stream with `resource_exhausted`, but no test fills the channel.
 - A browser client, and a client in TypeScript or Swift.
 - Load: many subscribers, a long stream, or large messages.

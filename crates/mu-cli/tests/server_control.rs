@@ -281,6 +281,53 @@ async fn status_of_running_server() {
     }
 }
 
+/// The `journal` line of `mu server status` on `socket`.
+async fn journal_line(socket: &Path) -> String {
+    let output = verb(socket, "status", &[]).await;
+    exits(&output, 0);
+    let text = stdout(&output);
+    text.lines()
+        .find(|line| line.starts_with("journal:"))
+        .unwrap_or_else(|| panic!("no journal line in {text}"))
+        .to_owned()
+}
+
+#[tokio::test]
+async fn status_reports_the_journal_file() {
+    let builder = ServerBuilder::new();
+    let dir = builder.dir().to_owned();
+    let server = builder.journal_in(&dir).start().await;
+    let line = journal_line(server.socket()).await;
+    assert_eq!(line, format!("journal: {}", dir.join("j.db").display()));
+}
+
+#[tokio::test]
+async fn status_reports_a_memory_journal() {
+    let server = ServerBuilder::new()
+        .arg("--journal-kind")
+        .arg("memory")
+        .start()
+        .await;
+    assert_eq!(journal_line(server.socket()).await, "journal: memory");
+}
+
+#[tokio::test]
+async fn status_reports_a_relative_journal_as_absolute() {
+    let builder = ServerBuilder::new();
+    let dir = builder.dir().to_owned();
+    let server = builder
+        .current_dir(&dir)
+        .arg("--journal-file")
+        .arg("j.db")
+        .env("MU_JOURNAL_KIND", None::<&str>)
+        .start()
+        .await;
+    // The working directory of the server is the canonical path of `dir`.
+    let absolute = fs::canonicalize(&dir).unwrap().join("j.db");
+    let line = journal_line(server.socket()).await;
+    assert_eq!(line, format!("journal: {}", absolute.display()));
+}
+
 #[tokio::test]
 async fn status_with_no_server() {
     let dir = private_tempdir();

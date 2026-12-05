@@ -83,6 +83,8 @@ message Hello {
   uint64 last_seq = 2;
   // The oldest sequence number that the journal holds when the stream starts, or 0 for no event.
   uint64 first_seq = 3;
+  // The id of the journal, a ULID. A journal file keeps its id across a restart of the server.
+  string journal_id = 4;
 }
 
 message Event {
@@ -255,6 +257,9 @@ message WatchConfigResponse {
   // world, a removed one and a new line break. A client asks for the list again when the
   // number differs from the last one that it saw.
   uint64 list_changes = 2;
+  // The instance id of the server, as in `Hello`. The count of `list_changes` starts at 0 at
+  // each start of the server, so a count means a list only together with this id.
+  string instance_id = 3;
 }
 
 message ListLayoutsRequest {}
@@ -420,6 +425,8 @@ message GetServerStatusResponse {
   // bytes and in nanoseconds since the Unix epoch.
   uint64 binary_size = 4;
   int64 binary_modified_ns = 5;
+  // The absolute path of the journal file, or `memory` for a journal in memory.
+  string journal = 6;
 }
 
 // Without `force`, a server with a world that is not disconnected refuses the request.

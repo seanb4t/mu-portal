@@ -289,7 +289,7 @@ fn probe(model: &mut Model, outcome: &Outcome) {
 
 fn reset() -> Msg {
     Msg::Client(ClientEvent::Reset {
-        instance_id: "i".to_owned(),
+        journal_id: "i".to_owned(),
     })
 }
 
@@ -1043,7 +1043,7 @@ fn a_reset_clears_the_times() {
     update(
         &mut model,
         Msg::Client(ClientEvent::Reset {
-            instance_id: "i".to_owned(),
+            journal_id: "i".to_owned(),
         }),
     );
     update(&mut model, Msg::Tick(13_000));
@@ -3682,8 +3682,20 @@ fn listed(worlds: &[&str]) -> Msg {
     Msg::Listed(Ok(worlds.iter().map(|world| world_of(world)).collect()))
 }
 
+/// The message of the watch: `count` changes of the list of the server instance `instance`.
+fn changes_of(model: &mut Model, instance: &str, count: u64) -> Vec<Effect> {
+    update(
+        model,
+        Msg::Client(ClientEvent::ListChanges {
+            instance_id: instance.to_owned(),
+            count,
+        }),
+    )
+}
+
+/// `count` changes of the list of the server instance `instance-a`.
 fn list_changes(model: &mut Model, count: u64) -> Vec<Effect> {
-    update(model, Msg::Client(ClientEvent::ListChanges(count)))
+    changes_of(model, "instance-a", count)
 }
 
 #[test]
@@ -3702,6 +3714,17 @@ fn a_change_during_a_list_asks_again() {
             vec![]
         )
     );
+}
+
+#[test]
+fn a_new_instance_with_the_same_count_asks_again() {
+    let mut model = model();
+    list_changes(&mut model, 1);
+    update(&mut model, listed(&["alpha/aria", "beta/bryn"]));
+    let restarted = changes_of(&mut model, "instance-b", 1);
+    update(&mut model, listed(&["beta/bryn"]));
+    let again = changes_of(&mut model, "instance-b", 1);
+    assert_eq!((restarted, again), (vec![Effect::ListWorlds], vec![]));
 }
 
 #[test]

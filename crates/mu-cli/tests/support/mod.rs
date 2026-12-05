@@ -32,6 +32,10 @@ pub fn test_env() -> Vec<(OsString, Option<OsString>)> {
         ("MU_SOCKET".into(), None),
         ("MU_SERVER".into(), None),
         ("COLORTERM".into(), None),
+        // No test writes to the journal of the developer. A test of the journal file names
+        // its own file.
+        ("MU_JOURNAL_FILE".into(), None),
+        ("MU_JOURNAL_KIND".into(), Some("memory".into())),
         ("MU_DEVICE".into(), Some(TEST_DEVICE.into())),
         (
             "MU_CONFIG".into(),

@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc ddfd3b494a46de0188cf5a8304d8e4ad52a13afb0406bc289a5dc71a9df5c984 # shrinks to events = [NewEvent { world: WorldId { text: "alpha/aria", slash: 5 }, kind: Connected, source: Game, text: "", depth: 0, streams: Streams([StreamName(BlockId("saa"))]) }]

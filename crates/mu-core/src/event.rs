@@ -28,6 +28,7 @@ impl fmt::Display for Seq {
 
 /// What an event records.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(test, derive(strum::EnumIter))]
 pub enum EventKind {
     /// The world connected.
     Connected,
@@ -66,7 +67,8 @@ impl EventKind {
         Self::ScriptError,
     ];
 
-    /// The snake-case name of the kind, for the telemetry.
+    /// The snake-case name of the kind, for the telemetry and the journal file. A journal file
+    /// stores and hashes this name, so a changed name breaks the chain of each existing file.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -82,10 +84,17 @@ impl EventKind {
             Self::ScriptError => "script_error",
         }
     }
+
+    /// The kind whose [`name`](Self::name) is `name`.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.name() == name)
+    }
 }
 
 /// Who an event comes from. Each event has exactly one source.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(test, derive(strum::EnumIter))]
 pub enum Source {
     /// The game.
     Game,
@@ -100,6 +109,34 @@ pub enum Source {
 }
 
 impl Source {
+    /// Every source, in the order of the schema.
+    pub const ALL: [Self; 5] = [
+        Self::Game,
+        Self::Player,
+        Self::Script,
+        Self::System,
+        Self::Credential,
+    ];
+
+    /// The snake-case name of the source. A journal file stores and hashes this name, so a
+    /// changed name breaks the chain of each existing file.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Game => "game",
+            Self::Player => "player",
+            Self::Script => "script",
+            Self::System => "system",
+            Self::Credential => "credential",
+        }
+    }
+
+    /// The source whose [`name`](Self::name) is `name`.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|source| source.name() == name)
+    }
+
     /// The source of an event of `kind` that a command of `origin` caused.
     ///
     /// Only an input and an echo take their source from the origin.
@@ -188,6 +225,31 @@ mod tests {
             assert_eq!(Source::of(kind, Origin::System), Source::System);
         }
         assert_eq!(fixed.len() + 2, EventKind::ALL.len());
+    }
+
+    #[test]
+    fn all_holds_each_kind_and_source() {
+        use strum::IntoEnumIterator as _;
+        assert_eq!(EventKind::iter().collect::<Vec<_>>(), EventKind::ALL);
+        assert_eq!(Source::iter().collect::<Vec<_>>(), Source::ALL);
+    }
+
+    #[test]
+    fn each_source_has_a_name() {
+        let names: Vec<_> = Source::ALL.into_iter().map(Source::name).collect();
+        assert_eq!(names, ["game", "player", "script", "system", "credential"]);
+    }
+
+    #[test]
+    fn each_name_gives_its_kind_and_source() {
+        for kind in EventKind::ALL {
+            assert_eq!(EventKind::from_name(kind.name()), Some(kind));
+        }
+        for source in Source::ALL {
+            assert_eq!(Source::from_name(source.name()), Some(source));
+        }
+        assert_eq!(EventKind::from_name("nothing"), None);
+        assert_eq!(Source::from_name("nothing"), None);
     }
 
     #[test]

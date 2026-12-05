@@ -28,6 +28,35 @@ Each step of a verb waits at most the `connect_wait` time of the URL. The defaul
 
 If a server already runs, `start` says so and exits with status 0. It does not apply a `--config` flag to that server, and the message says so.
 
+## The journal
+
+The server records each event in its journal. By default, the journal is the file `mu/journal.db` under `XDG_DATA_HOME`. If `XDG_DATA_HOME` is unset, empty or relative, the file is `.local/share/mu/journal.db` under `HOME`. The server creates the file and its directory.
+
+| Flag | Variable | What it does |
+|---|---|---|
+| `--journal-kind <db\|memory>` | `MU_JOURNAL_KIND` | Chooses the kind of journal. `db`, the default, is a SQLite file. `memory` keeps the journal in memory, with no file, and a restart loses it |
+| `--journal-file <path>` | `MU_JOURNAL_FILE` | Keeps the journal of the kind `db` in another file |
+
+A flag wins over its variable. A journal file with the kind `memory` is a usage error with status 2, also when the file comes from `MU_JOURNAL_FILE`.
+
+The file keeps every event across a restart, with no limit. Each journal has a journal id. A client that reads the same journal after a restart keeps its events and reads on from the next number.
+
+The file has the mode 0600, and a new directory has the mode 0700. Only one server can use a file at a time.
+
+The journal masks the configured login password of each world. It keeps each other line as you typed it, because any line can hold a secret and no rule can find each one.
+
+The server does not start, and exits with status 1, in these cases. The error names the file or the directory.
+
+- Another server uses the file.
+- The path of the file is a symbolic link, a directory or another thing that is not a plain file.
+- The file is not a journal of mu, or has another format.
+- A file of SQLite lies next to the journal: a `-journal` file, or a `-wal` file next to a journal with no data. The error names that file.
+- An event of the file does not match its hash. The error names the first bad event, as `event <n>`.
+- The directory of the file cannot be made, or it gives access to the group or to others, or another user owns it.
+- A directory above the file belongs to another user than root, or the group or others can write it with no sticky bit.
+
+The server does not change a file that it refuses, or its `-wal` file. If you do not need the old events, move the file away and start the server again. The [journal storage decision](/decisions/journal-storage/) describes the file and its hash chain.
+
 ## Stop and restart live worlds
 
 A live world is in any state but disconnected: connected, connecting or waiting to reconnect. If a world is live, `stop` and `restart` change nothing, name each live world and exit with status 1.
@@ -38,7 +67,7 @@ To end the sessions of those worlds, add `--force`.
 
 ## What a restart does
 
-1. The server runs its own command in a check mode. The check reads the configuration and opens no socket and no world.
+1. The server runs its own command in a check mode. The check reads the configuration, the directories of the journal file and the first bytes of the file. It opens no socket, no world and no journal, because the running server holds the lock of the file.
 2. If the check fails, or takes 4 seconds, the server keeps running. `restart` prints the reason. The check also fails if the configuration directory is gone.
 3. The server stops its worlds.
 4. The server runs its command again, in the same process.
@@ -54,7 +83,7 @@ To apply a change of a world with no restart, run `mu config reload`, as [Config
 A restart loses these things:
 
 - the sessions with the games, which start again with a new login
-- the lines that the server recorded, because it keeps them in memory
+- the lines that the server recorded, only with `--journal-kind memory`
 - the game text in the panes of each attached client
 - the lines that wait in a client to be sent, which go back to the editor
 
@@ -70,8 +99,11 @@ version: <version> (<commit> <date>)
 this mu: <version> (<commit> <date>)
 build:   same
 config:  /home/you/.config/mu
+journal: /home/you/.local/share/mu/journal.db
 worlds:  2 connected of 5
 ```
+
+The line `journal` shows the absolute path of the journal file, or `memory`.
 
 If the binary of the server and your binary differ in size or modification time, the line `build` says `different`. If one of the files cannot be read, it says `unknown`. If the command name of the server leads to your `mu`, restart the server to run it. A copy of the same binary with another time also counts as different.
 

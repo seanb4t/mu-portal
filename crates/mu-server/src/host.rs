@@ -17,7 +17,11 @@ use thiserror::Error;
 
 use crate::control::{Control, Ending};
 use crate::serve::{self, Parts, ServeError, server_journal};
+use crate::service::Shown;
 use crate::store::{NoticeSink, Opened, ServerCheck, Store};
+
+/// The text that `GetServerStatus` reports for a journal in memory.
+pub const MEMORY: &str = "memory";
 
 /// A secret store that the recipe and the fake worlds of a host share.
 pub type Secrets = Arc<dyn SecretStore + Send + Sync>;
@@ -121,6 +125,7 @@ impl HostBuilder {
     }
 
     /// The journal of the events. The default is the memory journal of the server.
+    /// `GetServerStatus` reports the file of the journal, or `memory`.
     #[must_use]
     pub fn journal(mut self, journal: Arc<dyn Journal>) -> Self {
         self.journal = Some(journal);
@@ -342,13 +347,19 @@ impl Host {
             WorldSetup::new(fake.world, fake.password, fake.transport)
         }));
         let journal = self.journal.unwrap_or_else(|| Arc::new(server_journal()));
+        let shown_journal = journal
+            .file()
+            .map_or_else(|| MEMORY.to_owned(), |file| file.display().to_string());
         let parts = Parts {
             worlds,
             store: Arc::new(self.store),
             recipe: self.recipe,
             journal,
             handlers: self.handlers,
-            config_dir: self.shown_dir,
+            shown: Shown {
+                config_dir: self.shown_dir,
+                journal: shown_journal,
+            },
         };
         serve::serve(socket, parts, Arc::new(control), shutdown).await
     }
