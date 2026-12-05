@@ -28,7 +28,9 @@ None.
 
 ## Accepted
 
-None.
+| id | severity | disposition | reason | ticket |
+|---|---|---|---|---|
+| R-20 | should-fix | accepted | No code defect: the controller ran only the first of the two tests that the row names. resume_after_clean_end exited 0 at head 0ef9f11 after the merge, and round 8 runs it again. |  |
 
 ## Rounds
 
@@ -199,7 +201,7 @@ None.
 | R-17 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","6. Documentation and checks"],"- [ ] 6.3 Run every check of the workspace. Make sure that it passes. Verify with `mise run check`. Covers: none"] | resolved | resolved in round 4 from fixed c7e3c91da144e8c6b8a382838645cb404bcc98c4 | 3 |  | severity? should-fix 0.61 | Task 6.3 is not done in tasks.md. It is not the review or the archive, so it is an open task, although the recorded run of mise run check exited 0. |
 | R-18 | 3 | 4 | should-fix | in-change | false-test | ["path","crates/mu-cli/tests/journal.rs",723] | resolved | resolved in round 4 from fixed 16d1d2f61a792fb1c70cb44fa98ee336d713170f | 3 |  |  | events_outlive_a_restart checks that the first event after `last` has the number last + 1, but the stop of the first server records the disconnect as event last + 1 in the file. The second server replays that old event, so the assertion passes whatever number the new server gives its first event. The THEN that the first event the new server records has the number 6 is asserted only by the unit test events_outlive_a_reopen. |
 | R-19 | 5 | 6 | should-fix | in-change | wrong-behaviour | ["path","crates/mu-cli/src/journal.rs",98] | resolved | resolved in round 6 from fixed 939b31ca29a39e1924289cf7ede9a2fb88625bdf | 5 |  |  | ver-1.1: The error for a default journal with no XDG_STATE_HOME and no HOME tells the user to give --journal, a flag that commit 673ddf3 removed. The flag is now --journal-file, so the advice that the error gives is refused by clap as an unknown argument.; ver-3.1: The error for a default journal file with no XDG_STATE_HOME and no HOME tells the user to give --journal, a flag that the rename to --journal-kind and --journal-file removed. A user who follows the hint gets a usage error with exit 2. |
-| R-20 | 7 | 7 | should-fix | in-change | unmet-requirement | ["artifact",["review","not-run"],"Resume after a restart of the server"] |  |  |  |  |  | covered row 'Resume after a restart of the server' has no verification run |
+| R-20 | 7 | 7 | should-fix | in-change | unmet-requirement | ["artifact",["review","not-run"],"Resume after a restart of the server"] | accepted | ticket: none; reason: No code defect: the controller ran only the first of the two tests that the row names. resume_after_clean_end exited 0 at head 0ef9f11 after the merge, and round 8 runs it again. |  |  |  | covered row 'Resume after a restart of the server' has no verification run |
 | R-21 | 7 | 7 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The journal file is private"] | fixed | 53c8d967c256fe32f5a082a7b3593caccd6b12f8 | 7 |  |  | the requirement 'The journal file is private' is PARTIAL: The code and the test hold the evident intent, but the scenario A new file and its directory contradicts itself: its GIVEN and THEN name <dir>/data, and its WHEN gives --journal-file <dir>/state/j.db, so <dir>/data never exists and the THEN that its mode is 0700 cannot hold. The test asserts the mode of <dir>/state. The fix is in the spec: write <dir>/state in the GIVEN and the THEN. The scenario An open directory holds. |
 
 ## Reviewed files
