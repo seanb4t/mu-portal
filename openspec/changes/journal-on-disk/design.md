@@ -110,15 +110,20 @@ A new id sorts after the last id of the file. This holds also if the clock went 
 
 ### D7: The open of the file
 
-`FileJournal::open(path)` runs these steps, and each failure gives an error that names the path and the cause:
+`FileJournal::open(path)` runs these steps, and each failure gives an `OpenError` that names the path and the cause:
 
-1. Take the lock `<path>.lock` with `lock_file` of `crates/mu-core/src/lock.rs`. That one helper also serves the lock of the socket in `crates/mu-server/src/serve.rs`, which moves to it. A held lock gives "another server uses `<path>`". The lock file has the mode 0600.
-2. If no file exists, or the file has zero bytes, create it with the mode 0600 before SQLite opens it. Then write the schema, the format and the `meta` rows in one transaction. A crash between the create and that transaction leaves a zero-byte file, and the next open sets it up.
-3. Open the file and set `locking_mode = EXCLUSIVE`, which writes nothing. Read `application_id` and `user_version`. Refuse a file that is not a database, a database of another application and another format, with no write.
-4. Read the events in order of `seq` from the anchor, and compute each hash again. Refuse at the first number whose hash does not match. Then refuse if the last event is not `last_seq` with the hash `last_hash`. Each refusal names the event as `event <n>` and makes no write.
-5. Set `journal_mode = WAL` and `synchronous = NORMAL`. Set the mode of the file and of its WAL to 0600, also for a file that had another mode.
+1. Take the lock `<path>.lock` with `lock_file` of `crates/mu-core/src/lock.rs`. That one helper also serves the lock of the socket in `crates/mu-server/src/serve.rs`, which moves to it. A held lock gives "another server uses `<path>`". The lock file has the mode 0600, and `lock_file` refuses a symbolic link.
+2. Refuse a symbolic link at `path`. Refuse a `<path>-journal` that holds data: a journal file is always in WAL mode, so a rollback journal next to it is not ours, and SQLite rolls it back into the file at the open.
+3. If no file exists, or the file has zero bytes, refuse a `<path>-wal` that holds data, for the same reason. Then set up the new journal in `<path>.new` with the mode 0600: the schema, the format and the `meta` rows in one transaction, then `journal_mode = WAL` and a close. Rename `<path>.new` to `path`, and sync the directory. A crash leaves no half-made journal at `path`, only a `<path>.new` that the next open removes and makes again.
+4. Set the mode of the file to 0600 before SQLite opens it, so the WAL that SQLite makes gets the mode of the file.
+5. Open the file. Set `locking_mode = EXCLUSIVE`, which writes nothing, and refuse the file if SQLite keeps another mode. Set `SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE`, so the close of a refused file copies no WAL into it.
+6. Read `application_id` and `user_version`. Refuse a file that is not a database, a database of another application and another format. Read the `meta` rows, and refuse a row that is missing or of another type, with an error that names its key.
+7. Read the events in order of `seq` from the anchor, and compute each hash again. Refuse at the first number whose row does not read or whose hash does not match. Then refuse if the last event is not `last_seq` with the hash `last_hash`. Each refusal names the event as `event <n>`, and makes no write.
+8. Set `journal_mode = WAL` and refuse the file if SQLite keeps another mode. Set `synchronous = NORMAL`, and clear `SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE`. Refuse a symbolic link at `<path>-wal`, and set the mode of the WAL to 0600.
 
-The steps 3 and 4 make no write, so a refused file keeps its bytes. `journal_mode` comes after the checks, because a change of `journal_mode` writes the header of the file.
+The steps 6 and 7 make no write, and the close of a refused file makes no checkpoint. So a refused file and its WAL keep their bytes, also after a crash that left a WAL. `journal_mode` comes after the checks, because a change of `journal_mode` writes the header of the file.
+
+`FileJournal::check_header(path)` is the check of a restart. It takes no lock and opens no connection. It reads the first 100 bytes of the file: the mark `SQLite format 3`, the `application_id` at byte 68 and the `user_version` at byte 60. A missing file and a zero-byte file pass, because the open sets them up.
 
 ### D8: Where the parts live
 
@@ -126,16 +131,19 @@ The steps 3 and 4 make no write, so a refused file keeps its bytes. `journal_mod
 
 - It reads `--journal-kind` with `MU_JOURNAL_KIND`, a value enum of `db` and `memory` with the default `db`, and `--journal-file` with `MU_JOURNAL_FILE`, through the `env` of clap. A flag wins over its variable. After the parse, a journal file with the kind `memory` gives the usage error with status 2. Clap counts a value from a variable as given, so the variable `MU_JOURNAL_FILE` gives the same error. One kind flag replaces a pair of flags, a file and a memory flag, because a pair needs a rule for both at once. A magic file name such as `memory` would take a name away from the files.
 - It finds the default path with `xdg_base` in `crates/mu-cli/src/env_path.rs`, as `crates/mu-cli/src/config.rs` finds the configuration directory.
-- It makes the parent directory with `private_dir` in `crates/mu-cli/src/socket.rs`, as for the socket.
+- It makes the parent directory with `private_dir` in `crates/mu-cli/src/socket.rs`, as for the socket. Before that, `safe_parents` in `crates/mu-cli/src/journal.rs` refuses a directory above it that another user than root owns, or that the group or others can write with no sticky bit.
 - It opens the journal and gives it to the host with `HostBuilder::journal`.
-- It makes the shown journal text absolute, as `shown_dir` in `crates/mu-cli/src/config.rs` does for the configuration directory, so a relative `--journal-file` shows as an absolute path.
-- `--check` resolves the path and checks the directory, but does not open the file, because the old server holds the lock.
+- It makes the path absolute, as `shown_dir` in `crates/mu-cli/src/config.rs` does for the configuration directory, so a relative `--journal-file` shows as an absolute path.
+- `--check` resolves the path, checks the directories and calls `FileJournal::check_header`. A missing directory passes. It takes no lock, because the old server holds it.
+- At a restart, it ends the runtime first, so the journal closes before the `exec`, and then stops the telemetry. A flag of `signal-hook` sees a SIGTERM or SIGINT at any time until the `exec`, also after the runtime ended. So a signal still wins over the restart.
 
-The host takes a shown journal text, as it takes the shown configuration directory, and `GetServerStatus` returns it.
+The host asks the journal for its file with `Journal::file`, which a memory journal answers with none, and `GetServerStatus` returns the file or `memory`.
 
 ### D9: The API and the client
 
-`Hello` gets `string journal_id = 4`. `GetServerStatusResponse` gets `string journal = 6`, the path or `memory`. `PortalClient` in `crates/mu-client/src/lib.rs` keys its reset on the journal id. It also resets when the journal id is the same but `last_seq` of `Hello` is below the last number that it read, as after the restore of an older copy of the file. `ClientEvent::Reset` carries the journal id. The terminal client shows no change, because it already clears its panes on a reset and keeps them on a resume.
+`Hello` gets `string journal_id = 4`. `GetServerStatusResponse` gets `string journal = 6`, the path or `memory`. `PortalClient` in `crates/mu-client/src/lib.rs` keys its reset on the journal id, which it parses as a ULID. An id that is not a ULID, such as the empty id of an older server, matches no journal, so it always resets. It also resets when the journal id is the same but `last_seq` of `Hello` is below the last number that it read, as after the restore of an older copy of the file. `ClientEvent::Reset` carries the journal id. The terminal client already clears its panes on a reset and keeps them on a resume. On a resume it also asks for the list of the worlds again and counts the changes of the list from 0, because the server can be a new instance with the same journal.
+
+The journal id names a journal, not its history: a copy of a journal file keeps the id, and the two copies can then record different events. The check of `last_seq` finds a copy that is behind the client, but not a copy that went another way after the point of the resume. #325 sends the chain hashes on the wire for that case. Its design leaves room for a server identity that a client can verify and for ML-DSA signatures over the head of the chain.
 
 ### D10: Tests and the environment of tests
 
@@ -158,6 +166,10 @@ This change builds none of them. Each one reads data that the file already holds
 | Search | `text`, by `seq` | An FTS5 table that a later change builds from `events` and can build again |
 | Text and HTML logs | The events of one world | The index `events_world` |
 | Signatures | The hash of the last event | An ML-DSA signature over the journal id, a number and its hash signs each event up to that number |
+
+### D13: What the journal masks
+
+The journal masks one secret: the configured login password of each world, in the login line, before the append. Each other line stays as it was typed, by the decision of the owner. In a game any line can hold a secret, such as a page to another player, and no rule can find each one, so the journal does not try. The decision page states this.
 
 ## Risks / Trade-offs
 
@@ -185,6 +197,10 @@ This change builds none of them. Each one reads data that the file already holds
 | A client resumes without a gap | D4, D9 |
 | Each event has a unique id | D6 |
 | mu server status reports the journal | D8, D9 |
+| A journal id that is not a ULID resets the client | D9 |
+| The check of a restart reads the journal file | D7, D8 |
+| A stream past the end ends | D9 |
+| The client follows the list of the worlds after a reload | D9 |
 
 ## Reuse
 
@@ -199,7 +215,7 @@ This change builds none of them. Each one reads data that the file already holds
 - The reset of the client changes in `crates/mu-client/src/lib.rs`.
 - The test environment changes in `crates/mu-cli/tests/support/mod.rs`.
 - The end-to-end tests go in `crates/mu-cli/tests/journal.rs`, `crates/mu-cli/tests/resume.rs` and `crates/mu-cli/tests/server_control.rs`.
-- The new dependencies enter through `Cargo.toml` and `crates/mu-cli/tests/workspace_boundary.rs`.
+- The new dependencies enter through `Cargo.toml` and `crates/mu-cli/tests/workspace_boundary.rs`. `signal-hook` was already in the lock file through Tokio. `strum` is a dev-dependency of `mu-core`, and a test proves that `EventKind::ALL` and `Source::ALL` hold each variant.
 - The decision page `docs/src/content/docs/decisions/journal-storage.md` (new) follows `docs/src/content/docs/decisions/structured-journal.md`.
 
 ## Invariants
@@ -207,17 +223,17 @@ This change builds none of them. Each one reads data that the file already holds
 - I1: The numbers in the file start after the anchor and grow by 1 with no gap, also after a failed append. Enforced: `crates/mu-core/src/journal/file.rs`. Test: the contract test `sequence_has_no_gap` on the file journal, `a_failed_append_keeps_the_chain` and `an_empty_file_reopens` in `file.rs`.
 - I2: The stored hash of each event equals the hash that D3 computes from the hash before it and its fields, and the chain ends at `last_seq` and `last_hash`. Enforced: `crates/mu-core/src/journal/file.rs`. Test: `chain_holds_for_any_events`, a property test in `file.rs` that also reopens the file and compares each field. Also `a_test_recomputes_the_chain` in `crates/mu-cli/tests/journal.rs`, and the refusal tests of task 2.2.
 - I9: The origin of an event that the server records is the journal id of its file and its own number. Enforced: `crates/mu-core/src/journal/file.rs`. Test: `the_origin_of_a_recorded_event` in `crates/mu-cli/tests/journal.rs`.
-- I3: An open that refuses a file does not change its bytes. Enforced: the order of D7 in `crates/mu-core/src/journal/file.rs`. Test: `a_changed_event_stops_the_start` and `a_file_that_is_not_a_journal` in `crates/mu-cli/tests/journal.rs`.
-- I4: The file never holds a password. Enforced: the mask in `crates/mu-core/src/session.rs` runs before `append`. Test: `the_file_never_holds_the_password` in `crates/mu-cli/tests/journal.rs`, which reads the bytes of the file and the WAL.
+- I3: An open that refuses a file does not change its bytes or the bytes of its WAL. Enforced: the order of D7 and `SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE` in `crates/mu-core/src/journal/file.rs`. Test: `a_changed_event_stops_the_start`, `a_file_that_is_not_a_journal` and `a_wal_with_no_journal` in `crates/mu-cli/tests/journal.rs`, and `a_refused_file_keeps_its_wal` in `file.rs`.
+- I4: The file never holds the configured login password of a world. Each other line stays as typed, by D13. Enforced: the mask in `crates/mu-core/src/session.rs` runs before `append`. Test: `the_file_never_holds_the_password` in `crates/mu-cli/tests/journal.rs`, which reads the bytes of the file and the WAL.
 - I5: The ids in the file sort in the order of `seq`, also after a restart. Enforced: D6 in `crates/mu-core/src/journal/file.rs`. Test: the contract test `ids_sort_in_the_order_of_seq` and `ids_after_a_reopen_sort_after_the_file` in `file.rs`.
 - I6: One process at a time opens a journal file. Enforced: the lock of D7. Test: `two_servers_on_one_file` in `crates/mu-cli/tests/journal.rs`.
-- I7: The journal file and its WAL have the mode 0600. Enforced: D7. Test: `a_new_file_and_its_directory` in `crates/mu-cli/tests/journal.rs`, which also reads the mode of `j.db-wal` while the server serves.
+- I7: The journal file and its WAL have the mode 0600, also for a file that the open refuses. Enforced: D7. Test: `a_new_file_and_its_directory` in `crates/mu-cli/tests/journal.rs`, which also reads the mode of `j.db-wal` while the server serves, and `a_refused_file_is_private` in `file.rs`.
 - I8: The journal id of a file does not change. Enforced: the `meta` row, written once. Test: the contract test `journal_id_is_stable` and `the_journal_id_of_a_file_outlives_a_restart` in `crates/mu-cli/tests/journal.rs`.
 
 ## Not covered
 
 - A power loss of the machine. The tests stop the process. D5 states what SQLite promises.
-- A hot WAL after a crash: SQLite replays it at the open. That replay is a write by SQLite, so I3 holds only for a file that a server closed.
+- A crash during the rename of `<path>.new`. A rename on a local disk is atomic, and the next open makes `<path>.new` again.
 - A clock that moves back by more than the time between two events within one run. The ULID generator of the `ulid` crate keeps the order within a run.
 - A file that grows past the free space of the disk. An append then fails, and the session retries and halts the world as the existing requirement says.
 - A journal on a network file system. The lock and SQLite assume a local disk.

@@ -98,7 +98,7 @@ Each event in a journal file SHALL carry a SHA3-512 hash. The hash of event n SH
 - **THEN** each hash that the test computes equals the hash that the file holds for that event
 
 ### Requirement: A journal file that does not match its chain stops the start
-At start, the server SHALL check the hash of each event in the journal file, and that the chain ends at the last event that the file recorded. If a hash does not match, the server SHALL exit with status 1. Its error on stderr SHALL name the file and the first bad event, as `event <n>`. The server SHALL NOT change the file.
+At start, the server SHALL check the hash of each event in the journal file, and that the chain ends at the last event that the file recorded. If a hash does not match, the server SHALL exit with status 1. Its error on stderr SHALL name the file and the first bad event, as `event <n>`. The server SHALL NOT change the file or its `-wal` file, also when the last change of the file is still in the `-wal` file.
 
 #### Scenario: A changed event
 - **GIVEN** a journal file `<dir>/j.db` with events 1 to 5, and a test changed the text of event 3 in the file
@@ -108,6 +108,12 @@ At start, the server SHALL check the hash of each event in the journal file, and
 - **AND** the exit status is 1
 - **AND** the file `<dir>/j.db` holds the same bytes as before the run
 
+#### Scenario: A changed event in the WAL
+- **GIVEN** a journal file `<dir>/j.db` with events 1 to 5, and a test changed the text of event 3 through SQLite and left the change in `<dir>/j.db-wal`
+- **WHEN** the file journal opens `<dir>/j.db`
+- **THEN** the open fails with `event 3`
+- **AND** `<dir>/j.db-wal` holds the same bytes as before the open
+
 #### Scenario: A deleted last event
 - **GIVEN** a journal file `<dir>/j.db` with events 1 to 5, and a test deleted event 5 from the file
 - **WHEN** the user runs `mu server --socket <dir>/s.sock --journal-file <dir>/j.db`
@@ -115,7 +121,7 @@ At start, the server SHALL check the hash of each event in the journal file, and
 - **AND** the exit status is 1
 
 ### Requirement: A journal file that cannot open stops the start
-If the server cannot open or create its journal file, it SHALL exit with status 1. Its error on stderr SHALL name the file and the cause. It SHALL NOT fall back to a memory journal.
+If the server cannot open or create its journal file, it SHALL exit with status 1. Its error on stderr SHALL name the file and the cause. It SHALL NOT fall back to a memory journal. A symbolic link at the path of the file SHALL stop the start. A `-journal` file that holds data next to the file SHALL stop the start. A `-wal` file that holds data next to a missing or empty file SHALL stop the start, and its error SHALL name the `-wal` file. The server SHALL NOT change these files.
 
 #### Scenario: A file that is not a journal
 - **GIVEN** `<dir>/j.db` holds the text `not a journal`
@@ -123,6 +129,20 @@ If the server cannot open or create its journal file, it SHALL exit with status 
 - **THEN** stderr contains `<dir>/j.db`
 - **AND** the exit status is 1
 - **AND** `<dir>/j.db` still holds the text `not a journal`
+
+#### Scenario: A WAL with no journal
+- **GIVEN** `<dir>/j.db-wal` holds the text `pages`, and no file `<dir>/j.db` exists
+- **WHEN** the user runs `mu server --socket <dir>/s.sock --journal-file <dir>/j.db`
+- **THEN** stderr contains `<dir>/j.db-wal`
+- **AND** the exit status is 1
+- **AND** no file `<dir>/j.db` exists, and `<dir>/j.db-wal` still holds the text `pages`
+
+#### Scenario: A linked journal file
+- **GIVEN** `<dir>/j.db` is a symbolic link to `<dir>/real.db`, which does not exist
+- **WHEN** the user runs `mu server --socket <dir>/s.sock --journal-file <dir>/j.db`
+- **THEN** stderr contains `<dir>/j.db` and `symbolic link`
+- **AND** the exit status is 1
+- **AND** no file `<dir>/real.db` exists
 
 #### Scenario: A directory that cannot be made
 - **GIVEN** `<dir>/f` is a file
@@ -141,12 +161,19 @@ Only one server SHALL use a journal file at a time. A second server that names t
 - **AND** the first server still serves `<dir>/a.sock`
 
 ### Requirement: The journal file is private
-The server SHALL give the journal file the mode 0600. If the directory of the file does not exist, the server SHALL create it with the mode 0700. An existing directory can give access to the group or to others, or another user can own it. Then the server SHALL exit with status 1, with an error that names the directory.
+The server SHALL give the journal file the mode 0600. If the directory of the file does not exist, the server SHALL create it with the mode 0700. An existing directory can give access to the group or to others, or another user can own it. Then the server SHALL exit with status 1, with an error that names the directory. A directory above it SHALL also stop the start if another user than root owns it, or if the group or others can write it with no sticky bit. Its error SHALL name that directory.
 
 #### Scenario: A new file and its directory
 - **GIVEN** no directory `<dir>/state` exists
 - **WHEN** the user runs `mu server --socket <dir>/s.sock --journal-file <dir>/state/j.db`
 - **THEN** the mode of `<dir>/state` is 0700 and the mode of `<dir>/state/j.db` is 0600
+
+#### Scenario: A shared directory above the file
+- **GIVEN** the directory `<dir>/shared` has the mode 0777
+- **WHEN** the user runs `mu server --socket <dir>/s.sock --journal-file <dir>/shared/mu/j.db`
+- **THEN** stderr contains `<dir>/shared`
+- **AND** the exit status is 1
+- **AND** no directory `<dir>/shared/mu` exists
 
 #### Scenario: An open directory
 - **GIVEN** the directory `<dir>/open` has the mode 0755
@@ -163,7 +190,40 @@ If the first message of a stream carries the journal id that the client knows, b
 - **WHEN** the client resumes
 - **THEN** the client drops its events and subscribes from sequence 1
 
+### Requirement: A journal id that is not a ULID resets the client
+A journal id that is not a ULID, such as an empty one, SHALL match no journal. So the client SHALL drop its events and subscribe from sequence 1.
+
+#### Scenario: A journal id that is not a ULID
+- **GIVEN** a client read events 1 to 6 from a journal
+- **WHEN** the first message of its next stream carries an empty journal id
+- **THEN** the client drops its events and subscribes from sequence 1
+
+### Requirement: The check of a restart reads the journal file
+The check mode of a restart SHALL check the directories of the journal file and read the header of the file, with no lock. A file that is not a journal of mu, or a journal of another format, SHALL fail the check with an error that names the file. A missing file or a missing directory SHALL pass the check, and the check SHALL NOT create it. The check SHALL NOT change the file.
+
+#### Scenario: A file that is not a journal fails the check
+- **GIVEN** `<dir>/j.db` holds the text `not a journal`
+- **WHEN** the user runs `mu server --socket <dir>/s.sock --journal-file <dir>/j.db --check`
+- **THEN** stderr contains `<dir>/j.db`
+- **AND** the exit status is 1
+- **AND** `<dir>/j.db` still holds the text `not a journal`
+
+#### Scenario: A missing directory passes the check
+- **GIVEN** no directory `<dir>/mu` exists
+- **WHEN** the user runs `mu server --socket <dir>/s.sock --journal-file <dir>/mu/j.db --check`
+- **THEN** the exit status is 0
+- **AND** no directory `<dir>/mu` exists
+
 ## MODIFIED Requirements
+
+### Requirement: A stream past the end ends
+The first number of a `Subscribe` call can be greater than the last sequence number plus 1. Then the stream SHALL send the first message and end with the code `out_of_range`. Thus a client that resumes after a restart reads the journal id and the new server instance id first.
+
+#### Scenario: A stream past the end
+- **GIVEN** the journal holds events 1 to 6
+- **WHEN** a client subscribes from sequence 8
+- **THEN** the first message carries the journal id, the id of the server instance and the last sequence number 6
+- **AND** the stream then ends with the code `out_of_range`
 
 ### Requirement: A client resumes without a gap
 A client that loses its stream SHALL subscribe again from the sequence number after the last event it read. The events of both streams together SHALL hold each sequence number that the journal holds, exactly once and in order. A new journal id SHALL tell the client that the journal is a new one. In that case the client SHALL drop its events and subscribe from sequence 1. A new server instance id with the same journal id SHALL NOT reset the client.
