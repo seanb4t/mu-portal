@@ -1,10 +1,10 @@
 ---
-verdict: approve
+verdict: approve-with-notes
 phase: implementation
-reviewed_at: 2026-12-05T02:21:14+00:00
-head: 71978dceb7a3d8c6dabfb33c7654ca0cc60ae6ca
-round: 4
-next_id: 19
+reviewed_at: 2026-12-05T13:06:52+00:00
+head: 96886e9feaab8a927849a2bd162be030129418a4
+round: 5
+next_id: 20
 lenses:
   spec-lint: not-applicable
   plan-approach: not-applicable
@@ -19,6 +19,7 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
+| R-19 | verify | should-fix | in-change | ver-1.1: The error for a default journal with no XDG_STATE_HOME and no HOME tells the user to give --journal, a flag that commit 673ddf3 removed. The flag is now --journal-file, so the advice that the error gives is refused by clap as an unknown argument.; ver-3.1: The error for a default journal file with no XDG_STATE_HOME and no HOME tells the user to give --journal, a flag that the rename to --journal-kind and --journal-file removed. A user who follows the hint gets a usage error with exit 2. | crates/mu-cli/src/journal.rs:98 — ""the journal file has no directory: set XDG_STATE_HOME or HOME, or give --journal"" | ver-1.1: Name --journal-file (or MU_JOURNAL_FILE) in the error of journal_path in crates/mu-cli/src/journal.rs.; ver-3.1: Name --journal-file (or MU_JOURNAL_FILE) in the error text at crates/mu-cli/src/journal.rs:98. |  |  | wrong-behaviour |
 
 ## Repeats
 
@@ -36,67 +37,67 @@ None.
 | 2 | plan | check | 8774c377ce6f15899fa7ac0fd8038b198b59007c | 6f2c187bf3a3b817684da06ca0c8194afc64cb47cb007219fe6dd4b2a107b009 | b50bcd572e48 | approve | 0 | 0 | 0 | 0 |  |
 | 3 | implementation | pass | b7239de40278bca8e2badbac8e28b190a829fd9d | 359145959ffc0fcf2810b3147e2eb485ecd7f57997990cfd2624a18261b9fd03 | b50bcd572e48 | changes-requested | 3 | 0 | 0 | 14 |  |
 | 4 | implementation | retry | 71978dceb7a3d8c6dabfb33c7654ca0cc60ae6ca | 359145959ffc0fcf2810b3147e2eb485ecd7f57997990cfd2624a18261b9fd03 | b50bcd572e48 | approve | 0 | 0 | 0 | 3 |  |
+| 5 | implementation | pass | 96886e9feaab8a927849a2bd162be030129418a4 | a949ca7ea9fdde0ba64d507036a2f8d62087a44b7c2bc5653ffac20ae692a0fb | ebdd72e34974 | approve-with-notes | 1 | 0 | 0 | 0 |  |
 
 ## Judge
 
-judge: 0 questions, 0.000 USD
+judge: 2 questions, 0.000 USD
 
 ## Requirements
 
 | requirement | grade | evidence | reason | round |
 |---|---|---|---|---|
-| The server keeps its journal in a file | MET | crates/mu-cli/src/journal.rs:101 — "xdg_base(state_home)"; crates/mu-cli/src/journal.rs:70 — "(Some(path), false) => return Ok(Choice::File(path.to_path_buf())),"; crates/mu-core/src/journal/file.rs:366 — "if fresh {"; crates/mu-cli/tests/journal.rs:613 — "assert!(state.join("mu/journal.db").is_file());"; crates/mu-cli/tests/journal.rs:637 — "assert!(!other.exists());" |  | 3 |
-| The server keeps its journal in memory on request | MET | crates/mu-cli/src/journal.rs:74 — "let env_memory = memory.is_some_and(\|value\| value == "true");"; crates/mu-cli/src/server.rs:109 — "Err(reason) => return usage_error(reason),"; crates/mu-cli/tests/journal.rs:655 — "assert!(!state.join("mu/journal.db").exists());"; crates/mu-cli/tests/journal.rs:601 — "assert_eq!(output.status.code(), Some(2), "{}", stderr(output));"; crates/mu-cli/tests/journal.rs:694 — "assert_eq!(status.journal, "memory");" |  | 3 |
-| The journal file keeps each event across a restart | MET | crates/mu-core/src/journal/file.rs:553 — "last: Seq(seq),"; crates/mu-core/src/journal/file.rs:565 — "seq: inner.last.next(),"; crates/mu-core/src/journal/file.rs:741 — "assert_eq!(page.events, written);"; crates/mu-core/src/journal/file.rs:745 — "assert_eq!(next.seq, Seq(6));"; crates/mu-core/src/journal/file.rs:760 — "assert_eq!(texts, ["a1"]);"; crates/mu-cli/tests/journal.rs:719 — "assert_eq!(kept, before);" |  | 3 |
-| Each journal has a journal id | MET | crates/mu-core/src/journal/file.rs:440 — "insert.execute(params!["journal_id", id.to_string()])?;"; crates/mu-core/src/journal.rs:212 — "id: Ulid::generate(),"; crates/mu-cli/tests/journal.rs:735 — "assert_eq!(after.journal_id, before.journal_id);"; crates/mu-cli/tests/journal.rs:747 — "assert_ne!(after.journal_id, before.journal_id);"; crates/mu-cli/tests/journal.rs:759 — "assert_ne!(after.journal_id, before.journal_id);"; crates/mu-core/src/journal/contract.rs:104 — "assert_eq!(journal.journal_id(), id);" |  | 3 |
-| The first message carries the journal id | MET | crates/mu-server/src/service.rs:100 — "journal_id: journal_id.to_string(),"; crates/mu-server/src/service.rs:553 — "Ok(hello(&self.instance_id, journal_id, first, last)),"; crates/mu-cli/tests/journal.rs:767 — "assert_eq!(from_one.journal_id.len(), 26, "{}", from_one.journal_id);"; crates/mu-cli/tests/journal.rs:772 — "assert_eq!(ended.as_deref(), Some("out_of_range"));" |  | 3 |
-| Each event of the file records its origin | MET | crates/mu-core/src/journal/file.rs:575 — "let origin = (self.id, event.seq);"; crates/mu-core/src/journal/file.rs:134 — "hasher.update(origin.0.to_bytes());"; crates/mu-cli/tests/journal.rs:889 — "assert_eq!((journal, origin_seq), (id.clone(), seq), "event {seq}");" |  | 3 |
-| Each event of the file is chained by a hash | MET | crates/mu-core/src/journal/file.rs:113 — "hasher.update(GENESIS_TAG);"; crates/mu-core/src/journal/file.rs:129 — "fn link(previous: &Hash, event: &Event, origin: (Ulid, Seq)) -> Hash {"; crates/mu-cli/tests/journal.rs:867 — "assert_eq!(stored, computed, "event {count}");"; crates/mu-core/src/journal/file.rs:993 — "prop_assert_eq!(&stored, &expected);" |  | 3 |
-| A journal file that does not match its chain stops the start | MET | crates/mu-core/src/journal/file.rs:533 — "if stored != computed {"; crates/mu-core/src/journal/file.rs:540 — "if seq != last_seq {"; crates/mu-core/src/journal/file.rs:90 — "#[error("{}: the hash chain breaks at event {seq}", path.display())]"; crates/mu-cli/tests/journal.rs:919 — "assert!(!text.contains("event 4"), "{text}");"; crates/mu-cli/tests/journal.rs:905 — "assert_eq!(fs::read(path).ok(), before);"; crates/mu-cli/tests/journal.rs:931 — "assert!(text.contains(&format!("event {RECORDED}")), "{text}");" |  | 3 |
-| A journal file that cannot open stops the start | MET | crates/mu-cli/src/journal.rs:153 — "let journal = FileJournal::open(path).map_err(\|error\| error.to_string())?;"; crates/mu-core/src/journal/file.rs:467 — "let application: i64 = conn"; crates/mu-cli/tests/journal.rs:940 — "assert_eq!(fs::read_to_string(&path).unwrap(), "not a journal");"; crates/mu-cli/tests/journal.rs:955 — "assert!(text.contains(&file.display().to_string()), "{text}");" |  | 3 |
-| One server for each journal file | MET | crates/mu-core/src/journal/file.rs:355 — "LockError::Held => OpenError::Held(path.to_owned()),"; crates/mu-cli/tests/journal.rs:972 — "assert!(text.contains("another server uses the journal"), "{text}");"; crates/mu-cli/tests/journal.rs:973 — "first.client().server_status().await.unwrap();" |  | 3 |
-| The journal file is private | MET | crates/mu-cli/src/journal.rs:152 — "private_dir(journal_dir(path), current_uid()).map_err(\|error\| error.to_string())?;"; crates/mu-core/src/journal/file.rs:393 — "private(path)?;"; crates/mu-cli/tests/journal.rs:987 — "assert_eq!(mode(&state), 0o700);"; crates/mu-cli/tests/journal.rs:989 — "assert_eq!(mode(&state.join("j.db-wal")), 0o600);"; crates/mu-cli/tests/journal.rs:1016 — "assert!(!open.join("j.db").exists());"; crates/mu-cli/tests/journal.rs:999 — "assert_eq!(mode(&path), 0o600);" |  | 3 |
-| A journal behind the client resets the client | MET | crates/mu-client/src/lib.rs:597 — "if self.journal.as_ref() == Some(&journal_id) && last_seq >= self.last {"; crates/mu-client/src/lib.rs:601 — "self.last = 0;"; crates/mu-client/src/lib.rs:659 — "assert_eq!(resume.last, 0);"; crates/mu-client/src/lib.rs:660 — "assert_eq!(resume.hello("j1".to_owned(), 4), None);" |  | 3 |
-| A client resumes without a gap | MET | crates/mu-client/src/lib.rs:597 — "if self.journal.as_ref() == Some(&journal_id) && last_seq >= self.last {"; crates/mu-client/src/lib.rs:602 — "if self.opened_from > 1 {"; crates/mu-client/src/lib.rs:566 — "Some(Message::Event(event)) if event.seq > self.last => {"; crates/mu-server/src/service.rs:100 — "journal_id: journal_id.to_string(),"; crates/mu-cli/tests/resume.rs:134 — "assert_eq!(seqs, want, "each number once, in order, with no gap");"; crates/mu-cli/tests/resume.rs:165 — "assert_ne!(journal_of(&reset), journal_of(&first));"; crates/mu-cli/tests/resume.rs:168 — "assert_eq!(Rig::seqs(after).first(), Some(&1));"; crates/mu-cli/tests/resume.rs:213 — "assert_eq!(resets, 1, "{:?}", rig.seen);"; crates/mu-cli/tests/resume.rs:221 — "assert_eq!(seqs, want, "each number once, in order, with no gap");"; crates/mu-server/src/service.rs:1030 — "assert_eq!(bounds(&stream.next().await.unwrap()), (4, 7));"; crates/mu-client/src/lib.rs:632 — "assert_eq!(resume.hello("j1".to_owned(), 6), Some(ClientEvent::Resumed));" |  | 3 |
-| Each event has a unique id | MET | crates/mu-core/src/journal/file.rs:254 — "Some(last) if id <= last => last.increment().unwrap_or(id),"; crates/mu-core/src/journal/file.rs:538 — "last_id = Some(event.id);"; crates/mu-core/src/journal/file.rs:563 — "let id = inner.next_id(time);"; crates/mu-cli/tests/journal.rs:251 — "assert!(seen.iter().all(\|event\| event.id.len() == 26), "{seen:?}");"; crates/mu-cli/tests/journal.rs:252 — "assert_eq!(ids_of(seen).len(), seen.len(), "{seen:?}");"; crates/mu-cli/tests/journal.rs:268 — "!before.is_empty() && before.is_disjoint(&after),"; crates/mu-cli/tests/journal.rs:1068 — "assert_eq!(kept, before);"; crates/mu-cli/tests/journal.rs:1071 — "assert!(old.is_disjoint(&new), "{old:?} {new:?}");" |  | 3 |
-| mu server status reports the journal | MET | crates/mu-cli/src/server_control.rs:304 — "let _ = writeln!(text, "journal: {}", one_line(&self.server.journal));"; crates/mu-server/src/service.rs:485 — "journal: self.shown.journal.clone(),"; crates/mu-server/src/host.rs:352 — ".unwrap_or_else(\|\| (Arc::new(server_journal()), MEMORY.to_owned()));"; crates/mu-cli/src/journal.rs:125 — "std::path::absolute(&path)"; crates/mu-cli/src/journal.rs:154 — "Ok((Arc::new(journal), path.to_string_lossy().into_owned()))"; crates/mu-cli/tests/server_control.rs:301 — "assert_eq!(line, format!("journal: {}", dir.join("j.db").display()));"; crates/mu-cli/tests/server_control.rs:307 — "assert_eq!(journal_line(server.socket()).await, "journal: memory");"; crates/mu-cli/tests/server_control.rs:287 — "exits(&output, 0);" |  | 3 |
+| The server keeps its journal in a file | MET | crates/mu-cli/src/journal.rs:78 — "xdg_base(state_home)"; crates/mu-cli/src/server.rs:249 — "let (journal, shown) = open_journal(&path)?;"; crates/mu-cli/tests/journal.rs:614 — "assert!(state.join("mu/journal.db").is_file());"; crates/mu-cli/tests/journal.rs:638 — "assert!(!other.exists());" |  | 5 |
+| The server keeps its journal in memory on request | MET | crates/mu-cli/src/journal.rs:65 — "(JournalKind::Memory, Some(_)) => Err(FILE_WITH_MEMORY),"; crates/mu-cli/src/server.rs:109 — "Err(reason) => return usage_error(reason),"; crates/mu-cli/tests/journal.rs:657 — "assert!(!state.join("mu/journal.db").exists());"; crates/mu-cli/tests/journal.rs:602 — "assert_eq!(output.status.code(), Some(2), "{}", stderr(output));" |  | 5 |
+| The journal file keeps each event across a restart | MET | crates/mu-core/src/journal/file.rs:565 — "seq: inner.last.next(),"; crates/mu-core/src/journal/file.rs:745 — "assert_eq!(next.seq, Seq(6));"; crates/mu-cli/tests/journal.rs:715 — "assert_eq!(kept, before);"; crates/mu-core/src/journal/file.rs:760 — "assert_eq!(texts, ["a1"]);" |  | 5 |
+| Each journal has a journal id | MET | crates/mu-core/src/journal/file.rs:440 — "insert.execute(params!["journal_id", id.to_string()])?;"; crates/mu-core/src/journal.rs:212 — "id: Ulid::generate(),"; crates/mu-cli/tests/journal.rs:732 — "assert_eq!(after.journal_id, before.journal_id);"; crates/mu-cli/tests/journal.rs:764 — "assert_ne!(after.journal_id, before.journal_id);" |  | 5 |
+| The first message carries the journal id | MET | crates/mu-server/src/service.rs:100 — "journal_id: journal_id.to_string(),"; crates/mu-server/src/service.rs:553 — "Ok(hello(&self.instance_id, journal_id, first, last)),"; crates/mu-cli/tests/journal.rs:776 — "assert_eq!(past_end.journal_id, from_one.journal_id);"; crates/mu-cli/tests/journal.rs:777 — "assert_eq!(ended.as_deref(), Some("out_of_range"));" |  | 5 |
+| Each event of the file records its origin | MET | crates/mu-core/src/journal/file.rs:575 — "let origin = (self.id, event.seq);"; crates/mu-core/src/journal/file.rs:134 — "hasher.update(origin.0.to_bytes());"; crates/mu-cli/tests/journal.rs:894 — "assert_eq!((journal, origin_seq), (id.clone(), seq), "event {seq}");" |  | 5 |
+| Each event of the file is chained by a hash | MET | crates/mu-core/src/journal/file.rs:113 — "hasher.update(GENESIS_TAG);"; crates/mu-core/src/journal/file.rs:131 — "hasher.update(previous);"; crates/mu-cli/tests/journal.rs:872 — "assert_eq!(stored, computed, "event {count}");"; docs/src/content/docs/decisions/journal-storage.md:75 — "The encoding writes these fields in this order. A number is 8 bytes, big-endian." |  | 5 |
+| A journal file that does not match its chain stops the start | MET | crates/mu-core/src/journal/file.rs:533 — "if stored != computed {"; crates/mu-core/src/journal/file.rs:540 — "if seq != last_seq {"; crates/mu-cli/tests/journal.rs:924 — "assert!(!text.contains("event 4"), "{text}");"; crates/mu-cli/tests/journal.rs:910 — "assert_eq!(fs::read(path).ok(), before);" |  | 5 |
+| A journal file that cannot open stops the start | MET | crates/mu-core/src/journal/file.rs:470 — "if application != APPLICATION_ID {"; crates/mu-cli/src/journal.rs:129 — "private_dir(journal_dir(path), current_uid()).map_err(\|error\| error.to_string())?;"; crates/mu-cli/tests/journal.rs:945 — "assert_eq!(fs::read_to_string(&path).unwrap(), "not a journal");"; crates/mu-cli/tests/journal.rs:960 — "assert!(text.contains(&file.display().to_string()), "{text}");" |  | 5 |
+| One server for each journal file | MET | crates/mu-core/src/journal/file.rs:355 — "LockError::Held => OpenError::Held(path.to_owned()),"; crates/mu-cli/tests/journal.rs:977 — "assert!(text.contains("another server uses the journal"), "{text}");"; crates/mu-cli/tests/journal.rs:978 — "first.client().server_status().await.unwrap();" |  | 5 |
+| The journal file is private | MET | crates/mu-core/src/journal/file.rs:371 — ".mode(0o600)"; crates/mu-core/src/journal/file.rs:393 — "private(path)?;"; crates/mu-cli/src/socket.rs:163 — "if mode & 0o077 != 0 {"; crates/mu-cli/tests/journal.rs:993 — "assert_eq!(mode(&state.join("j.db")), 0o600);"; crates/mu-cli/tests/journal.rs:1021 — "assert!(!open.join("j.db").exists());" |  | 5 |
+| A journal behind the client resets the client | MET | crates/mu-client/src/lib.rs:597 — "if self.journal.as_ref() == Some(&journal_id) && last_seq >= self.last {"; crates/mu-client/src/lib.rs:601 — "self.last = 0;"; crates/mu-client/src/lib.rs:659 — "assert_eq!(resume.last, 0);"; crates/mu-client/src/lib.rs:660 — "assert_eq!(resume.hello("j1".to_owned(), 4), None);" |  | 5 |
+| A client resumes without a gap | MET | crates/mu-client/src/lib.rs:597 — "if self.journal.as_ref() == Some(&journal_id) && last_seq >= self.last {"; crates/mu-client/src/lib.rs:600 — "self.journal = Some(journal_id.clone());"; crates/mu-server/src/service.rs:100 — "journal_id: journal_id.to_string(),"; crates/mu-cli/tests/resume.rs:135 — "assert_eq!(seqs, want, "each number once, in order, with no gap");"; crates/mu-cli/tests/resume.rs:166 — "assert_ne!(journal_of(&reset), journal_of(&first));"; crates/mu-cli/tests/resume.rs:214 — "assert_eq!(resets, 1, "{:?}", rig.seen);"; crates/mu-server/src/service.rs:1030 — "assert_eq!(bounds(&stream.next().await.unwrap()), (4, 7));" |  | 5 |
+| Each event has a unique id | MET | crates/mu-core/src/journal/file.rs:254 — "Some(last) if id <= last => last.increment().unwrap_or(id),"; crates/mu-core/src/journal/file.rs:563 — "let id = inner.next_id(time);"; crates/mu-cli/tests/journal.rs:252 — "assert_eq!(ids_of(seen).len(), seen.len(), "{seen:?}");"; crates/mu-cli/tests/journal.rs:263 — "assert_ne!(journal_id(&second).await, first_journal);"; crates/mu-cli/tests/journal.rs:1073 — "assert_eq!(kept, before);"; crates/mu-cli/tests/journal.rs:1076 — "assert!(old.is_disjoint(&new), "{old:?} {new:?}");" |  | 5 |
+| mu server status reports the journal | MET | crates/mu-cli/src/server_control.rs:304 — "let _ = writeln!(text, "journal: {}", one_line(&self.server.journal));"; crates/mu-server/src/service.rs:485 — "journal: self.shown.journal.clone(),"; crates/mu-server/src/host.rs:352 — ".unwrap_or_else(\|\| (Arc::new(server_journal()), MEMORY.to_owned()));"; crates/mu-cli/src/journal.rs:102 — "std::path::absolute(&path)"; crates/mu-cli/tests/server_control.rs:301 — "assert_eq!(line, format!("journal: {}", dir.join("j.db").display()));"; crates/mu-cli/tests/server_control.rs:311 — "assert_eq!(journal_line(server.socket()).await, "journal: memory");"; crates/mu-cli/tests/server_control.rs:287 — "exits(&output, 0);" |  | 5 |
 
 ## Coverage matrix
 
 | scenario | covered by | status | verified | added |
 |---|---|---|---|---|
-| The default file | crates/mu-cli/tests/journal.rs: the_default_file | covered | pass | 3 |
-| The default file with no state directory | crates/mu-cli/tests/journal.rs: the_default_file_with_no_state_directory | covered | pass | 3 |
-| The flag names the file | crates/mu-cli/tests/journal.rs: the_flag_names_the_file | covered | pass | 3 |
-| A memory journal writes no file | crates/mu-cli/tests/journal.rs: a_memory_journal_writes_no_file | covered | pass | 3 |
-| Both kinds of journal | crates/mu-cli/tests/journal.rs: both_kinds_of_journal | covered | pass | 3 |
-| Both journal variables | crates/mu-cli/tests/journal.rs: both_journal_variables | covered | pass | 3 |
-| A flag wins over the variable of the other kind | crates/mu-cli/tests/journal.rs: a_flag_wins_over_the_variable_of_the_other_kind | covered | pass | 3 |
-| Events outlive a restart | crates/mu-core/src/journal/file.rs: events_outlive_a_reopen; crates/mu-cli/tests/journal.rs: events_outlive_a_restart | covered | pass | 3 |
-| A read of one world after a restart | crates/mu-core/src/journal/file.rs: a_read_of_one_world_after_a_restart | covered | pass | 3 |
-| The journal id of a file outlives a restart | crates/mu-cli/tests/journal.rs: the_journal_id_of_a_file_outlives_a_restart | covered | pass | 3 |
-| A new file has a new journal id | crates/mu-cli/tests/journal.rs: a_new_file_has_a_new_journal_id | covered | pass | 3 |
-| A memory journal has a new journal id at each start | crates/mu-cli/tests/journal.rs: a_memory_journal_has_a_new_journal_id_at_each_start | covered | pass | 3 |
-| The journal id in the first message | crates/mu-cli/tests/journal.rs: the_journal_id_in_the_first_message | covered | pass | 3 |
-| The origin of a recorded event | crates/mu-cli/tests/journal.rs: the_origin_of_a_recorded_event | covered | pass | 3 |
-| A test recomputes the chain | crates/mu-cli/tests/journal.rs: a_test_recomputes_the_chain | covered | pass | 3 |
-| A changed event | crates/mu-cli/tests/journal.rs: a_changed_event_stops_the_start | covered | pass | 3 |
-| A deleted last event | crates/mu-cli/tests/journal.rs: a_deleted_last_event_stops_the_start | covered | pass | 3 |
-| A file that is not a journal | crates/mu-cli/tests/journal.rs: a_file_that_is_not_a_journal | covered | pass | 3 |
-| A directory that cannot be made | crates/mu-cli/tests/journal.rs: a_directory_that_cannot_be_made | covered | pass | 3 |
-| Two servers on one file | crates/mu-cli/tests/journal.rs: two_servers_on_one_file | covered | pass | 3 |
-| A new file and its directory | crates/mu-cli/tests/journal.rs: a_new_file_and_its_directory | covered | pass | 3 |
-| An open directory | crates/mu-cli/tests/journal.rs: an_open_directory | covered | pass | 3 |
-| A journal behind the client | crates/mu-client/src/lib.rs: a_journal_behind_the_client | covered | pass | 3 |
-| Resume after a cut connection | crates/mu-cli/tests/resume.rs: resume_after_cut_connection | covered | pass | 3 |
-| Resume after a restart of the server | crates/mu-cli/tests/resume.rs: resume_after_server_restart (resets_after with --memory-journal) | covered | pass | 3 |
-| Resume after a restart of a server with a journal file | crates/mu-cli/tests/resume.rs: resume_after_restart_with_a_journal_file | covered | pass | 3 |
-| Resume after the journal dropped the next number | crates/mu-server/src/service.rs: a_resume_after_the_journal_dropped_the_next_number | covered | pass | 3 |
-| Ids in one stream | crates/mu-cli/tests/journal.rs: ids_in_one_stream | covered | pass | 3 |
-| Ids after a restart | crates/mu-cli/tests/journal.rs: ids_after_a_restart | covered | pass | 3 |
-| Ids after a restart with a journal file | crates/mu-cli/tests/journal.rs: ids_after_a_restart_with_a_journal_file | covered | pass | 3 |
-| A server with a journal file | crates/mu-cli/tests/server_control.rs: status_reports_the_journal_file | covered | pass | 3 |
-| A server with a memory journal | crates/mu-cli/tests/server_control.rs: status_reports_a_memory_journal | covered | pass | 3 |
+| The default file | crates/mu-cli/tests/journal.rs: the_default_file | covered | pass | 5 |
+| The default file with no state directory | crates/mu-cli/tests/journal.rs: the_default_file_with_no_state_directory | covered | pass | 5 |
+| The flag names the file | crates/mu-cli/tests/journal.rs: the_flag_names_the_file | covered | pass | 5 |
+| A memory journal writes no file | crates/mu-cli/tests/journal.rs: a_memory_journal_writes_no_file | covered | pass | 5 |
+| A journal file with a memory journal | crates/mu-cli/tests/journal.rs: a_journal_file_with_a_memory_journal | covered | pass | 5 |
+| A journal file variable with a memory journal | crates/mu-cli/tests/journal.rs: a_journal_file_variable_with_a_memory_journal | covered | pass | 5 |
+| Events outlive a restart | crates/mu-cli/tests/journal.rs: events_outlive_a_restart; crates/mu-core/src/journal/file.rs: events_outlive_a_reopen | covered | pass | 5 |
+| A read of one world after a restart | crates/mu-core/src/journal/file.rs: a_read_of_one_world_after_a_restart | covered | pass | 5 |
+| The journal id of a file outlives a restart | crates/mu-cli/tests/journal.rs: the_journal_id_of_a_file_outlives_a_restart | covered | pass | 5 |
+| A new file has a new journal id | crates/mu-cli/tests/journal.rs: a_new_file_has_a_new_journal_id | covered | pass | 5 |
+| A memory journal has a new journal id at each start | crates/mu-cli/tests/journal.rs: a_memory_journal_has_a_new_journal_id_at_each_start | covered | pass | 5 |
+| The journal id in the first message | crates/mu-cli/tests/journal.rs: the_journal_id_in_the_first_message; crates/mu-server/tests/host.rs: hello_carries_the_journal_id | covered | pass | 5 |
+| The origin of a recorded event | crates/mu-cli/tests/journal.rs: the_origin_of_a_recorded_event | covered | pass | 5 |
+| A test recomputes the chain | crates/mu-cli/tests/journal.rs: a_test_recomputes_the_chain | covered | pass | 5 |
+| A changed event | crates/mu-cli/tests/journal.rs: a_changed_event_stops_the_start | covered | pass | 5 |
+| A deleted last event | crates/mu-cli/tests/journal.rs: a_deleted_last_event_stops_the_start; crates/mu-core/src/journal/file.rs: a_deleted_last_row_is_refused | covered | pass | 5 |
+| A file that is not a journal | crates/mu-cli/tests/journal.rs: a_file_that_is_not_a_journal | covered | pass | 5 |
+| A directory that cannot be made | crates/mu-cli/tests/journal.rs: a_directory_that_cannot_be_made | covered | pass | 5 |
+| Two servers on one file | crates/mu-cli/tests/journal.rs: two_servers_on_one_file | covered | pass | 5 |
+| A new file and its directory | crates/mu-cli/tests/journal.rs: a_new_file_and_its_directory | covered | pass | 5 |
+| An open directory | crates/mu-cli/tests/journal.rs: an_open_directory | covered | pass | 5 |
+| A journal behind the client | crates/mu-client/src/lib.rs: a_journal_behind_the_client | covered | pass | 5 |
+| Resume after a cut connection | crates/mu-cli/tests/resume.rs: resume_after_cut_connection | covered | pass | 5 |
+| Resume after a restart of the server | crates/mu-cli/tests/resume.rs: resume_after_server_restart (resets_after) | covered | pass | 5 |
+| Resume after a restart of a server with a journal file | crates/mu-cli/tests/resume.rs: resume_after_restart_with_a_journal_file | covered | pass | 5 |
+| Resume after the journal dropped the next number | crates/mu-server/src/service.rs: a_resume_after_the_journal_dropped_the_next_number | covered | pass | 5 |
+| Ids in one stream | crates/mu-cli/tests/journal.rs: ids_in_one_stream | covered | pass | 5 |
+| Ids after a restart | crates/mu-cli/tests/journal.rs: ids_after_a_restart | covered | pass | 5 |
+| Ids after a restart with a journal file | crates/mu-cli/tests/journal.rs: ids_after_a_restart_with_a_journal_file | covered | pass | 5 |
+| A server with a journal file | crates/mu-cli/tests/server_control.rs: status_reports_the_journal_file | covered | pass | 5 |
+| A server with a memory journal | crates/mu-cli/tests/server_control.rs: status_reports_a_memory_journal | covered | pass | 5 |
 
 ### Not run
 
@@ -119,39 +120,40 @@ None.
 - exit 0: `cargo nextest run -p mu-cli --test resume --test journal --locked`
 - exit 0: `mise run docs:check`
 - exit 0: `mise run check`
-- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(=a_changed_event_stops_the_start)'`
-- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(=a_deleted_last_event_stops_the_start)'`
-- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(=a_directory_that_cannot_be_made)'`
-- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(=a_file_that_is_not_a_journal)'`
-- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(=a_flag_wins_over_the_variable_of_the_other_kind)'`
-- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(=a_memory_journal_has_a_new_journal_id_at_each_start)'`
-- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(=a_memory_journal_writes_no_file)'`
-- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(=a_new_file_and_its_directory)'`
-- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(=a_new_file_has_a_new_journal_id)'`
-- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(=a_test_recomputes_the_chain)'`
-- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(=an_open_directory)'`
-- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(=both_journal_variables)'`
-- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(=both_kinds_of_journal)'`
-- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(=ids_after_a_restart)'`
-- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(=ids_after_a_restart_with_a_journal_file)'`
-- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(=ids_in_one_stream)'`
-- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(=the_default_file)'`
-- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(=the_default_file_with_no_state_directory)'`
-- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(=the_flag_names_the_file)'`
-- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(=the_journal_id_in_the_first_message)'`
-- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(=the_journal_id_of_a_file_outlives_a_restart)'`
-- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(=the_origin_of_a_recorded_event)'`
-- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(=two_servers_on_one_file)'`
-- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(=events_outlive_a_restart)'`
-- exit 0: `cargo nextest run -p mu-cli --test resume --locked -E 'test(=resume_after_cut_connection)'`
-- exit 0: `cargo nextest run -p mu-cli --test resume --locked -E 'test(=resume_after_restart_with_a_journal_file)'`
-- exit 0: `cargo nextest run -p mu-cli --test resume --locked -E 'test(=resume_after_server_restart)'`
-- exit 0: `cargo nextest run -p mu-cli --test server_control --locked -E 'test(=status_reports_a_memory_journal)'`
-- exit 0: `cargo nextest run -p mu-cli --test server_control --locked -E 'test(=status_reports_the_journal_file)'`
-- exit 0: `cargo nextest run -p mu-client --lib --locked -E 'test(=tests::a_journal_behind_the_client)'`
-- exit 0: `cargo nextest run -p mu-core --lib --locked -E 'test(=journal::file::tests::a_read_of_one_world_after_a_restart)'`
-- exit 0: `cargo nextest run -p mu-core --lib --locked -E 'test(=journal::file::tests::events_outlive_a_reopen)'`
-- exit 0: `cargo nextest run -p mu-server --lib --locked -E 'test(=service::tests::a_resume_after_the_journal_dropped_the_next_number)'`
+- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(/(^|::)a_changed_event_stops_the_start$/)'`
+- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(/(^|::)a_deleted_last_event_stops_the_start$/)'`
+- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(/(^|::)a_directory_that_cannot_be_made$/)'`
+- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(/(^|::)a_file_that_is_not_a_journal$/)'`
+- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(/(^|::)a_journal_file_variable_with_a_memory_journal$/)'`
+- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(/(^|::)a_journal_file_with_a_memory_journal$/)'`
+- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(/(^|::)a_memory_journal_has_a_new_journal_id_at_each_start$/)'`
+- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(/(^|::)a_memory_journal_writes_no_file$/)'`
+- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(/(^|::)a_new_file_and_its_directory$/)'`
+- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(/(^|::)a_new_file_has_a_new_journal_id$/)'`
+- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(/(^|::)a_test_recomputes_the_chain$/)'`
+- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(/(^|::)an_open_directory$/)'`
+- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(/(^|::)events_outlive_a_restart$/)'`
+- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(/(^|::)ids_after_a_restart$/)'`
+- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(/(^|::)ids_after_a_restart_with_a_journal_file$/)'`
+- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(/(^|::)ids_in_one_stream$/)'`
+- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(/(^|::)the_default_file$/)'`
+- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(/(^|::)the_default_file_with_no_state_directory$/)'`
+- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(/(^|::)the_flag_names_the_file$/)'`
+- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(/(^|::)the_journal_id_in_the_first_message$/)'`
+- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(/(^|::)the_journal_id_of_a_file_outlives_a_restart$/)'`
+- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(/(^|::)the_origin_of_a_recorded_event$/)'`
+- exit 0: `cargo nextest run -p mu-cli --test journal --locked -E 'test(/(^|::)two_servers_on_one_file$/)'`
+- exit 0: `cargo nextest run -p mu-cli --test resume --locked -E 'test(/(^|::)resume_after_cut_connection$/)'`
+- exit 0: `cargo nextest run -p mu-cli --test resume --locked -E 'test(/(^|::)resume_after_restart_with_a_journal_file$/)'`
+- exit 0: `cargo nextest run -p mu-cli --test resume --locked -E 'test(/(^|::)resume_after_server_restart$/)'`
+- exit 0: `cargo nextest run -p mu-cli --test server_control --locked -E 'test(/(^|::)status_reports_a_memory_journal$/)'`
+- exit 0: `cargo nextest run -p mu-cli --test server_control --locked -E 'test(/(^|::)status_reports_the_journal_file$/)'`
+- exit 0: `cargo nextest run -p mu-client --lib --locked -E 'test(/(^|::)a_journal_behind_the_client$/)'`
+- exit 0: `cargo nextest run -p mu-core --lib --locked -E 'test(/(^|::)a_deleted_last_row_is_refused$/)'`
+- exit 0: `cargo nextest run -p mu-core --lib --locked -E 'test(/(^|::)a_read_of_one_world_after_a_restart$/)'`
+- exit 0: `cargo nextest run -p mu-core --lib --locked -E 'test(/(^|::)events_outlive_a_reopen$/)'`
+- exit 0: `cargo nextest run -p mu-server --lib --locked -E 'test(/(^|::)a_resume_after_the_journal_dropped_the_next_number$/)'`
+- exit 0: `cargo nextest run -p mu-server --test host --locked -E 'test(/(^|::)hello_carries_the_journal_id$/)'`
 
 ## Dropped
 
@@ -159,10 +161,14 @@ None.
 
 ## Lens notes
 
-- verify: The retry requirements line is none, so this retry grades no requirement and writes no matrix row.
-- verify: R-16 is gone: load_worlds in crates/mu-cli/src/server.rs:239-251 tries mu_server::serve::lock on the socket before open_journal, so a second server gets ServeError::Already, which names the socket and holds already. a_second_server_on_a_socket_with_a_journal_file in crates/mu-cli/tests/journal.rs:1082 uses the same socket and journal file, asserts exit 1, the socket path and already, and would fail on the journal-lock message. The run of cargo nextest run -p mu-cli --test journal exited 0.
-- verify: R-17 is gone: task 6.3 is ticked in tasks.md line 41, and the run of mise run check exited 0. Task 6.2 stays open because its only step is this review.
-- verify: R-18 is gone: events_outlive_a_restart now reads max(seq) from j.db after the first server stops (crates/mu-cli/tests/journal.rs:712-716), so last includes the disconnect, and it asserts that the first event past last has the number last + 1 and the kind connected.
+- verify: Task 6.2 is open in apply.json, but its only step is this review, so it is no open-task finding.
+- verify: unlisted-edge: a restored older copy of a journal file, on whose start the fake or autoconnect worlds record events before the client resumes, can carry a last_seq at or above the client's last number; the client then resumes and keeps events whose numbers the restored journal reused. No scenario covers it and Not covered of design.md does not list it. The stated scenario A journal behind the client (last number 3) holds.
+- verify: All verification runs exited 0, including the mu-core journal, mu-client and mu-cli journal and resume runs that hold the covering tests of this batch.
+- verify: Invariants I1 to I9 each have their named Test at head, and the enforcement sits in crates/mu-core/src/journal/file.rs as stated; no invariant-elsewhere finding.
+- verify: Task 6.2 is open in apply.json, but its only step is this review, so it gives no open-task finding.
+- verify: Verification runs: all 15 runs exited 0, including the runs of mu-cli, mu-client, mu-server and resume/journal that hold the tests of this batch.
+- verify: Task 6.2 is open, but its only step is this review, so it is no open-task finding.
+- verify: The absolute-path clause of the requirement for a relative --journal-file is asserted by status_reports_a_relative_journal_as_absolute, which compares the exact line with the canonical working directory joined with j.db; std::path::absolute in journal_path produces it.
 
 ## Ledger
 
@@ -186,6 +192,7 @@ None.
 | R-16 | 3 | 4 | blocker | in-change | wrong-behaviour | ["path","crates/mu-cli/src/server.rs",242] | resolved | resolved in round 4 from fixed 16d1d2f61a792fb1c70cb44fa98ee336d713170f | 3 |  | severity? should-fix 0.72 | mu server opens the journal file, and takes its lock, in load_worlds before serve takes the lock of the socket. A second `mu server --socket <dir>/s.sock` with the default journal, or any journal file that the first server holds, now exits on the journal lock with `another server uses the journal <path>`. That error names neither the socket nor `already`, so the scenario A second server is refused of server-process no longer holds in the default configuration. The tests miss it because test_env sets MU_MEMORY_JOURNAL=true for every server. |
 | R-17 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","6. Documentation and checks"],"- [ ] 6.3 Run every check of the workspace. Make sure that it passes. Verify with `mise run check`. Covers: none"] | resolved | resolved in round 4 from fixed c7e3c91da144e8c6b8a382838645cb404bcc98c4 | 3 |  | severity? should-fix 0.61 | Task 6.3 is not done in tasks.md. It is not the review or the archive, so it is an open task, although the recorded run of mise run check exited 0. |
 | R-18 | 3 | 4 | should-fix | in-change | false-test | ["path","crates/mu-cli/tests/journal.rs",723] | resolved | resolved in round 4 from fixed 16d1d2f61a792fb1c70cb44fa98ee336d713170f | 3 |  |  | events_outlive_a_restart checks that the first event after `last` has the number last + 1, but the stop of the first server records the disconnect as event last + 1 in the file. The second server replays that old event, so the assertion passes whatever number the new server gives its first event. The THEN that the first event the new server records has the number 6 is asserted only by the unit test events_outlive_a_reopen. |
+| R-19 | 5 | 5 | should-fix | in-change | wrong-behaviour | ["path","crates/mu-cli/src/journal.rs",98] | fixed | 939b31ca29a39e1924289cf7ede9a2fb88625bdf | 5 |  |  | ver-1.1: The error for a default journal with no XDG_STATE_HOME and no HOME tells the user to give --journal, a flag that commit 673ddf3 removed. The flag is now --journal-file, so the advice that the error gives is refused by clap as an unknown argument.; ver-3.1: The error for a default journal file with no XDG_STATE_HOME and no HOME tells the user to give --journal, a flag that the rename to --journal-kind and --journal-file removed. A user who follows the hint gets a usage error with exit 2. |
 
 ## Reviewed files
 
@@ -194,15 +201,15 @@ None.
 | Cargo.lock | c0eef6d9d4604f465e3eb54fff79c73cc97691eb |
 | Cargo.toml | cd5c65ac495ebb501f4cfb1adbf0e7eb1d54bafe |
 | crates/mu-cli/Cargo.toml | e758bd5cffc9fde2e101c4a7c55992165a195526 |
-| crates/mu-cli/src/journal.rs | 4b02446011692cfd320334ef30dba8c9d76711ac |
+| crates/mu-cli/src/journal.rs | 2b7f4c24f66c0fc9ee16a927d9873155f94e126a |
 | crates/mu-cli/src/lib.rs | 3a27b68a6b80610786e9472ab7e878d8faa581a1 |
-| crates/mu-cli/src/server.rs | 307d5454c287ed01521058a7055a224044249b0d |
+| crates/mu-cli/src/server.rs | 4b2caee275323974b262b1269d1fa0236b7ef6c3 |
 | crates/mu-cli/src/server_control.rs | d1af1177b87edf78e018d4c882a278657ae4e8bd |
-| crates/mu-cli/tests/journal.rs | e043b40504d90fe69d17b71e8a4ec976b152c5ff |
-| crates/mu-cli/tests/resume.rs | c2517ad704cc3da5c069b8b4d0db32d177040173 |
-| crates/mu-cli/tests/server_control.rs | 7b1766200094429c5765db041569248ad922fc4d |
-| crates/mu-cli/tests/support/mod.rs | e82014f37dc65b33a2f78e0599585712103d0cfc |
-| crates/mu-cli/tests/support/process.rs | c27013d73e244eadec51128fbac82de118822bab |
+| crates/mu-cli/tests/journal.rs | f85a870a8b5c01680dee85e0acb406d37b580f94 |
+| crates/mu-cli/tests/resume.rs | 0f401639e6451ecefbd836ce005548253de09c4b |
+| crates/mu-cli/tests/server_control.rs | 4dee8d3fa5afcd659e48d5431ca185fe7536e3b2 |
+| crates/mu-cli/tests/support/mod.rs | e3b856a6f807ddaca90e8289e0349d722664da49 |
+| crates/mu-cli/tests/support/process.rs | 0cda4a1359c2dae1fc23755619e25dd4e8d8817f |
 | crates/mu-cli/tests/telemetry_engine.rs | cc62e117f5868e40046cac035185b0a734e80dfb |
 | crates/mu-cli/tests/workspace_boundary.rs | 31bdcb237d13c6ea9bd7c9a3f05dcaf23d4da814 |
 | crates/mu-client/src/lib.rs | c043ce71ad998c9fe827fdf2b1414ce8a8516187 |
@@ -222,15 +229,15 @@ None.
 | crates/mu-tui/tests/app.rs | d792fdaa82b54a32fd12b872302934433222bce1 |
 | crates/mu-tui/tests/update.rs | 51a7dd8dd2b8b6f162bbc2c4e3c64e6110547781 |
 | docs/src/content/docs/architecture/server-and-clients.mdx | 4593a1d1adb05b32eb7dfd4f4d2e98b6f9f79a2d |
-| docs/src/content/docs/decisions/journal-storage.md | 4b1d0e648794d4917972a9f1a3ae685c122de3ce |
-| docs/src/content/docs/guides/server.md | 3b379647bfaeea71ddbd8c4a6841c9ae4f95df7d |
+| docs/src/content/docs/decisions/journal-storage.md | 265b7d163feb603c714fc8d4126b891cb5cf2c46 |
+| docs/src/content/docs/guides/server.md | dc06d7c6792275dfffc8b9fb3ef46f56595563f8 |
 | openspec/changes/journal-on-disk/.openspec.yaml | 28f8ef96046eebc0b86097eb252ef436f9a8e5e6 |
-| openspec/changes/journal-on-disk/clarify.md | 5c1fd3769bd70d921e38841dd53e3596bf8d4e6d |
-| openspec/changes/journal-on-disk/design.md | 4b4594086b3ab9c9d84f3cbd3ab883f7d0393c78 |
-| openspec/changes/journal-on-disk/proposal.md | f3e5d549fcd1996fdf74d6230a0dc07895bb3975 |
-| openspec/changes/journal-on-disk/specs/event-journal/spec.md | 7324ee91429b9c8f1e33bcfccf8a17e52f183f31 |
-| openspec/changes/journal-on-disk/specs/server-process/spec.md | a59b52317d526fee7e850570a60723b9a0790bd4 |
-| openspec/changes/journal-on-disk/tasks.md | sha256:b0f90b853dc91c83482043bed7a2f791ddf057ba481716439be782b867cb72e4 |
+| openspec/changes/journal-on-disk/clarify.md | dc74205304fcba072d7714c9636a47e6b6e26762 |
+| openspec/changes/journal-on-disk/design.md | 3aa2219bb6ad03d508c3121f1eb839f5f1d15559 |
+| openspec/changes/journal-on-disk/proposal.md | fa9f94241d654553b12e7cc74da4dce93f4511fe |
+| openspec/changes/journal-on-disk/specs/event-journal/spec.md | e179cde56d32463ed5bd14383a6b6e8c859a0058 |
+| openspec/changes/journal-on-disk/specs/server-process/spec.md | 71bf48c9d4bfdc037557628f1007c321da328244 |
+| openspec/changes/journal-on-disk/tasks.md | sha256:d732a515702f52e4a8e165c5d1fa08e450a0de4cffff0b2d54fc1c4ae5e245ef |
 | openspec/review.json | absent |
 
 ## Plan review (2026-12-05)
