@@ -30,7 +30,8 @@ pub use event::{Event, EventKind, NewEvent, Seq, Source};
 pub use framer::{Charset, Framer, Inbound, LineFramer, NewFramer, TelnetFramer, TelnetSettings};
 pub use id::{BadWorldId, WorldId};
 pub use journal::{
-    BadJournal, Journal, JournalError, MemoryJournal, Opened, Page, StreamError, Subscription,
+    BadJournal, FileJournal, Journal, JournalError, MemoryJournal, Opened, Page, StreamError,
+    Subscription,
 };
 pub use portal::{Portal, Retired, WorldSetup};
 pub use script::{DEPTH_LIMIT, Handler, Hook, HookAction, RATE_PER_SECOND};

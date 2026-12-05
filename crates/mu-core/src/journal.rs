@@ -15,8 +15,10 @@ use ulid::Ulid;
 
 #[cfg(any(test, feature = "contract"))]
 pub mod contract;
+pub mod file;
 mod subscription;
 
+pub use file::FileJournal;
 pub use subscription::{StreamError, Subscription};
 
 /// The capacity of the live channel of the server.
