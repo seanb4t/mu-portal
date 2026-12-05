@@ -144,9 +144,9 @@ Only one server SHALL use a journal file at a time. A second server that names t
 The server SHALL give the journal file the mode 0600. If the directory of the file does not exist, the server SHALL create it with the mode 0700. An existing directory can give access to the group or to others, or another user can own it. Then the server SHALL exit with status 1, with an error that names the directory.
 
 #### Scenario: A new file and its directory
-- **GIVEN** no directory `<dir>/data` exists
+- **GIVEN** no directory `<dir>/state` exists
 - **WHEN** the user runs `mu server --socket <dir>/s.sock --journal-file <dir>/state/j.db`
-- **THEN** the mode of `<dir>/data` is 0700 and the mode of `<dir>/state/j.db` is 0600
+- **THEN** the mode of `<dir>/state` is 0700 and the mode of `<dir>/state/j.db` is 0600
 
 #### Scenario: An open directory
 - **GIVEN** the directory `<dir>/open` has the mode 0755
