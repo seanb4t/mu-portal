@@ -13,8 +13,11 @@ mod support;
 
 type Events = Pin<Box<dyn Stream<Item = ClientEvent> + Send>>;
 
+/// A server with a memory journal, so that a restart starts a new journal.
 fn builder() -> ServerBuilder {
-    ServerBuilder::new().fake_worlds(&["alpha/aria"])
+    ServerBuilder::new()
+        .arg("--memory-journal")
+        .fake_worlds(&["alpha/aria"])
 }
 
 /// The server, a relay in front of it, and a client stream through the relay.

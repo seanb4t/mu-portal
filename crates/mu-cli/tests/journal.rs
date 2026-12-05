@@ -16,6 +16,20 @@ fn hello(message: Option<SubscribeResponse>) -> (String, u64, u64) {
     }
 }
 
+/// The journal id of the `Hello` of a stream of `session`.
+async fn journal_id(session: &Session) -> String {
+    let mut stream = session.client.subscribe(1).await.unwrap();
+    match stream
+        .next()
+        .await
+        .unwrap()
+        .and_then(|message| message.message)
+    {
+        Some(Message::Hello(hello)) => hello.journal_id,
+        other => panic!("not a Hello: {other:?}"),
+    }
+}
+
 fn seq(message: Option<SubscribeResponse>) -> u64 {
     match message.and_then(|message| message.message) {
         Some(Message::Event(event)) => event.seq,
@@ -230,8 +244,10 @@ async fn ids_after_a_restart() {
     let dir = support::ConfigDir::empty();
     let first = on_config(&dir).await;
     let before = ids_of(first.seen());
+    let first_journal = journal_id(&first).await;
     drop(first);
     let mut second = on_config(&dir).await;
+    assert_ne!(journal_id(&second).await, first_journal);
     second.client.send("alpha/aria", "hi").await.unwrap();
     second.line("alpha/aria", "You say, \"hi\"").await;
     let after = ids_of(second.seen());
@@ -291,10 +307,12 @@ async fn with_global(global: &str) -> (Session, support::ConfigDir) {
 }
 
 /// A server on the configuration `dir` with the fake world `alpha/aria`, after its greeting.
+/// A server with a memory journal on the configuration directory `dir`.
 async fn on_config(dir: &support::ConfigDir) -> Session {
     let builder = ServerBuilder::new()
         .arg("--config")
         .arg(dir.path())
+        .arg("--memory-journal")
         .fake_worlds(&["alpha/aria"]);
     let mut session = Session::start(builder).await;
     session.welcome("alpha/aria").await;

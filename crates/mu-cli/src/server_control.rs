@@ -301,6 +301,7 @@ impl Running {
         let _ = writeln!(text, "this mu: {mine}");
         let _ = writeln!(text, "build:   {build}");
         let _ = writeln!(text, "config:  {}", one_line(config));
+        let _ = writeln!(text, "journal: {}", one_line(&self.server.journal));
         let _ = writeln!(
             text,
             "worlds:  {} connected of {}",
@@ -371,7 +372,7 @@ mod tests {
             worlds: 0,
         };
         let text = running.lines("mine", (0, 0));
-        assert_eq!(text.lines().count(), 6, "{text:?}");
+        assert_eq!(text.lines().count(), 7, "{text:?}");
         assert!(
             text.chars().all(|c| c == '\n' || !c.is_control()),
             "{text:?}"

@@ -6,8 +6,10 @@ use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::Arc;
+use std::time::Duration;
 
 use clap::Args;
+use clap::CommandFactory as _;
 use mu_core::world::DirSnapshot;
 use mu_core::{LineBreak, Reconnect, ResolvedWorld, SecretRef, WorldId, load_password};
 use mu_fake_server::FakeTransport;
@@ -18,6 +20,7 @@ use tracing_subscriber::util::SubscriberInitExt as _;
 
 use crate::build_info::{binary_mark, version_line};
 use crate::config::{ConfigArgs, shown_dir};
+use crate::journal::{Choice, JournalArgs, check_journal, journal_path, open_journal};
 use crate::restart::{self, RESTART_ENV};
 use crate::server_config;
 use crate::server_control::{self, Action};
@@ -36,6 +39,9 @@ pub struct ServerArgs {
 
     #[command(flatten)]
     config: ConfigArgs,
+
+    #[command(flatten)]
+    journal: JournalArgs,
 
     /// A fake world for tests: `<id>=env:<NAME>`. The flag can repeat.
     #[arg(long = "fake-world", hide = true, value_name = "ID=env:NAME", value_parser = parse_fake_world)]
@@ -75,11 +81,33 @@ fn fail(error: &dyn std::fmt::Display) -> ExitCode {
 /// The flag of the check of a restart.
 const CHECK_FLAG: &str = "--check";
 
+/// How long a restart waits for the tasks of the server to end, so that the journal closes
+/// before the `exec`.
+const CLOSE_BOUND: Duration = Duration::from_secs(5);
+
+/// The usage error `reason` of `mu server`, with its usage.
+fn usage_error(reason: &str) -> ExitCode {
+    let mut cli = crate::Cli::command();
+    cli.build();
+    let command = cli
+        .find_subcommand_mut("server")
+        .expect("mu server is a verb");
+    // A failed print of the error leaves the exit status, as for any usage error of clap.
+    let _ = command
+        .error(clap::error::ErrorKind::ArgumentConflict, reason)
+        .print();
+    ExitCode::from(2)
+}
+
 /// Runs a verb of `mu server`, or the server until a signal or the API stops it.
 pub fn run(args: &ServerArgs) -> ExitCode {
     if let Some(action) = &args.action {
         return server_control::run(action);
     }
+    let journal = match args.journal.choice_from_env() {
+        Ok(journal) => journal,
+        Err(reason) => return usage_error(reason),
+    };
     // The mark of the file that this process started from, before an upgrade can change it.
     let (binary_size, binary_modified_ns) = binary_mark();
     let identity = Identity {
@@ -90,13 +118,13 @@ pub fn run(args: &ServerArgs) -> ExitCode {
     // The crypto provider of the process, for reqwest and tonic. A second call finds it installed.
     let _ = rustls::crypto::ring::default_provider().install_default();
     if args.check {
-        return match load(args, |_| Ok(())) {
+        return match load(args, &journal, |_| Ok(())) {
             Ok(_) => ExitCode::SUCCESS,
             Err(error) => fail(&error),
         };
     }
     let mut providers = None;
-    let loaded = load(args, |export| {
+    let loaded = load(args, &journal, |export| {
         let started = start_telemetry(export)?;
         providers = Some(started);
         Ok(())
@@ -112,7 +140,11 @@ pub fn run(args: &ServerArgs) -> ExitCode {
     match served {
         Ok(served) => match next(served.ending, *served.signalled.borrow()) {
             Next::Exit => ExitCode::SUCCESS,
-            Next::RunAgain(record) => run_again(&record),
+            Next::RunAgain(record) => {
+                // The tasks of the runtime hold the journal. Their end closes it.
+                served.runtime.shutdown_timeout(CLOSE_BOUND);
+                run_again(&record)
+            }
         },
         Err(_) => failed.unwrap_or(ExitCode::FAILURE),
     }
@@ -154,10 +186,11 @@ struct Loaded {
 }
 
 /// The load of a start, which the check of a restart runs too: the snapshot, `server.toml`,
-/// the store, the worlds and the private socket directory. `telemetry` runs once
-/// `server.toml` is read.
+/// the store, the journal of `journal`, the worlds and the private socket directory.
+/// `telemetry` runs once `server.toml` is read.
 fn load(
     args: &ServerArgs,
+    journal: &Choice,
     telemetry: impl FnOnce(Option<&Export>) -> Result<(), String>,
 ) -> Result<Loaded, String> {
     // `server.toml` and the variables decide the export before the socket opens. `telemetry`
@@ -177,13 +210,15 @@ fn load(
     })
     .map_err(|error| error.to_string())?;
     telemetry(export.as_ref())?;
-    load_worlds(args, dir.as_deref(), snapshot)
+    load_worlds(args, journal, dir.as_deref(), snapshot)
 }
 
-/// Opens the host over `snapshot`, the snapshot of `dir`, gives it the record of a restart and
-/// the fake worlds, and makes the socket directory private.
+/// Opens the journal of `journal` and the host over `snapshot`, the snapshot of `dir`, gives the
+/// host the record of a restart and the fake worlds, and makes the socket directory private.
+/// The check of a restart checks the directory of a journal file, but does not open the file.
 fn load_worlds(
     args: &ServerArgs,
+    journal: &Choice,
     dir: Option<&Path>,
     snapshot: DirSnapshot,
 ) -> Result<Loaded, String> {
@@ -200,6 +235,14 @@ fn load_worlds(
         .fake_ids(args.fake_worlds.iter().map(|fake| fake.id.clone()));
     if let Some(shown) = dir.map(shown_dir) {
         builder = builder.shown_dir(shown);
+    }
+    match journal_path(journal)? {
+        Some(path) if args.check => check_journal(&path)?,
+        Some(path) => {
+            let (journal, shown) = open_journal(&path)?;
+            builder = builder.journal(journal, shown);
+        }
+        None => {}
     }
     let mut host = builder.open().map_err(|error| error.to_string())?;
     // The record of a restart says which worlds connect at this start.
@@ -249,7 +292,7 @@ fn restart_record(value: Option<OsString>) -> BTreeMap<WorldId, bool> {
 struct Served {
     ending: Ending,
     signalled: watch::Receiver<bool>,
-    _runtime: Runtime,
+    runtime: Runtime,
 }
 
 /// Opens the socket and serves until a signal or the API stops the server.
@@ -279,7 +322,7 @@ fn serve_worlds(loaded: Loaded, identity: Identity) -> Result<Served, String> {
     Ok(Served {
         ending,
         signalled,
-        _runtime: runtime,
+        runtime,
     })
 }
 

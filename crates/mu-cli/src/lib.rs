@@ -7,6 +7,7 @@ pub mod config;
 pub mod config_file;
 pub mod config_verb;
 pub mod env_path;
+pub mod journal;
 pub mod layout_verb;
 pub mod remote;
 pub mod restart;
