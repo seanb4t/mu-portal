@@ -450,7 +450,7 @@ fn step(model: &mut Model, msg: Msg) -> Vec<Effect> {
                     }
                     model.list_failure = Some(reason);
                     // The next message of the watch asks again.
-                    model.list_changes = 0;
+                    model.list_changes = None;
                 }
             }
             if again {
@@ -1833,23 +1833,22 @@ fn on_client(model: &mut Model, item: ClientEvent) -> Vec<Effect> {
             // and their hints with them.
             model.no_output.clear();
             return_waiting(model, "the server started again");
-            // The new instance counts the changes of its list from 0.
-            model.list_changes = 0;
+            // The worlds lost their state, so the list gives it again.
             list_again(model).into_iter().collect()
         }
-        ClientEvent::ListChanges(count) => {
-            if count == model.list_changes {
+        ClientEvent::ListChanges { instance_id, count } => {
+            // A count names a list only on its own instance: a new instance counts from 0, and
+            // its configuration can differ with the same count.
+            let mark = Some((instance_id, count));
+            if mark == model.list_changes {
                 return Vec::new();
             }
-            model.list_changes = count;
+            model.list_changes = mark;
             list_again(model).into_iter().collect()
         }
         ClientEvent::Resumed => {
             model.lost = false;
-            // The stream can resume on a new server instance with the same journal file, and
-            // a new instance counts the changes of its list from 0. So the list is asked again.
-            model.list_changes = 0;
-            list_again(model).into_iter().collect()
+            Vec::new()
         }
         ClientEvent::StoreHash(hash) => {
             model.latest_hash = Some(hash);

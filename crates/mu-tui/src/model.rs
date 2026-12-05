@@ -310,8 +310,9 @@ pub(crate) enum QuitArm {
 #[derive(Debug)]
 pub struct Model {
     pub(crate) worlds: Vec<World>,
-    /// The count of the changes of the list of the worlds that the watch gave last.
-    pub(crate) list_changes: u64,
+    /// The server instance and its count of the changes of the list of the worlds that the
+    /// watch gave last, or none before the first message and after a failed list.
+    pub(crate) list_changes: Option<(String, u64)>,
     /// An index into `worlds`. After the first list, None if and only if there is no world that
     /// is not gone.
     pub(crate) focus: Option<usize>,
@@ -488,7 +489,7 @@ impl Model {
         let caps = Arc::default();
         let mut model = Self {
             worlds: Vec::new(),
-            list_changes: 0,
+            list_changes: None,
             focus: None,
             panes: Panes::new(),
             editors: HashMap::new(),

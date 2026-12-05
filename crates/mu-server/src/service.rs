@@ -286,17 +286,18 @@ fn world_change(world: &WorldId, change: WorldChange) -> proto::WorldChange {
 }
 
 /// The stream of one watcher: the current store hash and the count of the changes of the list of
-/// the worlds, then a message for each new one of either. `stopping` ends it with no error, and
+/// the worlds, each with `instance_id`, then a message for each new one of either. `stopping` ends it with no error, and
 /// so does the end of the store.
 pub fn watch_stream(
+    instance_id: String,
     mut parts: watch::Receiver<Arc<ClientPart>>,
     lists: watch::Receiver<u64>,
     stopping: watch::Receiver<bool>,
 ) -> ServiceStream<proto::WatchConfigResponse> {
     parts.mark_changed();
     Box::pin(futures::stream::unfold(
-        (parts, lists, stopping),
-        |(mut parts, mut lists, mut stopping)| async move {
+        (instance_id, parts, lists, stopping),
+        |(instance_id, mut parts, mut lists, mut stopping)| async move {
             tokio::select! {
                 biased;
                 // A dropped sender also means stop.
@@ -307,9 +308,10 @@ pub fn watch_stream(
             let message = proto::WatchConfigResponse {
                 store_hash: parts.borrow_and_update().store_hash().to_owned(),
                 list_changes: *lists.borrow_and_update(),
+                instance_id: instance_id.clone(),
                 ..Default::default()
             };
-            Some((Ok(message), (parts, lists, stopping)))
+            Some((Ok(message), (instance_id, parts, lists, stopping)))
         },
     ))
 }
@@ -642,6 +644,7 @@ impl proto::PortalService for PortalApi {
         let span = call_span("WatchConfig");
         let _entered = span.enter();
         ready(Response::stream_ok(watch_stream(
+            self.instance_id.clone(),
             self.store.watch(),
             self.portal.list_changes(),
             self.stopping.clone(),

@@ -50,8 +50,14 @@ pub enum ClientEvent {
     /// configuration. A hash can repeat.
     StoreHash(String),
     /// The number of changes of the list of the worlds, from each message of the watch of the
-    /// configuration. A number can repeat. It starts at 0 with each start of the server.
-    ListChanges(u64),
+    /// configuration. A number can repeat. It starts at 0 with each start of the server, so it
+    /// names a list only together with the instance id of the server.
+    ListChanges {
+        /// The instance id of the server that counted the changes.
+        instance_id: String,
+        /// The number of changes since the start of that instance.
+        count: u64,
+    },
 }
 
 /// The shortest wait between two subscribes.
@@ -408,13 +414,19 @@ impl PortalClient {
             let client = client.clone();
             async move { Ok(client.watch_config().await?.into_stream()) }
         });
-        messages.flat_map(|message| {
-            futures::stream::iter([
-                ClientEvent::StoreHash(message.store_hash),
-                ClientEvent::ListChanges(message.list_changes),
-            ])
-        })
+        messages.flat_map(|message| futures::stream::iter(watch_events(message)))
     }
+}
+
+/// The events of one message of the watch of the configuration.
+fn watch_events(message: proto::WatchConfigResponse) -> [ClientEvent; 2] {
+    [
+        ClientEvent::StoreHash(message.store_hash),
+        ClientEvent::ListChanges {
+            instance_id: message.instance_id,
+            count: message.list_changes,
+        },
+    ]
 }
 
 /// The stream of one open of a watch.
@@ -637,6 +649,26 @@ mod tests {
 
     const J1: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
     const J2: &str = "01BX5ZZKBKACTAV9WEVGEMMVRZ";
+
+    #[test]
+    fn a_watch_message_names_its_instance() {
+        let events = watch_events(proto::WatchConfigResponse {
+            store_hash: "h".to_owned(),
+            list_changes: 3,
+            instance_id: "instance-a".to_owned(),
+            ..Default::default()
+        });
+        assert_eq!(
+            events,
+            [
+                ClientEvent::StoreHash("h".to_owned()),
+                ClientEvent::ListChanges {
+                    instance_id: "instance-a".to_owned(),
+                    count: 3
+                }
+            ]
+        );
+    }
 
     #[tokio::test]
     async fn an_id_that_is_no_ulid_resets() {

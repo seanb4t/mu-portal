@@ -257,6 +257,9 @@ message WatchConfigResponse {
   // world, a removed one and a new line break. A client asks for the list again when the
   // number differs from the last one that it saw.
   uint64 list_changes = 2;
+  // The instance id of the server, as in `Hello`. The count of `list_changes` starts at 0 at
+  // each start of the server, so a count means a list only together with this id.
+  string instance_id = 3;
 }
 
 message ListLayoutsRequest {}

@@ -79,9 +79,20 @@ async fn a_watch_sends_the_current_hash() {
     let store = open(dir.path());
     let (_stop, stopping) = watch::channel(false);
     let (_count, lists) = watch::channel(0);
-    let mut stream = watch_stream(store.watch(), lists, stopping);
+    let mut stream = watch_stream("i".to_owned(), store.watch(), lists, stopping);
     let first = stream.next().await.unwrap().unwrap();
     assert_eq!(first.store_hash, store.client().store_hash());
+}
+
+#[tokio::test]
+async fn a_watch_names_the_instance() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open(dir.path());
+    let (_stop, stopping) = watch::channel(false);
+    let (_count, lists) = watch::channel(0);
+    let mut stream = watch_stream("instance-a".to_owned(), store.watch(), lists, stopping);
+    let first = stream.next().await.unwrap().unwrap();
+    assert_eq!(first.instance_id, "instance-a");
 }
 
 #[tokio::test]
@@ -90,7 +101,7 @@ async fn a_reload_sends_a_new_hash() {
     let store = open(dir.path());
     let (_stop, stopping) = watch::channel(false);
     let (_count, lists) = watch::channel(0);
-    let mut stream = watch_stream(store.watch(), lists, stopping);
+    let mut stream = watch_stream("i".to_owned(), store.watch(), lists, stopping);
     let first = stream.next().await.unwrap().unwrap();
     write(dir.path(), "clients/global.toml", "echo = \"hide\"\n");
     store.reload().await;
@@ -107,7 +118,7 @@ async fn a_reload_with_no_change_sends_nothing() {
     let store = open(dir.path());
     let (_stop, stopping) = watch::channel(false);
     let (_count, lists) = watch::channel(0);
-    let mut stream = watch_stream(store.watch(), lists, stopping);
+    let mut stream = watch_stream("i".to_owned(), store.watch(), lists, stopping);
     stream.next().await.unwrap().unwrap();
     write(dir.path(), "games/alpha.toml", "extends = \"tinymux\"\n");
     store.reload().await;
@@ -121,7 +132,7 @@ async fn a_fetch_on_a_new_hash_gets_the_new_revision() {
     let before = client_config(&store.client(), "tui", "linux", "laptop").unwrap();
     let (_stop, stopping) = watch::channel(false);
     let (_count, lists) = watch::channel(0);
-    let mut stream = watch_stream(store.watch(), lists, stopping);
+    let mut stream = watch_stream("i".to_owned(), store.watch(), lists, stopping);
     stream.next().await.unwrap().unwrap();
     write(
         dir.path(),
@@ -143,7 +154,7 @@ async fn a_watch_ends_at_shutdown() {
     let store = open(dir.path());
     let (stop, stopping) = watch::channel(false);
     let (_count, lists) = watch::channel(0);
-    let mut stream = watch_stream(store.watch(), lists, stopping);
+    let mut stream = watch_stream("i".to_owned(), store.watch(), lists, stopping);
     stream.next().await.unwrap().unwrap();
     stop.send_replace(true);
     assert!(stream.next().await.is_none());

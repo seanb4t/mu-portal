@@ -6113,7 +6113,13 @@ fn a_reload_changes_the_tabs() {
     let mut app = app(&["alpha/aria"]);
     let tabs = |app: &mut Model| screen(app).remove(0);
     let listed = |app: &mut Model, count: u64, worlds: &[&str]| {
-        let asked = update(app, Msg::Client(ClientEvent::ListChanges(count)));
+        let asked = update(
+            app,
+            Msg::Client(ClientEvent::ListChanges {
+                instance_id: "i".to_owned(),
+                count,
+            }),
+        );
         assert_eq!(asked, [Effect::ListWorlds]);
         let worlds = worlds.iter().map(|world| world_of(world)).collect();
         update(app, Msg::Listed(Ok(worlds)));

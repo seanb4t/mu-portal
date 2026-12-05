@@ -3682,8 +3682,20 @@ fn listed(worlds: &[&str]) -> Msg {
     Msg::Listed(Ok(worlds.iter().map(|world| world_of(world)).collect()))
 }
 
+/// The message of the watch: `count` changes of the list of the server instance `instance`.
+fn changes_of(model: &mut Model, instance: &str, count: u64) -> Vec<Effect> {
+    update(
+        model,
+        Msg::Client(ClientEvent::ListChanges {
+            instance_id: instance.to_owned(),
+            count,
+        }),
+    )
+}
+
+/// `count` changes of the list of the server instance `instance-a`.
 fn list_changes(model: &mut Model, count: u64) -> Vec<Effect> {
-    update(model, Msg::Client(ClientEvent::ListChanges(count)))
+    changes_of(model, "instance-a", count)
 }
 
 #[test]
@@ -3705,18 +3717,14 @@ fn a_change_during_a_list_asks_again() {
 }
 
 #[test]
-fn a_resume_asks_for_the_list_again() {
+fn a_new_instance_with_the_same_count_asks_again() {
     let mut model = model();
-    list_changes(&mut model, 3);
+    list_changes(&mut model, 1);
     update(&mut model, listed(&["alpha/aria", "beta/bryn"]));
-    let resumed = update(&mut model, Msg::Client(ClientEvent::Resumed));
-    update(&mut model, listed(&["alpha/aria", "beta/bryn"]));
-    // The new instance counts from 0, so its first change is 1 again.
-    let first = list_changes(&mut model, 1);
-    assert_eq!(
-        (resumed, first),
-        (vec![Effect::ListWorlds], vec![Effect::ListWorlds])
-    );
+    let restarted = changes_of(&mut model, "instance-b", 1);
+    update(&mut model, listed(&["beta/bryn"]));
+    let again = changes_of(&mut model, "instance-b", 1);
+    assert_eq!((restarted, again), (vec![Effect::ListWorlds], vec![]));
 }
 
 #[test]

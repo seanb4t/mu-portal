@@ -362,6 +362,22 @@ async fn a_later_client_gets_the_world_notice() {
     drop(dir);
 }
 
+/// A count of list changes names a list only with the instance that counted it, so the watch
+/// names the instance that the status reports.
+#[tokio::test]
+async fn the_watch_names_the_instance_of_the_server() {
+    let dir = ConfigDir::base();
+    let server = serving(&dir).start().await;
+    let mut watch = server.client().watch_config().await.unwrap();
+    let first = wait_until(BOUND, "message of the watch", watch.next())
+        .await
+        .unwrap()
+        .expect("an open watch");
+    let status = server.client().server_status().await.unwrap();
+    assert_eq!(first.instance_id, status.instance_id);
+    assert_ne!(first.instance_id, "");
+}
+
 #[tokio::test]
 async fn an_attached_client_gets_the_world_notice() {
     let dir = ConfigDir::base();
