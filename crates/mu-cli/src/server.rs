@@ -21,7 +21,7 @@ use tracing_subscriber::util::SubscriberInitExt as _;
 
 use crate::build_info::{binary_mark, version_line};
 use crate::config::{ConfigArgs, shown_dir};
-use crate::journal::{Choice, JournalArgs, check_journal, journal_path, open_journal};
+use crate::journal::{Choice, JournalArgs, check_journal, journal_path, open_journal, pins_file};
 use crate::restart::{self, RESTART_ENV};
 use crate::server_config;
 use crate::server_control::{self, Action};
@@ -253,6 +253,13 @@ fn load_worlds(
         .fake_ids(args.fake_worlds.iter().map(|fake| fake.id.clone()));
     if let Some(shown) = dir.map(shown_dir) {
         builder = builder.shown_dir(shown);
+    }
+    match pins_file() {
+        Some(path) => builder = builder.certificates(path),
+        None => crate::warn(
+            "server",
+            &"the pins of the certificates have no file, so a restart loses them: set XDG_DATA_HOME or HOME",
+        ),
     }
     match journal_path(journal)? {
         Some(path) if args.check => check_journal(&path)?,

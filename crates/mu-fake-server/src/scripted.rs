@@ -114,6 +114,9 @@ struct Shared {
     script: Script,
     connections: watch::Sender<Vec<Connection>>,
     handshakes: watch::Sender<Vec<Handshake>>,
+    /// The TCP connections that [`ScriptedGame::listen_tls`] accepted, with or without a
+    /// handshake.
+    accepted: watch::Sender<usize>,
     refused: watch::Sender<usize>,
     to_refuse: Mutex<usize>,
 }
@@ -139,6 +142,7 @@ impl ScriptedGame {
                 script,
                 connections: watch::channel(Vec::new()).0,
                 handshakes: watch::channel(Vec::new()).0,
+                accepted: watch::channel(0).0,
                 refused: watch::channel(0).0,
                 to_refuse: Mutex::new(0),
             }),
@@ -251,6 +255,7 @@ impl ScriptedGame {
         let acceptor = TlsAcceptor::from(config);
         let task = tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
+                game.shared.accepted.send_modify(|accepted| *accepted += 1);
                 let game = game.clone();
                 let acceptor = acceptor.clone();
                 tokio::spawn(async move {
@@ -275,6 +280,13 @@ impl ScriptedGame {
             addr,
             task: Some(task),
         })
+    }
+
+    /// The number of TCP connections that the TLS listener accepted, with or without a
+    /// handshake.
+    #[must_use]
+    pub fn accepted(&self) -> usize {
+        *self.shared.accepted.borrow()
     }
 
     /// Each TLS handshake that the game finished, in order.

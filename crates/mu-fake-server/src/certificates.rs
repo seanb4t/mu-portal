@@ -45,6 +45,8 @@ impl Signed {
 pub fn params(names: &[&str], common_name: Option<&str>) -> CertificateParams {
     let names: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
     let mut params = CertificateParams::new(names).unwrap();
+    // rcgen gives a common name of its own. A test certificate has only the names it asks for.
+    params.distinguished_name = rcgen::DistinguishedName::new();
     if let Some(common_name) = common_name {
         params
             .distinguished_name

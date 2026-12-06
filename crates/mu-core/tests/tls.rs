@@ -65,7 +65,7 @@ fn transport(
     base: Arc<dyn ServerCertVerifier>,
     pins: Arc<dyn CertificatePins>,
 ) -> TlsTransport {
-    TlsTransport::new("127.0.0.1", listening.addr().port(), base, pins)
+    TlsTransport::new("127.0.0.1", listening.addr().port(), Ok(base), pins)
 }
 
 fn key(listening: &Listening) -> String {

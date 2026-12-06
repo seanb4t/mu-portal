@@ -44,6 +44,7 @@ url = { workspace = true }
 vergen-gitcl = { workspace = true }
 
 [dev-dependencies]
+mu-fake-server = { path = "../mu-fake-server", features = ["certificates"] }
 axum = { workspace = true }
 axum-server = { workspace = true }
 cargo_metadata = { workspace = true }

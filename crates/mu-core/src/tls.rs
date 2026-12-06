@@ -37,15 +37,20 @@ pub fn provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::aws_lc_rs::default_provider())
 }
 
+/// A verifier of the roots, or the text of why it did not load.
+pub type Roots = Result<Arc<dyn ServerCertVerifier>, String>;
+
 /// The verifier of the roots of the system, with [`provider`].
 ///
 /// # Errors
 ///
-/// The error of the platform when it gives no verifier.
-pub fn platform_verifier() -> Result<Arc<dyn ServerCertVerifier>, rustls::Error> {
-    Ok(Arc::new(rustls_platform_verifier::Verifier::new(
-        provider(),
-    )?))
+/// A text when the platform gives no verifier. On Linux this happens when the system has no
+/// root certificate. A TLS world then fails each connect with the text, and the other worlds
+/// connect.
+pub fn platform_verifier() -> Roots {
+    rustls_platform_verifier::Verifier::new(provider())
+        .map(|verifier| Arc::new(verifier) as Arc<dyn ServerCertVerifier>)
+        .map_err(|error| format!("the roots of the system did not load: {error}"))
 }
 
 /// The TLS connection to the game at `host` and `port`.
@@ -53,7 +58,7 @@ pub fn platform_verifier() -> Result<Arc<dyn ServerCertVerifier>, rustls::Error>
 pub struct TlsTransport {
     host: String,
     port: u16,
-    base: Arc<dyn ServerCertVerifier>,
+    base: Roots,
     pins: Arc<dyn CertificatePins>,
 }
 
@@ -73,7 +78,7 @@ impl TlsTransport {
     pub fn new(
         host: impl Into<String>,
         port: u16,
-        base: Arc<dyn ServerCertVerifier>,
+        base: Roots,
         pins: Arc<dyn CertificatePins>,
     ) -> Self {
         Self {
@@ -96,6 +101,10 @@ impl Transport for TlsTransport {
 impl TlsTransport {
     async fn open(self, world: WorldId) -> io::Result<Connected> {
         let key = host_port(&self.host, self.port);
+        let base = self
+            .base
+            .clone()
+            .map_err(|error| io::Error::other(format!("{key}: {error}")))?;
         let server_name = ServerName::try_from(self.host.clone()).map_err(|error| {
             io::Error::new(io::ErrorKind::InvalidInput, format!("{key}: {error}"))
         })?;
@@ -106,7 +115,7 @@ impl TlsTransport {
         .await?;
         let provider = provider();
         let verifier = Arc::new(PinningVerifier::new(
-            Arc::clone(&self.base),
+            base,
             Target {
                 host: self.host.clone(),
                 key: key.clone(),
@@ -445,32 +454,40 @@ pub fn check_name(
         Err(_) => return Err("the names of the certificate do not parse".to_owned()),
     };
     let ip_host = matches!(server_name, ServerName::IpAddress(_));
-    let of_kind: Vec<String> = alternative
+    let has_kind = alternative.iter().any(|name| {
+        matches!(
+            (ip_host, name),
+            (false, GeneralName::DNSName(_)) | (true, GeneralName::IPAddress(_))
+        )
+    });
+    let common: Vec<String> = certificate
+        .subject()
+        .iter_common_name()
+        .filter_map(|name| name.as_str().ok().map(str::to_owned))
+        .collect();
+    let valid = if has_kind {
+        webpki::EndEntityCert::try_from(end_entity)
+            .is_ok_and(|cert| cert.verify_is_valid_for_subject_name(server_name).is_ok())
+    } else {
+        common.iter().any(|name| name.eq_ignore_ascii_case(host))
+    };
+    if valid {
+        return Ok(());
+    }
+    // The refusal names each name of the certificate, so that the user sees what it is for.
+    let mut names: Vec<String> = alternative
         .iter()
-        .filter_map(|name| match (ip_host, name) {
-            (false, GeneralName::DNSName(dns)) => Some((*dns).to_owned()),
-            (true, GeneralName::IPAddress(bytes)) => ip_text(bytes),
+        .filter_map(|name| match name {
+            GeneralName::DNSName(dns) => Some((*dns).to_owned()),
+            GeneralName::IPAddress(bytes) => ip_text(bytes),
             _ => None,
         })
         .collect();
-    let names = if of_kind.is_empty() {
-        let common: Vec<String> = certificate
-            .subject()
-            .iter_common_name()
-            .filter_map(|name| name.as_str().ok().map(str::to_owned))
-            .collect();
-        if common.iter().any(|name| name.eq_ignore_ascii_case(host)) {
-            return Ok(());
+    for name in common {
+        if !names.contains(&name) {
+            names.push(name);
         }
-        common
-    } else {
-        let valid = webpki::EndEntityCert::try_from(end_entity)
-            .is_ok_and(|cert| cert.verify_is_valid_for_subject_name(server_name).is_ok());
-        if valid {
-            return Ok(());
-        }
-        of_kind
-    };
+    }
     let names = if names.is_empty() {
         "no name".to_owned()
     } else {
