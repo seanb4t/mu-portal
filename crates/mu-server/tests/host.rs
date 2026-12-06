@@ -404,7 +404,7 @@ async fn forget(
             ..Default::default()
         })
         .await
-        .map(|response| response.into_owned())
+        .map(connectrpc::UnaryResponse::into_owned)
 }
 
 #[tokio::test(flavor = "multi_thread")]
