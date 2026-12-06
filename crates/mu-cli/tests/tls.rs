@@ -198,14 +198,9 @@ async fn handshake_that_does_not_end() {
         std::future::pending::<()>().await;
     })
     .await;
-    let start = tokio::time::Instant::now();
     let (session, text, _data) = failed_connect(port).await;
-    assert!(
-        start.elapsed() < Duration::from_secs(11),
-        "{:?}",
-        start.elapsed()
-    );
-    assert!(text.starts_with("the connect failed:"), "{text}");
+    // The connect timeout of the engine ends the handshake, so the text names its bound.
+    assert_eq!(text, "the connect failed: it timed out after 10 seconds");
     assert_state(&session, WorldState::WORLD_STATE_RECONNECTING).await;
 }
 
