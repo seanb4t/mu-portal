@@ -328,7 +328,8 @@ fn value_of(world: &ResolvedWorld, path: &str) -> Option<toml::Value> {
     Some(match path {
         "host" => world.host.clone().into(),
         "port" => i64::from(world.port).into(),
-        "tls" => world.tls.into(),
+        "tls.enabled" => world.tls.enabled.into(),
+        "tls.pin" => world.tls.pin?.to_string().into(),
         "autoconnect" => world.autoconnect.into(),
         "charset" => world.charset.name().to_ascii_lowercase().into(),
         "columns" => i64::from(world.columns).into(),
@@ -366,7 +367,7 @@ fn render_entry(array: &str, entry: &Entry) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use mu_core::{Keepalive, LineBreak, Login};
+    use mu_core::{Keepalive, LineBreak, Login, Tls};
 
     use super::*;
 
@@ -383,6 +384,10 @@ mod tests {
             ),
             keepalive: Some(Keepalive::new("idle", 60).unwrap()),
             line_break: Some(LineBreak::new("%r").unwrap()),
+            tls: Tls {
+                enabled: true,
+                pin: Some(vec!["AB"; 32].join(":").parse().unwrap()),
+            },
             ..ResolvedWorld::new("alpha/aria".parse().unwrap())
         };
         for path in FIELD_PATHS {

@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use mu_core::connection::Quiet;
 use mu_core::rules::Rules;
+use mu_core::tls::{Roots, TlsTransport, platform_verifier};
 use mu_core::world::{ConfigError, DirSnapshot};
 use mu_core::{
     EnvSecretStore, Handler, Journal, ResolvedWorld, Secret, SecretSource, SecretStore,
@@ -34,18 +35,32 @@ pub struct WorldRecipe {
 
 #[derive(Clone)]
 enum Kind {
-    /// TCP and telnet, with the secrets of the store.
-    Network(Secrets),
+    /// TCP or TLS, and telnet.
+    Network(Network),
     /// No transport, for an engine with no game.
     Offline,
 }
 
+#[derive(Clone)]
+struct Network {
+    /// The store of the secrets.
+    secrets: Secrets,
+    /// The roots of the system, loaded once.
+    roots: Roots,
+}
+
 impl WorldRecipe {
-    /// The recipe of a server: each world reads its secret from `secrets` at each connect.
+    /// The recipe of a server: each world reads its secret from `secrets` at each connect. If
+    /// the roots of the system do not load, the server logs a warning once, and each TLS world
+    /// refuses its connect.
     #[must_use]
     pub fn new(secrets: Secrets) -> Self {
+        let roots = platform_verifier();
+        if let Err(error) = &roots {
+            tracing::warn!("{error}: each TLS world refuses its connect");
+        }
         Self {
-            kind: Kind::Network(secrets),
+            kind: Kind::Network(Network { secrets, roots }),
         }
     }
 
@@ -57,19 +72,25 @@ impl WorldRecipe {
         }
     }
 
-    /// The setup of `world`: TCP, telnet in its character set and window size, the login after
-    /// a quiet second or after 10 seconds at the latest, and its secret read from the store at
-    /// each connect. A TLS world gets no transport, and so does each world of
-    /// [`WorldRecipe::offline`].
+    /// The setup of `world`: TCP, or TLS with the roots of the system and the pin of the world,
+    /// telnet in its character set and window size, the login after a quiet second or after 10
+    /// seconds at the latest, and its secret read from the store at each connect. Each world of
+    /// [`WorldRecipe::offline`] gets no transport.
     #[must_use]
     pub fn setup(&self, world: ResolvedWorld) -> WorldSetup {
-        let Kind::Network(store) = &self.kind else {
+        let Kind::Network(network) = &self.kind else {
             return WorldSetup::without_transport(world);
         };
-        if world.tls {
-            return WorldSetup::without_transport(world);
-        }
-        let transport = TcpTransport::new(world.host.clone(), world.port);
+        let transport: Arc<dyn Transport> = if world.tls.enabled {
+            Arc::new(TlsTransport::new(
+                world.host.clone(),
+                world.port,
+                network.roots.clone(),
+                world.tls.pin,
+            ))
+        } else {
+            Arc::new(TcpTransport::new(world.host.clone(), world.port))
+        };
         let settings = TelnetSettings {
             charset: world.charset,
             columns: world.columns,
@@ -79,8 +100,8 @@ impl WorldRecipe {
         let secret = world
             .login
             .as_ref()
-            .map(|login| SecretSource::Store(login.secret().clone(), Arc::clone(store)));
-        let setup = WorldSetup::new(world, None, Arc::new(transport))
+            .map(|login| SecretSource::Store(login.secret().clone(), Arc::clone(&network.secrets)));
+        let setup = WorldSetup::new(world, None, transport)
             .with_framer(Arc::new(move || {
                 Box::new(TelnetFramer::new(settings.clone()))
             }))

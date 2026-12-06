@@ -11,6 +11,7 @@ use tokio::time::Instant;
 use crate::framer::{Charset, TelnetSettings};
 use crate::id::WorldId;
 use crate::secret::SecretRef;
+use crate::tls::Fingerprint;
 
 mod builtin;
 mod check;
@@ -28,7 +29,7 @@ pub use dir::{SERVER_FILE, TomlDirSource, WorldLoad};
 pub use error::{ConfigError, FieldError};
 pub use layer::{
     KeepaliveFields, Layer, LayerFields, LayerKey, LayerOrigin, LayerSource, LoginFields,
-    ReconnectFields, Trust,
+    ReconnectFields, TlsFields, Trust,
 };
 pub use merge::merge_layers;
 pub use new_files::{NewGame, NewLogin, character_path, character_text, game_path};
@@ -424,6 +425,16 @@ pub struct Entry {
     pub origin: LayerOrigin,
 }
 
+/// The TLS of a world.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tls {
+    /// Whether the connection uses TLS.
+    pub enabled: bool,
+    /// The fingerprint of the one certificate that the world trusts. With none, the world
+    /// trusts the certificates that the roots of the system accept.
+    pub pin: Option<Fingerprint>,
+}
+
 /// One world after the merge of its configuration layers.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ResolvedWorld {
@@ -434,8 +445,8 @@ pub struct ResolvedWorld {
     pub host: String,
     /// The port of the game. The resolver never gives port 0, but [`ResolvedWorld::new`] does.
     pub port: u16,
-    /// Whether the connection uses TLS.
-    pub tls: bool,
+    /// The TLS of the connection.
+    pub tls: Tls,
     /// Whether the world connects at the start of the server.
     pub autoconnect: bool,
     /// The character set of the text.
@@ -473,7 +484,10 @@ impl ResolvedWorld {
             id,
             host: String::new(),
             port: 0,
-            tls: defaults.tls,
+            tls: Tls {
+                enabled: defaults.tls,
+                pin: None,
+            },
             autoconnect: defaults.autoconnect,
             charset: defaults.charset,
             columns: defaults.columns,

@@ -92,13 +92,15 @@ impl Serving {
             .await
             .unwrap();
         });
+        // The socket file comes at the bind, before the listen, so only a connect shows that
+        // the host takes calls.
         tokio::time::timeout(BOUND, async {
-            while !socket.exists() {
+            while tokio::net::UnixStream::connect(&socket).await.is_err() {
                 tokio::task::yield_now().await;
             }
         })
         .await
-        .expect("the host binds its socket");
+        .expect("the host listens on its socket");
         Self {
             _dir: dir,
             socket,

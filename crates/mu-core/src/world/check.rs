@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 
 use crate::framer::{Charset, has_line_break};
 use crate::secret::SecretRef;
+use crate::tls::Fingerprint;
 
 use super::error::{ConfigError, FieldError};
 use super::layer::{Layer, LayerFields, Trust};
@@ -43,10 +44,12 @@ pub(crate) fn check_layer(layer: &Layer) -> Result<(), ConfigError> {
 /// The first field of the connection or the login that `fields` sets.
 fn connection_field(fields: &LayerFields) -> Option<&'static str> {
     let login = fields.login.clone().unwrap_or_default();
+    let tls = fields.tls.clone().unwrap_or_default();
     [
         ("host", fields.host.is_some()),
         ("port", fields.port.is_some()),
-        ("tls", fields.tls.is_some()),
+        ("tls.enabled", tls.enabled.is_some()),
+        ("tls.pin", tls.pin.is_some()),
         ("autoconnect", fields.autoconnect.is_some()),
         ("login.name", login.name.is_some()),
         ("login.secret", login.secret.is_some()),
@@ -177,6 +180,11 @@ fn check_fields(fields: &LayerFields) -> Result<(), FieldError> {
     }
     if let Some(line_break) = &fields.line_break {
         check_line_break(line_break)?;
+    }
+    if let Some(pin) = fields.tls.as_ref().and_then(|tls| tls.pin.as_deref())
+        && let Err(error) = pin.parse::<Fingerprint>()
+    {
+        return fail("tls.pin", &error.to_string());
     }
     if let Some(login) = &fields.login {
         check_login(login.name.as_deref(), login.template.as_deref())?;

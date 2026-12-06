@@ -5,12 +5,14 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
+use mu_core::Tls;
 use mu_core::id::WorldId;
 use mu_core::secret::SecretRef;
 use mu_core::world::{
     BUILT_IN_TYPES, ConfigError, DirSnapshot, FIELD_PATHS, FieldError, Layer, LayerFields,
-    LayerKey, LayerOrigin, LayerSource, LineBreak, LoginFields, NewGame, NewLogin, Trust,
-    WorldLoad, built_in_layers, character_path, character_text, game_path, parse_quirks, resolve,
+    LayerKey, LayerOrigin, LayerSource, LineBreak, LoginFields, NewGame, NewLogin, ResolvedWorld,
+    TlsFields, Trust, WorldLoad, built_in_layers, character_path, character_text, game_path,
+    parse_quirks, resolve,
 };
 
 /// A source that gives fixed layers.
@@ -74,11 +76,106 @@ fn each_field_has_a_source() {
             secret: Some("env:ARIA_PW".to_owned()),
             ..LoginFields::default()
         }),
+        tls: Some(TlsFields {
+            enabled: None,
+            pin: Some(PIN.to_owned()),
+        }),
         ..LayerFields::default()
     };
     let worlds = resolve(&[&Layers(base(character))]).unwrap();
     let paths: BTreeSet<&str> = worlds[0].sources.keys().map(String::as_str).collect();
     assert_eq!(paths, FIELD_PATHS.iter().copied().collect());
+}
+
+/// A pin in the form of `openssl x509 -fingerprint -sha256`.
+const PIN: &str = "AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:\
+                   AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB";
+
+#[test]
+fn tls_fields_have_their_own_sources() {
+    let mut layers = base(LayerFields {
+        tls: Some(TlsFields {
+            enabled: None,
+            pin: Some(PIN.to_owned()),
+        }),
+        ..LayerFields::default()
+    });
+    layers.push(owner(
+        LayerKey::Global,
+        "global.toml",
+        None,
+        LayerFields {
+            tls: Some(TlsFields {
+                enabled: Some(true),
+                pin: None,
+            }),
+            ..LayerFields::default()
+        },
+    ));
+    let worlds = resolve(&[&Layers(layers)]).unwrap();
+    let world = &worlds[0];
+    let source = |path: &str| world.sources[path].clone();
+    assert_eq!(
+        (world.tls, source("tls.enabled"), source("tls.pin")),
+        (
+            Tls {
+                enabled: true,
+                pin: Some(PIN.parse().unwrap()),
+            },
+            LayerOrigin::File("global.toml".to_owned()),
+            LayerOrigin::File("characters/alpha/aria.toml".to_owned()),
+        )
+    );
+}
+
+/// The base with a pin in the character, and `game_tls` as the table `tls` of `global.toml`.
+fn pinned(game_tls: Option<TlsFields>) -> Result<Vec<ResolvedWorld>, ConfigError> {
+    let mut layers = base(LayerFields {
+        tls: Some(TlsFields {
+            enabled: None,
+            pin: Some(PIN.to_owned()),
+        }),
+        ..LayerFields::default()
+    });
+    layers.push(owner(
+        LayerKey::Global,
+        "global.toml",
+        None,
+        LayerFields {
+            tls: game_tls,
+            ..LayerFields::default()
+        },
+    ));
+    resolve(&[&Layers(layers)])
+}
+
+#[test]
+fn pin_turns_tls_on() {
+    let worlds = pinned(None).unwrap();
+    assert_eq!(
+        (
+            worlds[0].tls.enabled,
+            worlds[0].sources["tls.enabled"].clone()
+        ),
+        (
+            true,
+            LayerOrigin::File("characters/alpha/aria.toml".to_owned())
+        )
+    );
+}
+
+#[test]
+fn pin_with_tls_off() {
+    let error = pinned(Some(TlsFields {
+        enabled: Some(false),
+        pin: None,
+    }))
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.contains("tls.pin") && error.contains("global.toml"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -110,9 +207,22 @@ fn plugin_cannot_set_the_connection() {
             },
         ),
         (
-            "tls",
+            "tls.enabled",
             LayerFields {
-                tls: Some(true),
+                tls: Some(TlsFields {
+                    enabled: Some(true),
+                    pin: None,
+                }),
+                ..LayerFields::default()
+            },
+        ),
+        (
+            "tls.pin",
+            LayerFields {
+                tls: Some(TlsFields {
+                    enabled: None,
+                    pin: Some(vec!["AB"; 32].join(":")),
+                }),
                 ..LayerFields::default()
             },
         ),
@@ -440,7 +550,12 @@ fn a_game_file_round_trips() {
     assert_eq!(errors, Vec::<String>::new());
     let world = &worlds[0];
     assert_eq!(
-        (world.id.clone(), world.host.as_str(), world.port, world.tls),
+        (
+            world.id.clone(),
+            world.host.as_str(),
+            world.port,
+            world.tls.enabled
+        ),
         (id, "mux.example.org", 4201, true)
     );
     assert_eq!(
@@ -473,7 +588,7 @@ fn a_character_file_with_a_login_round_trips() {
     assert_eq!(errors, Vec::<String>::new());
     let login = worlds[0].login.as_ref().unwrap();
     assert_eq!((login.name(), login.secret()), ("Aria", &secret));
-    assert!(!worlds[0].tls);
+    assert!(!worlds[0].tls.enabled);
 }
 
 /// The field of the error of `result`.

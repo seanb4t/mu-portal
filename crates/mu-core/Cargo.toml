@@ -21,16 +21,22 @@ miniz_oxide = { workspace = true }
 mu-config = { path = "../mu-config" }
 proptest = { workspace = true, optional = true }
 rusqlite = { workspace = true }
+rustls = { workspace = true }
+rustls-platform-verifier = { workspace = true }
+rustls-webpki = { workspace = true }
 secrecy = { workspace = true }
 serde = { workspace = true }
 serde_path_to_error = { workspace = true }
+sha2 = { workspace = true }
 sha3 = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
+tokio-rustls = { workspace = true }
 toml = { workspace = true }
 tracing = { workspace = true }
 ulid = { workspace = true }
 walkdir = { workspace = true }
+x509-parser = { workspace = true }
 
 [features]
 # The contract tests of `Journal`, for a crate that implements the trait.
@@ -38,7 +44,8 @@ contract = ["dep:proptest"]
 
 [dev-dependencies]
 hex = { workspace = true }
-mu-fake-server = { path = "../mu-fake-server" }
+rcgen = { workspace = true }
+mu-fake-server = { path = "../mu-fake-server", features = ["certificates"] }
 proptest = { workspace = true }
 rand_core = { workspace = true }
 strum = { workspace = true }

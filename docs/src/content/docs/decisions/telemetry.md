@@ -15,7 +15,7 @@ A filter on the two OpenTelemetry layers passes only the targets `mu_core`, `mu_
 
 The server exports over OTLP with the protocol `http/protobuf` or `grpc`. The HTTP exporter uses a blocking `reqwest` client that the server builds itself. The gRPC exporter uses `tonic`.
 
-Both transports use rustls with the crypto provider `ring`. The server installs `ring` as the default provider of the process before it builds a client. Each transport trusts the roots of the system and the authorities of the certificate file. The scheme of the endpoint decides TLS.
+Both transports use rustls with the crypto provider `aws-lc-rs`. The server installs `aws-lc-rs` as the default provider of the process before it builds a client. Each transport trusts the roots of the system and the authorities of the certificate file. The scheme of the endpoint decides TLS.
 
 ### Threads
 
@@ -52,7 +52,7 @@ One seam keeps the engine free of the OpenTelemetry crates. The tests of the eng
 
 The target filter keeps the noise of the libraries out of the export. It also stops a loop of the SDK logs back into the export.
 
-`ring` is the provider because the license of `aws-lc-sys` is outside the list of `deny.toml`. Later TLS work uses the same provider. The roots of the system cover an authority that the owner already installed. The certificate file covers a private authority.
+The [TLS decision](/decisions/tls/) gives the reason for the provider. The roots of the system cover an authority that the owner already installed. The certificate file covers a private authority.
 
 The export stays off the runtime of the engine, so a slow collector does not slow a world. The bounded stop keeps a dead collector from holding the exit.
 

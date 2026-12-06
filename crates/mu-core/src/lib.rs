@@ -17,6 +17,7 @@ pub mod script;
 pub mod secret;
 mod session;
 pub mod telnet;
+pub mod tls;
 pub mod transport;
 pub mod world;
 
@@ -43,4 +44,5 @@ pub use transport::{ByteStream, TcpTransport, Transport};
 pub use ulid::Ulid;
 pub use world::{
     Backoff, Keepalive, KeepaliveMode, LineBreak, Login, Reconnect, ReconnectMode, ResolvedWorld,
+    Tls,
 };

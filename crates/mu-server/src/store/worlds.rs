@@ -566,9 +566,9 @@ fn check_game_flags(
         return Err(differs("port", &world.port, &port));
     }
     if let Some(tls) = request.tls
-        && tls != world.tls
+        && tls != world.tls.enabled
     {
-        return Err(differs("tls", &world.tls, &tls));
+        return Err(differs("tls.enabled", &world.tls.enabled, &tls));
     }
     if let Some(extends) = &request.extends {
         let current = current?;

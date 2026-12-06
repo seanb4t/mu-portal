@@ -1,0 +1,685 @@
+//! The TLS transport: a TCP connection with a TLS handshake. The roots of the system check
+//! each certificate. With no pin, they decide alone. With a pin, the certificate must also have
+//! that fingerprint, and the pin can stand in for a fallback cause of the roots.
+
+use std::fmt;
+use std::io;
+use std::str::FromStr;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use futures::future::BoxFuture;
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::crypto::{CryptoProvider, WebPkiSupportedAlgorithms};
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::{CertificateError, ClientConfig, DigitallySignedStruct, SignatureScheme};
+use sha2::{Digest as _, Sha256};
+use tokio_rustls::TlsConnector;
+use x509_parser::prelude::{FromDer as _, GeneralName, X509Certificate};
+
+use crate::id::WorldId;
+use crate::transport::{ByteStream, Transport, open_tcp};
+
+/// The SHA-256 fingerprint of a whole certificate. Its text is the form of
+/// `openssl x509 -fingerprint -sha256`: upper-case hex pairs joined by `:`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Fingerprint([u8; 32]);
+
+impl Fingerprint {
+    /// The fingerprint of the certificate `der`, in its DER form.
+    #[must_use]
+    pub fn of(der: &[u8]) -> Self {
+        Self(Sha256::digest(der).into())
+    }
+
+    /// The fingerprint whose hash is `bytes`.
+    #[must_use]
+    pub const fn from_bytes(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+}
+
+/// The same text as `Display`, so that a test failure shows the form of `openssl`.
+impl fmt::Debug for Fingerprint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
+    }
+}
+
+impl fmt::Display for Fingerprint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (i, byte) in self.0.iter().enumerate() {
+            if i > 0 {
+                f.write_str(":")?;
+            }
+            write!(f, "{byte:02X}")?;
+        }
+        Ok(())
+    }
+}
+
+/// Text that is not 32 hex pairs joined by `:`.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("is not a SHA-256 fingerprint: 32 hex pairs joined by `:`")]
+pub struct FingerprintError;
+
+impl FromStr for Fingerprint {
+    type Err = FingerprintError;
+
+    /// Reads 32 hex pairs joined by `:`, in either case.
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let mut bytes = [0; 32];
+        let mut pairs = text.split(':');
+        for byte in &mut bytes {
+            let pair = pairs.next().ok_or(FingerprintError)?;
+            // `from_str_radix` also takes a sign, which a pair must not have.
+            if pair.len() != 2 || !pair.bytes().all(|digit| digit.is_ascii_hexdigit()) {
+                return Err(FingerprintError);
+            }
+            *byte = u8::from_str_radix(pair, 16).map_err(|_| FingerprintError)?;
+        }
+        if pairs.next().is_some() {
+            return Err(FingerprintError);
+        }
+        Ok(Self(bytes))
+    }
+}
+
+/// A certificate that the server refused. A connect that fails with it does not start a
+/// reconnect wait, because only the user can change the answer. The text names the `host:port`
+/// and the cause.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CertificateRefused(pub String);
+
+impl fmt::Display for CertificateRefused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for CertificateRefused {}
+
+/// The crypto provider of each TLS connection to a game.
+#[must_use]
+pub fn provider() -> Arc<CryptoProvider> {
+    Arc::new(rustls::crypto::aws_lc_rs::default_provider())
+}
+
+/// A verifier of the roots, or the text of why it did not load.
+pub type Roots = Result<Arc<dyn ServerCertVerifier>, String>;
+
+/// The verifier of the roots of the system, with [`provider`].
+///
+/// # Errors
+///
+/// A text when the platform gives no verifier. On Linux this happens when the system has no
+/// root certificate. Each connect of a TLS world is then refused with the text, so the world
+/// does not connect again by itself, and the other worlds connect.
+pub fn platform_verifier() -> Roots {
+    rustls_platform_verifier::Verifier::new(provider())
+        .map(|verifier| Arc::new(verifier) as Arc<dyn ServerCertVerifier>)
+        .map_err(|error| format!("the roots of the system did not load: {error}"))
+}
+
+/// The `host:port` of the game at `host` and `port`, for the text of an error. An IPv6 address
+/// goes in brackets, so that the port stays apart from the address.
+#[must_use]
+pub fn host_port(host: &str, port: u16) -> String {
+    if host.contains(':') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    }
+}
+
+/// The TLS connection to the game at `host` and `port`.
+#[derive(Clone)]
+pub struct TlsTransport {
+    host: String,
+    port: u16,
+    base: Roots,
+    pin: Option<Fingerprint>,
+}
+
+impl fmt::Debug for TlsTransport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TlsTransport")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("pin", &self.pin)
+            .finish_non_exhaustive()
+    }
+}
+
+impl TlsTransport {
+    /// A transport to `host` and `port`. `base` checks each certificate first, with or without a
+    /// `pin`. A pin can stand in only for a fallback cause of `base`: an unknown issuer, a
+    /// certificate that signs itself, a wrong key purpose, or the dates.
+    #[must_use]
+    pub fn new(host: impl Into<String>, port: u16, base: Roots, pin: Option<Fingerprint>) -> Self {
+        Self {
+            host: host.into(),
+            port,
+            base,
+            pin,
+        }
+    }
+}
+
+impl Transport for TlsTransport {
+    fn connect(&self, _world: &WorldId) -> BoxFuture<'static, io::Result<Box<dyn ByteStream>>> {
+        let transport = self.clone();
+        Box::pin(async move { transport.open().await })
+    }
+}
+
+impl TlsTransport {
+    async fn open(self) -> io::Result<Box<dyn ByteStream>> {
+        let key = host_port(&self.host, self.port);
+        let base = self
+            .base
+            .clone()
+            .map_err(|error| io::Error::other(CertificateRefused(format!("{key}: {error}"))))?;
+        let server_name = ServerName::try_from(self.host.clone()).map_err(|error| {
+            io::Error::new(io::ErrorKind::InvalidInput, format!("{key}: {error}"))
+        })?;
+        let provider = provider();
+        let verifier = Arc::new(PinningVerifier::new(
+            base,
+            Target {
+                host: self.host.clone(),
+                host_port: key.clone(),
+            },
+            self.pin,
+            provider.signature_verification_algorithms,
+        ));
+        let config = ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .map_err(|error| io::Error::other(format!("{key}: {error}")))?
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::clone(&verifier) as Arc<dyn ServerCertVerifier>)
+            .with_no_client_auth();
+        let tcp = open_tcp(&self.host, self.port).await?;
+        match TlsConnector::from(Arc::new(config))
+            .connect(server_name, tcp)
+            .await
+        {
+            Ok(stream) => Ok(Box::new(stream)),
+            Err(error) => Err(match verifier.refusal() {
+                Some(refused) => io::Error::other(refused),
+                None => io::Error::new(error.kind(), format!("{key}: {error}")),
+            }),
+        }
+    }
+}
+
+/// The game that a handshake reaches.
+#[derive(Debug)]
+struct Target {
+    /// The `host` of the world, as its configuration names it.
+    host: String,
+    /// The `host:port` of the game, for the text of a refusal.
+    host_port: String,
+}
+
+/// The verifier of one handshake: the roots, and the pin of the world when it has one. Each
+/// handshake must have its own, because the verifier keeps the reason of a refusal for the
+/// transport and never clears it.
+#[derive(Debug)]
+struct PinningVerifier {
+    base: Arc<dyn ServerCertVerifier>,
+    target: Target,
+    pin: Option<Fingerprint>,
+    algorithms: WebPkiSupportedAlgorithms,
+    refusal: Mutex<Option<CertificateRefused>>,
+}
+
+impl PinningVerifier {
+    /// A verifier that asks `base` first. With a `pin`, it accepts only the certificate with that
+    /// fingerprint. `algorithms` check each handshake signature.
+    fn new(
+        base: Arc<dyn ServerCertVerifier>,
+        target: Target,
+        pin: Option<Fingerprint>,
+        algorithms: WebPkiSupportedAlgorithms,
+    ) -> Self {
+        Self {
+            base,
+            target,
+            pin,
+            algorithms,
+            refusal: Mutex::new(None),
+        }
+    }
+
+    /// The reason of a refused certificate, after a handshake.
+    fn refusal(&self) -> Option<CertificateRefused> {
+        self.refusal
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn refuse<T>(&self, cause: impl fmt::Display) -> Result<T, rustls::Error> {
+        let refused = CertificateRefused(format!("{}: {cause}", self.target.host_port));
+        let error = rustls::Error::General(refused.0.clone());
+        *self.refusal.lock().unwrap_or_else(PoisonError::into_inner) = Some(refused);
+        Err(error)
+    }
+
+    /// Accepts `end_entity` when the world has no pin, or when its fingerprint is the pin. A pin
+    /// stands for one certificate, so it refuses also a certificate that the roots trust.
+    fn pinned(&self, end_entity: &CertificateDer<'_>) -> Result<ServerCertVerified, rustls::Error> {
+        let Some(pin) = self.pin else {
+            return Ok(ServerCertVerified::assertion());
+        };
+        let fingerprint = Fingerprint::of(end_entity);
+        if fingerprint == pin {
+            Ok(ServerCertVerified::assertion())
+        } else {
+            self.refuse(format_args!(
+                "the certificate is not the pinned one: the pin is SHA-256 {pin}, and the game \
+                 showed SHA-256 {fingerprint}"
+            ))
+        }
+    }
+
+    /// `result`, with a refusal recorded when the game did not sign with the key of its
+    /// certificate. A pin never stands in for this signature.
+    fn signature_checked(
+        &self,
+        result: Result<HandshakeSignatureValid, rustls::Error>,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        match result {
+            Ok(valid) => Ok(valid),
+            Err(error) if is_version_1(&error) => self.refuse(VERSION_1),
+            Err(error) => self.refuse(format_args!(
+                "the game did not sign with the key of its certificate: {error}"
+            )),
+        }
+    }
+
+    /// The answer of the base for a certificate with a date error or an error of the platform,
+    /// asked again at a time inside its dates, or none when the dates do not parse. `webpki`
+    /// checks the dates before the revocation, so a revoked certificate that also expired first
+    /// shows only its dates. macOS gives an expired certificate as an error of the platform.
+    fn inside_the_dates(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        intermediates: &[CertificateDer<'_>],
+        server_name: &ServerName<'_>,
+        ocsp_response: &[u8],
+    ) -> Option<Result<(), rustls::Error>> {
+        let (_, certificate) = X509Certificate::from_der(end_entity).ok()?;
+        let validity = certificate.validity();
+        let start = validity.not_before.timestamp();
+        let end = validity.not_after.timestamp();
+        // A middle before 1970 asks at the epoch. The date error that it gives counts for
+        // nothing, as for any certificate that is only out of its dates.
+        let middle = u64::try_from(start + (end - start) / 2).unwrap_or(0);
+        let now = UnixTime::since_unix_epoch(Duration::from_secs(middle));
+        Some(
+            self.base
+                .verify_server_cert(end_entity, intermediates, server_name, ocsp_response, now)
+                .map(|_| ()),
+        )
+    }
+
+    /// The fallback of a certificate that the roots rejected only for a fallback cause, as
+    /// [`is_fallback_cause`] names them. The roots may not have checked its name, so the
+    /// fallback checks it first. With no pin, the refusal shows the line that pins the
+    /// certificate.
+    fn fallback(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        server_name: &ServerName<'_>,
+        error: &rustls::Error,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        if let Err(cause) = check_name(end_entity, server_name, &self.target.host) {
+            return self.refuse(cause);
+        }
+        if self.pin.is_some() {
+            return self.pinned(end_entity);
+        }
+        let fingerprint = Fingerprint::of(end_entity);
+        let cause = fallback_cause(error);
+        self.refuse(format_args!(
+            "the roots of the system do not trust the certificate: {cause}. Its SHA-256 \
+             fingerprint is {fingerprint}. Compare it with the fingerprint that the owner of the \
+             game gives. To trust only this certificate, add the line \
+             `pin = \"{fingerprint}\"` to the table `tls` of the world"
+        ))
+    }
+}
+
+/// Whether the roots rejected a certificate only for a cause that a pin can stand in for: an
+/// unknown issuer, a certificate that signs itself, a wrong key purpose, or the dates. `webpki`
+/// refuses a certificate that signs itself and says that it is an authority with
+/// `CaUsedAsEndEntity`. Each other error of `webpki` that rustls does not name, such as a broken
+/// name constraint or a certificate of X.509 version 1, refuses the certificate. On macOS the platform verifier gives most
+/// errors of the system only as text, such as an unknown root and an expired certificate, so
+/// each such error falls back, whatever its cause. On another system, an error that rustls does
+/// not name falls back only for a wrong key purpose, and each other one refuses the certificate.
+fn is_fallback_cause(error: &rustls::Error) -> bool {
+    match error {
+        rustls::Error::InvalidCertificate(
+            CertificateError::UnknownIssuer
+            | CertificateError::Expired
+            | CertificateError::ExpiredContext { .. }
+            | CertificateError::NotValidYet
+            | CertificateError::NotValidYetContext { .. }
+            | CertificateError::InvalidPurpose
+            | CertificateError::InvalidPurposeContext { .. },
+        ) => true,
+        rustls::Error::InvalidCertificate(CertificateError::Other(other)) => {
+            match other.0.downcast_ref::<webpki::Error>() {
+                Some(webpki::Error::CaUsedAsEndEntity) => true,
+                Some(_) => false,
+                None => cfg!(target_vendor = "apple") || other.0.to_string() == WRONG_KEY_PURPOSE,
+            }
+        }
+        _ => false,
+    }
+}
+
+/// The text of the error that the platform verifier gives for a wrong key purpose, on Linux
+/// and on macOS. Its type is private to that crate, so only the text names it.
+const WRONG_KEY_PURPOSE: &str = "certificate had invalid extensions";
+
+/// Whether the error is an error of the platform that rustls does not name. It can hide an
+/// expired certificate, as on macOS.
+fn is_platform_error(error: &rustls::Error) -> bool {
+    matches!(
+        error,
+        rustls::Error::InvalidCertificate(CertificateError::Other(other))
+            if other.0.downcast_ref::<webpki::Error>().is_none()
+    )
+}
+
+fn is_date_error(error: &rustls::Error) -> bool {
+    matches!(
+        error,
+        rustls::Error::InvalidCertificate(
+            CertificateError::Expired
+                | CertificateError::ExpiredContext { .. }
+                | CertificateError::NotValidYet
+                | CertificateError::NotValidYetContext { .. }
+        )
+    )
+}
+
+/// A fallback cause of the roots, in words. An error of the platform keeps its own text.
+fn fallback_cause(error: &rustls::Error) -> String {
+    match error {
+        rustls::Error::InvalidCertificate(CertificateError::UnknownIssuer) => {
+            "its issuer is not known".to_owned()
+        }
+        rustls::Error::InvalidCertificate(
+            CertificateError::Expired | CertificateError::ExpiredContext { .. },
+        ) => "it expired".to_owned(),
+        rustls::Error::InvalidCertificate(
+            CertificateError::NotValidYet | CertificateError::NotValidYetContext { .. },
+        ) => "it is not valid yet".to_owned(),
+        rustls::Error::InvalidCertificate(CertificateError::Other(other))
+            if matches!(
+                other.0.downcast_ref::<webpki::Error>(),
+                Some(webpki::Error::CaUsedAsEndEntity)
+            ) =>
+        {
+            "it signs itself and says that it is an authority".to_owned()
+        }
+        rustls::Error::InvalidCertificate(CertificateError::Other(other)) => other.0.to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// Whether `error` says that the certificate has X.509 version 1. rustls checks each handshake
+/// signature through `webpki`, which cannot read such a certificate, so no pin can stand in.
+fn is_version_1(error: &rustls::Error) -> bool {
+    matches!(
+        error,
+        rustls::Error::InvalidCertificate(CertificateError::Other(other))
+            if matches!(
+                other.0.downcast_ref::<webpki::Error>(),
+                Some(webpki::Error::UnsupportedCertVersion)
+            )
+    )
+}
+
+/// The refusal of a certificate of X.509 version 1.
+const VERSION_1: &str = "the certificate has X.509 version 1, which the server does not support. \
+                         The owner of the game can make a certificate of version 3";
+
+/// The cause of a refusal by the roots, in words.
+fn cause(error: &rustls::Error) -> String {
+    match error {
+        error if is_version_1(error) => VERSION_1.to_owned(),
+        rustls::Error::InvalidCertificate(CertificateError::Revoked) => {
+            "the certificate is revoked".to_owned()
+        }
+        rustls::Error::InvalidCertificate(
+            CertificateError::NotValidForName | CertificateError::NotValidForNameContext { .. },
+        ) => "the certificate is not for this host".to_owned(),
+        rustls::Error::InvalidCertificate(CertificateError::BadSignature) => {
+            "the signature of the certificate is bad".to_owned()
+        }
+        other => format!("the certificate is refused: {other}"),
+    }
+}
+
+impl ServerCertVerifier for PinningVerifier {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        intermediates: &[CertificateDer<'_>],
+        server_name: &ServerName<'_>,
+        ocsp_response: &[u8],
+        now: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        let Err(mut error) = self.base.verify_server_cert(
+            end_entity,
+            intermediates,
+            server_name,
+            ocsp_response,
+            now,
+        ) else {
+            return self.pinned(end_entity);
+        };
+        if is_date_error(&error) || is_platform_error(&error) {
+            match self.inside_the_dates(end_entity, intermediates, server_name, ocsp_response) {
+                // Only the dates are wrong.
+                Some(Ok(())) => return self.fallback(end_entity, server_name, &error),
+                Some(Err(inside)) if !is_date_error(&inside) => error = inside,
+                Some(Err(_)) | None => {}
+            }
+        }
+        if is_fallback_cause(&error) {
+            self.fallback(end_entity, server_name, &error)
+        } else {
+            self.refuse(cause(&error))
+        }
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        let result = rustls::crypto::verify_tls12_signature(message, cert, dss, &self.algorithms);
+        self.signature_checked(result)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        let result = rustls::crypto::verify_tls13_signature(message, cert, dss, &self.algorithms);
+        self.signature_checked(result)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.algorithms.supported_schemes()
+    }
+}
+
+/// Checks that `end_entity` is for `host`, the host of the world, which `server_name` holds
+/// as a DNS name or an IP address. A subject alternative name of the kind of the host decides.
+/// With none of that kind, a common name must equal the host, with no regard to ASCII case.
+///
+/// # Errors
+///
+/// The cause of a refusal. It names the names of the certificate when they parse.
+fn check_name(
+    end_entity: &CertificateDer<'_>,
+    server_name: &ServerName<'_>,
+    host: &str,
+) -> Result<(), String> {
+    let Ok((_, certificate)) = X509Certificate::from_der(end_entity) else {
+        return Err("the certificate does not parse".to_owned());
+    };
+    let alternative: Vec<&GeneralName<'_>> = match certificate.subject_alternative_name() {
+        Ok(Some(extension)) => extension.value.general_names.iter().collect(),
+        Ok(None) => Vec::new(),
+        Err(_) => return Err("the names of the certificate do not parse".to_owned()),
+    };
+    let ip_host = matches!(server_name, ServerName::IpAddress(_));
+    let has_kind = alternative.iter().any(|name| {
+        matches!(
+            (ip_host, name),
+            (false, GeneralName::DNSName(_)) | (true, GeneralName::IPAddress(_))
+        )
+    });
+    let common: Vec<String> = certificate
+        .subject()
+        .iter_common_name()
+        .filter_map(|name| name.as_str().ok().map(str::to_owned))
+        .collect();
+    let valid = if has_kind {
+        webpki::EndEntityCert::try_from(end_entity)
+            .is_ok_and(|cert| cert.verify_is_valid_for_subject_name(server_name).is_ok())
+    } else {
+        common.iter().any(|name| name.eq_ignore_ascii_case(host))
+    };
+    if valid {
+        return Ok(());
+    }
+    // The refusal names each name of the certificate, so that the user sees what it is for.
+    let mut names: Vec<String> = alternative
+        .iter()
+        .filter_map(|name| match name {
+            GeneralName::DNSName(dns) => Some((*dns).to_owned()),
+            GeneralName::IPAddress(bytes) => ip_text(bytes),
+            _ => None,
+        })
+        .collect();
+    for name in common {
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    let names = if names.is_empty() {
+        "no name".to_owned()
+    } else {
+        names.join(", ")
+    };
+    Err(format!("the certificate is for {names}, not for {host}"))
+}
+
+/// The text of an IP address in a subject alternative name.
+fn ip_text(bytes: &[u8]) -> Option<String> {
+    match bytes.len() {
+        4 => <[u8; 4]>::try_from(bytes)
+            .ok()
+            .map(|octets| std::net::Ipv4Addr::from(octets).to_string()),
+        16 => <[u8; 16]>::try_from(bytes)
+            .ok()
+            .map(|octets| std::net::Ipv6Addr::from(octets).to_string()),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+    use rustls::pki_types::pem::PemObject as _;
+
+    use super::*;
+
+    #[test]
+    fn fingerprint_form() {
+        let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/tls");
+        let der = CertificateDer::from_pem_file(format!("{fixtures}/game.pem")).unwrap();
+        let openssl = std::fs::read_to_string(format!("{fixtures}/game.fingerprint")).unwrap();
+        let (_, expected) = openssl.trim_end().split_once('=').unwrap();
+        assert_eq!(Fingerprint::of(&der).to_string(), expected);
+    }
+
+    #[test]
+    fn fingerprint_reads_either_case() {
+        let fingerprint = Fingerprint::from_bytes([0xAB; 32]);
+        let lower = fingerprint.to_string().to_ascii_lowercase();
+        assert_eq!(lower.parse(), Ok(fingerprint));
+    }
+
+    #[test]
+    fn fingerprint_refuses_other_text() {
+        let pairs = |n: usize| vec!["AB"; n].join(":");
+        for text in [
+            String::new(),
+            pairs(31),
+            pairs(33),
+            pairs(32).replace(':', "-"),
+            pairs(32).replacen("AB", "ABC", 1),
+            pairs(32).replacen("AB", "ZZ", 1),
+            pairs(32).replacen("AB", "+A", 1),
+        ] {
+            assert!(text.parse::<Fingerprint>().is_err(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn host_port_keeps_an_ipv6_address_apart() {
+        assert_eq!(
+            [host_port("game.example.org", 4201), host_port("::1", 4201)],
+            ["game.example.org:4201", "[::1]:4201"]
+        );
+    }
+
+    proptest! {
+        #[test]
+        fn fingerprint_text_parses_back(bytes in any::<[u8; 32]>()) {
+            let fingerprint = Fingerprint::from_bytes(bytes);
+            prop_assert_eq!(fingerprint.to_string().parse::<Fingerprint>(), Ok(fingerprint));
+        }
+    }
+
+    /// An error of the platform that rustls does not name, with `text`.
+    fn unnamed(text: &str) -> rustls::Error {
+        rustls::Error::InvalidCertificate(CertificateError::Other(rustls::OtherError(Arc::new(
+            io::Error::other(text.to_owned()),
+        ))))
+    }
+
+    #[test]
+    fn unnamed_error_falls_back_only_on_apple() {
+        assert_eq!(
+            is_fallback_cause(&unnamed("an untrusted root")),
+            cfg!(target_vendor = "apple")
+        );
+    }
+
+    #[test]
+    fn wrong_key_purpose_falls_back() {
+        let named = rustls::Error::InvalidCertificate(CertificateError::InvalidPurpose);
+        assert_eq!(
+            (
+                is_fallback_cause(&unnamed(WRONG_KEY_PURPOSE)),
+                is_fallback_cause(&named)
+            ),
+            (true, true)
+        );
+    }
+}

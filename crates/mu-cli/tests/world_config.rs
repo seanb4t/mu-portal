@@ -436,6 +436,29 @@ fn unknown_field() {
 }
 
 #[test]
+fn a_short_pin() {
+    let config = Config::base().file("games/alpha.toml", &game(&[], "\n[tls]\npin = \"AB:CD\"\n"));
+    fails_naming(&config.list(), &["games/alpha.toml", "tls.pin"]);
+}
+
+#[test]
+fn pin_from_the_game_and_tls_from_the_global_layer() {
+    let pin = ["AB"; 32].join(":");
+    let config = Config::base()
+        .file("global.toml", "[tls]\nenabled = true\n")
+        .file(
+            "games/alpha.toml",
+            &game(&[], &format!("\n[tls]\npin = \"{pin}\"\n")),
+        );
+    let text = succeeds(&config.show("alpha/aria"));
+    let (_, tls) = text
+        .split_once("\n[tls]\n")
+        .expect("show prints a table tls");
+    has_line(tls, "enabled = true # global.toml");
+    has_line(tls, &format!("pin = \"{pin}\" # games/alpha.toml"));
+}
+
+#[test]
 fn port_out_of_range() {
     let config = Config::base().file("games/alpha.toml", &game(&["port"], "port = 70000\n"));
     fails_naming(&config.list(), &["games/alpha.toml", "port"]);

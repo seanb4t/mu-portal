@@ -7,18 +7,19 @@ use std::collections::BTreeMap;
 use crate::framer::Charset;
 use crate::id::WorldId;
 use crate::secret::SecretRef;
+use crate::tls::FingerprintError;
 
 use super::builtin::built_in_layers;
 use super::check::{check_first_wait, check_layer};
 use super::error::ConfigError;
 use super::layer::{
     KeepaliveFields, Layer, LayerFields, LayerKey, LayerOrigin, LayerSource, LoginFields,
-    ReconnectFields,
+    ReconnectFields, TlsFields,
 };
 use super::merge::merge_layers;
 use super::{
     Backoff, Entry, EntryKind, Keepalive, KeepaliveMode, LineBreak, Login, Reconnect,
-    ReconnectMode, ResolvedWorld, WorldDefaults,
+    ReconnectMode, ResolvedWorld, Tls, WorldDefaults,
 };
 
 /// The paths of the fields that a resolved world can have, in the order of `mu world show`. A
@@ -26,12 +27,13 @@ use super::{
 pub const FIELD_PATHS: &[&str] = &[
     "host",
     "port",
-    "tls",
     "autoconnect",
     "charset",
     "columns",
     "rows",
     "line_break",
+    "tls.enabled",
+    "tls.pin",
     "login.template",
     "login.name",
     "login.secret",
@@ -186,11 +188,48 @@ impl<'a> Index<'a> {
     }
 }
 
+/// The TLS of the world `id`. A pin turns TLS on when no layer sets `tls.enabled`, so a pin
+/// never goes with a plain TCP connection that sends the password in clear text. The source
+/// of `tls.enabled` is then the source of the pin, and the server logs a warning.
+fn tls(
+    id: &WorldId,
+    fields: TlsFields,
+    sources: &mut BTreeMap<String, LayerOrigin>,
+) -> Result<Tls, ConfigError> {
+    let pin = fields
+        .pin
+        .map(|pin| pin.parse())
+        .transpose()
+        .map_err(|error: FingerprintError| ConfigError::field(id, "tls.pin", error.to_string()))?;
+    let mut enabled = fields.enabled.unwrap_or(WorldDefaults::default().tls);
+    if pin.is_some() && !enabled {
+        let set_by = sources
+            .get("tls.enabled")
+            .filter(|origin| **origin != LayerOrigin::Default);
+        if let Some(origin) = set_by {
+            return Err(ConfigError::field(
+                id,
+                "tls.pin",
+                format!("needs TLS, but {origin} sets tls.enabled = false"),
+            ));
+        }
+        tracing::warn!("{id}: the pin turns TLS on. Add `enabled = true` to the table `tls`.");
+        enabled = true;
+        if let Some(origin) = sources.get("tls.pin").cloned() {
+            sources.insert("tls.enabled".to_owned(), origin);
+        }
+    }
+    Ok(Tls { enabled, pin })
+}
+
 /// The layer of the defaults.
 fn defaults() -> LayerFields {
     let defaults = WorldDefaults::default();
     LayerFields {
-        tls: Some(defaults.tls),
+        tls: Some(TlsFields {
+            enabled: Some(defaults.tls),
+            pin: None,
+        }),
         charset: Some(defaults.charset.name().to_owned()),
         columns: Some(defaults.columns),
         rows: Some(defaults.rows),
@@ -329,17 +368,18 @@ fn finish(
     let keepalive_mode = keepalive_fields.mode.unwrap_or_default();
     let keepalive = keepalive(&id, keepalive_fields)?;
     let reconnect = reconnect(&id, &merged.reconnect.unwrap_or_default())?;
+    let defaults = WorldDefaults::default();
     let mut sources = sources;
+    let tls = tls(&id, merged.tls.unwrap_or_default(), &mut sources)?;
     if login.is_none() {
         sources.retain(|path, _| !path.starts_with("login."));
     }
-    let defaults = WorldDefaults::default();
     let rules = Rules::new(rules)?;
     Ok(ResolvedWorld {
         id,
         host,
         port,
-        tls: merged.tls.unwrap_or(defaults.tls),
+        tls,
         autoconnect: merged.autoconnect.unwrap_or(defaults.autoconnect),
         charset,
         columns: merged.columns.unwrap_or(defaults.columns),

@@ -101,23 +101,6 @@ async fn nothing_listens_on_the_port() {
 }
 
 #[tokio::test]
-async fn tls_world_is_refused() {
-    let (game, listening) = serve(Script::new()).await;
-    let conf = ConfigDir::tcp_world(listening.addr().port(), "tls = true\n");
-    let mut session = start(&conf, &[]).await;
-    let error = session.client.connect("alpha/aria").await.unwrap_err();
-    assert_eq!(error.code, "failed_precondition");
-    assert!(
-        error.message.contains("alpha/aria") && error.message.contains("TLS"),
-        "{}",
-        error.message
-    );
-    no_event_since_start(&mut session).await;
-    assert_state(&session, WorldState::WORLD_STATE_DISCONNECTED).await;
-    assert_eq!(game.connects(), 0);
-}
-
-#[tokio::test]
 async fn latin1_game() {
     let cafe = b"caf\xe9\r\n";
     let (game, listening) = serve(Script::new().send(cafe)).await;

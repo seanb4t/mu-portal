@@ -1,0 +1,329 @@
+//! The TLS transport against fake games with test certificates. The roots of these tests are a
+//! test authority, through the webpki verifier of rustls, in place of the roots of the system.
+
+use std::io;
+use std::sync::Arc;
+
+use mu_core::tls::{CertificateRefused, Fingerprint, TlsTransport, host_port, provider};
+use mu_core::{EventKind, Transport, WorldState};
+use mu_fake_server::certificates::{
+    Authority, GameTls, Signed, params, self_signed, valid_between,
+};
+use mu_fake_server::{Listening, Script, ScriptedGame};
+use rustls::client::WebPkiServerVerifier;
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::pki_types::pem::PemObject as _;
+use rustls::pki_types::{
+    CertificateDer, CertificateRevocationListDer, PrivateKeyDer, ServerName, UnixTime,
+};
+use rustls::{DigitallySignedStruct, RootCertStore, SignatureScheme, version};
+use tokio::io::AsyncReadExt as _;
+
+mod support;
+
+use support::*;
+
+/// The webpki verifier with the root `authority` and the revocation lists `crls`.
+fn roots(
+    authority: &Authority,
+    crls: Vec<CertificateRevocationListDer<'static>>,
+) -> Arc<dyn ServerCertVerifier> {
+    let mut store = RootCertStore::empty();
+    store.add(authority.der.clone()).unwrap();
+    WebPkiServerVerifier::builder_with_provider(Arc::new(store), provider())
+        .with_crls(crls)
+        .build()
+        .unwrap()
+}
+
+/// A game on `127.0.0.1` that sends `hello` over TLS with `tls`.
+async fn game(tls: GameTls) -> (ScriptedGame, Listening) {
+    let game = ScriptedGame::new(Script::new().send(b"hello"));
+    let listening = game.listen_tls(tls.config()).await.unwrap();
+    (game, listening)
+}
+
+fn transport(
+    listening: &Listening,
+    base: Arc<dyn ServerCertVerifier>,
+    pin: Option<Fingerprint>,
+) -> TlsTransport {
+    TlsTransport::new("127.0.0.1", listening.addr().port(), Ok(base), pin)
+}
+
+fn key(listening: &Listening) -> String {
+    host_port("127.0.0.1", listening.addr().port())
+}
+
+/// A certificate for `127.0.0.1` that `authority` signs.
+fn signed_for_localhost(authority: &Authority) -> Signed {
+    authority.sign(params(&["127.0.0.1"], None))
+}
+
+/// Connects and reads the `hello` of the game.
+async fn connect_and_read(transport: &TlsTransport) {
+    let mut stream = transport.connect(&id("alpha/aria")).await.unwrap();
+    let mut hello = [0; 5];
+    stream.read_exact(&mut hello).await.unwrap();
+    assert_eq!(&hello, b"hello");
+}
+
+#[tokio::test]
+async fn trusted_authority_with_no_pin_connects() {
+    let authority = Authority::new();
+    let (_game, listening) = game(GameTls::new(&signed_for_localhost(&authority))).await;
+    connect_and_read(&transport(&listening, roots(&authority, Vec::new()), None)).await;
+}
+
+#[tokio::test]
+async fn trusted_certificate_with_another_pin_is_refused() {
+    let authority = Authority::new();
+    let signed = signed_for_localhost(&authority);
+    let (_game, listening) = game(GameTls::new(&signed)).await;
+    let pin = Fingerprint::from_bytes([0xAB; 32]);
+    let text = refusal_text(transport(
+        &listening,
+        roots(&authority, Vec::new()),
+        Some(pin),
+    ))
+    .await;
+    assert_eq!(
+        text,
+        format!(
+            "the connect failed: {}: the certificate is not the pinned one: the pin is SHA-256 \
+             {pin}, and the game showed SHA-256 {}",
+            key(&listening),
+            Fingerprint::of(&signed.der)
+        )
+    );
+}
+
+/// The text of the disconnect event of a world on `transport`, after its connect at the start.
+async fn refusal_text(transport: TlsTransport) -> String {
+    let portal = portal(vec![bare_world(transport)], Vec::new());
+    portal.connect_at_start().await;
+    wait_state(&portal, &id("alpha/aria"), WorldState::Disconnected).await;
+    let mut texts: Vec<_> = of_kind(&portal, EventKind::Disconnected)
+        .into_iter()
+        .map(|event| event.text)
+        .collect();
+    assert_eq!(texts.len(), 1, "{texts:?}");
+    texts.remove(0)
+}
+
+/// Checks that a game that shows `signed`, which the revocation list of `authority` names, is
+/// refused for a world with `pin`.
+async fn revoked(authority: &Authority, signed: &Signed, pin: Option<Fingerprint>) {
+    let (_game, listening) = game(GameTls::new(signed)).await;
+    let base = roots(authority, vec![authority.revocations(&[signed])]);
+    let text = refusal_text(transport(&listening, base, pin)).await;
+    assert_eq!(
+        text,
+        format!(
+            "the connect failed: {}: the certificate is revoked",
+            key(&listening)
+        )
+    );
+}
+
+#[tokio::test]
+async fn revoked_certificate_is_refused() {
+    let authority = Authority::new();
+    let signed = signed_for_localhost(&authority);
+    revoked(&authority, &signed, None).await;
+}
+
+#[tokio::test]
+async fn revoked_and_expired_is_refused() {
+    let authority = Authority::new();
+    let mut params = params(&["127.0.0.1"], None);
+    valid_between(&mut params, -30, -1);
+    let signed = authority.sign(params);
+    revoked(&authority, &signed, Some(Fingerprint::of(&signed.der))).await;
+}
+
+#[tokio::test]
+async fn self_signed_authority_with_its_pin_connects() {
+    let mut params = params(&["127.0.0.1"], None);
+    params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+    let signed = self_signed(params);
+    let (_game, listening) = game(GameTls::new(&signed)).await;
+    let pin = Some(Fingerprint::of(&signed.der));
+    connect_and_read(&transport(
+        &listening,
+        roots(&Authority::new(), Vec::new()),
+        pin,
+    ))
+    .await;
+}
+
+#[tokio::test]
+async fn broken_name_constraint_is_refused() {
+    let authority = Authority::excluding_localhost();
+    let signed = signed_for_localhost(&authority);
+    let (_game, listening) = game(GameTls::new(&signed)).await;
+    let pin = Some(Fingerprint::of(&signed.der));
+    let text = refusal_text(transport(&listening, roots(&authority, Vec::new()), pin)).await;
+    assert!(
+        text.starts_with(&format!(
+            "the connect failed: {}: the certificate is refused:",
+            key(&listening)
+        )),
+        "{text}"
+    );
+}
+
+/// Connects with the pin of a certificate, then connects to a game that shows the same
+/// certificate but signs the handshake of `version` with another key. Gives the error of the
+/// second connect.
+async fn pinned_then_signed_by_another_key(
+    version: &'static rustls::SupportedProtocolVersion,
+) -> io::Error {
+    let authority = Authority::new();
+    let signed = self_signed(params(&["127.0.0.1"], None));
+    let other = self_signed(params(&["127.0.0.1"], None));
+    let pin = Some(Fingerprint::of(&signed.der));
+    let (_game, listening) = game(GameTls::new(&signed).versions(&[version])).await;
+    let base = roots(&authority, Vec::new());
+    // With the right key, the pinned certificate connects.
+    connect_and_read(&transport(&listening, Arc::clone(&base), pin)).await;
+    drop(listening);
+    let (_game, listening) =
+        game(GameTls::new(&signed).signed_by(&other).versions(&[version])).await;
+    transport(&listening, base, pin)
+        .connect(&id("alpha/aria"))
+        .await
+        .map(|_| ())
+        .unwrap_err()
+}
+
+fn refusal(error: &io::Error) -> Option<&CertificateRefused> {
+    error.get_ref()?.downcast_ref()
+}
+
+#[tokio::test]
+async fn pin_never_skips_the_tls12_signature() {
+    let error = pinned_then_signed_by_another_key(&version::TLS12).await;
+    let refused = refusal(&error).unwrap_or_else(|| panic!("{error}"));
+    assert!(refused.0.contains("did not sign"), "{refused}");
+}
+
+#[tokio::test]
+async fn pin_never_skips_the_tls13_signature() {
+    let error = pinned_then_signed_by_another_key(&version::TLS13).await;
+    let refused = refusal(&error).unwrap_or_else(|| panic!("{error}"));
+    assert!(refused.0.contains("did not sign"), "{refused}");
+}
+
+/// The fixture `name` of the TLS tests.
+fn fixture(name: &str) -> String {
+    concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/tls/").to_owned() + name
+}
+
+/// A self-signed certificate of X.509 version 1 for the common name `127.0.0.1`.
+/// `openssl req -x509 -x509v1 -subj "/CN=127.0.0.1"` made it and its key, because rcgen makes
+/// only version 3.
+fn version_1_certificate() -> CertificateDer<'static> {
+    CertificateDer::from_pem_file(fixture("game-v1.pem")).unwrap()
+}
+
+/// A game that shows the certificate of version 1 and signs with its key.
+fn version_1() -> GameTls {
+    let key = PrivateKeyDer::from_pem_file(fixture("game-v1.key.pem")).unwrap();
+    GameTls::from_der(version_1_certificate(), key)
+}
+
+/// A verifier that accepts each certificate, as a platform can, and checks each handshake
+/// signature as rustls does.
+#[derive(Debug)]
+struct AcceptsEach;
+
+impl ServerCertVerifier for AcceptsEach {
+    fn verify_server_cert(
+        &self,
+        _end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _server_name: &ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        Ok(ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        let algorithms = provider().signature_verification_algorithms;
+        rustls::crypto::verify_tls12_signature(message, cert, dss, &algorithms)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        let algorithms = provider().signature_verification_algorithms;
+        rustls::crypto::verify_tls13_signature(message, cert, dss, &algorithms)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        provider()
+            .signature_verification_algorithms
+            .supported_schemes()
+    }
+}
+
+/// The refusal of the version-1 certificate with its pin, with `base` as the roots.
+async fn version_1_refusal(base: Arc<dyn ServerCertVerifier>) -> String {
+    let pin = Fingerprint::of(&version_1_certificate());
+    let (_game, listening) = game(version_1()).await;
+    let transport = transport(&listening, base, Some(pin));
+    let error = transport.connect(&id("alpha/aria")).await.err().unwrap();
+    refusal(&error)
+        .unwrap_or_else(|| panic!("{error}"))
+        .0
+        .clone()
+}
+
+#[tokio::test]
+async fn version_1_certificate_is_refused() {
+    let text = version_1_refusal(roots(&Authority::new(), Vec::new())).await;
+    assert!(text.contains("X.509 version 1"), "{text}");
+}
+
+#[tokio::test]
+async fn version_1_certificate_past_the_roots_is_refused() {
+    let text = version_1_refusal(Arc::new(AcceptsEach)).await;
+    assert!(text.contains("X.509 version 1"), "{text}");
+}
+
+#[tokio::test]
+async fn no_roots_is_refused() {
+    let signed = signed_for_localhost(&Authority::new());
+    let (_game, listening) = game(GameTls::new(&signed)).await;
+    let transport = TlsTransport::new(
+        "127.0.0.1",
+        listening.addr().port(),
+        Err("the roots of the system did not load: none".to_owned()),
+        Some(Fingerprint::of(&signed.der)),
+    );
+    let error = transport.connect(&id("alpha/aria")).await.err().unwrap();
+    let refused = error
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<CertificateRefused>())
+        .map(ToString::to_string);
+    assert_eq!(
+        refused.as_deref(),
+        Some(
+            format!(
+                "{}: the roots of the system did not load: none",
+                key(&listening)
+            )
+            .as_str()
+        )
+    );
+}

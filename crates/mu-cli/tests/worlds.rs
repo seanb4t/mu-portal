@@ -347,14 +347,16 @@ async fn configured_world_connects_on_request() {
 
 #[tokio::test]
 async fn failed_autoconnect_does_not_stop_start() {
+    // The secret variable is not set, so the connect at the start fails.
     let conf = ConfigDir::base().file(
         "characters/alpha/aria.toml",
-        "tls = true\nautoconnect = true\n",
+        "autoconnect = true\n[login]\nname = \"Aria\"\nsecret = \"env:ARIA_PW\"\n",
     );
     let builder = ServerBuilder::new()
         .fake_world("beta/bryn", "PW", PW)
         .arg("--config")
-        .arg(conf.path());
+        .arg(conf.path())
+        .env("ARIA_PW", None::<&str>);
     let mut session = Session::start(builder).await;
     session
         .kind("beta/bryn", EventKind::EVENT_KIND_CONNECTED, 0)

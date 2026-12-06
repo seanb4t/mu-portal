@@ -25,9 +25,9 @@ pub enum PortalError {
     /// The world is connecting, reconnecting or disconnected.
     #[error("{0} is not connected")]
     NotConnected(WorldId),
-    /// The world uses TLS, which the server cannot connect yet.
-    #[error("{0} uses TLS, which this version cannot connect")]
-    TlsNotSupported(WorldId),
+    /// The world has no transport, because this engine has no connection to a game.
+    #[error("{0} has no connection to a game in this engine")]
+    NoTransport(WorldId),
     /// The world has a login, and its secret cannot be read. The reason says why, and names the
     /// secret reference when there is one.
     #[error("{0} cannot read the secret of its login: {1}")]

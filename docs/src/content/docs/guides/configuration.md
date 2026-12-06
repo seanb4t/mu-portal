@@ -57,7 +57,8 @@ secret = "env:ARIA_PW"
 
 | Field | Meaning |
 |---|---|
-| `host`, `port`, `tls` | The place to connect |
+| `host`, `port` | The place to connect |
+| `tls.enabled`, `tls.pin` | Whether the world uses TLS, and the one certificate that it trusts |
 | `autoconnect` | Whether the world connects at the start of the server |
 | `charset` | The text encoding, `utf-8` or `iso-8859-1` |
 | `line_break` | The text that the game reads as a line break inside one command, such as `%r` |
@@ -90,7 +91,7 @@ If no file sets one of these fields, `mu world show` names the source `default` 
 
 A world with `autoconnect = true` connects at the start of the server. After `mu server restart`, each world is up or down as it was before. Any other world waits for a client to ask it to connect.
 
-The connection is plain TCP. The login line goes to the game with no encryption, so a host on the network path can read the password. A wrong `host` or `port` sends the line to another service. A world with `tls = true` cannot connect yet. Use a password for the game that you use nowhere else.
+A world with no `enabled = true` in its table `tls` connects over plain TCP. The login line then goes to the game with no encryption, so a host on the network path can read the password. A world with TLS on connects over TLS, which the next section describes. A wrong `host` or `port` sends the line to another service. Use a password for the game that you use nowhere else.
 
 The keepalive sends `keepalive.command` to the game. In the mode `"idle"`, the server sends it after `keepalive.seconds` with no write to the game. In the mode `"interval"`, the server sends it every `keepalive.seconds`. In the mode `"off"`, the server sends nothing. Unless the mode is `"off"`, a world that sets the command or the seconds must set both. A world that sets neither has no keepalive.
 
@@ -115,6 +116,41 @@ initial = 5
 max = 300
 attempts = 0
 ```
+
+## TLS and the pin
+
+The table `tls` of a world turns TLS on, and can pin one certificate:
+
+```toml
+# games/alpha.toml
+extends = "tinymux"
+host = "mux.example.org"
+port = 4201
+
+[tls]
+enabled = true
+pin = "3F:9A:…:C2"
+```
+
+A world with `enabled = true` connects with TLS 1.2 or TLS 1.3. A `pin` also turns TLS on when no file sets `enabled`, and the server then logs a warning. A `pin` with `enabled = false` is an error of the configuration, because the world would send its password in clear text. If the `host` is a DNS name, the handshake sends it to the game. The certificate of the game must be for the `host` of the world.
+
+With no `pin`, the server trusts only a certificate that the roots of the system accept. A certificate from a public authority, or from an authority that you installed on the machine, connects with no more step.
+
+Many games show a certificate that signs itself, or one that expired. The roots refuse such a certificate, so the connect fails. The disconnect event shows the SHA-256 fingerprint (a hash of the whole certificate) and the line that pins it:
+
+```text
+the connect failed: mux.example.org:4201: the roots of the system do not trust the certificate: its issuer is not known. Its SHA-256 fingerprint is 3F:9A:…:C2. Compare it with the fingerprint that the owner of the game gives. To trust only this certificate, add the line `pin = "3F:9A:…:C2"` to the table `tls` of the world
+```
+
+Before you add the line, compare the fingerprint with the one that the owner of the game gives. `openssl x509 -fingerprint -sha256` prints the same form. Then run `mu config reload`.
+
+A `pin` is 32 pairs of hex digits joined by `:`, in either case. With a `pin`, the server accepts only the certificate with that fingerprint, also when the roots trust another certificate. A pin in `games/<game>.toml` serves each character of the game. A renewed self-signed certificate has a new fingerprint, so change the `pin` after each renewal. If the game moves to a certificate that the roots accept, remove the `pin`.
+
+The server refuses a certificate for another name, and a certificate whose fingerprint is not the `pin`. It also refuses a certificate that the system reports as revoked. macOS checks revocation by its own rules. On Linux, the server checks no revocation list. The server also refuses a certificate of X.509 version 1, even with its pin, because rustls cannot read it. Ask the owner of the game for a certificate of version 3. A refused certificate ends the connect, and the world does not connect again by itself. The text of the disconnect event names the cause.
+
+If the roots of the system do not load, the server logs a warning at the start. Each TLS world then refuses its connect, and the world does not connect again by itself. On Linux, this happens when the system has no root certificate.
+
+The server never writes the `pin`. You write it, and `mu world show` names the file that sets it.
 
 ## The layers
 
@@ -255,7 +291,7 @@ The server checks the new world with every check of `mu world list` before it wr
 
 If the game file exists, the add does not change it, and a second character needs no game flag. If you give a game flag, it must equal the value that the world already gets. To change a value of a game, edit its file.
 
-`--tls` turns on TLS for a new game, and `--tls=false` turns it off. `--login-name` and `--secret` go together. `--secret` takes only a secret reference such as `env:ARIA_PW`, never the password. A world with neither of them logs in by hand.
+`--tls` writes `enabled = true` in the table `tls` of a new game, and `--tls=false` writes `enabled = false`. `--login-name` and `--secret` go together. `--secret` takes only a secret reference such as `env:ARIA_PW`, never the password. A world with neither of them logs in by hand.
 
 To remove a world, run:
 

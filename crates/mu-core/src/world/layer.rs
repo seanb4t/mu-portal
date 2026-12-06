@@ -97,9 +97,9 @@ pub struct LayerFields {
     /// The port of the game.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<u16>,
-    /// Whether the connection uses TLS.
+    /// The table `tls`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tls: Option<bool>,
+    pub tls: Option<TlsFields>,
     /// Whether the world connects at the start of the server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub autoconnect: Option<bool>,
@@ -150,6 +150,18 @@ pub struct LoginFields {
     pub secret: Option<String>,
 }
 
+/// The fields of the table `tls`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TlsFields {
+    /// Whether the connection uses TLS.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    /// The SHA-256 fingerprint of the one certificate that the world trusts, as text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pin: Option<String>,
+}
+
 /// The fields of the table `keepalive`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -190,7 +202,8 @@ pub(crate) struct LayerFile {
     extends: Option<String>,
     host: Option<String>,
     port: Option<u16>,
-    tls: Option<bool>,
+    #[serde(default, deserialize_with = "table")]
+    tls: Option<TlsFields>,
     autoconnect: Option<bool>,
     charset: Option<String>,
     columns: Option<u16>,
