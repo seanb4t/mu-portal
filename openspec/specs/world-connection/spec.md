@@ -35,16 +35,6 @@ A write to the game that does not end in 10 seconds SHALL end the connection as 
 - **AND** the journal holds a disconnect event whose text starts with `the connection failed:` and names the timeout
 - **AND** the world is in the state `disconnected`
 
-### Requirement: A TLS world cannot connect yet
-`Connect` on a world with `tls = true` SHALL fail with `failed_precondition`. The message SHALL name the world and TLS. The server SHALL record no event, open no connection and not reconnect.
-
-#### Scenario: A TLS world
-- **GIVEN** a configured world `alpha/aria` with `tls = true`
-- **WHEN** a client calls `Connect` for `alpha/aria`
-- **THEN** the call fails with `failed_precondition`, and the message contains `alpha/aria` and `TLS`
-- **AND** the server records no event
-- **AND** `ListWorlds` returns `alpha/aria` in the state `disconnected`
-
 ### Requirement: A configured world speaks telnet in its character set and window size
 A configured world SHALL read and write the game through the telnet protocol. It SHALL decode and encode text in its `charset`, and SHALL report its `columns` and `rows` as its window size.
 
@@ -145,7 +135,7 @@ A world with `keepalive.mode = "idle"` SHALL send `keepalive.command` each time 
 - **THEN** the first line that the game gets is the login line, 10 seconds after the connect
 
 ### Requirement: A world reconnects after a drop
-With `reconnect.mode = "backoff"`, a world SHALL connect again after a drop that the player did not ask for, and after a failed connect. A drop that the player asked for is a `Disconnect` call or a disconnect from a handler. The world SHALL NOT reconnect after such a drop. It SHALL NOT reconnect after a TLS refusal or a failed read of the secret. It SHALL NOT reconnect at the stop of the server. With `reconnect.mode = "off"`, the world SHALL NOT reconnect.
+With `reconnect.mode = "backoff"`, a world SHALL connect again after a drop that the player did not ask for, and after a failed connect. A drop that the player asked for is a `Disconnect` call or a disconnect from a handler. The world SHALL NOT reconnect after such a drop. It SHALL NOT reconnect after a refused certificate or a failed read of the secret. It SHALL NOT reconnect at the stop of the server. With `reconnect.mode = "off"`, the world SHALL NOT reconnect.
 
 #### Scenario: The game closes the connection
 - **GIVEN** a configured world `alpha/aria` with the default reconnect, connected to a fake game on TCP

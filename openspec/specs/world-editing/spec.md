@@ -7,13 +7,13 @@ Lets the user add and remove a world from `mu`. The server checks and writes the
 ## Requirements
 
 ### Requirement: mu world add writes a new world
-`mu world add <game>/<character>` SHALL ask the server to add the world. WHEN `games/<game>.toml` does not exist, the server SHALL write it with `host`, `port` and `extends`, and with `tls` if given. `--tls` gives `tls = true`, and `--tls=false` gives `tls = false`. The server SHALL write `characters/<game>/<character>.toml`. If the flags give a login, the file SHALL hold `login.name` and `login.secret`. The command SHALL print each path that it wrote, then `<id>: added`, and exit with status 0.
+`mu world add <game>/<character>` SHALL ask the server to add the world. WHEN `games/<game>.toml` does not exist, the server SHALL write it with `host`, `port` and `extends`, and with `tls.enabled` from `--tls` or `--tls=false` if given. The server SHALL write `characters/<game>/<character>.toml`. If the flags give a login, the file SHALL hold `login.name` and `login.secret`. The command SHALL print each path that it wrote, then `<id>: added`, and exit with status 0.
 
 #### Scenario: A world on a new game
 - **GIVEN** a server serves `<dir>/conf`, which holds no world, on `<dir>/s.sock`
 - **WHEN** the user runs `mu world add alpha/aria --server unix://<dir>/s.sock --host mux.example.org --port 4201 --tls --type tinymux --login-name Aria --secret env:ARIA_PW`
 - **THEN** stdout is the lines `games/alpha.toml`, `characters/alpha/aria.toml` and `alpha/aria: added`
-- **AND** `mu world show alpha/aria --config <dir>/conf` shows `host = "mux.example.org"`, `port = 4201` and `tls = true` with the source `games/alpha.toml`, and `name = "Aria"` and `secret = "env:ARIA_PW"` with the source `characters/alpha/aria.toml`
+- **AND** `mu world show alpha/aria --config <dir>/conf` shows `host = "mux.example.org"`, `port = 4201` and `enabled = true` under `tls` with the source `games/alpha.toml`, and `name = "Aria"` and `secret = "env:ARIA_PW"` with the source `characters/alpha/aria.toml`
 - **AND** `<dir>/conf/games/alpha.toml` holds `extends = "tinymux"`
 - **AND** the exit status is 0
 
@@ -30,7 +30,7 @@ Lets the user add and remove a world from `mu`. The server checks and writes the
 #### Scenario: A new game with TLS off
 - **GIVEN** a server serves `<dir>/conf`, which holds no world
 - **WHEN** the user runs `mu world add alpha/aria` on its socket with `--host mux.example.org --port 4201 --type tinymux --tls=false`
-- **THEN** the exit status is 0, and `<dir>/conf/games/alpha.toml` holds `tls = false`
+- **THEN** the exit status is 0, and `<dir>/conf/games/alpha.toml` holds `enabled = false` in the table `tls`
 
 ### Requirement: An add reuses an existing game
 WHEN the file `games/<game>.toml` exists, the add SHALL NOT write it. A game flag SHALL be accepted when it equals the value that the world gets from its layers without the flag. For `--type`, that value is the `extends` of the game file. IF a game flag differs from that value, THEN the call SHALL fail and write nothing. Its error SHALL name `games/<game>.toml` and the field.
@@ -59,7 +59,7 @@ WHEN the file `games/<game>.toml` exists, the add SHALL NOT write it. A game fla
 - **THEN** stderr names `games/alpha.toml` and `extends`, and the exit status is 1
 
 #### Scenario: A flag that equals a value from a type
-- **GIVEN** `types/secure.toml` sets `extends = "tinymux"`, and `global.toml` sets `tls = true`, and `games/alpha.toml` sets `extends = "secure"` with no `tls`
+- **GIVEN** `types/secure.toml` sets `extends = "tinymux"`, and `global.toml` sets `tls.enabled = true`, and `games/alpha.toml` sets `extends = "secure"` with no `tls`
 - **WHEN** the user runs `mu world add alpha/ann` with `--tls`
 - **THEN** the exit status is 0, and `games/alpha.toml` holds what it held
 

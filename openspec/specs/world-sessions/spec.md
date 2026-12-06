@@ -310,7 +310,8 @@ At the start of the server, each fake world and each configured world with `auto
 - **THEN** the call succeeds, and the stream holds a connect event for `alpha/aria`
 
 #### Scenario: A failed connect at the start
-- **GIVEN** a server with the fake world `beta/bryn`, and a configuration that holds the world `alpha/aria` with `tls = true` and `autoconnect = true`
+- **GIVEN** a server with the fake world `beta/bryn`, and a configuration that holds the world `alpha/aria` with `autoconnect = true`
+- **AND** the secret of `alpha/aria` names an environment variable that is not set
 - **WHEN** a client calls `ListWorlds` after the connect event of `beta/bryn`
 - **THEN** the server started
 - **AND** the reply holds `alpha/aria` in the state `disconnected` and `beta/bryn` in the state `connected`
