@@ -35,7 +35,7 @@ pub use journal::{
     BadJournal, FileJournal, Journal, JournalError, MemoryJournal, Opened, Page, StreamError,
     Subscription,
 };
-pub use pins::{CertificatePins, Fingerprint, MemoryPins, PinsError};
+pub use pins::{CertificatePins, Fingerprint, MemoryPins, Pin, PinsError};
 pub use portal::{Portal, Retired, WorldSetup};
 pub use script::{DEPTH_LIMIT, Handler, Hook, HookAction, RATE_PER_SECOND};
 pub use secret::{

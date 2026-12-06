@@ -15,7 +15,7 @@ use tokio_rustls::TlsConnector;
 use x509_parser::prelude::{FromDer as _, GeneralName, X509Certificate};
 
 use crate::id::WorldId;
-use crate::pins::{CertificatePins, Fingerprint, PinsError, host_port};
+use crate::pins::{CertificatePins, Fingerprint, Pin, PinsError, host_port};
 use crate::transport::{Connected, Transport, open_tcp};
 
 /// A certificate that the server refused. A connect that fails with it does not start a
@@ -144,16 +144,28 @@ impl TlsTransport {
             }
         };
         let mut notes = Vec::new();
-        if let Some(fingerprint) = verifier.new_pin() {
-            blocking(&self.pins, {
+        if let Some(pin) = verifier.new_pin() {
+            let written = blocking(&self.pins, {
                 let key = key.clone();
-                move |pins| pins.pin(&key, fingerprint)
+                move |pins| pins.pin(&key, pin)
             })
-            .await?
-            .map_err(|error| io::Error::other(CertificateRefused(format!("{key}: {error}"))))?;
-            notes.push(format!(
-                "pinned the certificate of {key}: SHA-256 {fingerprint}"
-            ));
+            .await?;
+            match (pin, written) {
+                (Pin::Fingerprint(fingerprint), Ok(())) => notes.push(format!(
+                    "pinned the certificate of {key}: SHA-256 {fingerprint}"
+                )),
+                (Pin::Fingerprint(_), Err(error)) => {
+                    return Err(io::Error::other(CertificateRefused(format!(
+                        "{key}: {error}"
+                    ))));
+                }
+                (Pin::Roots, Ok(())) => {}
+                // The roots trust the certificate, so the connect goes on. Without the mark, a
+                // later certificate that the roots refuse can fall back to a pin.
+                (Pin::Roots, Err(error)) => notes.push(format!(
+                    "could not record that the roots of the system trust {key}: {error}"
+                )),
+            }
         }
         Ok(Connected {
             stream: Box::new(stream),
@@ -187,10 +199,11 @@ pub struct Target {
 /// What the verifier decided for the certificate of one handshake.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Decision {
-    /// The roots accepted it, or it had the pinned fingerprint.
+    /// The roots accepted it and the store already marks them, or it had the pinned
+    /// fingerprint, or the store could not be read.
     Accepted,
-    /// It fell back with no pin, so the transport pins it.
-    NewPin(Fingerprint),
+    /// The roots accepted it or it fell back with no pin, so the transport keeps this pin.
+    NewPin(Pin),
     /// It is refused, for this reason.
     Refused(CertificateRefused),
 }
@@ -203,7 +216,7 @@ pub struct PinningVerifier {
     target: Target,
     /// The pin of the `host:port`, read before the handshake. An error of the store refuses a
     /// certificate only when it needs a pin.
-    pin: Result<Option<Fingerprint>, PinsError>,
+    pin: Result<Option<Pin>, PinsError>,
     algorithms: WebPkiSupportedAlgorithms,
     decision: Mutex<Option<Decision>>,
 }
@@ -215,7 +228,7 @@ impl PinningVerifier {
     pub fn new(
         base: Arc<dyn ServerCertVerifier>,
         target: Target,
-        pin: Result<Option<Fingerprint>, PinsError>,
+        pin: Result<Option<Pin>, PinsError>,
         algorithms: WebPkiSupportedAlgorithms,
     ) -> Self {
         Self {
@@ -235,11 +248,21 @@ impl PinningVerifier {
         }
     }
 
-    /// The fingerprint to pin, after a handshake whose certificate fell back with no pin.
-    pub fn new_pin(&self) -> Option<Fingerprint> {
+    /// The pin to keep after a handshake: the mark of the roots for a certificate that the
+    /// roots accepted with no mark yet, or the fingerprint of one that fell back with no pin.
+    pub fn new_pin(&self) -> Option<Pin> {
         match self.decided() {
-            Some(Decision::NewPin(fingerprint)) => Some(fingerprint),
+            Some(Decision::NewPin(pin)) => Some(pin),
             _ => None,
+        }
+    }
+
+    /// The decision for a certificate that the roots accepted. It marks the `host:port`, so
+    /// that a later certificate that the roots refuse cannot fall back to a pin.
+    fn trusted(&self) -> Result<ServerCertVerified, rustls::Error> {
+        match &self.pin {
+            Ok(Some(Pin::Roots)) | Err(_) => self.decide(Decision::Accepted),
+            Ok(None | Some(Pin::Fingerprint(_))) => self.decide(Decision::NewPin(Pin::Roots)),
         }
     }
 
@@ -313,6 +336,7 @@ impl PinningVerifier {
         &self,
         end_entity: &CertificateDer<'_>,
         server_name: &ServerName<'_>,
+        error: &rustls::Error,
     ) -> Result<ServerCertVerified, rustls::Error> {
         if let Err(cause) = check_name(end_entity, server_name, &self.target.host) {
             return self.refuse(cause);
@@ -320,9 +344,17 @@ impl PinningVerifier {
         let fingerprint = Fingerprint::of(end_entity);
         match &self.pin {
             Err(error) => self.refuse(error),
-            Ok(None) => self.decide(Decision::NewPin(fingerprint)),
-            Ok(Some(pinned)) if *pinned == fingerprint => self.decide(Decision::Accepted),
-            Ok(Some(pinned)) => self.refuse(format_args!(
+            Ok(None) => self.decide(Decision::NewPin(Pin::Fingerprint(fingerprint))),
+            Ok(Some(Pin::Roots)) => self.refuse(format_args!(
+                "the roots of the system trusted the game before, and they refuse this \
+                 certificate: {error}. If you expect the change, run `mu world \
+                 forget-certificate {}`",
+                self.target.world
+            )),
+            Ok(Some(Pin::Fingerprint(pinned))) if *pinned == fingerprint => {
+                self.decide(Decision::Accepted)
+            }
+            Ok(Some(Pin::Fingerprint(pinned))) => self.refuse(format_args!(
                 "the certificate changed: the pin is SHA-256 {pinned}, and the game showed SHA-256 \
                  {fingerprint}. If you expect the change, run `mu world forget-certificate {}`",
                 self.target.world
@@ -391,18 +423,18 @@ impl ServerCertVerifier for PinningVerifier {
             ocsp_response,
             now,
         ) else {
-            return self.decide(Decision::Accepted);
+            return self.trusted();
         };
         if is_date_error(&error) {
             match self.inside_the_dates(end_entity, intermediates, server_name, ocsp_response) {
                 // Only the dates are wrong.
-                Ok(()) => return self.fallback(end_entity, server_name),
+                Ok(()) => return self.fallback(end_entity, server_name, &error),
                 Err(inside) if is_date_error(&inside) => {}
                 Err(inside) => error = inside,
             }
         }
         if is_fallback_cause(&error) {
-            self.fallback(end_entity, server_name)
+            self.fallback(end_entity, server_name, &error)
         } else {
             self.refuse(cause(&error))
         }

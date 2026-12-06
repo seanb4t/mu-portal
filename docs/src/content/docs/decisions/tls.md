@@ -11,7 +11,7 @@ A world with `tls = true` connects with TLS 1.2 or TLS 1.3, through `tokio-rustl
 
 ### Trust
 
-The server trusts the roots of the system first, through `rustls-platform-verifier`. So macOS and Linux each use their own trust store. A certificate that the roots accept needs no pin.
+The server trusts the roots of the system first, through `rustls-platform-verifier`. So macOS and Linux each use their own trust store. A certificate that the roots accept needs no fingerprint. The server keeps the mark `roots` for its `host:port`, in place of any old pin. A later certificate that the roots refuse does not fall back to a pin for that `host:port`, and the server refuses it.
 
 Some certificates fail the roots only because of an unknown issuer, a certificate that signs itself, or the dates. Such a certificate falls back to a pin. On macOS, the platform gives some of these causes as an error that rustls does not name, such as an untrusted root. Such an error also falls back to a pin, and the name check still applies. For a date error, the server asks the roots again at a time inside the dates of the certificate. So a revoked certificate that also expired is still refused.
 
@@ -37,6 +37,8 @@ The licenses of `aws-lc-sys` are ISC, Apache-2.0, MIT and BSD-3-Clause, which th
 ## Reason
 
 The roots of the system cover a game with a certificate from a public authority, and an authority that the owner installed. Many games run with a certificate that signs itself, or with one that expired. A pin on first use, as the `accept-new` choice of SSH does, lets the owner play such a game and still notices a changed certificate. The fingerprint has the form of `openssl x509 -fingerprint -sha256`, so the owner can compare the two.
+
+The mark of the roots stops a downgrade. Without it, a host on the network path can show a self-signed certificate for a game that the roots trust. The server then pins that certificate with no question. A game that renews its certificate from an authority needs no step by the owner, because the mark holds no fingerprint.
 
 The name check on the pin path stops a certificate for another host from passing as a pin. The common name counts only with no subject alternative name of that kind, because many certificates of games carry only a common name.
 

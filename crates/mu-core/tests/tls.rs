@@ -7,7 +7,7 @@ use std::sync::Arc;
 use mu_core::pins::host_port;
 use mu_core::tls::{CertificateRefused, TlsTransport, provider};
 use mu_core::{
-    CertificatePins, EventKind, Fingerprint, MemoryPins, PinsError, Transport, WorldState,
+    CertificatePins, EventKind, Fingerprint, MemoryPins, Pin, PinsError, Transport, WorldState,
 };
 use mu_fake_server::certificates::{
     Authority, GameTls, Signed, params, self_signed, valid_between,
@@ -40,16 +40,33 @@ fn roots(
 struct BrokenPins;
 
 impl CertificatePins for BrokenPins {
-    fn pin_of(&self, _: &str) -> Result<Option<Fingerprint>, PinsError> {
+    fn pin_of(&self, _: &str) -> Result<Option<Pin>, PinsError> {
         Err(PinsError("the pins file is broken".to_owned()))
     }
 
-    fn pin(&self, _: &str, _: Fingerprint) -> Result<(), PinsError> {
+    fn pin(&self, _: &str, _: Pin) -> Result<(), PinsError> {
         Err(PinsError("the pins file is broken".to_owned()))
     }
 
     fn forget(&self, _: &str) -> Result<bool, PinsError> {
         Err(PinsError("the pins file is broken".to_owned()))
+    }
+}
+
+/// A store of pins that reads as empty and fails each write.
+struct ReadOnlyPins;
+
+impl CertificatePins for ReadOnlyPins {
+    fn pin_of(&self, _: &str) -> Result<Option<Pin>, PinsError> {
+        Ok(None)
+    }
+
+    fn pin(&self, _: &str, _: Pin) -> Result<(), PinsError> {
+        Err(PinsError("the pins file is read-only".to_owned()))
+    }
+
+    fn forget(&self, _: &str) -> Result<bool, PinsError> {
+        Ok(false)
     }
 }
 
@@ -87,7 +104,7 @@ async fn connect_and_read(transport: &TlsTransport) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn trusted_authority_needs_no_pin() {
+async fn trusted_authority_marks_the_roots() {
     let authority = Authority::new();
     let (_game, listening) = game(GameTls::new(&signed_for_localhost(&authority))).await;
     let pins = Arc::new(MemoryPins::new());
@@ -95,7 +112,65 @@ async fn trusted_authority_needs_no_pin() {
     let notes = connect_and_read(&transport).await;
     assert_eq!(
         (notes, pins.pin_of(&key(&listening)).unwrap()),
-        (Vec::new(), None)
+        (Vec::new(), Some(Pin::Roots))
+    );
+}
+
+#[tokio::test]
+async fn trusted_authority_replaces_a_fingerprint() {
+    let authority = Authority::new();
+    let (_game, listening) = game(GameTls::new(&signed_for_localhost(&authority))).await;
+    let pins = Arc::new(MemoryPins::new());
+    let old = Pin::Fingerprint(Fingerprint::from_bytes([0xAB; 32]));
+    pins.pin(&key(&listening), old).unwrap();
+    let transport = transport(&listening, roots(&authority, Vec::new()), pins.clone());
+    connect_and_read(&transport).await;
+    assert_eq!(pins.pin_of(&key(&listening)).unwrap(), Some(Pin::Roots));
+}
+
+#[tokio::test]
+async fn trusted_certificate_with_read_only_store() {
+    let authority = Authority::new();
+    let (_game, listening) = game(GameTls::new(&signed_for_localhost(&authority))).await;
+    let transport = transport(
+        &listening,
+        roots(&authority, Vec::new()),
+        Arc::new(ReadOnlyPins),
+    );
+    assert_eq!(
+        connect_and_read(&transport).await,
+        [format!(
+            "could not record that the roots of the system trust {}: the pins file is read-only",
+            key(&listening)
+        )]
+    );
+}
+
+#[tokio::test]
+async fn trusted_game_never_falls_back() {
+    let authority = Authority::new();
+    let pins = Arc::new(MemoryPins::new());
+    let base = roots(&authority, Vec::new());
+    let (_game, listening) = game(GameTls::new(&signed_for_localhost(&authority))).await;
+    connect_and_read(&transport(&listening, Arc::clone(&base), pins.clone())).await;
+    let port = listening.addr().port();
+    listening.stop().await;
+    // The same port now shows a certificate that signs itself.
+    let other = ScriptedGame::new(Script::new().send(b"hello"));
+    let tls = GameTls::new(&self_signed(params(&["127.0.0.1"], None)));
+    let listening = other.listen_tls_on(tls.config(), port).await.unwrap();
+    let text = refusal_text(transport(&listening, base, pins.clone())).await;
+    let key = key(&listening);
+    assert_eq!(
+        (text, pins.pin_of(&key).unwrap()),
+        (
+            format!(
+                "the connect failed: {key}: the roots of the system trusted the game before, \
+                 and they refuse this certificate: invalid peer certificate: UnknownIssuer. If \
+                 you expect the change, run `mu world forget-certificate alpha/aria`"
+            ),
+            Some(Pin::Roots)
+        )
     );
 }
 
@@ -175,8 +250,11 @@ async fn pinned_then_signed_by_another_key(
     drop(listening);
     let (_game, listening) =
         game(GameTls::new(&signed).signed_by(&other).versions(&[version])).await;
-    pins.pin(&key(&listening), Fingerprint::of(&signed.der))
-        .unwrap();
+    pins.pin(
+        &key(&listening),
+        Pin::Fingerprint(Fingerprint::of(&signed.der)),
+    )
+    .unwrap();
     transport(&listening, base, pins)
         .connect(&id("alpha/aria"))
         .await

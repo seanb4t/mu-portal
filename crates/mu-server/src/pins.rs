@@ -1,12 +1,13 @@
 //! The file of the pins: `certificates.toml`, with one table `pins` from `host:port` to the
-//! fingerprint of the certificate.
+//! fingerprint of the certificate, or to `roots` for a game whose certificate the roots of the
+//! system accepted.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use mu_core::{CertificatePins, Fingerprint, PinsError};
+use mu_core::{CertificatePins, Pin, PinsError};
 use toml_edit::{DocumentMut, Item, Table, value};
 
 use crate::write::{DirError, ensure_dir, write_whole};
@@ -58,7 +59,7 @@ impl FilePins {
             for (key, item) in pins {
                 item.as_str()
                     .ok_or_else(|| self.error(format!("the pin of {key:?} is not a string")))?
-                    .parse::<Fingerprint>()
+                    .parse::<Pin>()
                     .map_err(|error| self.error(format!("the pin of {key:?}: {error}")))?;
             }
         }
@@ -91,7 +92,7 @@ impl FilePins {
 }
 
 impl CertificatePins for FilePins {
-    fn pin_of(&self, host_port: &str) -> Result<Option<Fingerprint>, PinsError> {
+    fn pin_of(&self, host_port: &str) -> Result<Option<Pin>, PinsError> {
         let _lock = self.locked();
         let document = self.read()?;
         document
@@ -102,11 +103,11 @@ impl CertificatePins for FilePins {
             .transpose()
     }
 
-    fn pin(&self, host_port: &str, fingerprint: Fingerprint) -> Result<(), PinsError> {
+    fn pin(&self, host_port: &str, pin: Pin) -> Result<(), PinsError> {
         let _lock = self.locked();
         let mut document = self.read()?;
         self.pins_table(&mut document)?
-            .insert(host_port, value(fingerprint.to_string()));
+            .insert(host_port, value(pin.to_string()));
         self.write(&document)
     }
 
@@ -139,12 +140,12 @@ mod tests {
     }
 
     impl CertificatePins for InTemp {
-        fn pin_of(&self, host_port: &str) -> Result<Option<Fingerprint>, PinsError> {
+        fn pin_of(&self, host_port: &str) -> Result<Option<Pin>, PinsError> {
             self.pins.pin_of(host_port)
         }
 
-        fn pin(&self, host_port: &str, fingerprint: Fingerprint) -> Result<(), PinsError> {
-            self.pins.pin(host_port, fingerprint)
+        fn pin(&self, host_port: &str, pin: Pin) -> Result<(), PinsError> {
+            self.pins.pin(host_port, pin)
         }
 
         fn forget(&self, host_port: &str) -> Result<bool, PinsError> {
@@ -160,8 +161,8 @@ mod tests {
 
     mu_core::pins_contract!(make);
 
-    fn print() -> Fingerprint {
-        Fingerprint::from_bytes([0xAB; 32])
+    fn print() -> Pin {
+        Pin::Fingerprint(mu_core::Fingerprint::from_bytes([0xAB; 32]))
     }
 
     #[test]

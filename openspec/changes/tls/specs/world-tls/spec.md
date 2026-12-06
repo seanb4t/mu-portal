@@ -55,13 +55,33 @@ WHEN the game offers the key exchange group `X25519MLKEM768`, the handshake SHAL
 - **THEN** the stream holds a connect event for `alpha/aria`
 
 ### Requirement: The roots of the system come first
-WHEN the trusted roots accept the certificate of a game for its `host`, the server SHALL accept the certificate with no pin. It SHALL write no pin and record no line about a pin. The server SHALL use the trust store of the system as its trusted roots.
+WHEN the trusted roots accept the certificate of a game for its `host`, the server SHALL accept the certificate with no fingerprint. It SHALL keep the mark `roots` for the `host:port`, in place of any pin, and record no line about a pin. IF the store cannot keep the mark, THEN the connect SHALL go on, and the world SHALL record a line that names the `host:port` and the error. The server SHALL use the trust store of the system as its trusted roots.
 
 #### Scenario: A certificate of a trusted authority
 - **GIVEN** an engine whose trusted roots are a test authority, and a fake game over TLS with a certificate for `127.0.0.1` that the authority signs
 - **WHEN** the world of the game connects
 - **THEN** the stream holds a connect event for the world, and no `Echo` line that contains `pinned`
-- **AND** the store of the pins holds no pin
+- **AND** the store of the pins holds the mark `roots` for the `host:port`
+
+#### Scenario: A trusted certificate after a pin
+- **GIVEN** the store of the pins holds a fingerprint for the `host:port` of a game whose certificate the test authority signs
+- **WHEN** the world of the game connects
+- **THEN** the store of the pins holds the mark `roots` for the `host:port`
+
+#### Scenario: A store that cannot keep the mark
+- **GIVEN** a store of pins that holds no pin and fails each write, and a game whose certificate the test authority signs
+- **WHEN** the world of the game connects
+- **THEN** the connect succeeds, with one line that names the `host:port` and the error of the store
+
+### Requirement: A game that the roots trusted never falls back to a pin
+WHILE the mark `roots` exists for the `host:port` of a world, the server SHALL refuse each certificate that the roots reject. The text of the disconnect event SHALL name the `host:port`, the error of the roots and `mu world forget-certificate <id>`. The mark SHALL stay.
+
+#### Scenario: A self-signed certificate after a trusted one
+- **GIVEN** a game on `127.0.0.1:<port>` whose certificate the test authority signs, and a world that connected to it once
+- **AND** the game on that port now shows a self-signed certificate for `127.0.0.1`
+- **WHEN** the world connects
+- **THEN** the stream holds a disconnect event whose text starts with `the connect failed: 127.0.0.1:<port>: the roots of the system trusted the game before` and names `mu world forget-certificate alpha/aria`
+- **AND** the store of the pins holds the mark `roots` for `127.0.0.1:<port>`
 
 ### Requirement: The name of a certificate matches the host
 IF the name of a certificate does not match the `host` of the world, THEN the server SHALL refuse the certificate. This rule SHALL also hold for a certificate that falls back to a pin. A DNS name or an IP address among the subject alternative names SHALL match. IF the certificate has no subject alternative name of the kind of the `host`, THEN its common name SHALL match instead.
@@ -195,7 +215,7 @@ IF the file of the pins cannot be read, parsed or written, THEN a connect that n
 - **THEN** the journal holds a connect event for the world
 
 ### Requirement: mu world forget-certificate removes a pin
-`mu world forget-certificate <game>/<character>` SHALL ask the server to remove the pin of the `host:port` of the world, through the API call `ForgetCertificate`. The command SHALL print `<id>: forgot the certificate of <host>:<port>` and exit with status 0. WHEN no pin exists for that `host:port`, it SHALL print `<id>: no certificate is pinned for <host>:<port>` and exit with status 0. The next connect SHALL pin again.
+`mu world forget-certificate <game>/<character>` SHALL ask the server to remove the pin or the mark `roots` of the `host:port` of the world, through the API call `ForgetCertificate`. The command SHALL print `<id>: forgot the certificate of <host>:<port>` and exit with status 0. WHEN no pin exists for that `host:port`, it SHALL print `<id>: no certificate is pinned for <host>:<port>` and exit with status 0. The next connect SHALL pin again.
 
 #### Scenario: Forget a pin
 - **GIVEN** a server serves `<dir>/conf` on `<dir>/s.sock`, and the world `alpha/aria` pinned the certificate of its fake game on `127.0.0.1:<port>`

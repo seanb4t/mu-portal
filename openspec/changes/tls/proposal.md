@@ -26,7 +26,7 @@ A world with `tls = true` cannot connect today, and the server refuses it. The o
 - Refusals: a certificate for another name, a revoked certificate, a changed fingerprint, and a game that offers only TLS 1.0 or TLS 1.1. rustls does not support TLS 1.0 or TLS 1.1.
 - Limits: the connect time of 10 seconds now covers the TCP connect and the handshake.
 - Pins belong to a `host:port`, not to a world. Two characters on one game share one pin, and `forget-certificate` on one of them forgets it for both.
-- A certificate that the roots accept needs no pin, and the server does not compare it with a pin. A game can move from a self-signed certificate to one that the roots accept. The old pin then stays in the file and does no harm.
+- A certificate that the roots accept needs no fingerprint. The server marks its `host:port` as trusted by the roots, in place of any old pin. A later certificate that the roots refuse does not fall back to a pin for that `host:port`, and is refused until `forget-certificate` removes the mark. So an attacker cannot replace the certificate of a trusted game with a self-signed one. A game can move from a self-signed certificate to one that the roots accept with no step by the owner.
 - The fingerprint shows as SHA-256 in upper-case hex pairs joined by `:`. That is the form of `openssl x509 -fingerprint -sha256`, so the owner can compare the two.
 - A renewed self-signed certificate has a new fingerprint, even with the same key, so the owner runs `forget-certificate` after each renewal.
 - `forget-certificate` on a world with `tls = false` fails and says that the world does not use TLS. On a world with no pin, it succeeds and says that no certificate was pinned.

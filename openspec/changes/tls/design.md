@@ -39,9 +39,9 @@ Alternative: the transport writes to the journal itself. Rejected, because a tra
 
 `PinningVerifier` in `mu-core` implements `rustls::client::danger::ServerCertVerifier`. It holds a base verifier, the `host:port`, and the pin that the transport read before the handshake.
 
-1. It asks the base verifier. If the base accepts, the certificate is accepted with no pin.
+1. It asks the base verifier. If the base accepts, the certificate is accepted with no fingerprint. Unless the store already holds the mark `roots` for the `host:port`, the verifier records the mark as a new pin, which replaces any fingerprint. If the store cannot be read, the verifier records nothing. A failed write of the mark becomes a line of the world, and the connect goes on.
 2. If the base fails with `UnknownIssuer`, `Expired`, `NotValidYet`, their context forms, or `Other`, the certificate goes to the fallback. Each other error refuses it. Revocation, a bad signature and a name that does not match are such errors. On macOS, `rustls-platform-verifier` maps a name mismatch, an unknown chain and a revocation to their own errors. It gives each other error of the system, such as an untrusted root or an expired certificate, as `Other`. `webpki` checks the dates before the revocation. So for a date error, the verifier asks the base again at a time inside the dates of the certificate, and uses that answer.
-3. The fallback checks the name (D4), then compares the SHA-256 fingerprint of the end certificate with the pin. With no pin it records a new pin. With an equal pin it accepts. With a different pin it refuses and names both fingerprints.
+3. The fallback checks the name (D4), then compares the SHA-256 fingerprint of the end certificate with the pin. With no pin it records a new pin. With an equal pin it accepts. With a different pin it refuses and names both fingerprints. With the mark `roots` it refuses and names the error of the base, so a game that the roots trusted cannot fall back to a pin.
 
 The signature of the handshake always goes through `rustls::crypto::verify_tls12_signature` and `verify_tls13_signature` with the algorithms of the provider. A pin never skips it. The verifier keeps its result in a `Mutex` that the transport reads after the handshake.
 
@@ -55,7 +55,7 @@ A certificate that falls back did not pass the name check of the base verifier. 
 
 ### D5: The store of the pins is a trait
 
-`CertificatePins` in `mu-core` has three calls: `pin_of(host_port)`, `pin(host_port, fingerprint)` and `forget(host_port) -> bool`. Each call returns a `Result` whose error names the store. `MemoryPins` in `mu-core` serves the tests and the offline engine. `FilePins` in `mu-server` keeps the TOML file `certificates.toml`, with one table `pins` from `host:port` to the fingerprint text.
+`CertificatePins` in `mu-core` has three calls: `pin_of(host_port)`, `pin(host_port, pin)` and `forget(host_port) -> bool`. A `Pin` is a fingerprint or the mark `roots`. Each call returns a `Result` whose error names the store. `MemoryPins` in `mu-core` serves the tests and the offline engine. `FilePins` in `mu-server` keeps the TOML file `certificates.toml`, with one table `pins` from `host:port` to the fingerprint text or to `roots`.
 
 `FilePins` reads the whole file at each call. It writes through `write_whole` of `crates/mu-server/src/write.rs`, which syncs a temporary file and renames it over the old one. A crash then leaves the old file or the new one. A file of the wrong shape, such as `pins = 1`, is as bad as a file that does not parse. A file that does not parse is an error at each call, and the store never writes over it. The calls run in `tokio::task::spawn_blocking` from the transport.
 
@@ -103,7 +103,8 @@ None. The project has no published release.
 | A TLS world connects over TLS | D1, D7 |
 | The handshake names the host | D1 |
 | The handshake prefers a post-quantum key exchange | D1, D9 |
-| The roots of the system come first | D3 |
+| The roots of the system come first | D3, D5 |
+| A game that the roots trusted never falls back to a pin | D3, D5 |
 | The name of a certificate matches the host | D3, D4 |
 | The first certificate of a game is pinned | D3, D5 |
 | A new pin shows as a line of the world | D2 |
@@ -142,6 +143,7 @@ None. The project has no published release.
 - I3: The store never writes over a file that it cannot parse or that has the wrong shape. Enforced: `crates/mu-server/src/pins.rs`. Test: `never_writes_over_a_bad_file` and the scenario "A file of pins that does not parse".
 - I4: A refused certificate never starts a reconnect wait. Enforced: `crates/mu-core/src/session.rs`. Test: the scenario "No reconnect after a refusal".
 - I5: Each store of pins gives the same answers for the same calls. Enforced: `crates/mu-core/src/pins/contract.rs`. Test: `pins_contract!` on `MemoryPins` and `FilePins`.
+- I7: A `host:port` that the roots trusted never falls back to a pin until `forget-certificate`. Enforced: `crates/mu-core/src/tls.rs`. Test: `trusted_game_never_falls_back`.
 - I6: `mu` does not link `ring`. The tree of `mu` is the normal and build edges from the binary of `mu-cli`. A dev edge does not count. Enforced: `Cargo.toml`. Test: `mu_links_no_ring` in `crates/mu-cli/tests/workspace_boundary.rs`, with the fixture cases `ring_through_a_dev_edge_passes` and `ring_through_a_normal_edge_fails`.
 
 ## Not covered

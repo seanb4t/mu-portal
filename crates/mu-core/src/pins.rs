@@ -68,6 +68,40 @@ impl FromStr for Fingerprint {
     }
 }
 
+/// What the store keeps for a `host:port`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Pin {
+    /// The fingerprint of a certificate that the roots refused, pinned on first use.
+    Fingerprint(Fingerprint),
+    /// The roots of the system accepted a certificate of the game. A later certificate that the
+    /// roots refuse does not fall back to a pin.
+    Roots,
+}
+
+/// The text of [`Pin::Roots`] in a store.
+pub const ROOTS: &str = "roots";
+
+impl fmt::Display for Pin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Fingerprint(fingerprint) => fingerprint.fmt(f),
+            Self::Roots => f.write_str(ROOTS),
+        }
+    }
+}
+
+impl FromStr for Pin {
+    type Err = FingerprintError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        if text == ROOTS {
+            Ok(Self::Roots)
+        } else {
+            text.parse().map(Self::Fingerprint)
+        }
+    }
+}
+
 /// The key of the pin of the game at `host` and `port`. An IPv6 address goes in brackets, so
 /// that the port stays apart from the address.
 #[must_use]
@@ -91,14 +125,14 @@ pub trait CertificatePins: Send + Sync + 'static {
     /// # Errors
     ///
     /// A [`PinsError`] when the store cannot be read.
-    fn pin_of(&self, host_port: &str) -> Result<Option<Fingerprint>, PinsError>;
+    fn pin_of(&self, host_port: &str) -> Result<Option<Pin>, PinsError>;
 
-    /// Pins `fingerprint` for `host_port`, in place of its old pin.
+    /// Keeps `pin` for `host_port`, in place of its old pin.
     ///
     /// # Errors
     ///
     /// A [`PinsError`] when the store cannot be read or written.
-    fn pin(&self, host_port: &str, fingerprint: Fingerprint) -> Result<(), PinsError>;
+    fn pin(&self, host_port: &str, pin: Pin) -> Result<(), PinsError>;
 
     /// Removes the pin of `host_port`. True when it had one.
     ///
@@ -111,7 +145,7 @@ pub trait CertificatePins: Send + Sync + 'static {
 /// The pins in memory, for the tests and for an engine with no file.
 #[derive(Debug, Default)]
 pub struct MemoryPins {
-    pins: Mutex<HashMap<String, Fingerprint>>,
+    pins: Mutex<HashMap<String, Pin>>,
 }
 
 impl MemoryPins {
@@ -121,19 +155,19 @@ impl MemoryPins {
         Self::default()
     }
 
-    fn pins(&self) -> std::sync::MutexGuard<'_, HashMap<String, Fingerprint>> {
+    fn pins(&self) -> std::sync::MutexGuard<'_, HashMap<String, Pin>> {
         // The map holds no invariant that a panic in another call can break.
         self.pins.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
 impl CertificatePins for MemoryPins {
-    fn pin_of(&self, host_port: &str) -> Result<Option<Fingerprint>, PinsError> {
+    fn pin_of(&self, host_port: &str) -> Result<Option<Pin>, PinsError> {
         Ok(self.pins().get(host_port).copied())
     }
 
-    fn pin(&self, host_port: &str, fingerprint: Fingerprint) -> Result<(), PinsError> {
-        self.pins().insert(host_port.to_owned(), fingerprint);
+    fn pin(&self, host_port: &str, pin: Pin) -> Result<(), PinsError> {
+        self.pins().insert(host_port.to_owned(), pin);
         Ok(())
     }
 
@@ -193,6 +227,16 @@ mod tests {
         fn pins_fingerprint_text_parses_back(bytes in any::<[u8; 32]>()) {
             let fingerprint = Fingerprint::from_bytes(bytes);
             prop_assert_eq!(fingerprint.to_string().parse::<Fingerprint>(), Ok(fingerprint));
+        }
+    }
+
+    #[test]
+    fn pin_text_parses_back() {
+        for pin in [
+            Pin::Roots,
+            Pin::Fingerprint(Fingerprint::from_bytes([0xAB; 32])),
+        ] {
+            assert_eq!(pin.to_string().parse::<Pin>(), Ok(pin));
         }
     }
 }

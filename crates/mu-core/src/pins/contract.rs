@@ -14,7 +14,7 @@ use std::sync::Arc;
 use proptest::prelude::*;
 use proptest::test_runner::{Config, TestRunner};
 
-use super::{CertificatePins, Fingerprint, host_port};
+use super::{CertificatePins, Fingerprint, Pin, host_port};
 
 /// A function that makes a fresh store with no pin.
 pub type Make<'a> = &'a dyn Fn() -> Arc<dyn CertificatePins>;
@@ -32,6 +32,7 @@ macro_rules! pins_contract {
             pins_forget_removes_a_pin,
             pins_forget_with_no_pin,
             pins_keys_stay_apart,
+            pins_keep_the_mark_of_the_roots,
             pins_follow_a_model
         );
     };
@@ -45,8 +46,8 @@ macro_rules! pins_contract {
     };
 }
 
-fn print(byte: u8) -> Fingerprint {
-    Fingerprint::from_bytes([byte; 32])
+fn print(byte: u8) -> Pin {
+    Pin::Fingerprint(Fingerprint::from_bytes([byte; 32]))
 }
 
 /// A pin reads back.
@@ -103,10 +104,22 @@ pub fn pins_keys_stay_apart(make: Make<'_>) {
     );
 }
 
+/// The mark of the roots reads back, and a fingerprint replaces it.
+pub fn pins_keep_the_mark_of_the_roots(make: Make<'_>) {
+    let pins = make();
+    pins.pin("game.example.org:4201", Pin::Roots).unwrap();
+    let marked = pins.pin_of("game.example.org:4201").unwrap();
+    pins.pin("game.example.org:4201", print(1)).unwrap();
+    assert_eq!(
+        [marked, pins.pin_of("game.example.org:4201").unwrap()],
+        [Some(Pin::Roots), Some(print(1))]
+    );
+}
+
 /// One call on a store.
 #[derive(Clone, Debug)]
 enum Op {
-    Pin(String, Fingerprint),
+    Pin(String, Pin),
     Forget(String),
     Read(String),
 }
@@ -126,7 +139,7 @@ fn operations() -> impl Strategy<Value = Vec<Op>> {
     let key = (prop::sample::select(vec![0_usize, 1, 2]), 1_u16..=3);
     (
         prop::collection::vec(hosts(), 3),
-        prop::collection::vec((0_u8..3, key, any::<[u8; 32]>()), 1..24),
+        prop::collection::vec((0_u8..3, key, any::<Option<[u8; 32]>>()), 1..24),
     )
         .prop_map(|(hosts, calls)| {
             calls
@@ -134,7 +147,12 @@ fn operations() -> impl Strategy<Value = Vec<Op>> {
                 .map(|(call, (host, port), bytes)| {
                     let key = host_port(&hosts[host], port);
                     match call {
-                        0 => Op::Pin(key, Fingerprint::from_bytes(bytes)),
+                        0 => Op::Pin(
+                            key,
+                            bytes.map_or(Pin::Roots, |bytes| {
+                                Pin::Fingerprint(Fingerprint::from_bytes(bytes))
+                            }),
+                        ),
                         1 => Op::Forget(key),
                         _ => Op::Read(key),
                     }
@@ -155,9 +173,9 @@ pub fn pins_follow_a_model(make: Make<'_>) {
             let mut model = HashMap::new();
             for op in operations {
                 match op {
-                    Op::Pin(key, fingerprint) => {
-                        pins.pin(&key, fingerprint).unwrap();
-                        model.insert(key, fingerprint);
+                    Op::Pin(key, pin) => {
+                        pins.pin(&key, pin).unwrap();
+                        model.insert(key, pin);
                     }
                     Op::Forget(key) => {
                         prop_assert_eq!(pins.forget(&key).unwrap(), model.remove(&key).is_some());
