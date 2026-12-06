@@ -183,7 +183,13 @@ async fn trusted_certificate_with_broken_store() {
         roots(&authority, Vec::new()),
         Arc::new(BrokenPins),
     );
-    assert_eq!(connect_and_read(&transport).await, Vec::<String>::new());
+    assert_eq!(
+        connect_and_read(&transport).await,
+        [format!(
+            "could not record that the roots of the system trust {}: the pins file is broken",
+            key(&listening)
+        )]
+    );
 }
 
 /// The text of the disconnect event of a world on `transport`, after its connect at the start.

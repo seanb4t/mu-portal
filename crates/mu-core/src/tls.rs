@@ -200,7 +200,7 @@ pub struct Target {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Decision {
     /// The roots accepted it and the store already marks them, or it had the pinned
-    /// fingerprint, or the store could not be read.
+    /// fingerprint.
     Accepted,
     /// The roots accepted it or it fell back with no pin, so the transport keeps this pin.
     NewPin(Pin),
@@ -258,11 +258,14 @@ impl PinningVerifier {
     }
 
     /// The decision for a certificate that the roots accepted. It marks the `host:port`, so
-    /// that a later certificate that the roots refuse cannot fall back to a pin.
+    /// that a later certificate that the roots refuse cannot fall back to a pin. A store that
+    /// cannot be read gets the mark too: its write then fails, and the world records why.
     fn trusted(&self) -> Result<ServerCertVerified, rustls::Error> {
         match &self.pin {
-            Ok(Some(Pin::Roots)) | Err(_) => self.decide(Decision::Accepted),
-            Ok(None | Some(Pin::Fingerprint(_))) => self.decide(Decision::NewPin(Pin::Roots)),
+            Ok(Some(Pin::Roots)) => self.decide(Decision::Accepted),
+            Ok(None | Some(Pin::Fingerprint(_))) | Err(_) => {
+                self.decide(Decision::NewPin(Pin::Roots))
+            }
         }
     }
 

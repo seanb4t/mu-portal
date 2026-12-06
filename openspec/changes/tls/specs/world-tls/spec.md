@@ -213,6 +213,7 @@ IF the file of the pins cannot be read, parsed or written, THEN a connect that n
 - **AND** a fake game with a certificate that the authority signs
 - **WHEN** the world of the game connects
 - **THEN** the journal holds a connect event for the world
+- **AND** the connect gives one line that names the `host:port` and the error of the store
 
 ### Requirement: mu world forget-certificate removes a pin
 `mu world forget-certificate <game>/<character>` SHALL ask the server to remove the pin or the mark `roots` of the `host:port` of the world, through the API call `ForgetCertificate`. The command SHALL print `<id>: forgot the certificate of <host>:<port>` and exit with status 0. WHEN no pin exists for that `host:port`, it SHALL print `<id>: no certificate is pinned for <host>:<port>` and exit with status 0. The next connect SHALL pin again.
