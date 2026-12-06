@@ -7,7 +7,7 @@ idiomatic_version_file_enable_tools = ["rust"]
 
 [tools]
 actionlint = "1.7.12"
-cargo-deny = "0.22.2"
+cargo-deny = "0.22.3"
 "cargo:cargo-insta" = "1.49.0"
 "cargo:cargo-nextest" = "0.9.152"
 hk = "2.15.0"
