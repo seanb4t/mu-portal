@@ -931,6 +931,12 @@ impl Store {
         })
     }
 
+    /// The values of the configured world `id` that the engine has, or none for an unknown
+    /// world.
+    pub async fn world(&self, id: &WorldId) -> Option<ResolvedWorld> {
+        self.reload.lock().await.get(id).cloned()
+    }
+
     /// Keeps each id of `ids`, the fake worlds of the server, from the configured worlds.
     pub fn reserve(&mut self, ids: impl IntoIterator<Item = WorldId>) {
         self.fake_worlds.extend(ids);

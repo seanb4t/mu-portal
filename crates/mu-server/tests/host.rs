@@ -378,3 +378,89 @@ async fn hello_carries_the_journal_id() {
         connectrpc::ErrorCode::OutOfRange
     );
 }
+
+/// A pins file in `dir` that holds a pin for `127.0.0.1:<port>`, and its text.
+fn pins_with_one(dir: &Path, port: u16) -> (PathBuf, String) {
+    let path = dir.join("certificates.toml");
+    let text = format!(
+        "[pins]\n\"127.0.0.1:{port}\" = \"{}\"\n",
+        vec!["AB"; 32].join(":")
+    );
+    fs::write(&path, &text).unwrap();
+    (path, text)
+}
+
+/// Calls `ForgetCertificate` for `world` on a host over `dir`, whose pins are in `pins`.
+async fn forget(
+    dir: &Path,
+    pins: &Path,
+    world: &str,
+) -> Result<proto::ForgetCertificateResponse, connectrpc::ConnectError> {
+    let serving = Serving::start(builder(dir).certificates(pins)).await;
+    serving
+        .client()
+        .forget_certificate(proto::ForgetCertificateRequest {
+            world: world.to_owned(),
+            ..Default::default()
+        })
+        .await
+        .map(|response| response.into_owned())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn forget_certificate_removes_the_pin() {
+    let (_listener, port) = game().await;
+    let dir = config(port, "tls = true\n");
+    let data = tempfile::tempdir().unwrap();
+    let (pins, _) = pins_with_one(data.path(), port);
+    let first = forget(dir.path(), &pins, "alpha/aria").await.unwrap();
+    let second = forget(dir.path(), &pins, "alpha/aria").await.unwrap();
+    assert_eq!(
+        [
+            (first.host.as_str(), first.port, first.forgot),
+            (second.host.as_str(), second.port, second.forgot),
+        ],
+        [
+            ("127.0.0.1", u32::from(port), true),
+            ("127.0.0.1", u32::from(port), false)
+        ]
+    );
+    assert_eq!(fs::read_to_string(&pins).unwrap(), "[pins]\n");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn forget_certificate_refuses_an_unknown_world() {
+    let (_listener, port) = game().await;
+    let dir = config(port, "tls = true\n");
+    let data = tempfile::tempdir().unwrap();
+    let (pins, text) = pins_with_one(data.path(), port);
+    let error = forget(dir.path(), &pins, "nowhere/nobody")
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, connectrpc::ErrorCode::NotFound);
+    assert!(
+        error
+            .message
+            .as_deref()
+            .unwrap_or_default()
+            .contains("nowhere/nobody"),
+        "{error:?}"
+    );
+    assert_eq!(fs::read_to_string(&pins).unwrap(), text);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn forget_certificate_refuses_a_world_with_tls_off() {
+    let (_listener, port) = game().await;
+    let dir = config(port, "");
+    let data = tempfile::tempdir().unwrap();
+    let (pins, text) = pins_with_one(data.path(), port);
+    let error = forget(dir.path(), &pins, "alpha/aria").await.unwrap_err();
+    let message = error.message.clone().unwrap_or_default();
+    assert_eq!(error.code, connectrpc::ErrorCode::FailedPrecondition);
+    assert!(
+        message.contains("alpha/aria") && message.contains("does not use TLS"),
+        "{message}"
+    );
+    assert_eq!(fs::read_to_string(&pins).unwrap(), text);
+}

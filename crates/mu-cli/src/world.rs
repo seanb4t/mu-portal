@@ -56,6 +56,13 @@ enum WorldCommand {
         #[command(flatten)]
         bootstrap: BootstrapArgs,
     },
+    /// Ask the server to forget the pinned certificate of a TLS world
+    ForgetCertificate {
+        /// The id of the world, `<game>/<character>`
+        id: WorldId,
+        #[command(flatten)]
+        bootstrap: BootstrapArgs,
+    },
 }
 
 /// Arguments of `mu world add`.
@@ -121,6 +128,7 @@ pub fn run(args: &WorldArgs) -> ExitCode {
         },
         WorldCommand::Add(args) => add(args),
         WorldCommand::Remove { id, bootstrap } => remove(id, bootstrap),
+        WorldCommand::ForgetCertificate { id, bootstrap } => forget_certificate(id, bootstrap),
     }
 }
 
@@ -201,6 +209,25 @@ fn remove(id: &WorldId, bootstrap: &BootstrapArgs) -> ExitCode {
                 ),
                 &reply.failures,
             )
+        }
+        Err(error) => fail(&error),
+    }
+}
+
+fn forget_certificate(id: &WorldId, bootstrap: &BootstrapArgs) -> ExitCode {
+    let world = id.to_string();
+    match reached(bootstrap, async |client| {
+        client.forget_certificate(&world).await
+    }) {
+        Ok(reply) => {
+            let port = u16::try_from(reply.port).unwrap_or_default();
+            let key = mu_core::pins::host_port(&reply.host, port);
+            let line = if reply.forgot {
+                format!("{world}: forgot the certificate of {key}\n")
+            } else {
+                format!("{world}: no certificate is pinned for {key}\n")
+            };
+            crate::print("world", &line)
         }
         Err(error) => fail(&error),
     }

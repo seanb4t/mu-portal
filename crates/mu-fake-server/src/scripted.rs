@@ -249,7 +249,21 @@ impl ScriptedGame {
     ///
     /// Returns the error of the bind.
     pub async fn listen_tls(&self, config: Arc<ServerConfig>) -> io::Result<Listening> {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+        self.listen_tls_on(config, 0).await
+    }
+
+    /// Serves the script over TLS on `port` of `127.0.0.1`, as [`ScriptedGame::listen_tls`]
+    /// does. A test gives the port of a game that stopped, to show another certificate on it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the bind.
+    pub async fn listen_tls_on(
+        &self,
+        config: Arc<ServerConfig>,
+        port: u16,
+    ) -> io::Result<Listening> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
         let addr = listener.local_addr()?;
         let game = self.clone();
         let acceptor = TlsAcceptor::from(config);

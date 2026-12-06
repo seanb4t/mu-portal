@@ -16,7 +16,8 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
 
 use support::ConfigDir;
-use support::process::{BOUND, ServerBuilder, Session, private_tempdir};
+use support::process::{BOUND, ServerBuilder, Session, private_tempdir, server_url};
+use support::{mu_async, stderr, stdout};
 
 mod support;
 
@@ -551,4 +552,114 @@ async fn unparsable_pins_file() {
         "{text}"
     );
     assert_eq!(data.pins_text(), "not toml [");
+}
+
+/// Runs `mu world forget-certificate <world>` on the server of `session`.
+async fn forget(session: &Session, world: &str) -> std::process::Output {
+    let url = server_url(session.server.socket());
+    mu_async(
+        &["world", "forget-certificate", world, "--server", &url],
+        &[],
+    )
+    .await
+}
+
+#[tokio::test]
+async fn forget_a_pin() {
+    let (_game, listening, conf) = self_signed_game().await;
+    let port = listening.addr().port();
+    let data = Data::new();
+    let mut session = Session::start(server(&conf, &data.path())).await;
+    connected(&mut session, "alpha/aria").await;
+    let output = forget(&session, "alpha/aria").await;
+    assert_eq!(
+        (stdout(&output), output.status.code()),
+        (
+            format!("alpha/aria: forgot the certificate of 127.0.0.1:{port}\n"),
+            Some(0)
+        ),
+        "{}",
+        stderr(&output)
+    );
+    assert!(!data.pins_text().contains(&format!("127.0.0.1:{port}")));
+}
+
+#[tokio::test]
+async fn new_certificate_after_forget() {
+    let old = for_localhost();
+    let (_game, listening) = serve(GameTls::new(&old), Script::new()).await;
+    let port = listening.addr().port();
+    let conf = tls_world("127.0.0.1", port, "[reconnect]\nmode = \"off\"\n");
+    let data = Data::new();
+    let mut session = Session::start(server(&conf, &data.path())).await;
+    let first = connected(&mut session, "alpha/aria").await;
+    session.client.disconnect("alpha/aria").await.unwrap();
+    let down = session
+        .kind("alpha/aria", EventKind::EVENT_KIND_DISCONNECTED, first.seq)
+        .await;
+    // The same port now shows another certificate.
+    listening.stop().await;
+    let new = for_localhost();
+    let game = ScriptedGame::new(Script::new());
+    let _listening = game
+        .listen_tls_on(GameTls::new(&new).config(), port)
+        .await
+        .unwrap();
+    assert!(forget(&session, "alpha/aria").await.status.success());
+    session.client.connect("alpha/aria").await.unwrap();
+    let connect = session
+        .kind("alpha/aria", EventKind::EVENT_KIND_CONNECTED, down.seq)
+        .await;
+    let line = pin_line(port, &new);
+    let pinned = session
+        .seen()
+        .iter()
+        .find(|event| event.text == line)
+        .unwrap_or_else(|| panic!("no line {line:?}"));
+    assert!(pinned.seq < connect.seq);
+}
+
+#[tokio::test]
+async fn no_pin_to_forget() {
+    let conf = tls_world("mux.example.org", 4201, "");
+    let data = Data::new();
+    let session = Session::start(server(&conf, &data.path())).await;
+    let output = forget(&session, "alpha/aria").await;
+    assert_eq!(
+        (stdout(&output), output.status.code()),
+        (
+            "alpha/aria: no certificate is pinned for mux.example.org:4201\n".to_owned(),
+            Some(0)
+        ),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[tokio::test]
+async fn forget_unknown_world() {
+    let conf = tls_world("mux.example.org", 4201, "");
+    let data = Data::new();
+    let session = Session::start(server(&conf, &data.path())).await;
+    let output = forget(&session, "nowhere/nobody").await;
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("nowhere/nobody"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[tokio::test]
+async fn forget_world_with_tls_off() {
+    let conf = ConfigDir::tcp_world(4201, "");
+    let data = Data::new();
+    let session = Session::start(server(&conf, &data.path())).await;
+    let output = forget(&session, "alpha/aria").await;
+    let text = stderr(&output);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        text.contains("alpha/aria") && text.contains("does not use TLS"),
+        "{text}"
+    );
 }

@@ -46,8 +46,8 @@
 
 ## 6. mu world forget-certificate
 
-- [ ] 6.1 Add `ForgetCertificate` to `crates/mu-proto/proto/mu/v1/portal.proto`, its handler to `crates/mu-server/src/service.rs`, and its method to `crates/mu-client/src/lib.rs`, as design D8 says. Make sure that the handler refuses an unknown world and a world with `tls = false` with no write. Verify with `cargo nextest run -p mu-server --locked -E 'test(/forget_certificate/)'`. Covers: forget-certificate refuses a world it cannot act on
-- [ ] 6.2 Add the verb `mu world forget-certificate` to `crates/mu-cli/src/world.rs`, and the tests `forget_a_pin`, `new_certificate_after_forget`, `no_pin_to_forget`, `forget_unknown_world` and `forget_world_with_tls_off` to `crates/mu-cli/tests/tls.rs`. Make sure that `mu world --help` lists the verb. Verify with `cargo nextest run -p mu-cli --test tls --locked -E 'test(/forget/)'`. Covers: mu world forget-certificate removes a pin; forget-certificate refuses a world it cannot act on
+- [x] 6.1 Add `ForgetCertificate` to `crates/mu-proto/proto/mu/v1/portal.proto`, its handler to `crates/mu-server/src/service.rs`, and its method to `crates/mu-client/src/lib.rs`, as design D8 says. Make sure that the handler refuses an unknown world and a world with `tls = false` with no write. Verify with `cargo nextest run -p mu-server --locked -E 'test(/forget_certificate/)'`. Covers: forget-certificate refuses a world it cannot act on
+- [x] 6.2 Add the verb `mu world forget-certificate` to `crates/mu-cli/src/world.rs`, and the tests `forget_a_pin`, `new_certificate_after_forget`, `no_pin_to_forget`, `forget_unknown_world` and `forget_world_with_tls_off` to `crates/mu-cli/tests/tls.rs`. Make sure that `mu world --help` lists the verb. Verify with `cargo nextest run -p mu-cli --test tls --locked -E 'test(/forget/)'`. Covers: mu world forget-certificate removes a pin; forget-certificate refuses a world it cannot act on
 
 ## 7. Documentation
 

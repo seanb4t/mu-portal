@@ -75,6 +75,15 @@ impl WorldRecipe {
         }
     }
 
+    /// The store of the pins of the TLS worlds, or none for [`WorldRecipe::offline`].
+    #[must_use]
+    pub fn pins(&self) -> Option<Arc<dyn CertificatePins>> {
+        match &self.kind {
+            Kind::Network(network) => Some(Arc::clone(&network.pins)),
+            Kind::Offline => None,
+        }
+    }
+
     /// The setup of `world`: TCP, or TLS with the roots of the system and a pin on first use,
     /// telnet in its character set and window size, the login after a quiet second or after 10
     /// seconds at the latest, and its secret read from the store at each connect. Each world of

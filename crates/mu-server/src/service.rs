@@ -24,6 +24,7 @@ use crate::store::{
 };
 use mu_config::layout::{BlockId, Change, Layout, LineRef, Step, describe};
 use mu_core::Ulid;
+use mu_core::pins::host_port;
 use mu_core::secret::SecretRef;
 use mu_core::world::{NewLogin, character_path};
 use proto::__buffa::oneof::edit_layout_request::Change as EditChange;
@@ -845,6 +846,41 @@ impl proto::PortalService for PortalApi {
                     .map(|change| world_change(&world, change.into()))
                     .into(),
                 failures: done.failures.iter().map(notice).collect(),
+                ..Default::default()
+            })
+        })
+        .await
+    }
+
+    async fn forget_certificate(
+        &self,
+        _ctx: RequestContext,
+        request: ServiceRequest<'_, proto::ForgetCertificateRequest>,
+    ) -> ServiceResult<proto::ForgetCertificateResponse> {
+        traced("ForgetCertificate", async {
+            let id = named_world(request.world)?;
+            let world = self
+                .store
+                .world(&id)
+                .await
+                .ok_or_else(|| ConnectError::not_found(format!("unknown world {id}")))?;
+            if !world.tls {
+                return Err(ConnectError::failed_precondition(format!(
+                    "{id}: the world does not use TLS, so it has no certificate to forget"
+                )));
+            }
+            let pins = self.recipe.pins().ok_or_else(|| {
+                ConnectError::failed_precondition("this server keeps no pins of certificates")
+            })?;
+            let key = host_port(&world.host, world.port);
+            let forgot = tokio::task::spawn_blocking(move || pins.forget(&key))
+                .await
+                .map_err(|error| ConnectError::internal(error.to_string()))?
+                .map_err(|error| ConnectError::internal(error.to_string()))?;
+            Response::ok(proto::ForgetCertificateResponse {
+                host: world.host,
+                port: u32::from(world.port),
+                forgot,
                 ..Default::default()
             })
         })
