@@ -1,8 +1,9 @@
-//! The TLS transport: a TCP connection with a TLS handshake, whose certificate the roots of the
-//! system accept or a pin on first use keeps.
+//! The TLS transport: a TCP connection with a TLS handshake. With no pin, the roots of the
+//! system decide the certificate. With a pin, the certificate must have that fingerprint.
 
 use std::fmt;
 use std::io;
+use std::str::FromStr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -11,15 +12,74 @@ use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, Server
 use rustls::crypto::{CryptoProvider, WebPkiSupportedAlgorithms};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{CertificateError, ClientConfig, DigitallySignedStruct, SignatureScheme};
+use sha2::{Digest as _, Sha256};
 use tokio_rustls::TlsConnector;
 use x509_parser::prelude::{FromDer as _, GeneralName, X509Certificate};
 
 use crate::id::WorldId;
-use crate::pins::{CertificatePins, Fingerprint, Pin, PinsError, host_port};
-use crate::transport::{Connected, Transport, open_tcp};
+use crate::transport::{ByteStream, Transport, open_tcp};
 
-/// A certificate that the server refused, or whose pin it could not read or keep. A connect that
-/// fails with it does not start a reconnect wait. The text names the `host:port` and the cause.
+/// The SHA-256 fingerprint of a whole certificate. Its text is the form of
+/// `openssl x509 -fingerprint -sha256`: upper-case hex pairs joined by `:`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Fingerprint([u8; 32]);
+
+impl Fingerprint {
+    /// The fingerprint of the certificate `der`, in its DER form.
+    #[must_use]
+    pub fn of(der: &[u8]) -> Self {
+        Self(Sha256::digest(der).into())
+    }
+
+    /// The fingerprint whose hash is `bytes`.
+    #[must_use]
+    pub const fn from_bytes(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+}
+
+impl fmt::Display for Fingerprint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (i, byte) in self.0.iter().enumerate() {
+            if i > 0 {
+                f.write_str(":")?;
+            }
+            write!(f, "{byte:02X}")?;
+        }
+        Ok(())
+    }
+}
+
+/// Text that is not 32 hex pairs joined by `:`.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("is not a SHA-256 fingerprint: 32 hex pairs joined by `:`")]
+pub struct FingerprintError;
+
+impl FromStr for Fingerprint {
+    type Err = FingerprintError;
+
+    /// Reads 32 hex pairs joined by `:`, in either case.
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let mut bytes = [0; 32];
+        let mut pairs = text.split(':');
+        for byte in &mut bytes {
+            let pair = pairs.next().ok_or(FingerprintError)?;
+            // `from_str_radix` also takes a sign, which a pair must not have.
+            if pair.len() != 2 || !pair.bytes().all(|digit| digit.is_ascii_hexdigit()) {
+                return Err(FingerprintError);
+            }
+            *byte = u8::from_str_radix(pair, 16).map_err(|_| FingerprintError)?;
+        }
+        if pairs.next().is_some() {
+            return Err(FingerprintError);
+        }
+        Ok(Self(bytes))
+    }
+}
+
+/// A certificate that the server refused. A connect that fails with it does not start a
+/// reconnect wait, because only the user can change the answer. The text names the `host:port`
+/// and the cause.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CertificateRefused(pub String);
 
@@ -53,13 +113,24 @@ pub fn platform_verifier() -> Roots {
         .map_err(|error| format!("the roots of the system did not load: {error}"))
 }
 
+/// The `host:port` of the game at `host` and `port`, for the text of an error. An IPv6 address
+/// goes in brackets, so that the port stays apart from the address.
+#[must_use]
+pub fn host_port(host: &str, port: u16) -> String {
+    if host.contains(':') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    }
+}
+
 /// The TLS connection to the game at `host` and `port`.
 #[derive(Clone)]
 pub struct TlsTransport {
     host: String,
     port: u16,
     base: Roots,
-    pins: Arc<dyn CertificatePins>,
+    pin: Option<Fingerprint>,
 }
 
 impl fmt::Debug for TlsTransport {
@@ -67,40 +138,34 @@ impl fmt::Debug for TlsTransport {
         f.debug_struct("TlsTransport")
             .field("host", &self.host)
             .field("port", &self.port)
+            .field("pin", &self.pin)
             .finish_non_exhaustive()
     }
 }
 
 impl TlsTransport {
-    /// A transport to `host` and `port`. `base` decides the trust of the roots, and `pins` keeps,
-    /// for each `host:port`, the fingerprint of a certificate that fell back or the mark that the
-    /// roots trust it.
+    /// A transport to `host` and `port`. `base` decides the trust of the roots when the world
+    /// has no `pin`.
     #[must_use]
-    pub fn new(
-        host: impl Into<String>,
-        port: u16,
-        base: Roots,
-        pins: Arc<dyn CertificatePins>,
-    ) -> Self {
+    pub fn new(host: impl Into<String>, port: u16, base: Roots, pin: Option<Fingerprint>) -> Self {
         Self {
             host: host.into(),
             port,
             base,
-            pins,
+            pin,
         }
     }
 }
 
 impl Transport for TlsTransport {
-    fn connect(&self, world: &WorldId) -> BoxFuture<'static, io::Result<Connected>> {
+    fn connect(&self, _world: &WorldId) -> BoxFuture<'static, io::Result<Box<dyn ByteStream>>> {
         let transport = self.clone();
-        let world = world.clone();
-        Box::pin(async move { transport.open(world).await })
+        Box::pin(async move { transport.open().await })
     }
 }
 
 impl TlsTransport {
-    async fn open(self, world: WorldId) -> io::Result<Connected> {
+    async fn open(self) -> io::Result<Box<dyn ByteStream>> {
         let key = host_port(&self.host, self.port);
         let base = self
             .base
@@ -109,20 +174,14 @@ impl TlsTransport {
         let server_name = ServerName::try_from(self.host.clone()).map_err(|error| {
             io::Error::new(io::ErrorKind::InvalidInput, format!("{key}: {error}"))
         })?;
-        let pin = blocking(&self.pins, {
-            let key = key.clone();
-            move |pins| pins.pin_of(&key)
-        })
-        .await?;
         let provider = provider();
         let verifier = Arc::new(PinningVerifier::new(
             base,
             Target {
                 host: self.host.clone(),
                 key: key.clone(),
-                world,
             },
-            pin,
+            self.pin,
             provider.signature_verification_algorithms,
         ));
         let config = ClientConfig::builder_with_provider(provider)
@@ -132,60 +191,17 @@ impl TlsTransport {
             .with_custom_certificate_verifier(Arc::clone(&verifier) as Arc<dyn ServerCertVerifier>)
             .with_no_client_auth();
         let tcp = open_tcp(&self.host, self.port).await?;
-        let stream = match TlsConnector::from(Arc::new(config))
+        match TlsConnector::from(Arc::new(config))
             .connect(server_name, tcp)
             .await
         {
-            Ok(stream) => stream,
-            Err(error) => {
-                return Err(match verifier.refusal() {
-                    Some(refused) => io::Error::other(refused),
-                    None => io::Error::new(error.kind(), format!("{key}: {error}")),
-                });
-            }
-        };
-        let mut notes = Vec::new();
-        if let Some(pin) = verifier.new_pin() {
-            let written = blocking(&self.pins, {
-                let key = key.clone();
-                move |pins| pins.pin(&key, pin)
-            })
-            .await?;
-            match (pin, written) {
-                (Pin::Fingerprint(fingerprint), Ok(())) => notes.push(format!(
-                    "pinned the certificate of {key}: SHA-256 {fingerprint}"
-                )),
-                // With no pin, the next connect would trust any certificate, so a fingerprint
-                // that cannot be kept refuses the connect.
-                (Pin::Fingerprint(_), Err(error)) => {
-                    return Err(io::Error::other(CertificateRefused(format!(
-                        "{key}: {error}"
-                    ))));
-                }
-                (Pin::Roots, Ok(())) => {}
-                // The roots trust the certificate, so the connect goes on. Without the mark, a
-                // later certificate that the roots refuse can fall back to a pin.
-                (Pin::Roots, Err(error)) => notes.push(format!(
-                    "could not record that the roots of the system trust {key}: {error}"
-                )),
-            }
+            Ok(stream) => Ok(Box::new(stream)),
+            Err(error) => Err(match verifier.refusal() {
+                Some(refused) => io::Error::other(refused),
+                None => io::Error::new(error.kind(), format!("{key}: {error}")),
+            }),
         }
-        Ok(Connected {
-            stream: Box::new(stream),
-            notes,
-        })
     }
-}
-
-/// Runs `call` on the store of the pins off the runtime, because a store can read a file.
-async fn blocking<T: Send + 'static>(
-    pins: &Arc<dyn CertificatePins>,
-    call: impl FnOnce(&dyn CertificatePins) -> Result<T, PinsError> + Send + 'static,
-) -> io::Result<Result<T, PinsError>> {
-    let pins = Arc::clone(pins);
-    tokio::task::spawn_blocking(move || call(pins.as_ref()))
-        .await
-        .map_err(io::Error::other)
 }
 
 /// The game that a handshake reaches.
@@ -193,45 +209,29 @@ async fn blocking<T: Send + 'static>(
 pub struct Target {
     /// The `host` of the world, as its configuration names it.
     pub host: String,
-    /// The key of the pin: `host:port`.
+    /// The `host:port` of the game, for the text of a refusal.
     pub key: String,
-    /// The world, for the hint of a refusal.
-    pub world: WorldId,
 }
 
-/// What the verifier decided for the certificate of one handshake.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Decision {
-    /// The roots accepted it and the store already has the mark for this `host:port`, or it had
-    /// the pinned fingerprint.
-    Accepted,
-    /// The roots accepted it or it fell back with no pin, so the transport keeps this pin.
-    NewPin(Pin),
-    /// It is refused, for this reason.
-    Refused(CertificateRefused),
-}
-
-/// The verifier of one handshake: the roots first, then a pin. Each handshake has its own,
-/// which keeps the decision for the transport.
+/// The verifier of one handshake: the roots, or the pin of the world. Each handshake has its
+/// own, which keeps the reason of a refusal for the transport.
 #[derive(Debug)]
 pub struct PinningVerifier {
     base: Arc<dyn ServerCertVerifier>,
     target: Target,
-    /// The pin of the `host:port`, read before the handshake. An error of the store refuses a
-    /// certificate only when it needs a pin.
-    pin: Result<Option<Pin>, PinsError>,
+    pin: Option<Fingerprint>,
     algorithms: WebPkiSupportedAlgorithms,
-    decision: Mutex<Option<Decision>>,
+    refusal: Mutex<Option<CertificateRefused>>,
 }
 
 impl PinningVerifier {
-    /// A verifier that asks `base` first, and compares a certificate that falls back with `pin`.
-    /// `algorithms` check each handshake signature.
+    /// A verifier that asks `base` first. With a `pin`, it accepts only the certificate with that
+    /// fingerprint. `algorithms` check each handshake signature.
     #[must_use]
     pub fn new(
         base: Arc<dyn ServerCertVerifier>,
         target: Target,
-        pin: Result<Option<Pin>, PinsError>,
+        pin: Option<Fingerprint>,
         algorithms: WebPkiSupportedAlgorithms,
     ) -> Self {
         Self {
@@ -239,61 +239,40 @@ impl PinningVerifier {
             target,
             pin,
             algorithms,
-            decision: Mutex::new(None),
+            refusal: Mutex::new(None),
         }
     }
 
     /// The reason of a refused certificate, after a handshake.
     pub fn refusal(&self) -> Option<CertificateRefused> {
-        match self.decided() {
-            Some(Decision::Refused(refused)) => Some(refused),
-            _ => None,
-        }
-    }
-
-    /// The pin to keep after a handshake: the mark of the roots for a certificate that the
-    /// roots accepted with no mark yet, or the fingerprint of one that fell back with no pin.
-    pub fn new_pin(&self) -> Option<Pin> {
-        match self.decided() {
-            Some(Decision::NewPin(pin)) => Some(pin),
-            _ => None,
-        }
-    }
-
-    /// The decision for a certificate that the roots accepted. It marks the `host:port`, so
-    /// that a later certificate that the roots refuse cannot fall back to a pin. A fingerprint pin
-    /// gives way to the mark. A store that cannot be read gets the mark too. `FilePins` never
-    /// writes over a file that it cannot read, so that write fails, and the world records why.
-    fn trusted(&self) -> Result<ServerCertVerified, rustls::Error> {
-        match &self.pin {
-            Ok(Some(Pin::Roots)) => self.decide(Decision::Accepted),
-            Ok(None | Some(Pin::Fingerprint(_))) | Err(_) => {
-                self.decide(Decision::NewPin(Pin::Roots))
-            }
-        }
-    }
-
-    fn decided(&self) -> Option<Decision> {
-        self.decision
+        self.refusal
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
 
-    fn decide(&self, decision: Decision) -> Result<ServerCertVerified, rustls::Error> {
-        let result = match &decision {
-            Decision::Refused(refused) => Err(rustls::Error::General(refused.0.clone())),
-            Decision::Accepted | Decision::NewPin(_) => Ok(ServerCertVerified::assertion()),
-        };
-        *self.decision.lock().unwrap_or_else(PoisonError::into_inner) = Some(decision);
-        result
+    fn refuse<T>(&self, cause: impl fmt::Display) -> Result<T, rustls::Error> {
+        let refused = CertificateRefused(format!("{}: {cause}", self.target.key));
+        let error = rustls::Error::General(refused.0.clone());
+        *self.refusal.lock().unwrap_or_else(PoisonError::into_inner) = Some(refused);
+        Err(error)
     }
 
-    fn refuse(&self, cause: impl fmt::Display) -> Result<ServerCertVerified, rustls::Error> {
-        let key = &self.target.key;
-        self.decide(Decision::Refused(CertificateRefused(format!(
-            "{key}: {cause}"
-        ))))
+    /// Accepts `end_entity` when the world has no pin, or when its fingerprint is the pin. A pin
+    /// stands for one certificate, so it refuses also a certificate that the roots trust.
+    fn pinned(&self, end_entity: &CertificateDer<'_>) -> Result<ServerCertVerified, rustls::Error> {
+        let Some(pin) = self.pin else {
+            return Ok(ServerCertVerified::assertion());
+        };
+        let fingerprint = Fingerprint::of(end_entity);
+        if fingerprint == pin {
+            Ok(ServerCertVerified::assertion())
+        } else {
+            self.refuse(format_args!(
+                "the certificate is not the pinned one: the pin is SHA-256 {pin}, and the game \
+                 showed SHA-256 {fingerprint}"
+            ))
+        }
     }
 
     /// `result`, with a refusal recorded when the game did not sign with the key of its
@@ -302,14 +281,12 @@ impl PinningVerifier {
         &self,
         result: Result<HandshakeSignatureValid, rustls::Error>,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        if let Err(error) = &result {
-            let key = &self.target.key;
-            *self.decision.lock().unwrap_or_else(PoisonError::into_inner) =
-                Some(Decision::Refused(CertificateRefused(format!(
-                    "{key}: the game did not sign with the key of its certificate: {error}"
-                ))));
+        match result {
+            Ok(valid) => Ok(valid),
+            Err(error) => self.refuse(format_args!(
+                "the game did not sign with the key of its certificate: {error}"
+            )),
         }
-        result
     }
 
     /// The answer of the base for a certificate with a date error or an error of the platform,
@@ -339,7 +316,9 @@ impl PinningVerifier {
             .map(|_| ())
     }
 
-    /// The fallback of a certificate that the roots rejected only for a fallback cause.
+    /// The fallback of a certificate that the roots rejected only for a fallback cause. The
+    /// roots never checked its name, so the fallback checks it first. With no pin, the refusal
+    /// shows the line that pins the certificate.
     fn fallback(
         &self,
         end_entity: &CertificateDer<'_>,
@@ -349,25 +328,15 @@ impl PinningVerifier {
         if let Err(cause) = check_name(end_entity, server_name, &self.target.host) {
             return self.refuse(cause);
         }
-        let fingerprint = Fingerprint::of(end_entity);
-        match &self.pin {
-            Err(error) => self.refuse(error),
-            Ok(None) => self.decide(Decision::NewPin(Pin::Fingerprint(fingerprint))),
-            Ok(Some(Pin::Roots)) => self.refuse(format_args!(
-                "the roots of the system trusted the game before, and they refuse this \
-                 certificate: {error}. If you expect the change, run `mu world \
-                 forget-certificate {}`",
-                self.target.world
-            )),
-            Ok(Some(Pin::Fingerprint(pinned))) if *pinned == fingerprint => {
-                self.decide(Decision::Accepted)
-            }
-            Ok(Some(Pin::Fingerprint(pinned))) => self.refuse(format_args!(
-                "the certificate changed: the pin is SHA-256 {pinned}, and the game showed SHA-256 \
-                 {fingerprint}. If you expect the change, run `mu world forget-certificate {}`",
-                self.target.world
-            )),
+        if self.pin.is_some() {
+            return self.pinned(end_entity);
         }
+        let fingerprint = Fingerprint::of(end_entity);
+        self.refuse(format_args!(
+            "the roots of the system do not trust the certificate: {error}. Its SHA-256 \
+             fingerprint is {fingerprint}. To trust only this certificate, add the line \
+             `pin = \"{fingerprint}\"` to the table `tls` of the world"
+        ))
     }
 }
 
@@ -451,7 +420,7 @@ impl ServerCertVerifier for PinningVerifier {
             ocsp_response,
             now,
         ) else {
-            return self.trusted();
+            return self.pinned(end_entity);
         };
         if is_date_error(&error) || is_platform_error(&error) {
             match self.inside_the_dates(end_entity, intermediates, server_name, ocsp_response) {
@@ -567,5 +536,60 @@ fn ip_text(bytes: &[u8]) -> Option<String> {
             .ok()
             .map(|octets| std::net::Ipv6Addr::from(octets).to_string()),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    #[test]
+    fn fingerprint_form() {
+        let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/tls");
+        let der = std::fs::read(format!("{fixtures}/game.der")).unwrap();
+        let openssl = std::fs::read_to_string(format!("{fixtures}/game.fingerprint")).unwrap();
+        let (_, expected) = openssl.trim_end().split_once('=').unwrap();
+        assert_eq!(Fingerprint::of(&der).to_string(), expected);
+    }
+
+    #[test]
+    fn fingerprint_reads_either_case() {
+        let fingerprint = Fingerprint::from_bytes([0xAB; 32]);
+        let lower = fingerprint.to_string().to_ascii_lowercase();
+        assert_eq!(lower.parse(), Ok(fingerprint));
+    }
+
+    #[test]
+    fn fingerprint_refuses_other_text() {
+        let pairs = |n: usize| vec!["AB"; n].join(":");
+        for text in [
+            String::new(),
+            pairs(31),
+            pairs(33),
+            pairs(32).replace(':', "-"),
+            pairs(32).replacen("AB", "ABC", 1),
+            pairs(32).replacen("AB", "ZZ", 1),
+            pairs(32).replacen("AB", "+A", 1),
+        ] {
+            assert!(text.parse::<Fingerprint>().is_err(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn host_port_keeps_an_ipv6_address_apart() {
+        assert_eq!(
+            [host_port("game.example.org", 4201), host_port("::1", 4201)],
+            ["game.example.org:4201", "[::1]:4201"]
+        );
+    }
+
+    proptest! {
+        #[test]
+        fn fingerprint_text_parses_back(bytes in any::<[u8; 32]>()) {
+            let fingerprint = Fingerprint::from_bytes(bytes);
+            prop_assert_eq!(fingerprint.to_string().parse::<Fingerprint>(), Ok(fingerprint));
+        }
     }
 }

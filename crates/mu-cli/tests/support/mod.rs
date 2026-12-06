@@ -26,9 +26,7 @@ pub const TEST_DEVICE: &str = "test-device";
 /// empty directory, so that the socket, the server, the device and the configuration of the
 /// developer never reach a test, and the host name of the machine is never the device. They also
 /// remove each variable whose name starts with `OTEL_`, so that the telemetry of the developer
-/// never reaches a test, and `COLORTERM`, so that each test of 24-bit colors sets it. Each call
-/// sets `XDG_DATA_HOME` to a new directory, so that no test writes a pin of a certificate to
-/// the data directory of the developer.
+/// never reaches a test, and `COLORTERM`, so that each test of 24-bit colors sets it.
 pub fn test_env() -> Vec<(OsString, Option<OsString>)> {
     let mut changes: Vec<(OsString, Option<OsString>)> = vec![
         ("MU_SOCKET".into(), None),
@@ -39,10 +37,6 @@ pub fn test_env() -> Vec<(OsString, Option<OsString>)> {
         ("MU_JOURNAL_FILE".into(), None),
         ("MU_JOURNAL_KIND".into(), Some("memory".into())),
         ("MU_DEVICE".into(), Some(TEST_DEVICE.into())),
-        (
-            "XDG_DATA_HOME".into(),
-            Some(new_data_home().into_os_string()),
-        ),
         (
             "MU_CONFIG".into(),
             Some(empty_config_dir().into_os_string()),
@@ -55,18 +49,6 @@ pub fn test_env() -> Vec<(OsString, Option<OsString>)> {
             .map(|name| (name, None)),
     );
     changes
-}
-
-/// A new directory under the temporary directory of the target, for `XDG_DATA_HOME`. It stays
-/// after the test, because the server can outlive the call that made it.
-pub fn new_data_home() -> PathBuf {
-    let parent = Path::new(env!("CARGO_TARGET_TMPDIR")).join("data-homes");
-    fs::create_dir_all(&parent).expect("the parent of the data directories is created");
-    tempfile::Builder::new()
-        .prefix("data-")
-        .tempdir_in(parent)
-        .expect("a data directory is created")
-        .keep()
 }
 
 /// An empty directory under the temporary directory of the target, for `MU_CONFIG`.

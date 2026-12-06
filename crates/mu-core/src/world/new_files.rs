@@ -73,8 +73,10 @@ impl NewGame {
         if let Some(port) = self.port {
             table.insert("port".to_owned(), Value::Integer(i64::from(port)));
         }
-        if let Some(tls) = self.tls {
-            table.insert("tls".to_owned(), Value::Boolean(tls));
+        if let Some(enabled) = self.tls {
+            let mut tls = Table::new();
+            tls.insert("enabled".to_owned(), Value::Boolean(enabled));
+            table.insert("tls".to_owned(), Value::Table(tls));
         }
         table.to_string()
     }

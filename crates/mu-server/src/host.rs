@@ -11,14 +11,12 @@ use mu_core::rules::Rules;
 use mu_core::tls::{Roots, TlsTransport, platform_verifier};
 use mu_core::world::{ConfigError, DirSnapshot};
 use mu_core::{
-    CertificatePins, EnvSecretStore, Handler, Journal, MemoryPins, ResolvedWorld, Secret,
-    SecretSource, SecretStore, TcpTransport, TelnetFramer, TelnetSettings, Transport, WorldId,
-    WorldSetup,
+    EnvSecretStore, Handler, Journal, ResolvedWorld, Secret, SecretSource, SecretStore,
+    TcpTransport, TelnetFramer, TelnetSettings, Transport, WorldId, WorldSetup,
 };
 use thiserror::Error;
 
 use crate::control::{Control, Ending};
-use crate::pins::FilePins;
 use crate::serve::{self, Parts, ServeError, server_journal};
 use crate::service::Shown;
 use crate::store::{NoticeSink, Opened, ServerCheck, Store};
@@ -49,20 +47,16 @@ struct Network {
     secrets: Secrets,
     /// The roots of the system, loaded once.
     roots: Roots,
-    /// The store of the pins of the TLS worlds.
-    pins: Arc<dyn CertificatePins>,
 }
 
 impl WorldRecipe {
-    /// The recipe of a server: each world reads its secret from `secrets` at each connect, and
-    /// a TLS world keeps the pin of its certificate in `pins`.
+    /// The recipe of a server: each world reads its secret from `secrets` at each connect.
     #[must_use]
-    pub fn new(secrets: Secrets, pins: Arc<dyn CertificatePins>) -> Self {
+    pub fn new(secrets: Secrets) -> Self {
         Self {
             kind: Kind::Network(Network {
                 secrets,
                 roots: platform_verifier(),
-                pins,
             }),
         }
     }
@@ -75,16 +69,7 @@ impl WorldRecipe {
         }
     }
 
-    /// The store of the pins of the TLS worlds, or none for [`WorldRecipe::offline`].
-    #[must_use]
-    pub fn pins(&self) -> Option<Arc<dyn CertificatePins>> {
-        match &self.kind {
-            Kind::Network(network) => Some(Arc::clone(&network.pins)),
-            Kind::Offline => None,
-        }
-    }
-
-    /// The setup of `world`: TCP, or TLS with the roots of the system and a pin on first use,
+    /// The setup of `world`: TCP, or TLS with the roots of the system or the pin of the world,
     /// telnet in its character set and window size, the login after a quiet second or after 10
     /// seconds at the latest, and its secret read from the store at each connect. Each world of
     /// [`WorldRecipe::offline`] gets no transport.
@@ -93,12 +78,12 @@ impl WorldRecipe {
         let Kind::Network(network) = &self.kind else {
             return WorldSetup::without_transport(world);
         };
-        let transport: Arc<dyn Transport> = if world.tls {
+        let transport: Arc<dyn Transport> = if world.tls.enabled {
             Arc::new(TlsTransport::new(
                 world.host.clone(),
                 world.port,
                 network.roots.clone(),
-                Arc::clone(&network.pins),
+                world.tls.pin,
             ))
         } else {
             Arc::new(TcpTransport::new(world.host.clone(), world.port))
@@ -134,7 +119,6 @@ pub struct HostBuilder {
     journal: Option<Arc<dyn Journal>>,
     handlers: Vec<Arc<dyn Handler>>,
     secrets: Option<Secrets>,
-    certificates: Option<PathBuf>,
     server_check: ServerCheck,
     notices: NoticeSink,
     shown_dir: Option<String>,
@@ -151,7 +135,6 @@ impl HostBuilder {
             journal: None,
             handlers: Vec::new(),
             secrets: None,
-            certificates: None,
             server_check: Box::new(|_| Ok(())),
             notices: Box::new(|notice| tracing::warn!("{notice}")),
             shown_dir: None,
@@ -180,14 +163,6 @@ impl HostBuilder {
     #[must_use]
     pub fn secrets(mut self, secrets: Secrets) -> Self {
         self.secrets = Some(secrets);
-        self
-    }
-
-    /// The file of the pins of the certificates of the TLS worlds. The file and its directory
-    /// come at the first pin. The default keeps the pins in memory, and a restart loses them.
-    #[must_use]
-    pub fn certificates(mut self, path: impl Into<PathBuf>) -> Self {
-        self.certificates = Some(path.into());
         self
     }
 
@@ -251,17 +226,13 @@ impl HostBuilder {
         let secrets = self
             .secrets
             .unwrap_or_else(|| Arc::new(EnvSecretStore::new()));
-        let pins: Arc<dyn CertificatePins> = match self.certificates {
-            Some(path) => Arc::new(FilePins::new(path)),
-            None => Arc::new(MemoryPins::new()),
-        };
         Ok(Host {
             store,
             configured: worlds,
             declared,
             fakes: Vec::new(),
             global_rules,
-            recipe: Arc::new(WorldRecipe::new(Arc::clone(&secrets), pins)),
+            recipe: Arc::new(WorldRecipe::new(Arc::clone(&secrets))),
             secrets,
             journal: self.journal,
             handlers: self.handlers,

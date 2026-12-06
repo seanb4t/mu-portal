@@ -77,11 +77,7 @@ async fn replay_reads_each_transcript() {
         let expected: Vec<Inbound> = recorded.iter().flat_map(|read| direct.feed(read)).collect();
 
         let game = ScriptedGame::new(Script::replay(&recorded).close());
-        let mut stream = game
-            .connect(&"alpha/aria".parse().unwrap())
-            .await
-            .unwrap()
-            .stream;
+        let mut stream = game.connect(&"alpha/aria".parse().unwrap()).await.unwrap();
         let mut framer = TelnetFramer::new(TelnetSettings::default());
         let mut replayed = Vec::new();
         let mut buffer = vec![0; 4096];

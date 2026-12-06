@@ -4,11 +4,8 @@
 use std::io;
 use std::sync::Arc;
 
-use mu_core::pins::host_port;
-use mu_core::tls::{CertificateRefused, TlsTransport, provider};
-use mu_core::{
-    CertificatePins, EventKind, Fingerprint, MemoryPins, Pin, PinsError, Transport, WorldState,
-};
+use mu_core::tls::{CertificateRefused, Fingerprint, TlsTransport, host_port, provider};
+use mu_core::{EventKind, Transport, WorldState};
 use mu_fake_server::certificates::{
     Authority, GameTls, Signed, params, self_signed, valid_between,
 };
@@ -36,40 +33,6 @@ fn roots(
         .unwrap()
 }
 
-/// A store of pins whose every call fails.
-struct BrokenPins;
-
-impl CertificatePins for BrokenPins {
-    fn pin_of(&self, _: &str) -> Result<Option<Pin>, PinsError> {
-        Err(PinsError("the pins file is broken".to_owned()))
-    }
-
-    fn pin(&self, _: &str, _: Pin) -> Result<(), PinsError> {
-        Err(PinsError("the pins file is broken".to_owned()))
-    }
-
-    fn forget(&self, _: &str) -> Result<bool, PinsError> {
-        Err(PinsError("the pins file is broken".to_owned()))
-    }
-}
-
-/// A store of pins that reads as empty and fails each write.
-struct ReadOnlyPins;
-
-impl CertificatePins for ReadOnlyPins {
-    fn pin_of(&self, _: &str) -> Result<Option<Pin>, PinsError> {
-        Ok(None)
-    }
-
-    fn pin(&self, _: &str, _: Pin) -> Result<(), PinsError> {
-        Err(PinsError("the pins file is read-only".to_owned()))
-    }
-
-    fn forget(&self, _: &str) -> Result<bool, PinsError> {
-        Ok(false)
-    }
-}
-
 /// A game on `127.0.0.1` that sends `hello` over TLS with `tls`.
 async fn game(tls: GameTls) -> (ScriptedGame, Listening) {
     let game = ScriptedGame::new(Script::new().send(b"hello"));
@@ -80,9 +43,9 @@ async fn game(tls: GameTls) -> (ScriptedGame, Listening) {
 fn transport(
     listening: &Listening,
     base: Arc<dyn ServerCertVerifier>,
-    pins: Arc<dyn CertificatePins>,
+    pin: Option<Fingerprint>,
 ) -> TlsTransport {
-    TlsTransport::new("127.0.0.1", listening.addr().port(), Ok(base), pins)
+    TlsTransport::new("127.0.0.1", listening.addr().port(), Ok(base), pin)
 }
 
 fn key(listening: &Listening) -> String {
@@ -94,101 +57,41 @@ fn signed_for_localhost(authority: &Authority) -> Signed {
     authority.sign(params(&["127.0.0.1"], None))
 }
 
-/// Connects and reads the `hello` of the game. Gives the notes of the connect.
-async fn connect_and_read(transport: &TlsTransport) -> Vec<String> {
-    let mut connected = transport.connect(&id("alpha/aria")).await.unwrap();
+/// Connects and reads the `hello` of the game.
+async fn connect_and_read(transport: &TlsTransport) {
+    let mut stream = transport.connect(&id("alpha/aria")).await.unwrap();
     let mut hello = [0; 5];
-    connected.stream.read_exact(&mut hello).await.unwrap();
+    stream.read_exact(&mut hello).await.unwrap();
     assert_eq!(&hello, b"hello");
-    connected.notes
 }
 
 #[tokio::test]
-async fn trusted_authority_marks_the_roots() {
+async fn trusted_authority_with_no_pin_connects() {
     let authority = Authority::new();
     let (_game, listening) = game(GameTls::new(&signed_for_localhost(&authority))).await;
-    let pins = Arc::new(MemoryPins::new());
-    let transport = transport(&listening, roots(&authority, Vec::new()), pins.clone());
-    let notes = connect_and_read(&transport).await;
-    assert_eq!(
-        (notes, pins.pin_of(&key(&listening)).unwrap()),
-        (Vec::new(), Some(Pin::Roots))
-    );
+    connect_and_read(&transport(&listening, roots(&authority, Vec::new()), None)).await;
 }
 
 #[tokio::test]
-async fn trusted_authority_replaces_a_fingerprint() {
+async fn trusted_certificate_with_another_pin_is_refused() {
     let authority = Authority::new();
-    let (_game, listening) = game(GameTls::new(&signed_for_localhost(&authority))).await;
-    let pins = Arc::new(MemoryPins::new());
-    let old = Pin::Fingerprint(Fingerprint::from_bytes([0xAB; 32]));
-    pins.pin(&key(&listening), old).unwrap();
-    let transport = transport(&listening, roots(&authority, Vec::new()), pins.clone());
-    connect_and_read(&transport).await;
-    assert_eq!(pins.pin_of(&key(&listening)).unwrap(), Some(Pin::Roots));
-}
-
-#[tokio::test]
-async fn trusted_certificate_with_read_only_store() {
-    let authority = Authority::new();
-    let (_game, listening) = game(GameTls::new(&signed_for_localhost(&authority))).await;
-    let transport = transport(
+    let signed = signed_for_localhost(&authority);
+    let (_game, listening) = game(GameTls::new(&signed)).await;
+    let pin = Fingerprint::from_bytes([0xAB; 32]);
+    let text = refusal_text(transport(
         &listening,
         roots(&authority, Vec::new()),
-        Arc::new(ReadOnlyPins),
-    );
+        Some(pin),
+    ))
+    .await;
     assert_eq!(
-        connect_and_read(&transport).await,
-        [format!(
-            "could not record that the roots of the system trust {}: the pins file is read-only",
-            key(&listening)
-        )]
-    );
-}
-
-#[tokio::test]
-async fn trusted_game_never_falls_back() {
-    let authority = Authority::new();
-    let pins = Arc::new(MemoryPins::new());
-    let base = roots(&authority, Vec::new());
-    let (_game, listening) = game(GameTls::new(&signed_for_localhost(&authority))).await;
-    connect_and_read(&transport(&listening, Arc::clone(&base), pins.clone())).await;
-    let port = listening.addr().port();
-    listening.stop().await;
-    // The same port now shows a certificate that signs itself.
-    let other = ScriptedGame::new(Script::new().send(b"hello"));
-    let tls = GameTls::new(&self_signed(params(&["127.0.0.1"], None)));
-    let listening = other.listen_tls_on(tls.config(), port).await.unwrap();
-    let text = refusal_text(transport(&listening, base, pins.clone())).await;
-    let key = key(&listening);
-    assert_eq!(
-        (text, pins.pin_of(&key).unwrap()),
-        (
-            format!(
-                "the connect failed: {key}: the roots of the system trusted the game before, \
-                 and they refuse this certificate: invalid peer certificate: UnknownIssuer. If \
-                 you expect the change, run `mu world forget-certificate alpha/aria`"
-            ),
-            Some(Pin::Roots)
+        text,
+        format!(
+            "the connect failed: {}: the certificate is not the pinned one: the pin is SHA-256 \
+             {pin}, and the game showed SHA-256 {}",
+            key(&listening),
+            Fingerprint::of(&signed.der)
         )
-    );
-}
-
-#[tokio::test]
-async fn trusted_certificate_with_broken_store() {
-    let authority = Authority::new();
-    let (_game, listening) = game(GameTls::new(&signed_for_localhost(&authority))).await;
-    let transport = transport(
-        &listening,
-        roots(&authority, Vec::new()),
-        Arc::new(BrokenPins),
-    );
-    assert_eq!(
-        connect_and_read(&transport).await,
-        [format!(
-            "could not record that the roots of the system trust {}: the pins file is broken",
-            key(&listening)
-        )]
     );
 }
 
@@ -205,20 +108,17 @@ async fn refusal_text(transport: TlsTransport) -> String {
     texts.remove(0)
 }
 
-/// Connects to a game that shows `signed`, a certificate that `authority` revoked.
-async fn revoked(authority: &Authority, signed: &Signed) {
+/// Checks that a game that shows `signed`, which the revocation list of `authority` names, is
+/// refused for a world with `pin`.
+async fn revoked(authority: &Authority, signed: &Signed, pin: Option<Fingerprint>) {
     let (_game, listening) = game(GameTls::new(signed)).await;
-    let pins = Arc::new(MemoryPins::new());
     let base = roots(authority, vec![authority.revocations(&[signed])]);
-    let text = refusal_text(transport(&listening, base, pins.clone())).await;
+    let text = refusal_text(transport(&listening, base, pin)).await;
     assert_eq!(
-        (text, pins.pin_of(&key(&listening)).unwrap()),
-        (
-            format!(
-                "the connect failed: {}: the certificate is revoked",
-                key(&listening)
-            ),
-            None
+        text,
+        format!(
+            "the connect failed: {}: the certificate is revoked",
+            key(&listening)
         )
     );
 }
@@ -227,7 +127,7 @@ async fn revoked(authority: &Authority, signed: &Signed) {
 async fn revoked_certificate_is_refused() {
     let authority = Authority::new();
     let signed = signed_for_localhost(&authority);
-    revoked(&authority, &signed).await;
+    revoked(&authority, &signed, None).await;
 }
 
 #[tokio::test]
@@ -236,75 +136,58 @@ async fn revoked_and_expired_is_refused() {
     let mut params = params(&["127.0.0.1"], None);
     valid_between(&mut params, -30, -1);
     let signed = authority.sign(params);
-    revoked(&authority, &signed).await;
+    revoked(&authority, &signed, Some(Fingerprint::of(&signed.der))).await;
 }
 
 #[tokio::test]
-async fn self_signed_authority_falls_back_to_a_pin() {
+async fn self_signed_authority_with_its_pin_connects() {
     let mut params = params(&["127.0.0.1"], None);
     params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
     let signed = self_signed(params);
     let (_game, listening) = game(GameTls::new(&signed)).await;
-    let pins = Arc::new(MemoryPins::new());
-    let transport = transport(
+    let pin = Some(Fingerprint::of(&signed.der));
+    connect_and_read(&transport(
         &listening,
         roots(&Authority::new(), Vec::new()),
-        pins.clone(),
-    );
-    connect_and_read(&transport).await;
-    assert_eq!(
-        pins.pin_of(&key(&listening)).unwrap(),
-        Some(Pin::Fingerprint(Fingerprint::of(&signed.der)))
-    );
+        pin,
+    ))
+    .await;
 }
 
 #[tokio::test]
 async fn broken_name_constraint_is_refused() {
     let authority = Authority::excluding_localhost();
-    let (_game, listening) = game(GameTls::new(&signed_for_localhost(&authority))).await;
-    let pins = Arc::new(MemoryPins::new());
-    let text = refusal_text(transport(
-        &listening,
-        roots(&authority, Vec::new()),
-        pins.clone(),
-    ))
-    .await;
-    assert_eq!(
-        (
-            text.starts_with(&format!(
-                "the connect failed: {}: the certificate is refused:",
-                key(&listening)
-            )),
-            pins.pin_of(&key(&listening)).unwrap()
-        ),
-        (true, None),
+    let signed = signed_for_localhost(&authority);
+    let (_game, listening) = game(GameTls::new(&signed)).await;
+    let pin = Some(Fingerprint::of(&signed.der));
+    let text = refusal_text(transport(&listening, roots(&authority, Vec::new()), pin)).await;
+    assert!(
+        text.starts_with(&format!(
+            "the connect failed: {}: the certificate is refused:",
+            key(&listening)
+        )),
         "{text}"
     );
 }
 
-/// Pins the certificate of a game, then connects to a game that shows the same certificate but
-/// signs the handshake of `version` with another key. Gives the error of the second connect.
+/// Connects with the pin of a certificate, then connects to a game that shows the same
+/// certificate but signs the handshake of `version` with another key. Gives the error of the
+/// second connect.
 async fn pinned_then_signed_by_another_key(
     version: &'static rustls::SupportedProtocolVersion,
 ) -> io::Error {
     let authority = Authority::new();
     let signed = self_signed(params(&["127.0.0.1"], None));
     let other = self_signed(params(&["127.0.0.1"], None));
-    let pins = Arc::new(MemoryPins::new());
+    let pin = Some(Fingerprint::of(&signed.der));
     let (_game, listening) = game(GameTls::new(&signed).versions(&[version])).await;
     let base = roots(&authority, Vec::new());
-    // With the right key, the certificate falls back to a pin and the connect works.
-    let first = transport(&listening, Arc::clone(&base), pins.clone());
-    assert_eq!(connect_and_read(&first).await.len(), 1);
+    // With the right key, the pinned certificate connects.
+    connect_and_read(&transport(&listening, Arc::clone(&base), pin)).await;
     drop(listening);
     let (_game, listening) =
         game(GameTls::new(&signed).signed_by(&other).versions(&[version])).await;
-    pins.pin(
-        &key(&listening),
-        Pin::Fingerprint(Fingerprint::of(&signed.der)),
-    )
-    .unwrap();
-    transport(&listening, base, pins)
+    transport(&listening, base, pin)
         .connect(&id("alpha/aria"))
         .await
         .map(|_| ())

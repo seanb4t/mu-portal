@@ -75,36 +75,15 @@ impl JournalArgs {
     }
 }
 
-/// The file `name` in the data directory of `mu`: `mu/<name>` under the value `data_home` of
-/// `XDG_DATA_HOME`, else `.local/share/mu/<name>` under the value `home` of `HOME`. An empty or
-/// relative value counts as unset.
+/// `mu/journal.db` under the value `data_home` of `XDG_DATA_HOME`, else
+/// `.local/share/mu/journal.db` under the value `home` of `HOME`. An empty or relative value
+/// counts as unset.
 #[must_use]
-pub fn data_file(
-    name: &str,
-    data_home: Option<OsString>,
-    home: Option<OsString>,
-) -> Option<PathBuf> {
+pub fn default_journal(data_home: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
     xdg_base(data_home)
         .map(|base| base.join("mu"))
         .or_else(|| xdg_base(home).map(|home| home.join(".local").join("share").join("mu")))
-        .map(|dir| dir.join(name))
-}
-
-/// The default journal file: [`data_file`] `journal.db`.
-#[must_use]
-pub fn default_journal(data_home: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
-    data_file("journal.db", data_home, home)
-}
-
-/// The file of the pins of the certificates: [`data_file`] `certificates.toml`, from the
-/// environment of the process. The journal of the server does not change it.
-#[must_use]
-pub fn pins_file() -> Option<PathBuf> {
-    data_file(
-        "certificates.toml",
-        std::env::var_os("XDG_DATA_HOME"),
-        std::env::var_os("HOME"),
-    )
+        .map(|dir| dir.join("journal.db"))
 }
 
 /// The absolute path of the journal file of `choice`, or none for a journal in memory.

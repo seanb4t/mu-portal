@@ -7,18 +7,19 @@ use std::collections::BTreeMap;
 use crate::framer::Charset;
 use crate::id::WorldId;
 use crate::secret::SecretRef;
+use crate::tls::FingerprintError;
 
 use super::builtin::built_in_layers;
 use super::check::{check_first_wait, check_layer};
 use super::error::ConfigError;
 use super::layer::{
     KeepaliveFields, Layer, LayerFields, LayerKey, LayerOrigin, LayerSource, LoginFields,
-    ReconnectFields,
+    ReconnectFields, TlsFields,
 };
 use super::merge::merge_layers;
 use super::{
     Backoff, Entry, EntryKind, Keepalive, KeepaliveMode, LineBreak, Login, Reconnect,
-    ReconnectMode, ResolvedWorld, WorldDefaults,
+    ReconnectMode, ResolvedWorld, Tls, WorldDefaults,
 };
 
 /// The paths of the fields that a resolved world can have, in the order of `mu world show`. A
@@ -26,12 +27,13 @@ use super::{
 pub const FIELD_PATHS: &[&str] = &[
     "host",
     "port",
-    "tls",
     "autoconnect",
     "charset",
     "columns",
     "rows",
     "line_break",
+    "tls.enabled",
+    "tls.pin",
     "login.template",
     "login.name",
     "login.secret",
@@ -190,7 +192,10 @@ impl<'a> Index<'a> {
 fn defaults() -> LayerFields {
     let defaults = WorldDefaults::default();
     LayerFields {
-        tls: Some(defaults.tls),
+        tls: Some(TlsFields {
+            enabled: Some(defaults.tls),
+            pin: None,
+        }),
         charset: Some(defaults.charset.name().to_owned()),
         columns: Some(defaults.columns),
         rows: Some(defaults.rows),
@@ -329,17 +334,24 @@ fn finish(
     let keepalive_mode = keepalive_fields.mode.unwrap_or_default();
     let keepalive = keepalive(&id, keepalive_fields)?;
     let reconnect = reconnect(&id, &merged.reconnect.unwrap_or_default())?;
+    let defaults = WorldDefaults::default();
+    let tls_fields = merged.tls.unwrap_or_default();
+    let tls = Tls {
+        enabled: tls_fields.enabled.unwrap_or(defaults.tls),
+        pin: tls_fields.pin.map(|pin| pin.parse()).transpose().map_err(
+            |error: FingerprintError| ConfigError::field(&id, "tls.pin", error.to_string()),
+        )?,
+    };
     let mut sources = sources;
     if login.is_none() {
         sources.retain(|path, _| !path.starts_with("login."));
     }
-    let defaults = WorldDefaults::default();
     let rules = Rules::new(rules)?;
     Ok(ResolvedWorld {
         id,
         host,
         port,
-        tls: merged.tls.unwrap_or(defaults.tls),
+        tls,
         autoconnect: merged.autoconnect.unwrap_or(defaults.autoconnect),
         charset,
         columns: merged.columns.unwrap_or(defaults.columns),

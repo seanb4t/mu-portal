@@ -436,6 +436,12 @@ fn unknown_field() {
 }
 
 #[test]
+fn a_short_pin() {
+    let config = Config::base().file("games/alpha.toml", &game(&[], "\n[tls]\npin = \"AB:CD\"\n"));
+    fails_naming(&config.list(), &["games/alpha.toml", "tls.pin"]);
+}
+
+#[test]
 fn port_out_of_range() {
     let config = Config::base().file("games/alpha.toml", &game(&["port"], "port = 70000\n"));
     fails_naming(&config.list(), &["games/alpha.toml", "port"]);

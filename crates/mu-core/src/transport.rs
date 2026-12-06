@@ -13,31 +13,10 @@ pub trait ByteStream: AsyncRead + AsyncWrite + Send + Unpin + 'static {}
 
 impl<T: AsyncRead + AsyncWrite + Send + Unpin + 'static> ByteStream for T {}
 
-/// An open connection to a game.
-pub struct Connected {
-    /// The byte stream of the connection.
-    pub stream: Box<dyn ByteStream>,
-    /// Lines for the world, which it records as `Echo` events from the system before its
-    /// connect event. The TLS transport puts here the line of a new fingerprint pin, or the
-    /// reason why it could not record that the roots trust the game.
-    pub notes: Vec<String>,
-}
-
-impl Connected {
-    /// A connection with no note.
-    #[must_use]
-    pub fn new(stream: Box<dyn ByteStream>) -> Self {
-        Self {
-            stream,
-            notes: Vec::new(),
-        }
-    }
-}
-
 /// Opens a byte stream for a world.
 pub trait Transport: Send + Sync + 'static {
     /// Connects to the game of `world`.
-    fn connect(&self, world: &WorldId) -> BoxFuture<'static, io::Result<Connected>>;
+    fn connect(&self, world: &WorldId) -> BoxFuture<'static, io::Result<Box<dyn ByteStream>>>;
 }
 
 /// The TCP connection to the game at `host` and `port`. Each connect resolves the host again.
@@ -59,10 +38,10 @@ impl TcpTransport {
 }
 
 impl Transport for TcpTransport {
-    fn connect(&self, _world: &WorldId) -> BoxFuture<'static, io::Result<Connected>> {
+    fn connect(&self, _world: &WorldId) -> BoxFuture<'static, io::Result<Box<dyn ByteStream>>> {
         let host = self.host.clone();
         let port = self.port;
-        Box::pin(async move { Ok(Connected::new(Box::new(open_tcp(&host, port).await?))) })
+        Box::pin(async move { Ok(Box::new(open_tcp(&host, port).await?) as Box<dyn ByteStream>) })
     }
 }
 

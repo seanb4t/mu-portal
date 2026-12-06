@@ -11,9 +11,9 @@ use mu_core::connection::Quiet;
 use mu_core::telnet::{IAC, MARK, WILL, opt};
 use mu_core::tls::CertificateRefused;
 use mu_core::{
-    Backoff, Command, Connected, EnvSecretStore, Envelope, EventKind, Keepalive, KeepaliveMode,
-    Portal, PortalError, Reconnect, ResolvedWorld, Secret, SecretRef, SecretSource, Source,
-    Transport, WorldId, WorldSetup, WorldState,
+    Backoff, ByteStream, Command, EnvSecretStore, Envelope, EventKind, Keepalive, KeepaliveMode,
+    Portal, PortalError, Reconnect, ResolvedWorld, Secret, SecretRef, SecretSource, Transport,
+    WorldId, WorldSetup, WorldState,
 };
 use mu_fake_server::{Script, ScriptedGame};
 use tokio::time::Instant;
@@ -510,7 +510,7 @@ async fn send_to_reconnecting_world() {
 struct Hanging;
 
 impl Transport for Hanging {
-    fn connect(&self, _: &WorldId) -> BoxFuture<'static, io::Result<Connected>> {
+    fn connect(&self, _: &WorldId) -> BoxFuture<'static, io::Result<Box<dyn ByteStream>>> {
         Box::pin(std::future::pending())
     }
 }
@@ -604,46 +604,6 @@ async fn secret_from_the_store_lasts_one_connection() {
     assert_eq!(echo(&portal, PW).await, PW);
 }
 
-/// A transport whose connect gives one note, with a game that sends nothing.
-struct Noting;
-
-impl Transport for Noting {
-    fn connect(&self, _: &WorldId) -> BoxFuture<'static, io::Result<Connected>> {
-        Box::pin(async {
-            let (ours, theirs) = tokio::io::duplex(64);
-            // The game end stays open for the life of the test.
-            tokio::spawn(async move {
-                let _game = theirs;
-                std::future::pending::<()>().await;
-            });
-            Ok(Connected {
-                stream: Box::new(ours),
-                notes: vec!["a note of the connect".to_owned()],
-            })
-        })
-    }
-}
-
-#[tokio::test(start_paused = true)]
-async fn notes_come_before_the_connect() {
-    let (portal, _) = broken_world(bare_world(Noting)).await;
-    let kinds: Vec<_> = events(&portal)
-        .into_iter()
-        .map(|event| (event.kind, event.source, event.text))
-        .collect();
-    assert_eq!(
-        kinds,
-        vec![
-            (
-                EventKind::Echo,
-                Source::System,
-                "a note of the connect".to_owned()
-            ),
-            (EventKind::Connected, Source::System, "connected".to_owned()),
-        ]
-    );
-}
-
 /// A transport whose every connect fails with a refused certificate, and that counts them.
 #[derive(Clone, Default)]
 struct Refusing(Arc<AtomicUsize>);
@@ -651,7 +611,7 @@ struct Refusing(Arc<AtomicUsize>);
 const REFUSAL: &str = "game.example.org:4201: the certificate is revoked";
 
 impl Transport for Refusing {
-    fn connect(&self, _: &WorldId) -> BoxFuture<'static, io::Result<Connected>> {
+    fn connect(&self, _: &WorldId) -> BoxFuture<'static, io::Result<Box<dyn ByteStream>>> {
         self.0.fetch_add(1, Ordering::SeqCst);
         Box::pin(async { Err(io::Error::other(CertificateRefused(REFUSAL.to_owned()))) })
     }

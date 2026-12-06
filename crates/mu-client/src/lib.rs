@@ -273,22 +273,6 @@ impl PortalClient {
         Ok(self.inner.remove_world(request).await?.into_owned())
     }
 
-    /// Asks the server to remove the pin of the certificate of the TLS world `world`.
-    ///
-    /// # Errors
-    ///
-    /// A [`ClientError`] if the call fails, also for an unknown world and a world with no TLS.
-    pub async fn forget_certificate(
-        &self,
-        world: &str,
-    ) -> Result<proto::ForgetCertificateResponse, ClientError> {
-        let request = proto::ForgetCertificateRequest {
-            world: world.to_owned(),
-            ..Default::default()
-        };
-        Ok(self.inner.forget_certificate(request).await?.into_owned())
-    }
-
     /// Each layout that the server has, and the notice of each bad layout file.
     ///
     /// # Errors

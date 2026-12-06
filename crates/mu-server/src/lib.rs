@@ -3,7 +3,6 @@
 pub mod control;
 pub mod convert;
 pub mod host;
-pub mod pins;
 pub mod serve;
 pub mod service;
 pub mod store;

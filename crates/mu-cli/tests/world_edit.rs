@@ -132,7 +132,7 @@ async fn a_world_on_a_new_game() {
     for line in [
         "host = \"mux.example.org\" # games/alpha.toml",
         "port = 4201 # games/alpha.toml",
-        "tls = true # games/alpha.toml",
+        "enabled = true # games/alpha.toml",
         "name = \"Aria\" # characters/alpha/aria.toml",
         "secret = \"env:ARIA_PW\" # characters/alpha/aria.toml",
     ] {
@@ -157,7 +157,7 @@ async fn a_new_game_with_tls_off() {
     flags.push("--tls=false");
     ok(&add(&server, "alpha/aria", &flags).await);
     assert!(
-        read(dir.path(), "games/alpha.toml").contains("tls = false"),
+        read(dir.path(), "games/alpha.toml").contains("[tls]\nenabled = false"),
         "{}",
         read(dir.path(), "games/alpha.toml")
     );
@@ -266,7 +266,7 @@ async fn a_flag_that_equals_a_value_from_a_type() {
     let game = "extends = \"secure\"\nhost = \"mux.example.org\"\nport = 4201\n";
     let dir = ConfigDir::empty()
         .file("types/secure.toml", "extends = \"tinymux\"\n")
-        .file("global.toml", "tls = true\n")
+        .file("global.toml", "[tls]\nenabled = true\n")
         .file("games/alpha.toml", game)
         .file("characters/alpha/aria.toml", "");
     let server = serving(dir.path()).start().await;

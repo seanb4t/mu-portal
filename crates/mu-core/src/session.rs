@@ -29,7 +29,7 @@ use crate::rules::{RuleState, Rules};
 use crate::script::{DEPTH_LIMIT, Handler, Hook, RATE_PER_SECOND, run_hooks};
 use crate::secret::{MASK, Secret, SecretSource};
 use crate::tls::CertificateRefused;
-use crate::transport::{ByteStream, Connected, Transport};
+use crate::transport::{ByteStream, Transport};
 use crate::world::{Keepalive, LineBreak, Login, Reconnect};
 
 /// The state of a world.
@@ -299,7 +299,7 @@ enum Failure {
 enum Conn {
     Down,
     Connecting {
-        connect: BoxFuture<'static, Result<Connected, Failure>>,
+        connect: BoxFuture<'static, Result<Box<dyn ByteStream>, Failure>>,
         depth: u8,
         frames: WaitingFrames,
         /// The `world.connection` span. It closes when its last clone drops: `down` drops this
@@ -409,7 +409,7 @@ impl Conn {
 
 enum Step {
     Request(Option<Request>),
-    Connected(Result<Connected, Failure>, u8),
+    Connected(Result<Box<dyn ByteStream>, Failure>, u8),
     Read(io::Result<usize>),
     /// The deadline of a timer came.
     Timer(Timer, Instant),
@@ -1079,15 +1079,11 @@ impl Session {
 
     async fn on_connect(
         &mut self,
-        result: Result<Connected, Failure>,
+        result: Result<Box<dyn ByteStream>, Failure>,
         depth: u8,
     ) -> Result<(), PortalError> {
         match result {
-            Ok(Connected { stream, notes }) => {
-                for note in &notes {
-                    self.record(EventKind::Echo, Origin::System, note, depth)
-                        .await?;
-                }
+            Ok(stream) => {
                 let (read, write) = tokio::io::split(stream);
                 let (frames, span) = match &mut self.conn {
                     Conn::Connecting { frames, span, .. } => (std::mem::take(frames), span.clone()),

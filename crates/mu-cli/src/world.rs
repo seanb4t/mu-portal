@@ -1,5 +1,5 @@
 //! The verb `mu world`: the configured worlds, read from the files with no server, and the
-//! add and the remove of a world and the forget of its certificate through the server.
+//! add and the remove of a world through the server.
 
 use std::fmt::Write as _;
 use std::io::Read as _;
@@ -51,13 +51,6 @@ enum WorldCommand {
     Add(AddArgs),
     /// Ask the server to delete the character file of a world
     Remove {
-        /// The id of the world, `<game>/<character>`
-        id: WorldId,
-        #[command(flatten)]
-        bootstrap: BootstrapArgs,
-    },
-    /// Ask the server to forget the pin or the roots mark of a TLS world, so that the next connect pins again
-    ForgetCertificate {
         /// The id of the world, `<game>/<character>`
         id: WorldId,
         #[command(flatten)]
@@ -128,7 +121,6 @@ pub fn run(args: &WorldArgs) -> ExitCode {
         },
         WorldCommand::Add(args) => add(args),
         WorldCommand::Remove { id, bootstrap } => remove(id, bootstrap),
-        WorldCommand::ForgetCertificate { id, bootstrap } => forget_certificate(id, bootstrap),
     }
 }
 
@@ -214,25 +206,6 @@ fn remove(id: &WorldId, bootstrap: &BootstrapArgs) -> ExitCode {
     }
 }
 
-fn forget_certificate(id: &WorldId, bootstrap: &BootstrapArgs) -> ExitCode {
-    let world = id.to_string();
-    match reached(bootstrap, async |client| {
-        client.forget_certificate(&world).await
-    }) {
-        Ok(reply) => {
-            let port = u16::try_from(reply.port).unwrap_or_default();
-            let key = mu_core::pins::host_port(&reply.host, port);
-            let line = if reply.forgot {
-                format!("{world}: forgot the certificate of {key}\n")
-            } else {
-                format!("{world}: no certificate is pinned for {key}\n")
-            };
-            crate::print("world", &line)
-        }
-        Err(error) => fail(&error),
-    }
-}
-
 /// The exit code of a verb that printed with `printed`: 1 if the server sent a failure.
 fn finished(printed: ExitCode, failures: &[proto::Notice]) -> ExitCode {
     if failures.is_empty() {
@@ -264,7 +237,7 @@ fn reached<T>(
         mu_tui::timed(steps, server.wait, || {
             if called.get() {
                 format!(
-                    "{}; the server can have got the call and can still make the change",
+                    "{}; the server can have got the call and can still make the change: the configuration directory of the server shows whether it did",
                     reach.late()
                 )
             } else {
@@ -355,7 +328,8 @@ fn value_of(world: &ResolvedWorld, path: &str) -> Option<toml::Value> {
     Some(match path {
         "host" => world.host.clone().into(),
         "port" => i64::from(world.port).into(),
-        "tls" => world.tls.into(),
+        "tls.enabled" => world.tls.enabled.into(),
+        "tls.pin" => world.tls.pin?.to_string().into(),
         "autoconnect" => world.autoconnect.into(),
         "charset" => world.charset.name().to_ascii_lowercase().into(),
         "columns" => i64::from(world.columns).into(),
@@ -393,7 +367,7 @@ fn render_entry(array: &str, entry: &Entry) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use mu_core::{Keepalive, LineBreak, Login};
+    use mu_core::{Keepalive, LineBreak, Login, Tls};
 
     use super::*;
 
@@ -410,6 +384,10 @@ mod tests {
             ),
             keepalive: Some(Keepalive::new("idle", 60).unwrap()),
             line_break: Some(LineBreak::new("%r").unwrap()),
+            tls: Tls {
+                enabled: true,
+                pin: Some(vec!["AB"; 32].join(":").parse().unwrap()),
+            },
             ..ResolvedWorld::new("alpha/aria".parse().unwrap())
         };
         for path in FIELD_PATHS {

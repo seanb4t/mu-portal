@@ -60,9 +60,6 @@ service PortalService {
 
   // Deletes the character file of a world, then applies the removal of that world alone.
   rpc RemoveWorld(RemoveWorldRequest) returns (RemoveWorldResponse);
-
-  // Removes the pin of the certificate of a TLS world, so that its next connect pins again.
-  rpc ForgetCertificate(ForgetCertificateRequest) returns (ForgetCertificateResponse);
 }
 
 // `from_seq` is the first sequence number that the client wants. 0 and 1
@@ -492,20 +489,6 @@ message AddWorldResponse {
 message RemoveWorldRequest {
   // The id of the world, `<game>/<character>`.
   string world = 1;
-}
-
-message ForgetCertificateRequest {
-  // The id of the world, `<game>/<character>`.
-  string world = 1;
-}
-
-message ForgetCertificateResponse {
-  // The host of the world, as its configuration names it.
-  string host = 1;
-  // The port of the world.
-  uint32 port = 2;
-  // True when a pin was there and the call removed it.
-  bool forgot = 3;
 }
 
 message RemoveWorldResponse {
