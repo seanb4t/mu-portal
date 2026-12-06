@@ -1,9 +1,9 @@
 ---
 verdict: approve
 phase: implementation
-reviewed_at: 2026-12-06T21:05:59+00:00
-head: e37f48c482699963a0e6d8ba67b68c22a23df0ba
-round: 5
+reviewed_at: 2026-12-06T21:33:45+00:00
+head: 55f521cb6350cb1e22b6624867a1a18cff884a41
+round: 6
 next_id: 23
 lenses:
   spec-lint: not-applicable
@@ -37,6 +37,7 @@ None.
 | 3 | implementation | pass | b8f01e928459a5f7449b3bc2019a027c148e4635 | dc76cbe9724994b46bbccfe8ee6ef822f080667039424ea49676680e991d8998 | ddfd3e8b1d51 | changes-requested | 2 | 0 | 0 | 19 |  |
 | 4 | implementation | pass | 9652225755ec77e8bb28f94f4e027506e08c0ded | f10c451201bbad890ef89c5bb34707a52fba2f225dfc08d871c652cc265206e5 | 08b532ce4643 | changes-requested | 1 | 0 | 0 | 2 |  |
 | 5 | implementation | retry | e37f48c482699963a0e6d8ba67b68c22a23df0ba | f10c451201bbad890ef89c5bb34707a52fba2f225dfc08d871c652cc265206e5 | 08b532ce4643 | approve | 0 | 0 | 0 | 1 |  |
+| 6 | implementation | pass | 55f521cb6350cb1e22b6624867a1a18cff884a41 | 1a5f43dd61793d16c8b94ff6d3326dfc03d7e3709a5de16ecb295465a1a5f244 | 08b532ce4643 | approve | 0 | 0 | 0 | 0 |  |
 
 ## Judge
 
@@ -46,89 +47,89 @@ judge: 0 questions, 0.000 USD
 
 | requirement | grade | evidence | reason | round |
 |---|---|---|---|---|
-| Each field is known | MET | crates/mu-core/src/world/layer.rs:201 — "pub(crate) struct LayerFile {"; crates/mu-core/src/world/layer.rs:206 — "tls: Option<TlsFields>,"; crates/mu-core/src/world/check.rs:176 — "if let Some(name) = &fields.charset"; crates/mu-core/src/world/check.rs:75 — "return Err(FieldError::new("login.template", "must hold {password}"));"; crates/mu-cli/tests/world_config.rs:435 — "fails_naming(&config.list(), &["games/alpha.toml", "hots"]);"; crates/mu-cli/tests/world_config.rs:447 — "fails_naming(&config.list(), &["games/alpha.toml", "port"]);"; crates/mu-cli/tests/world_config.rs:622 — "fails_naming(&config.list(), &["games/alpha.toml", "login.template"]);"; crates/mu-cli/tests/world_config.rs:463 — "succeeds(&config.list());"; crates/mu-cli/tests/world_config.rs:469 — "fails_naming(&config.list(), &["games/alpha.toml", "charset"]);"; crates/mu-cli/tests/support/mod.rs:191 — "assert_eq!(output.status.code(), Some(1), "stderr: {error}");" |  | 4 |
-| The tables and arrays of a layer | MET | crates/mu-core/src/world/layer.rs:155 — "#[serde(deny_unknown_fields)]"; crates/mu-core/src/world/resolve.rs:35 — ""tls.enabled","; crates/mu-core/src/world/resolve.rs:36 — ""tls.pin","; crates/mu-cli/src/world.rs:331 — ""tls.enabled" => world.tls.enabled.into(),"; crates/mu-cli/src/world.rs:332 — ""tls.pin" => world.tls.pin?.to_string().into(),"; crates/mu-cli/src/world.rs:307 — "let _ = writeln!(text, "{key} = {value} # {source}");"; crates/mu-cli/tests/world_config.rs:457 — "has_line(tls, "enabled = true # global.toml");"; crates/mu-cli/tests/world_config.rs:458 — "has_line(tls, &format!("pin = \\"{pin}\\" # games/alpha.toml"));"; crates/mu-cli/tests/world_config.rs:496 — "fails_naming(&config.list(), &["games/alpha.toml", field]);" |  | 5 |
-| A shared plugin layer cannot set the connection | MET | crates/mu-core/src/world/check.rs:51 — "("tls.enabled", tls.enabled.is_some()),"; crates/mu-core/src/world/check.rs:52 — "("tls.pin", tls.pin.is_some()),"; crates/mu-core/src/world/check.rs:38 — ""a shared plugin cannot set the connection or the login","; crates/mu-core/tests/world_config.rs:220 — ""tls.pin","; crates/mu-core/tests/world_config.rs:256 — "error.contains("colors") && error.contains(field),"; crates/mu-core/tests/world_config.rs:270 — "assert_eq!(worlds[0].columns, 72);" |  | 4 |
-| A pin turns TLS on | MET | crates/mu-core/src/world/resolve.rs:205 — "if pin.is_some() && !enabled {"; crates/mu-core/src/world/resolve.rs:213 — "format!("needs TLS, but {origin} sets tls.enabled = false"),"; crates/mu-core/src/world/resolve.rs:219 — "sources.insert("tls.enabled".to_owned(), origin);"; crates/mu-core/tests/world_config.rs:162 — "LayerOrigin::File("characters/alpha/aria.toml".to_owned())"; crates/mu-core/tests/world_config.rs:176 — "error.contains("tls.pin") && error.contains("global.toml")," |  | 4 |
-| A world reconnects after a drop | MET | crates/mu-core/src/connection.rs:83 — "!matches!(self, Self::Requested(_) \| Self::Journal \| Self::Refused)"; crates/mu-core/src/session.rs:886 — "if !cause.reconnects() \|\| self.parts.stopped.load(Ordering::Acquire) {"; crates/mu-core/src/session.rs:1115 — "matches!(error.get_ref(), Some(inner) if inner.is::<CertificateRefused>());"; crates/mu-cli/tests/connection.rs:167 — "assert_state(&session, WorldState::WORLD_STATE_RECONNECTING).await;"; crates/mu-cli/tests/connection.rs:188 — "assert_eq!(game.connects(), 1);"; crates/mu-cli/tests/connection.rs:200 — "assert_state(&session, WorldState::WORLD_STATE_DISCONNECTED).await;"; crates/mu-core/tests/connection.rs:641 — "(1, vec![format!("the connect failed: {REFUSAL}")])" |  | 4 |
-| mu world add writes a new world | MET | crates/mu-core/src/world/new_files.rs:76 — "if let Some(enabled) = self.tls {"; crates/mu-core/src/world/new_files.rs:78 — "tls.insert("enabled".to_owned(), Value::Boolean(enabled));"; crates/mu-server/src/store/worlds.rs:461 — "let fields = NewGame::new(extends, request.host.clone(), request.port, request.tls)"; crates/mu-cli/tests/world_edit.rs:135 — ""enabled = true # games/alpha.toml","; crates/mu-cli/tests/world_edit.rs:160 — "read(dir.path(), "games/alpha.toml").contains("[tls]\\nenabled = false"),"; crates/mu-cli/tests/world_edit.rs:149 — "assert!(!show(dir.path(), "alpha/aria").contains("[login]"));" |  | 4 |
-| An add reuses an existing game | MET | crates/mu-server/src/store/worlds.rs:568 — "if let Some(tls) = request.tls"; crates/mu-server/src/store/worlds.rs:571 — "return Err(differs("tls.enabled", &world.tls.enabled, &tls));"; crates/mu-server/src/store/worlds.rs:566 — "return Err(differs("port", &world.port, &port));"; crates/mu-cli/tests/world_edit.rs:269 — ".file("global.toml", "[tls]\\nenabled = true\\n")"; crates/mu-cli/tests/world_edit.rs:274 — "assert_eq!(read(dir.path(), "games/alpha.toml"), game);"; crates/mu-cli/tests/world_edit.rs:251 — "exits_naming(&output, 1, &["games/alpha.toml", "port"]);" |  | 4 |
-| Worlds connect at the start or on request | MET | crates/mu-server/src/host.rs:84 — "let transport: Arc<dyn Transport> = if world.tls.enabled {"; crates/mu-core/src/session.rs:1006 — "if let Some(password) = self.read_secret()? {"; crates/mu-cli/tests/worlds.rs:350 — "// The secret variable is not set, so the connect at the start fails."; crates/mu-cli/tests/worlds.rs:375 — "[("alpha/aria", true, false), ("beta/bryn", false, true)]"; crates/mu-cli/tests/worlds.rs:333 — "assert_eq!(game.connects(), 1);"; crates/mu-cli/tests/worlds.rs:342 — "session.client.connect("alpha/aria").await.unwrap();" |  | 4 |
-| A TLS world connects over TLS | MET | crates/mu-server/src/host.rs:84 — "let transport: Arc<dyn Transport> = if world.tls.enabled {"; crates/mu-core/src/tls.rs:197 — ".with_safe_default_protocol_versions()"; crates/mu-core/src/tls.rs:210 — "None => io::Error::new(error.kind(), format!("{key}: {error}")),"; crates/mu-cli/tests/tls.rs:96 — "connected(&mut session, "alpha/aria").await;"; crates/mu-cli/tests/tls.rs:140 — "assert_eq!(text, "the connect failed: it timed out after 10 seconds");"; crates/mu-cli/tests/tls.rs:158 — "assert_state(&session, WorldState::WORLD_STATE_RECONNECTING).await;" |  | 4 |
-| The handshake names the host | MET | crates/mu-core/src/tls.rs:183 — "let server_name = ServerName::try_from(self.host.clone()).map_err(\|error\| {"; crates/mu-fake-server/src/scripted.rs:267 — "server_name: connection.server_name().map(str::to_owned),"; crates/mu-cli/tests/tls.rs:179 — "assert_eq!(names, [Some("localhost".to_owned())]);"; crates/mu-cli/tests/tls.rs:190 — "assert_eq!(names, [None]);" |  | 4 |
-| The handshake prefers a post-quantum key exchange | MET | Cargo.toml:111 — ""prefer-post-quantum","; crates/mu-core/src/tls.rs:105 — "Arc::new(rustls::crypto::aws_lc_rs::default_provider())"; crates/mu-cli/tests/tls.rs:204 — "assert_eq!(groups, [Some(NamedGroup::X25519MLKEM768)]);"; crates/mu-cli/tests/tls.rs:218 — "assert_eq!(groups, [Some(NamedGroup::X25519)]);" |  | 4 |
-| A world with no pin trusts the roots of the system | MET | crates/mu-server/src/host.rs:58 — "let roots = platform_verifier();"; crates/mu-core/src/tls.rs:486 — "return self.pinned(end_entity);"; crates/mu-core/src/tls.rs:274 — "return Ok(ServerCertVerified::assertion());"; crates/mu-core/tests/tls.rs:72 — "connect_and_read(&transport(&listening, roots(&authority, Vec::new()), None)).await;" |  | 4 |
-| A certificate that the roots reject shows its fingerprint | MET | crates/mu-core/src/tls.rs:338 — "if let Err(cause) = check_name(end_entity, server_name, &self.target.host) {"; crates/mu-core/src/tls.rs:55 — "write!(f, "{byte:02X}")?;"; crates/mu-cli/tests/tls.rs:249 — "text.starts_with(&format!("the connect failed: 127.0.0.1:{port}:")) && text.contains(&line),"; crates/mu-cli/tests/tls.rs:274 — "assert_eq!((form(pin), pin), (form(openssl), pin_of(&signed).as_str()));"; crates/mu-core/src/tls.rs:616 — "assert_eq!(Fingerprint::of(&der).to_string(), expected);" |  | 4 |
-| A pinned world trusts only the pinned certificate | MET | crates/mu-core/src/tls.rs:277 — "if fingerprint == pin {"; crates/mu-core/src/tls.rs:342 — "return self.pinned(end_entity);"; crates/mu-core/src/world/check.rs:185 — "&& let Err(error) = pin.parse::<Fingerprint>()"; crates/mu-core/tests/tls.rs:90 — ""the connect failed: {}: the certificate is not the pinned one: the pin is SHA-256 \\"; crates/mu-cli/tests/tls.rs:327 — "text.contains(&pin_of(&old)) && text.contains(&pin_of(&new)),"; crates/mu-cli/tests/tls.rs:319 — "connected(&mut session, "alpha/ash").await;"; crates/mu-core/tests/tls.rs:166 — ""the connect failed: {}: the certificate is refused:"," |  | 4 |
-| The name of a certificate matches the host | MET | crates/mu-core/src/tls.rs:562 — ".is_ok_and(\|cert\| cert.verify_is_valid_for_subject_name(server_name).is_ok())"; crates/mu-core/src/tls.rs:564 — "common.iter().any(\|name\| name.eq_ignore_ascii_case(host))"; crates/mu-cli/tests/tls.rs:336 — "assert!(text.contains("other.example.org"), "{text}");"; crates/mu-cli/tests/tls.rs:344 — "text.contains("other.example.org") && !text.contains("pin = "),"; crates/mu-cli/tests/tls.rs:352 — "refused_on("localhost", &signed, Some(&pin_of(&signed))).await;" |  | 4 |
-| A refused certificate ends the connect | MET | crates/mu-core/src/session.rs:1115 — "matches!(error.get_ref(), Some(inner) if inner.is::<CertificateRefused>());"; crates/mu-core/src/connection.rs:83 — "!matches!(self, Self::Requested(_) \| Self::Journal \| Self::Refused)"; crates/mu-core/src/tls.rs:492 — "Some(Err(inside)) if !is_date_error(&inside) => error = inside,"; crates/mu-cli/tests/tls.rs:397 — "assert_eq!(game.accepted(), 1);"; crates/mu-core/tests/tls.rs:120 — ""the connect failed: {}: the certificate is revoked","; crates/mu-core/tests/connection.rs:641 — "(1, vec![format!("the connect failed: {REFUSAL}")])" |  | 4 |
-| Only macOS errors with no name are fallback causes | MET | crates/mu-core/src/tls.rs:378 — "None => cfg!(target_vendor = "apple") \|\| other.0.to_string() == WRONG_KEY_PURPOSE,"; rustls-platform-verifier@0.7.1:src/verification/mod.rs:45 — "f.write_str("certificate had invalid extensions")"; crates/mu-core/src/tls.rs:669 — "cfg!(target_vendor = "apple")"; crates/mu-core/src/tls.rs:681 — "(true, true)" |  | 4 |
-| A system with no roots refuses each TLS world | MET | crates/mu-core/src/tls.rs:182 — ".map_err(\|error\| io::Error::other(CertificateRefused(format!("{key}: {error}"))))?;"; crates/mu-server/src/host.rs:60 — "tracing::warn!("{error}: each TLS world refuses its connect");"; crates/mu-core/tests/tls.rs:316 — ""{}: the roots of the system did not load: none"," |  | 4 |
-| A certificate of version 1 is refused | MET | crates/mu-core/src/tls.rs:295 — "Err(error) if is_version_1(&error) => self.refuse(VERSION_1),"; crates/mu-core/src/tls.rs:456 — "error if is_version_1(error) => VERSION_1.to_owned(),"; crates/mu-core/tests/tls.rs:288 — "assert!(text.contains("X.509 version 1"), "{text}");"; crates/mu-core/tests/tls.rs:293 — "let text = version_1_refusal(Arc::new(AcceptsEach)).await;" |  | 4 |
-| A pin has the form of a fingerprint | MET | crates/mu-core/src/world/check.rs:187 — "return fail("tls.pin", &error.to_string());"; crates/mu-core/src/tls.rs:76 — "if pair.len() != 2 \|\| !pair.bytes().all(\|digit\| digit.is_ascii_hexdigit()) {"; crates/mu-cli/tests/world_config.rs:441 — "fails_naming(&config.list(), &["games/alpha.toml", "tls.pin"]);"; crates/mu-cli/tests/support/mod.rs:191 — "assert_eq!(output.status.code(), Some(1), "stderr: {error}");" |  | 4 |
+| Each field is known | MET | crates/mu-core/src/world/layer.rs:206 — "tls: Option<TlsFields>,"; crates/mu-core/src/world/check.rs:179 — "return fail("charset", "must be UTF-8 or ISO-8859-1");"; crates/mu-cli/tests/world_config.rs:435 — "fails_naming(&config.list(), &["games/alpha.toml", "hots"]);"; crates/mu-cli/tests/world_config.rs:464 — "fails_naming(&config.list(), &["games/alpha.toml", "port"]);"; crates/mu-cli/tests/world_config.rs:486 — "fails_naming(&config.list(), &["games/alpha.toml", "charset"]);"; crates/mu-cli/tests/world_config.rs:639 — "fails_naming(&config.list(), &["games/alpha.toml", "login.template"]);"; crates/mu-cli/tests/support/mod.rs:191 — "assert_eq!(output.status.code(), Some(1), "stderr: {error}");" |  | 6 |
+| The tables and arrays of a layer | MET | crates/mu-core/src/world/layer.rs:156 — "pub struct TlsFields {"; crates/mu-core/src/world/resolve.rs:35 — ""tls.enabled","; crates/mu-cli/src/world.rs:331 — ""tls.enabled" => world.tls.enabled.into(),"; crates/mu-cli/tests/world_config.rs:457 — "has_line(tls, "enabled = true # global.toml");"; crates/mu-cli/tests/world_config.rs:458 — "has_line(tls, &format!("pin = \\"{pin}\\" # games/alpha.toml"));"; crates/mu-cli/tests/world_config.rs:496 — "fails_naming(&config.list(), &["games/alpha.toml", field]);" |  | 6 |
+| A shared plugin layer cannot set the connection | MET | crates/mu-core/src/world/check.rs:51 — "("tls.enabled", tls.enabled.is_some()),"; crates/mu-core/src/world/check.rs:52 — "("tls.pin", tls.pin.is_some()),"; crates/mu-core/tests/world_config.rs:256 — "error.contains("colors") && error.contains(field),"; crates/mu-core/tests/world_config.rs:270 — "assert_eq!(worlds[0].columns, 72);" |  | 6 |
+| A pin turns TLS on | MET | crates/mu-core/src/world/resolve.rs:213 — "format!("needs TLS, but {origin} sets tls.enabled = false"),"; crates/mu-core/src/world/resolve.rs:219 — "sources.insert("tls.enabled".to_owned(), origin);"; crates/mu-core/tests/world_config.rs:162 — "LayerOrigin::File("characters/alpha/aria.toml".to_owned())"; crates/mu-core/tests/world_config.rs:176 — "error.contains("tls.pin") && error.contains("global.toml")," |  | 6 |
+| A world reconnects after a drop | MET | crates/mu-core/src/connection.rs:83 — "!matches!(self, Self::Requested(_) \| Self::Journal \| Self::Refused)"; crates/mu-core/src/session.rs:886 — "if !cause.reconnects() \|\| self.parts.stopped.load(Ordering::Acquire) {"; crates/mu-core/src/session.rs:1115 — "matches!(error.get_ref(), Some(inner) if inner.is::<CertificateRefused>());"; crates/mu-core/src/tls.rs:209 — "Some(refused) => io::Error::other(refused),"; crates/mu-cli/tests/connection.rs:167 — "assert_state(&session, WorldState::WORLD_STATE_RECONNECTING).await;"; crates/mu-cli/tests/connection.rs:187 — "session.no_connect_after("alpha/aria", gone.seq).await;"; crates/mu-cli/tests/connection.rs:200 — "assert_state(&session, WorldState::WORLD_STATE_DISCONNECTED).await;"; crates/mu-core/tests/connection.rs:640 — "(transport.0.load(Ordering::SeqCst), texts),"; crates/mu-cli/tests/tls.rs:397 — "assert_eq!(game.accepted(), 1);" |  | 6 |
+| mu world add writes a new world | MET | crates/mu-core/src/world/new_files.rs:76 — "if let Some(enabled) = self.tls {"; crates/mu-core/src/world/new_files.rs:79 — "table.insert("tls".to_owned(), Value::Table(tls));"; crates/mu-server/src/store/worlds.rs:461 — "let fields = NewGame::new(extends, request.host.clone(), request.port, request.tls)"; crates/mu-cli/src/world.rs:331 — ""tls.enabled" => world.tls.enabled.into(),"; crates/mu-cli/tests/world_edit.rs:135 — ""enabled = true # games/alpha.toml","; crates/mu-cli/tests/world_edit.rs:160 — "read(dir.path(), "games/alpha.toml").contains("[tls]\\nenabled = false"),"; crates/mu-cli/tests/world_edit.rs:149 — "assert!(!show(dir.path(), "alpha/aria").contains("[login]"));" |  | 6 |
+| An add reuses an existing game | MET | crates/mu-server/src/store/worlds.rs:568 — "if let Some(tls) = request.tls"; crates/mu-server/src/store/worlds.rs:571 — "return Err(differs("tls.enabled", &world.tls.enabled, &tls));"; crates/mu-server/src/store/worlds.rs:566 — "return Err(differs("port", &world.port, &port));"; crates/mu-cli/tests/world_edit.rs:273 — "ok(&add(&server, "alpha/ann", &["--tls"]).await);"; crates/mu-cli/tests/world_edit.rs:274 — "assert_eq!(read(dir.path(), "games/alpha.toml"), game);"; crates/mu-cli/tests/world_edit.rs:251 — "exits_naming(&output, 1, &["games/alpha.toml", "port"]);"; crates/mu-cli/tests/world_edit.rs:260 — "exits_naming(&output, 1, &["games/alpha.toml", "extends"]);" |  | 6 |
+| Worlds connect at the start or on request | MET | crates/mu-server/src/host.rs:84 — "let transport: Arc<dyn Transport> = if world.tls.enabled {"; crates/mu-core/src/session.rs:993 — "A refusal or a failed read starts nothing."; crates/mu-core/src/session.rs:1004 — "return Err(PortalError::NoTransport(self.world().clone()));"; crates/mu-cli/tests/worlds.rs:377 — "[("alpha/aria", true, false), ("beta/bryn", false, true)]"; crates/mu-cli/tests/worlds.rs:333 — "assert_eq!(game.connects(), 1);"; crates/mu-cli/tests/worlds.rs:342 — "session.client.connect("alpha/aria").await.unwrap();" |  | 6 |
+| A TLS world connects over TLS | MET | crates/mu-server/src/host.rs:84 — "let transport: Arc<dyn Transport> = if world.tls.enabled {"; crates/mu-core/src/tls.rs:202 — "let tcp = open_tcp(&self.host, self.port).await?;"; crates/mu-core/src/session.rs:1125 — "let reason = format!("the connect failed: it timed out after {seconds} seconds");"; crates/mu-cli/tests/tls.rs:98 — "session.line("alpha/aria", "You say, \\"hello\\"").await;"; crates/mu-cli/tests/tls.rs:140 — "assert_eq!(text, "the connect failed: it timed out after 10 seconds");"; crates/mu-cli/tests/tls.rs:158 — "assert_state(&session, WorldState::WORLD_STATE_RECONNECTING).await;" |  | 6 |
+| The handshake names the host | MET | crates/mu-core/src/tls.rs:183 — "let server_name = ServerName::try_from(self.host.clone()).map_err(\|error\| {"; crates/mu-fake-server/src/scripted.rs:267 — "server_name: connection.server_name().map(str::to_owned),"; crates/mu-cli/tests/tls.rs:179 — "assert_eq!(names, [Some("localhost".to_owned())]);"; crates/mu-cli/tests/tls.rs:190 — "assert_eq!(names, [None]);" |  | 6 |
+| The handshake prefers a post-quantum key exchange | MET | crates/mu-core/src/tls.rs:105 — "Arc::new(rustls::crypto::aws_lc_rs::default_provider())"; Cargo.toml:111 — ""prefer-post-quantum","; crates/mu-fake-server/src/scripted.rs:269 — ".negotiated_key_exchange_group()"; crates/mu-cli/tests/tls.rs:204 — "assert_eq!(groups, [Some(NamedGroup::X25519MLKEM768)]);"; crates/mu-cli/tests/tls.rs:218 — "assert_eq!(groups, [Some(NamedGroup::X25519)]);" |  | 6 |
+| A world with no pin trusts the roots of the system | MET | crates/mu-server/src/host.rs:58 — "let roots = platform_verifier();"; crates/mu-core/src/tls.rs:486 — "return self.pinned(end_entity);"; crates/mu-core/src/tls.rs:273 — "let Some(pin) = self.pin else {"; crates/mu-core/tests/tls.rs:75 — "connect_and_read(&transport(&listening, roots(&authority, Vec::new()), None)).await;"; crates/mu-core/tests/tls.rs:68 — "assert_eq!(&hello, b"hello");" |  | 6 |
+| A certificate that the roots reject shows its fingerprint | MET | crates/mu-core/src/tls.rs:344 — "let fingerprint = Fingerprint::of(end_entity);"; crates/mu-core/src/tls.rs:55 — "write!(f, "{byte:02X}")?;"; crates/mu-cli/tests/tls.rs:249 — "text.starts_with(&format!("the connect failed: 127.0.0.1:{port}:")) && text.contains(&line),"; crates/mu-cli/tests/tls.rs:239 — "assert_state(&session, WorldState::WORLD_STATE_DISCONNECTED).await;"; crates/mu-core/src/tls.rs:617 — "assert_eq!(Fingerprint::of(&der).to_string(), expected);"; crates/mu-cli/tests/tls.rs:274 — "assert_eq!((form(pin), pin), (form(openssl), pin_of(&signed).as_str()));" |  | 6 |
+| A pinned world trusts only the pinned certificate | MET | crates/mu-core/src/tls.rs:277 — "if fingerprint == pin {"; crates/mu-core/src/tls.rs:76 — "if pair.len() != 2 \|\| !pair.bytes().all(\|digit\| digit.is_ascii_hexdigit()) {"; crates/mu-core/tests/tls.rs:93 — ""the connect failed: {}: the certificate is not the pinned one: the pin is SHA-256 \\"; crates/mu-cli/tests/tls.rs:327 — "text.contains(&pin_of(&old)) && text.contains(&pin_of(&new)),"; crates/mu-cli/tests/tls.rs:319 — "connected(&mut session, "alpha/ash").await;"; crates/mu-cli/tests/tls.rs:299 — "pin_of(&signed).to_ascii_lowercase()"; crates/mu-core/tests/tls.rs:169 — ""the connect failed: {}: the certificate is refused:"," |  | 6 |
+| The name of a certificate matches the host | MET | crates/mu-core/src/tls.rs:338 — "if let Err(cause) = check_name(end_entity, server_name, &self.target.host) {"; crates/mu-core/src/tls.rs:564 — "common.iter().any(\|name\| name.eq_ignore_ascii_case(host))"; crates/mu-cli/tests/tls.rs:336 — "assert!(text.contains("other.example.org"), "{text}");"; crates/mu-cli/tests/tls.rs:344 — "text.contains("other.example.org") && !text.contains("pin = "),"; crates/mu-cli/tests/tls.rs:352 — "refused_on("localhost", &signed, Some(&pin_of(&signed))).await;"; crates/mu-cli/tests/tls.rs:228 — "assert!(text.starts_with("the connect failed:"), "{text}");" |  | 6 |
+| A refused certificate ends the connect | MET | crates/mu-core/src/session.rs:1115 — "matches!(error.get_ref(), Some(inner) if inner.is::<CertificateRefused>());"; crates/mu-core/src/connection.rs:83 — "!matches!(self, Self::Requested(_) \| Self::Journal \| Self::Refused)"; crates/mu-core/src/tls.rs:492 — "Some(Err(inside)) if !is_date_error(&inside) => error = inside,"; crates/mu-cli/tests/tls.rs:397 — "assert_eq!(game.accepted(), 1);"; crates/mu-core/tests/tls.rs:123 — ""the connect failed: {}: the certificate is revoked","; crates/mu-core/tests/tls.rs:142 — "revoked(&authority, &signed, Some(Fingerprint::of(&signed.der))).await;" |  | 6 |
+| Only macOS errors with no name are fallback causes | MET | crates/mu-core/src/tls.rs:378 — "None => cfg!(target_vendor = "apple") \|\| other.0.to_string() == WRONG_KEY_PURPOSE,"; rustls-platform-verifier@0.7.1:src/verification/mod.rs:45 — "f.write_str("certificate had invalid extensions")"; crates/mu-core/src/tls.rs:669 — "is_fallback_cause(&unnamed("an untrusted root")),"; crates/mu-core/src/tls.rs:682 — "(true, true)" |  | 6 |
+| A system with no roots refuses each TLS world | MET | crates/mu-core/src/tls.rs:182 — ".map_err(\|error\| io::Error::other(CertificateRefused(format!("{key}: {error}"))))?;"; crates/mu-server/src/host.rs:60 — "tracing::warn!("{error}: each TLS world refuses its connect");"; crates/mu-core/tests/tls.rs:323 — ""{}: the roots of the system did not load: none"," |  | 6 |
+| A certificate of version 1 is refused | MET | crates/mu-core/src/tls.rs:295 — "Err(error) if is_version_1(&error) => self.refuse(VERSION_1),"; crates/mu-core/src/tls.rs:456 — "error if is_version_1(error) => VERSION_1.to_owned(),"; crates/mu-core/tests/tls.rs:295 — "assert!(text.contains("X.509 version 1"), "{text}");"; crates/mu-core/tests/tls.rs:300 — "let text = version_1_refusal(Arc::new(AcceptsEach)).await;" |  | 6 |
+| A pin has the form of a fingerprint | MET | crates/mu-core/src/world/check.rs:185 — "&& let Err(error) = pin.parse::<Fingerprint>()"; crates/mu-core/src/world/check.rs:187 — "return fail("tls.pin", &error.to_string());"; crates/mu-cli/tests/world_config.rs:441 — "fails_naming(&config.list(), &["games/alpha.toml", "tls.pin"]);"; crates/mu-cli/tests/support/mod.rs:191 — "assert_eq!(output.status.code(), Some(1), "stderr: {error}");" |  | 6 |
 
 ## Coverage matrix
 
 | scenario | covered by | status | verified | added |
 |---|---|---|---|---|
-| An unknown field | crates/mu-cli/tests/world_config.rs: unknown_field | covered | pass | 4 |
-| A port out of range | crates/mu-cli/tests/world_config.rs: port_out_of_range | covered | pass | 4 |
-| A template with no password | crates/mu-cli/tests/world_config.rs: template_with_no_password | covered | pass | 4 |
-| The case of a character set | crates/mu-cli/tests/world_config.rs: charset_case | covered | pass | 4 |
-| A character set that the engine cannot read | crates/mu-cli/tests/world_config.rs: charset_the_engine_cannot_read | covered | pass | 4 |
-| An unknown mode | crates/mu-cli/tests/world_config.rs: unknown_mode | covered | pass | 5 |
-| A pin from the game and TLS from the global layer | crates/mu-cli/tests/world_config.rs: pin_from_the_game_and_tls_from_the_global_layer | covered | pass | 5 |
-| A plugin sets a field of the connection | crates/mu-core/tests/world_config.rs: plugin_cannot_set_the_connection | covered | pass | 4 |
-| A plugin sets a preference | crates/mu-core/tests/world_config.rs: plugin_can_set_a_preference | covered | pass | 4 |
-| A pin with no enabled | crates/mu-core/tests/world_config.rs: pin_turns_tls_on | covered | pass | 4 |
-| A pin with TLS off | crates/mu-core/tests/world_config.rs: pin_with_tls_off | covered | pass | 4 |
-| The game closes the connection | crates/mu-cli/tests/connection.rs: game_close_reconnects | covered | pass | 4 |
-| The player disconnects | crates/mu-cli/tests/connection.rs: player_disconnect_does_not_reconnect | covered | pass | 4 |
-| Reconnect off | crates/mu-cli/tests/connection.rs: reconnect_off_stays_disconnected | covered | pass | 4 |
-| A world on a new game | crates/mu-cli/tests/world_edit.rs: a_world_on_a_new_game | covered | pass | 4 |
-| A world with no login | crates/mu-cli/tests/world_edit.rs: a_world_with_no_login | covered | pass | 4 |
-| The new world joins the list | crates/mu-cli/tests/world_edit.rs: the_new_world_joins_the_list | covered | pass | 4 |
-| A new game with TLS off | crates/mu-cli/tests/world_edit.rs: a_new_game_with_tls_off | covered | pass | 4 |
-| A second character on a game | crates/mu-cli/tests/world_edit.rs: a_second_character_on_a_game | covered | pass | 4 |
-| A game flag with the same value | crates/mu-cli/tests/world_edit.rs: a_game_flag_with_the_same_value | covered | pass | 4 |
-| A game flag with another value | crates/mu-cli/tests/world_edit.rs: a_game_flag_with_another_value | covered | pass | 4 |
-| A type flag with another value | crates/mu-cli/tests/world_edit.rs: a_type_flag_with_another_value | covered | pass | 4 |
-| A flag that equals a value from a type | crates/mu-cli/tests/world_edit.rs: a_flag_that_equals_a_value_from_a_type | covered | pass | 4 |
-| Two worlds connect | crates/mu-cli/tests/worlds.rs: two_worlds_connect | covered | pass | 4 |
-| A configured world waits | crates/mu-cli/tests/worlds.rs: configured_world_waits | covered | pass | 4 |
-| A configured world that connects at the start | crates/mu-cli/tests/worlds.rs: autoconnect_world_connects_at_start | covered | pass | 4 |
-| A configured world connects on request | crates/mu-cli/tests/worlds.rs: configured_world_connects_on_request | covered | pass | 4 |
-| A failed connect at the start | crates/mu-cli/tests/worlds.rs: failed_autoconnect_does_not_stop_start | covered | pass | 4 |
-| A TLS world connects | crates/mu-cli/tests/tls.rs: tls_world_connects | covered | pass | 4 |
-| A handshake that does not end | crates/mu-cli/tests/tls.rs: handshake_that_does_not_end | covered | pass | 4 |
-| A game with only TLS 1.1 | crates/mu-cli/tests/tls.rs: game_with_only_tls_1_1 | covered | pass | 4 |
-| A DNS name | crates/mu-cli/tests/tls.rs: dns_name_is_sent | covered | pass | 4 |
-| An IP address | crates/mu-cli/tests/tls.rs: ip_address_sends_no_name | covered | pass | 4 |
-| A game that offers X25519MLKEM768 | crates/mu-cli/tests/tls.rs: prefers_x25519mlkem768 | covered | pass | 4 |
-| A game that offers only X25519 | crates/mu-cli/tests/tls.rs: falls_back_to_x25519 | covered | pass | 4 |
-| A certificate of a trusted authority | crates/mu-core/tests/tls.rs: trusted_authority_with_no_pin_connects | covered | pass | 4 |
-| A self-signed certificate with no pin | crates/mu-cli/tests/tls.rs: self_signed_with_no_pin_shows_the_line | covered | pass | 4 |
-| The form of the fingerprint | crates/mu-cli/tests/tls.rs: the_line_has_the_form_of_openssl; crates/mu-core/src/tls.rs: tests::fingerprint_form | covered | pass | 4 |
-| An expired self-signed certificate | crates/mu-cli/tests/tls.rs: expired_self_signed_with_a_pin | covered | pass | 4 |
-| A pin in lower case | crates/mu-cli/tests/tls.rs: pin_in_lower_case | covered | pass | 4 |
-| A pin in the game file | crates/mu-cli/tests/tls.rs: pin_in_the_game_file | covered | pass | 4 |
-| A changed certificate | crates/mu-cli/tests/tls.rs: changed_certificate_is_refused | covered | pass | 4 |
-| A trusted certificate that is not the pinned one | crates/mu-core/tests/tls.rs: trusted_certificate_with_another_pin_is_refused | covered | pass | 4 |
-| A pinned certificate with a broken name constraint | crates/mu-core/tests/tls.rs: broken_name_constraint_is_refused | covered | pass | 4 |
-| A certificate for another name | crates/mu-cli/tests/tls.rs: certificate_for_another_name | covered | pass | 4 |
-| A certificate for another name with no pin | crates/mu-cli/tests/tls.rs: another_name_with_no_pin_shows_no_line | covered | pass | 4 |
-| A certificate with only a common name | crates/mu-cli/tests/tls.rs: common_name_only | covered | pass | 4 |
-| A common name for another host | crates/mu-cli/tests/tls.rs: common_name_for_another_host | covered | pass | 4 |
-| A common name that a subject alternative name hides | crates/mu-cli/tests/tls.rs: common_name_hidden_by_san | covered | pass | 4 |
-| No reconnect after a refusal | crates/mu-cli/tests/tls.rs: no_reconnect_after_refusal | covered | pass | 4 |
-| A revoked certificate | crates/mu-core/tests/tls.rs: revoked_certificate_is_refused | covered | pass | 4 |
-| A pinned certificate that is revoked and expired | crates/mu-core/tests/tls.rs: revoked_and_expired_is_refused | covered | pass | 4 |
-| An error with no name | crates/mu-core/src/tls.rs: tests::unnamed_error_falls_back_only_on_apple | covered | pass | 4 |
-| A wrong key purpose | crates/mu-core/src/tls.rs: tests::wrong_key_purpose_falls_back | covered | pass | 4 |
-| No roots | crates/mu-core/tests/tls.rs: no_roots_is_refused | covered | pass | 4 |
-| A version 1 certificate that the roots reject | crates/mu-core/tests/tls.rs: version_1_certificate_is_refused | covered | pass | 4 |
-| A version 1 certificate that the roots accept | crates/mu-core/tests/tls.rs: version_1_certificate_past_the_roots_is_refused | covered | pass | 4 |
-| A short pin | crates/mu-cli/tests/world_config.rs: a_short_pin | covered | pass | 4 |
+| An unknown field | crates/mu-cli/tests/world_config.rs: unknown_field | covered | pass | 6 |
+| A port out of range | crates/mu-cli/tests/world_config.rs: port_out_of_range | covered | pass | 6 |
+| A template with no password | crates/mu-cli/tests/world_config.rs: template_with_no_password | covered | pass | 6 |
+| The case of a character set | crates/mu-cli/tests/world_config.rs: charset_case | covered | pass | 6 |
+| A character set that the engine cannot read | crates/mu-cli/tests/world_config.rs: charset_the_engine_cannot_read | covered | pass | 6 |
+| An unknown mode | crates/mu-cli/tests/world_config.rs: unknown_mode | covered | pass | 6 |
+| A pin from the game and TLS from the global layer | crates/mu-cli/tests/world_config.rs: pin_from_the_game_and_tls_from_the_global_layer | covered | pass | 6 |
+| A plugin sets a field of the connection | crates/mu-core/tests/world_config.rs: plugin_cannot_set_the_connection | covered | pass | 6 |
+| A plugin sets a preference | crates/mu-core/tests/world_config.rs: plugin_can_set_a_preference | covered | pass | 6 |
+| A pin with no enabled | crates/mu-core/tests/world_config.rs: pin_turns_tls_on | covered | pass | 6 |
+| A pin with TLS off | crates/mu-core/tests/world_config.rs: pin_with_tls_off | covered | pass | 6 |
+| The game closes the connection | crates/mu-cli/tests/connection.rs: game_close_reconnects | covered | pass | 6 |
+| The player disconnects | crates/mu-cli/tests/connection.rs: player_disconnect_does_not_reconnect | covered | pass | 6 |
+| Reconnect off | crates/mu-cli/tests/connection.rs: reconnect_off_stays_disconnected | covered | pass | 6 |
+| A world on a new game | crates/mu-cli/tests/world_edit.rs: a_world_on_a_new_game | covered | pass | 6 |
+| A world with no login | crates/mu-cli/tests/world_edit.rs: a_world_with_no_login | covered | pass | 6 |
+| The new world joins the list | crates/mu-cli/tests/world_edit.rs: the_new_world_joins_the_list | covered | pass | 6 |
+| A new game with TLS off | crates/mu-cli/tests/world_edit.rs: a_new_game_with_tls_off | covered | pass | 6 |
+| A second character on a game | crates/mu-cli/tests/world_edit.rs: a_second_character_on_a_game | covered | pass | 6 |
+| A game flag with the same value | crates/mu-cli/tests/world_edit.rs: a_game_flag_with_the_same_value | covered | pass | 6 |
+| A game flag with another value | crates/mu-cli/tests/world_edit.rs: a_game_flag_with_another_value | covered | pass | 6 |
+| A type flag with another value | crates/mu-cli/tests/world_edit.rs: a_type_flag_with_another_value | covered | pass | 6 |
+| A flag that equals a value from a type | crates/mu-cli/tests/world_edit.rs: a_flag_that_equals_a_value_from_a_type | covered | pass | 6 |
+| Two worlds connect | crates/mu-cli/tests/worlds.rs: two_worlds_connect | covered | pass | 6 |
+| A configured world waits | crates/mu-cli/tests/worlds.rs: configured_world_waits | covered | pass | 6 |
+| A configured world that connects at the start | crates/mu-cli/tests/worlds.rs: autoconnect_world_connects_at_start | covered | pass | 6 |
+| A configured world connects on request | crates/mu-cli/tests/worlds.rs: configured_world_connects_on_request | covered | pass | 6 |
+| A failed connect at the start | crates/mu-cli/tests/worlds.rs: failed_autoconnect_does_not_stop_start | covered | pass | 6 |
+| A TLS world connects | crates/mu-cli/tests/tls.rs: tls_world_connects | covered | pass | 6 |
+| A handshake that does not end | crates/mu-cli/tests/tls.rs: handshake_that_does_not_end | covered | pass | 6 |
+| A game with only TLS 1.1 | crates/mu-cli/tests/tls.rs: game_with_only_tls_1_1 | covered | pass | 6 |
+| A DNS name | crates/mu-cli/tests/tls.rs: dns_name_is_sent | covered | pass | 6 |
+| An IP address | crates/mu-cli/tests/tls.rs: ip_address_sends_no_name | covered | pass | 6 |
+| A game that offers X25519MLKEM768 | crates/mu-cli/tests/tls.rs: prefers_x25519mlkem768 | covered | pass | 6 |
+| A game that offers only X25519 | crates/mu-cli/tests/tls.rs: falls_back_to_x25519 | covered | pass | 6 |
+| A certificate of a trusted authority | crates/mu-core/tests/tls.rs: trusted_authority_with_no_pin_connects | covered | pass | 6 |
+| A self-signed certificate with no pin | crates/mu-cli/tests/tls.rs: self_signed_with_no_pin_shows_the_line | covered | pass | 6 |
+| The form of the fingerprint | crates/mu-cli/tests/tls.rs: the_line_has_the_form_of_openssl; crates/mu-core/src/tls.rs: tests::fingerprint_form | covered | pass | 6 |
+| An expired self-signed certificate | crates/mu-cli/tests/tls.rs: expired_self_signed_with_a_pin | covered | pass | 6 |
+| A pin in lower case | crates/mu-cli/tests/tls.rs: pin_in_lower_case | covered | pass | 6 |
+| A pin in the game file | crates/mu-cli/tests/tls.rs: pin_in_the_game_file | covered | pass | 6 |
+| A changed certificate | crates/mu-cli/tests/tls.rs: changed_certificate_is_refused | covered | pass | 6 |
+| A trusted certificate that is not the pinned one | crates/mu-core/tests/tls.rs: trusted_certificate_with_another_pin_is_refused | covered | pass | 6 |
+| A pinned certificate with a broken name constraint | crates/mu-core/tests/tls.rs: broken_name_constraint_is_refused | covered | pass | 6 |
+| A certificate for another name | crates/mu-cli/tests/tls.rs: certificate_for_another_name | covered | pass | 6 |
+| A certificate for another name with no pin | crates/mu-cli/tests/tls.rs: another_name_with_no_pin_shows_no_line | covered | pass | 6 |
+| A certificate with only a common name | crates/mu-cli/tests/tls.rs: common_name_only | covered | pass | 6 |
+| A common name for another host | crates/mu-cli/tests/tls.rs: common_name_for_another_host | covered | pass | 6 |
+| A common name that a subject alternative name hides | crates/mu-cli/tests/tls.rs: common_name_hidden_by_san | covered | pass | 6 |
+| No reconnect after a refusal | crates/mu-cli/tests/tls.rs: no_reconnect_after_refusal | covered | pass | 6 |
+| A revoked certificate | crates/mu-core/tests/tls.rs: revoked_certificate_is_refused | covered | pass | 6 |
+| A pinned certificate that is revoked and expired | crates/mu-core/tests/tls.rs: revoked_and_expired_is_refused | covered | pass | 6 |
+| An error with no name | crates/mu-core/src/tls.rs: tests::unnamed_error_falls_back_only_on_apple | covered | pass | 6 |
+| A wrong key purpose | crates/mu-core/src/tls.rs: tests::wrong_key_purpose_falls_back | covered | pass | 6 |
+| No roots | crates/mu-core/tests/tls.rs: no_roots_is_refused | covered | pass | 6 |
+| A version 1 certificate that the roots reject | crates/mu-core/tests/tls.rs: version_1_certificate_is_refused | covered | pass | 6 |
+| A version 1 certificate that the roots accept | crates/mu-core/tests/tls.rs: version_1_certificate_past_the_roots_is_refused | covered | pass | 6 |
+| A short pin | crates/mu-cli/tests/world_config.rs: a_short_pin | covered | pass | 6 |
 
 ### Not run
 
@@ -241,8 +242,20 @@ None.
 
 ## Lens notes
 
-- verify: R-22 is gone at head: pin_from_the_game_and_tls_from_the_global_layer runs mu world show alpha/aria --config <dir> and asserts the enabled line under [tls] ends in # global.toml and the pin line ends in # games/alpha.toml. Run 98 of verification-runs.txt passed it.
-- verify: The test takes the text after [tls] to the end of the output, so the later tables login, keepalive and reconnect are in the slice too. None of them has a key enabled or pin, so the assertion still reads only the tls lines.
+- verify: No test asserts the warning that resolve.rs logs when a pin turns TLS on (tracing::warn! at crates/mu-core/src/world/resolve.rs:216). No scenario names the warning in a THEN, so the grade of 'A pin turns TLS on' does not rest on it.
+- verify: unlisted-edge: global.toml sets tls.enabled = false, a game sets tls.enabled = true, and the character sets tls.pin. resolve.rs errors only on the merged value, so this resolves with TLS on and no error. The requirement text says a layer that sets tls.enabled = false beside a pin is an error; the scenario and the proposal (a pin never goes with plain TCP) read as the merged value, so this is a note, not a finding.
+- verify: Prior row R-22 (no test of mu world show for the [tls] lines) is closed at head: pin_from_the_game_and_tls_from_the_global_layer runs mu world show and asserts both source comments, and verification run 98 passed it.
+- verify: The new clause of the requirement, no reconnect after a refused certificate, holds at head: TlsTransport maps a verifier refusal to io::Error::other(CertificateRefused), Session::on_connect downcasts it to Cause::Refused, and Cause::reconnects returns false for Refused. refused_certificate_starts_no_wait (mu-core, paused clock, backoff 5, 120 s advance, asserts 1 connect and one disconnect text) and no_reconnect_after_refusal (mu-cli, asserts game.accepted() == 1) both passed in the recorded runs.
+- verify: Decision D6 holds at head: Cause::Refused has end value connect_failed, is_error true and reconnects false, and cause_map in crates/mu-core/src/connection.rs pins all three.
+- verify: a_world_on_a_new_game checks the line 'enabled = true # games/alpha.toml' with contains and not under the [tls] heading. tls.enabled is the only path of FIELD_PATHS (crates/mu-core/src/world/resolve.rs:27) whose key is 'enabled', so the check is equal to one under [tls].
+- verify: No test runs `mu world add` on an existing game with a --tls value that differs from the resolved tls.enabled. The code refuses it with the field tls.enabled (crates/mu-server/src/store/worlds.rs:568-571). No scenario names this case, so the grade does not depend on it.
+- verify: failed_autoconnect_does_not_stop_start points alpha/aria at mux.example.org:4201. If the read of the login variable did not fail, the world would be connecting or, under the default backoff, reconnecting at the ListWorlds call, so the assertion of disconnected can fail for the reason the scenario names.
+- verify: No test of crates/mu-cli/tests or crates/mu-server/tests expects a TLS world to be refused: the TLS test of crates/mu-cli/tests/connection.rs was removed, and crates/mu-server/tests holds no TLS case.
+- verify: wrong_key_purpose_falls_back feeds the production constant WRONG_KEY_PURPOSE as the error text. At the pinned rustls-platform-verifier 0.7.1 the EkuError text matches (src/verification/mod.rs:45), but a later version that changes the text would leave the test green while Linux stops falling back for a wrong key purpose.
+- verify: the_line_has_the_form_of_openssl checks the value of the pin against pin_of, which calls Fingerprint::of, the helper the production refusal uses. The tie of that helper to the openssl value rests on the unit test fingerprint_form and the fixture game.fingerprint.
+- verify: Decisions D1, D3, D4, D6, D7, D8 (rustls features aws_lc_rs and prefer-post-quantum) and D9 match the code at head. No decision drift found for the requirements of this batch.
+- verify: Every row of prior.json is closed (resolved); none is raised again in this batch.
+- verify: All 98 verification runs exited 0, including each test named in the matrix.
 
 ## Ledger
 
@@ -294,7 +307,7 @@ None.
 | crates/mu-core/src/lib.rs | ad41f9042f8600ed62c45b2c81df59a122a757a1 |
 | crates/mu-core/src/portal.rs | 9046e8bc4ba511e5330c7eda7a417c7b4ace0926 |
 | crates/mu-core/src/session.rs | a0fc5aa7a5fc7f48e430e0c901c0ae6fb64acc90 |
-| crates/mu-core/src/tls.rs | 746a66cd14dc3cfcbd4d68faf7d6d510188cb349 |
+| crates/mu-core/src/tls.rs | b882d99cf0e6c865bf5fbe5237d1d7b0558f5ab2 |
 | crates/mu-core/src/transport.rs | aee7f429c6f78ab5467f263b0b11bee3560a3e73 |
 | crates/mu-core/src/world/check.rs | 0ea359e21fe3a99708b727b27fbf869c0d0cc891 |
 | crates/mu-core/src/world/layer.rs | fc4158d844a8e6d46abe40e1c3ad541d47fe3779 |
@@ -302,11 +315,11 @@ None.
 | crates/mu-core/src/world/new_files.rs | 2e113195c39c5dee26099895a62cc757f0ec6af2 |
 | crates/mu-core/src/world/resolve.rs | 395d4977d6d63bdcb0ced5bb6f625854e1265910 |
 | crates/mu-core/tests/connection.rs | 8406161d8569dbcca5585e93cfef1cdf11a64e76 |
-| crates/mu-core/tests/fixtures/tls/game-v1.der | 5cc33d2d6940df424346a69649a3ef5146591856 |
-| crates/mu-core/tests/fixtures/tls/game-v1.key | 0e2fa8adcf8c4fdfe72ea4cb6cb3d419606562be |
-| crates/mu-core/tests/fixtures/tls/game.der | 7d76d3563a001e3000ccc849d723038b201f1df7 |
+| crates/mu-core/tests/fixtures/tls/game-v1.key.pem | aa3d5be9df4681bb20d91e511e48ca1cf4ac8199 |
+| crates/mu-core/tests/fixtures/tls/game-v1.pem | 9e51d50a6f682a53fe7b9c51af0c7be947440608 |
 | crates/mu-core/tests/fixtures/tls/game.fingerprint | 9451ff8c5007534cc4c610f28038f089b7cd7049 |
-| crates/mu-core/tests/tls.rs | 53ce2d00afef6729baf4317c0a18001dd374ced6 |
+| crates/mu-core/tests/fixtures/tls/game.pem | cb28623770014e88e21e96b820dede688fa86d16 |
+| crates/mu-core/tests/tls.rs | 1f08e246770ccf4090afd37c1c413841b98f43c1 |
 | crates/mu-core/tests/world_config.rs | cb6ab1aff5d0bba0f7867f6d427405b955a44f80 |
 | crates/mu-fake-server/Cargo.toml | b0ca55741b336f113bd734ffab207dbfc5bca90a |
 | crates/mu-fake-server/src/certificates.rs | 26bc1a4013cb44ca4f64aeab6a77dd3787dfb4fd |
@@ -330,7 +343,7 @@ None.
 | openspec/changes/tls/specs/world-editing/spec.md | c40df0a02b64d43a4db236eabe0036c3c8fb23fd |
 | openspec/changes/tls/specs/world-sessions/spec.md | 9c57f7a782edc9e7f8d01dd706e89ce9c82f81ad |
 | openspec/changes/tls/specs/world-tls/spec.md | 66c9c492f0bef1c7d7b77d78a283439c8ebae53b |
-| openspec/changes/tls/tasks.md | sha256:410d186e362cb2f2a9d62aaf55402bfaceec2d963e242ec928444241d3e3d8aa |
+| openspec/changes/tls/tasks.md | sha256:70e084fdf18603c4900f8c34e0b66c2041e83c776971f851a21b9f387c7b04f6 |
 | openspec/review.json | absent |
 
 ## Plan review (2026-12-06)
