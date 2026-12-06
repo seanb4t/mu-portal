@@ -13,14 +13,18 @@ A world with `tls = true` connects with TLS 1.2 or TLS 1.3, through `tokio-rustl
 
 The server trusts the roots of the system first, through `rustls-platform-verifier`. So macOS and Linux each use their own trust store. A certificate that the roots accept needs no pin.
 
-Some certificates fail the roots only because of an unknown issuer, a certificate that signs itself, or the dates. Such a certificate falls back to a pin. A pin is the SHA-256 fingerprint of the whole certificate, which the server keeps for the `host:port` of the game.
+Some certificates fail the roots only because of an unknown issuer, a certificate that signs itself, or the dates. Such a certificate falls back to a pin. On macOS, the platform gives some of these causes as an error that rustls does not name, such as an untrusted root. Such an error also falls back to a pin, and the name check still applies. For a date error, the server asks the roots again at a time inside the dates of the certificate. So a revoked certificate that also expired is still refused.
+
+A pin is the SHA-256 fingerprint of the whole certificate, which the server keeps for the `host:port` of the game.
 
 - The name of the certificate must match the host, on the pin path too. A DNS name or an IP address in the subject alternative names must match. If the certificate has no subject alternative name of that kind, its common name must equal the host.
 - At the first connect to a `host:port` with no pin, the server pins the certificate and goes on. The world records a line from the system that names the `host:port` and the fingerprint.
 - At a later connect, the certificate must have the pinned fingerprint.
 - The check of the handshake signature never stops for a pin.
 
-The server refuses each other certificate: a name that does not match, a revoked certificate, a bad signature, and a fingerprint that differs from the pin. A refused certificate ends the connect, and the world does not connect again by itself. `mu world forget-certificate` removes the pin of a world, so that the next connect pins the new certificate.
+The server refuses each other certificate, such as a certificate for another name, a revoked certificate or a bad signature. It also refuses a handshake that the key of the certificate did not sign, and a fingerprint that differs from the pin. A refused certificate ends the connect, and the world does not connect again by itself. `mu world forget-certificate` removes the pin of a world, so that the next connect pins the new certificate.
+
+A Linux system with no root certificate gives no roots. Then each TLS world fails its connect with the reason, and the other worlds connect.
 
 The pins are in the file `certificates.toml` in the directory `mu` under `XDG_DATA_HOME`. If that variable is not set, empty or relative, the directory `mu` is under `~/.local/share`.
 

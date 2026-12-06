@@ -51,9 +51,9 @@
 
 ## 7. Documentation
 
-- [ ] 7.1 Edit `docs/src/content/docs/guides/configuration.md`: replace the text that says that a TLS world cannot connect with a part on TLS, the pins, the fingerprint, `certificates.toml` and `mu world forget-certificate`. Make sure that the page names no issue and no commit. Verify with `mise run docs:check`. Covers: none
-- [ ] 7.2 Edit `docs/src/content/docs/index.md` and `docs/src/content/docs/guides/first-run.md` so that they stop saying that a TLS world cannot connect. Make sure that no page under `docs/src/content/docs` says that TLS cannot connect. Verify with `bash -c '! rg -q "cannot connect yet" docs/src/content/docs'`. Covers: none
-- [ ] 7.3 Add `docs/src/content/docs/decisions/tls.md`. It states the trust model of roots then a pin, and the name check. It also states the provider `aws-lc-rs`, its key exchange, the licenses of `aws-lc-sys`, and the build tools of task 1.1. Make sure that the page follows the form of `docs/src/content/docs/decisions/telemetry.md`. Verify with `mise run docs:check`. Covers: none
+- [x] 7.1 Edit `docs/src/content/docs/guides/configuration.md`: replace the text that says that a TLS world cannot connect with a part on TLS, the pins, the fingerprint, `certificates.toml` and `mu world forget-certificate`. Make sure that the page names no issue and no commit. Verify with `mise run docs:check`. Covers: none
+- [x] 7.2 Edit `docs/src/content/docs/index.md` and `docs/src/content/docs/guides/first-run.md` so that they stop saying that a TLS world cannot connect. Make sure that no page under `docs/src/content/docs` says that TLS cannot connect. Verify with `bash -c '! rg -q "cannot connect yet" docs/src/content/docs'`. Covers: none
+- [x] 7.3 Add `docs/src/content/docs/decisions/tls.md`. It states the trust model of roots then a pin, and the name check. It also states the provider `aws-lc-rs`, its key exchange, the licenses of `aws-lc-sys`, and the build tools of task 1.1. Make sure that the page follows the form of `docs/src/content/docs/decisions/telemetry.md`. Verify with `mise run docs:check`. Covers: none
 
 ## 8. Review and integration
 
