@@ -61,6 +61,9 @@ impl LoginMoment for Quiet {
 pub enum Cause {
     /// The connect of the transport failed.
     ConnectFailed,
+    /// The server refused the certificate of the game. A new connect gives the same answer, so
+    /// the world does not connect again.
+    Refused,
     /// The connect of the transport took longer than its timeout.
     Timeout,
     /// A read or a write failed.
@@ -77,14 +80,14 @@ impl Cause {
     /// Whether the world connects again, with a reconnect that is not off.
     #[must_use]
     pub fn reconnects(self) -> bool {
-        !matches!(self, Self::Requested(_) | Self::Journal)
+        !matches!(self, Self::Requested(_) | Self::Journal | Self::Refused)
     }
 
     /// The value of the span attribute `mu.connection.end`.
     #[must_use]
     pub fn end(self) -> &'static str {
         match self {
-            Self::ConnectFailed => "connect_failed",
+            Self::ConnectFailed | Self::Refused => "connect_failed",
             Self::Timeout => "timeout",
             Self::Lost => "lost",
             Self::Closed => "closed",
@@ -99,7 +102,7 @@ impl Cause {
     pub fn is_error(self) -> bool {
         matches!(
             self,
-            Self::ConnectFailed | Self::Timeout | Self::Lost | Self::Journal
+            Self::ConnectFailed | Self::Refused | Self::Timeout | Self::Lost | Self::Journal
         )
     }
 }
@@ -112,6 +115,7 @@ mod tests {
     fn cause_map() {
         for (cause, reconnects, end, is_error) in [
             (Cause::ConnectFailed, true, "connect_failed", true),
+            (Cause::Refused, false, "connect_failed", true),
             (Cause::Timeout, true, "timeout", true),
             (Cause::Lost, true, "lost", true),
             (Cause::Closed, true, "closed", false),

@@ -28,6 +28,7 @@ use crate::registry::Router;
 use crate::rules::{RuleState, Rules};
 use crate::script::{DEPTH_LIMIT, Handler, Hook, RATE_PER_SECOND, run_hooks};
 use crate::secret::{MASK, Secret, SecretSource};
+use crate::tls::CertificateRefused;
 use crate::transport::{ByteStream, Connected, Transport};
 use crate::world::{Keepalive, LineBreak, Login, Reconnect};
 
@@ -1113,11 +1114,16 @@ impl Session {
                     self.logged_in(depth).await?;
                 }
             }
-            Err(Failure::Connect(error)) => self.down(
-                Cause::ConnectFailed,
-                &format!("the connect failed: {error}"),
-                depth,
-            ),
+            Err(Failure::Connect(error)) => {
+                let refused =
+                    matches!(error.get_ref(), Some(inner) if inner.is::<CertificateRefused>());
+                let cause = if refused {
+                    Cause::Refused
+                } else {
+                    Cause::ConnectFailed
+                };
+                self.down(cause, &format!("the connect failed: {error}"), depth);
+            }
             Err(Failure::Timeout) => {
                 let seconds = CONNECT_TIMEOUT.as_secs();
                 let reason = format!("the connect failed: it timed out after {seconds} seconds");

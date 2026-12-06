@@ -2,12 +2,14 @@
 
 use std::ffi::OsString;
 use std::io;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures::future::BoxFuture;
 use mu_core::connection::Quiet;
 use mu_core::telnet::{IAC, MARK, WILL, opt};
+use mu_core::tls::CertificateRefused;
 use mu_core::{
     Backoff, Command, Connected, EnvSecretStore, Envelope, EventKind, Keepalive, KeepaliveMode,
     Portal, PortalError, Reconnect, ResolvedWorld, Secret, SecretRef, SecretSource, Source,
@@ -639,5 +641,43 @@ async fn notes_come_before_the_connect() {
             ),
             (EventKind::Connected, Source::System, "connected".to_owned()),
         ]
+    );
+}
+
+/// A transport whose every connect fails with a refused certificate, and that counts them.
+#[derive(Clone, Default)]
+struct Refusing(Arc<AtomicUsize>);
+
+const REFUSAL: &str = "game.example.org:4201: the certificate is revoked";
+
+impl Transport for Refusing {
+    fn connect(&self, _: &WorldId) -> BoxFuture<'static, io::Result<Connected>> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async { Err(io::Error::other(CertificateRefused(REFUSAL.to_owned()))) })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn refused_certificate_starts_no_wait() {
+    let transport = Refusing::default();
+    let world = ResolvedWorld {
+        reconnect: backoff(5),
+        ..ResolvedWorld::new(id("alpha/aria"))
+    };
+    let portal = portal(
+        vec![WorldSetup::new(world, None, Arc::new(transport.clone()))],
+        Vec::new(),
+    );
+    portal.connect(&id("alpha/aria")).await.unwrap();
+    wait_state(&portal, &id("alpha/aria"), WorldState::Disconnected).await;
+    tokio::time::advance(Duration::from_secs(120)).await;
+    idle(&portal).await;
+    let texts: Vec<_> = of_kind(&portal, EventKind::Disconnected)
+        .into_iter()
+        .map(|event| event.text)
+        .collect();
+    assert_eq!(
+        (transport.0.load(Ordering::SeqCst), texts),
+        (1, vec![format!("the connect failed: {REFUSAL}")])
     );
 }

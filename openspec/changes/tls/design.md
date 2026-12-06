@@ -40,7 +40,7 @@ Alternative: the transport writes to the journal itself. Rejected, because a tra
 `PinningVerifier` in `mu-core` implements `rustls::client::danger::ServerCertVerifier`. It holds a base verifier, the `host:port`, and the pin that the transport read before the handshake.
 
 1. It asks the base verifier. If the base accepts, the certificate is accepted with no pin.
-2. If the base fails with `UnknownIssuer`, `Expired`, `NotValidYet` or their context forms, the certificate goes to the fallback. Each other error refuses it. Revocation, a bad signature and a name that does not match are such errors. `webpki` checks the dates before the revocation. So for a date error, the verifier asks the base again at a time inside the dates of the certificate. Only an `UnknownIssuer` or no error then lets the certificate fall back.
+2. If the base fails with `UnknownIssuer`, `Expired`, `NotValidYet`, their context forms, or `Other`, the certificate goes to the fallback. Each other error refuses it. Revocation, a bad signature and a name that does not match are such errors. On macOS, `rustls-platform-verifier` maps a name mismatch, an unknown chain and a revocation to their own errors. It gives each other error of the system, such as an untrusted root or an expired certificate, as `Other`. `webpki` checks the dates before the revocation. So for a date error, the verifier asks the base again at a time inside the dates of the certificate, and uses that answer.
 3. The fallback checks the name (D4), then compares the SHA-256 fingerprint of the end certificate with the pin. With no pin it records a new pin. With an equal pin it accepts. With a different pin it refuses and names both fingerprints.
 
 The signature of the handshake always goes through `rustls::crypto::verify_tls12_signature` and `verify_tls13_signature` with the algorithms of the provider. A pin never skips it. The verifier keeps its result in a `Mutex` that the transport reads after the handshake.
@@ -149,5 +149,6 @@ None. The project has no published release.
 - Revocation on Linux. `rustls-platform-verifier` checks revocation only where the platform does, which is macOS. A certificate with an unknown issuer has no revocation data that the server can read. Such a certificate falls back to a pin on any platform.
 - A wildcard in a common name. The fallback compares the common name exactly, and only `webpki` handles wildcards in subject alternative names.
 - A host name with non-ASCII letters. `ServerName::try_from` takes the host as it is, with no conversion to punycode.
+- An error of macOS that `rustls-platform-verifier` gives as `Other`. It falls back to a pin, and the fallback still checks the name and the signature.
 - Two server processes on one file of pins. The lock is per process. The project runs one server per user.
 - The system trust store at the level of the binary. A test cannot add a root to it.

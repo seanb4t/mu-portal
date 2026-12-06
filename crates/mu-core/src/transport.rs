@@ -61,16 +61,19 @@ impl Transport for TcpTransport {
     fn connect(&self, _world: &WorldId) -> BoxFuture<'static, io::Result<Connected>> {
         let host = self.host.clone();
         let port = self.port;
-        Box::pin(async move {
-            // One future resolves the name and connects, so the timeout of a connect covers both.
-            let stream = TcpStream::connect((host.as_str(), port))
-                .await
-                .map_err(|error| io::Error::new(error.kind(), format!("{host}:{port}: {error}")))?;
-            // A MU sends short lines. Without the option the connection still works, only slower.
-            if let Err(error) = stream.set_nodelay(true) {
-                tracing::warn!(%error, "{host}:{port}: TCP_NODELAY is not set");
-            }
-            Ok(Connected::new(Box::new(stream)))
-        })
+        Box::pin(async move { Ok(Connected::new(Box::new(open_tcp(&host, port).await?))) })
     }
+}
+
+/// The TCP connection to `host` and `port`. One future resolves the name and connects, so the
+/// timeout of a connect covers both.
+pub(crate) async fn open_tcp(host: &str, port: u16) -> io::Result<TcpStream> {
+    let stream = TcpStream::connect((host, port))
+        .await
+        .map_err(|error| io::Error::new(error.kind(), format!("{host}:{port}: {error}")))?;
+    // A MU sends short lines. Without the option the connection still works, only slower.
+    if let Err(error) = stream.set_nodelay(true) {
+        tracing::warn!(%error, "{host}:{port}: TCP_NODELAY is not set");
+    }
+    Ok(stream)
 }

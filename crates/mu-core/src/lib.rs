@@ -18,6 +18,7 @@ pub mod script;
 pub mod secret;
 mod session;
 pub mod telnet;
+pub mod tls;
 pub mod transport;
 pub mod world;
 

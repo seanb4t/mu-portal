@@ -10,11 +10,13 @@ use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use mu_core::id::WorldId;
 use mu_core::transport::{Connected, Transport};
+use rustls::{NamedGroup, ServerConfig};
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, ReadHalf};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
+use tokio_rustls::TlsAcceptor;
 
 const BUFFER: usize = 64 * 1024;
 
@@ -99,9 +101,19 @@ struct Connection {
     open: bool,
 }
 
+/// What the game read in one TLS handshake that it finished.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Handshake {
+    /// The server name (SNI) that the client sent, if any.
+    pub server_name: Option<String>,
+    /// The key exchange group of the handshake.
+    pub group: Option<NamedGroup>,
+}
+
 struct Shared {
     script: Script,
     connections: watch::Sender<Vec<Connection>>,
+    handshakes: watch::Sender<Vec<Handshake>>,
     refused: watch::Sender<usize>,
     to_refuse: Mutex<usize>,
 }
@@ -126,6 +138,7 @@ impl ScriptedGame {
             shared: Arc::new(Shared {
                 script,
                 connections: watch::channel(Vec::new()).0,
+                handshakes: watch::channel(Vec::new()).0,
                 refused: watch::channel(0).0,
                 to_refuse: Mutex::new(0),
             }),
@@ -223,6 +236,51 @@ impl ScriptedGame {
             addr,
             task: Some(task),
         })
+    }
+
+    /// Serves the script over TLS on a free port of `127.0.0.1`, with the server configuration
+    /// `config`. A connection whose handshake fails gets no script.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the bind.
+    pub async fn listen_tls(&self, config: Arc<ServerConfig>) -> io::Result<Listening> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+        let addr = listener.local_addr()?;
+        let game = self.clone();
+        let acceptor = TlsAcceptor::from(config);
+        let task = tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let game = game.clone();
+                let acceptor = acceptor.clone();
+                tokio::spawn(async move {
+                    let Ok(stream) = acceptor.accept(stream).await else {
+                        return;
+                    };
+                    let (_, connection) = stream.get_ref();
+                    let handshake = Handshake {
+                        server_name: connection.server_name().map(str::to_owned),
+                        group: connection
+                            .negotiated_key_exchange_group()
+                            .map(rustls::crypto::SupportedKxGroup::name),
+                    };
+                    game.shared
+                        .handshakes
+                        .send_modify(|handshakes| handshakes.push(handshake));
+                    game.serve(stream);
+                });
+            }
+        });
+        Ok(Listening {
+            addr,
+            task: Some(task),
+        })
+    }
+
+    /// Each TLS handshake that the game finished, in order.
+    #[must_use]
+    pub fn handshakes(&self) -> Vec<Handshake> {
+        self.shared.handshakes.borrow().clone()
     }
 
     fn lock_to_refuse(&self) -> std::sync::MutexGuard<'_, usize> {
@@ -548,6 +606,40 @@ mod tests {
                 (Duration::ZERO, b"one".to_vec()),
                 (Duration::from_secs(5), b"two".to_vec())
             ]
+        );
+    }
+
+    #[tokio::test]
+    async fn listen_tls_records_the_handshake() {
+        use crate::certificates::{Authority, GameTls, params};
+        let authority = Authority::new();
+        let signed = authority.sign(params(&["localhost"], None));
+        let game = ScriptedGame::new(Script::new().send(b"hello"));
+        let listening = game
+            .listen_tls(GameTls::new(&signed).config())
+            .await
+            .unwrap();
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(authority.der.clone()).unwrap();
+        let client = rustls::ClientConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+        let tcp = TcpStream::connect(listening.addr()).await.unwrap();
+        let mut stream = tokio_rustls::TlsConnector::from(Arc::new(client))
+            .connect("localhost".try_into().unwrap(), tcp)
+            .await
+            .unwrap();
+        assert_eq!(read_exact(&mut stream, 5).await, b"hello");
+        assert_eq!(
+            game.handshakes(),
+            [Handshake {
+                server_name: Some("localhost".to_owned()),
+                group: Some(NamedGroup::X25519MLKEM768),
+            }]
         );
     }
 
