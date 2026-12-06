@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve
 phase: implementation
-reviewed_at: 2026-12-06T21:00:40+00:00
-head: 9652225755ec77e8bb28f94f4e027506e08c0ded
-round: 4
+reviewed_at: 2026-12-06T21:05:59+00:00
+head: e37f48c482699963a0e6d8ba67b68c22a23df0ba
+round: 5
 next_id: 23
 lenses:
   spec-lint: not-applicable
@@ -19,7 +19,6 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-22 | verify | blocker | in-change | the requirement 'The tables and arrays of a layer' is PARTIAL: The code at head produces both scenarios: TlsFields denies unknown fields, resolve merges tls.enabled and tls.pin apart with their own sources, and render prints each under [tls] with its source. But the scenario A pin from the game and TLS from the global layer has no test of its THEN. Its only test, tls_fields_have_their_own_sources, sets the pin in the character, calls resolve() and compares the sources map. No test runs mu world show and reads the enabled and pin lines under [tls], and no test of show reads the [tls] table at all. Fix: add a mu-cli test in crates/mu-cli/tests/world_config.rs that writes the pin in games/alpha.toml and tls.enabled in global.toml, runs Config::show, and asserts lines_under(text, "tls") holds enabled = true # global.toml and the pin line ending in # games/alpha.toml. | review > requirement — "The tables and arrays of a layer" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
 
 ## Repeats
 
@@ -37,6 +36,7 @@ None.
 | 2 | plan | check | 71a1177d206a92e7fbad07b46adc1277c6d8c77f | fd1a7db9581694cee2c231d9fffb12a47b62d40ae964093e1083d7e4e7601ac2 | a12c07da053a | approve | 0 | 0 | 0 | 0 |  |
 | 3 | implementation | pass | b8f01e928459a5f7449b3bc2019a027c148e4635 | dc76cbe9724994b46bbccfe8ee6ef822f080667039424ea49676680e991d8998 | ddfd3e8b1d51 | changes-requested | 2 | 0 | 0 | 19 |  |
 | 4 | implementation | pass | 9652225755ec77e8bb28f94f4e027506e08c0ded | f10c451201bbad890ef89c5bb34707a52fba2f225dfc08d871c652cc265206e5 | 08b532ce4643 | changes-requested | 1 | 0 | 0 | 2 |  |
+| 5 | implementation | retry | e37f48c482699963a0e6d8ba67b68c22a23df0ba | f10c451201bbad890ef89c5bb34707a52fba2f225dfc08d871c652cc265206e5 | 08b532ce4643 | approve | 0 | 0 | 0 | 1 |  |
 
 ## Judge
 
@@ -47,7 +47,7 @@ judge: 0 questions, 0.000 USD
 | requirement | grade | evidence | reason | round |
 |---|---|---|---|---|
 | Each field is known | MET | crates/mu-core/src/world/layer.rs:201 — "pub(crate) struct LayerFile {"; crates/mu-core/src/world/layer.rs:206 — "tls: Option<TlsFields>,"; crates/mu-core/src/world/check.rs:176 — "if let Some(name) = &fields.charset"; crates/mu-core/src/world/check.rs:75 — "return Err(FieldError::new("login.template", "must hold {password}"));"; crates/mu-cli/tests/world_config.rs:435 — "fails_naming(&config.list(), &["games/alpha.toml", "hots"]);"; crates/mu-cli/tests/world_config.rs:447 — "fails_naming(&config.list(), &["games/alpha.toml", "port"]);"; crates/mu-cli/tests/world_config.rs:622 — "fails_naming(&config.list(), &["games/alpha.toml", "login.template"]);"; crates/mu-cli/tests/world_config.rs:463 — "succeeds(&config.list());"; crates/mu-cli/tests/world_config.rs:469 — "fails_naming(&config.list(), &["games/alpha.toml", "charset"]);"; crates/mu-cli/tests/support/mod.rs:191 — "assert_eq!(output.status.code(), Some(1), "stderr: {error}");" |  | 4 |
-| The tables and arrays of a layer | PARTIAL | crates/mu-core/src/world/layer.rs:155 — "#[serde(deny_unknown_fields)]"; crates/mu-core/src/world/resolve.rs:35 — ""tls.enabled","; crates/mu-cli/src/world.rs:307 — "let _ = writeln!(text, "{key} = {value} # {source}");"; crates/mu-cli/src/world.rs:332 — ""tls.pin" => world.tls.pin?.to_string().into(),"; crates/mu-core/tests/world_config.rs:119 — "(world.tls, source("tls.enabled"), source("tls.pin")),"; crates/mu-core/tests/world_config.rs:126 — "LayerOrigin::File("characters/alpha/aria.toml".to_owned()),"; crates/mu-cli/tests/world_config.rs:479 — "fails_naming(&config.list(), &["games/alpha.toml", field]);" | The code at head produces both scenarios: TlsFields denies unknown fields, resolve merges tls.enabled and tls.pin apart with their own sources, and render prints each under [tls] with its source. But the scenario A pin from the game and TLS from the global layer has no test of its THEN. Its only test, tls_fields_have_their_own_sources, sets the pin in the character, calls resolve() and compares the sources map. No test runs mu world show and reads the enabled and pin lines under [tls], and no test of show reads the [tls] table at all. Fix: add a mu-cli test in crates/mu-cli/tests/world_config.rs that writes the pin in games/alpha.toml and tls.enabled in global.toml, runs Config::show, and asserts lines_under(text, "tls") holds enabled = true # global.toml and the pin line ending in # games/alpha.toml. | 4 |
+| The tables and arrays of a layer | MET | crates/mu-core/src/world/layer.rs:155 — "#[serde(deny_unknown_fields)]"; crates/mu-core/src/world/resolve.rs:35 — ""tls.enabled","; crates/mu-core/src/world/resolve.rs:36 — ""tls.pin","; crates/mu-cli/src/world.rs:331 — ""tls.enabled" => world.tls.enabled.into(),"; crates/mu-cli/src/world.rs:332 — ""tls.pin" => world.tls.pin?.to_string().into(),"; crates/mu-cli/src/world.rs:307 — "let _ = writeln!(text, "{key} = {value} # {source}");"; crates/mu-cli/tests/world_config.rs:457 — "has_line(tls, "enabled = true # global.toml");"; crates/mu-cli/tests/world_config.rs:458 — "has_line(tls, &format!("pin = \\"{pin}\\" # games/alpha.toml"));"; crates/mu-cli/tests/world_config.rs:496 — "fails_naming(&config.list(), &["games/alpha.toml", field]);" |  | 5 |
 | A shared plugin layer cannot set the connection | MET | crates/mu-core/src/world/check.rs:51 — "("tls.enabled", tls.enabled.is_some()),"; crates/mu-core/src/world/check.rs:52 — "("tls.pin", tls.pin.is_some()),"; crates/mu-core/src/world/check.rs:38 — ""a shared plugin cannot set the connection or the login","; crates/mu-core/tests/world_config.rs:220 — ""tls.pin","; crates/mu-core/tests/world_config.rs:256 — "error.contains("colors") && error.contains(field),"; crates/mu-core/tests/world_config.rs:270 — "assert_eq!(worlds[0].columns, 72);" |  | 4 |
 | A pin turns TLS on | MET | crates/mu-core/src/world/resolve.rs:205 — "if pin.is_some() && !enabled {"; crates/mu-core/src/world/resolve.rs:213 — "format!("needs TLS, but {origin} sets tls.enabled = false"),"; crates/mu-core/src/world/resolve.rs:219 — "sources.insert("tls.enabled".to_owned(), origin);"; crates/mu-core/tests/world_config.rs:162 — "LayerOrigin::File("characters/alpha/aria.toml".to_owned())"; crates/mu-core/tests/world_config.rs:176 — "error.contains("tls.pin") && error.contains("global.toml")," |  | 4 |
 | A world reconnects after a drop | MET | crates/mu-core/src/connection.rs:83 — "!matches!(self, Self::Requested(_) \| Self::Journal \| Self::Refused)"; crates/mu-core/src/session.rs:886 — "if !cause.reconnects() \|\| self.parts.stopped.load(Ordering::Acquire) {"; crates/mu-core/src/session.rs:1115 — "matches!(error.get_ref(), Some(inner) if inner.is::<CertificateRefused>());"; crates/mu-cli/tests/connection.rs:167 — "assert_state(&session, WorldState::WORLD_STATE_RECONNECTING).await;"; crates/mu-cli/tests/connection.rs:188 — "assert_eq!(game.connects(), 1);"; crates/mu-cli/tests/connection.rs:200 — "assert_state(&session, WorldState::WORLD_STATE_DISCONNECTED).await;"; crates/mu-core/tests/connection.rs:641 — "(1, vec![format!("the connect failed: {REFUSAL}")])" |  | 4 |
@@ -76,8 +76,8 @@ judge: 0 questions, 0.000 USD
 | A template with no password | crates/mu-cli/tests/world_config.rs: template_with_no_password | covered | pass | 4 |
 | The case of a character set | crates/mu-cli/tests/world_config.rs: charset_case | covered | pass | 4 |
 | A character set that the engine cannot read | crates/mu-cli/tests/world_config.rs: charset_the_engine_cannot_read | covered | pass | 4 |
-| An unknown mode | crates/mu-cli/tests/world_config.rs: unknown_mode | covered | pass | 4 |
-| A pin from the game and TLS from the global layer | crates/mu-core/tests/world_config.rs: tls_fields_have_their_own_sources | partial | pass | 4 |
+| An unknown mode | crates/mu-cli/tests/world_config.rs: unknown_mode | covered | pass | 5 |
+| A pin from the game and TLS from the global layer | crates/mu-cli/tests/world_config.rs: pin_from_the_game_and_tls_from_the_global_layer | covered | pass | 5 |
 | A plugin sets a field of the connection | crates/mu-core/tests/world_config.rs: plugin_cannot_set_the_connection | covered | pass | 4 |
 | A plugin sets a preference | crates/mu-core/tests/world_config.rs: plugin_can_set_a_preference | covered | pass | 4 |
 | A pin with no enabled | crates/mu-core/tests/world_config.rs: pin_turns_tls_on | covered | pass | 4 |
@@ -233,6 +233,7 @@ None.
 - exit 0: `cargo nextest run -p mu-core --lib --locked -E 'test(=tls::tests::fingerprint_form)'`
 - exit 0: `cargo nextest run -p mu-core --lib --locked -E 'test(=tls::tests::unnamed_error_falls_back_only_on_apple)'`
 - exit 0: `cargo nextest run -p mu-core --lib --locked -E 'test(=tls::tests::wrong_key_purpose_falls_back)'`
+- exit 0: `cargo nextest run -p mu-cli --test world_config --locked -E 'test(=pin_from_the_game_and_tls_from_the_global_layer)'`
 
 ## Dropped
 
@@ -240,26 +241,8 @@ None.
 
 ## Lens notes
 
-- verify: Task 7.2 is open. Its only step is this review, so it is the exception and gets no open-task finding.
-- verify: Prior row R-20 (fixed) named an open suite-review task. Task 7.1, the suite review at head, is done in apply.json, so the defect is gone and is not raised again.
-- verify: The tests of Each field is known (unknown_field, port_out_of_range, template_with_no_password, charset_case, charset_the_engine_cannot_read, unknown_mode) are not named in verification-runs.txt. They ran in cargo nextest run -p mu-cli -p mu-server --locked and in mise run check, which both exited 0.
-- verify: A pin turns TLS on says the server logs a warning. resolve.rs line 216 calls tracing::warn!, but no test asserts the warning. Neither scenario names it in its THEN, so the grade does not rest on it.
-- verify: For The tables and arrays of a layer, a mu-cli test that writes global.toml with [tls] enabled = true and games/alpha.toml with [tls] pin, runs mu world show alpha/aria, and asserts the [tls] lines end with # global.toml and # games/alpha.toml would make the row covered.
-- verify: The modified clause 'It SHALL NOT reconnect after a refused certificate' has no scenario of its own in this requirement. It holds at head: on_connect maps an io::Error whose inner error is CertificateRefused to Cause::Refused (crates/mu-core/src/session.rs:1113-1121), Cause::reconnects is false for Refused (crates/mu-core/src/connection.rs:83), and after_drop then rests in Disconnected (crates/mu-core/src/session.rs:886). refused_certificate_starts_no_wait (crates/mu-core/tests/connection.rs:621) asserts one connect and one disconnect text after 120 s on the paused clock, and no_reconnect_after_refusal (crates/mu-cli/tests/tls.rs:378) asserts the same end to end; runs 18 and 26 passed.
-- verify: Handshake failures that are not a refusal still reconnect under backoff: handshake_that_does_not_end and game_with_only_tls_1_1 (crates/mu-cli/tests/tls.rs:141, 158) assert the state reconnecting.
-- verify: The three scenario tests in crates/mu-cli/tests/connection.rs predate the change; the diff only removes the old TLS-refusal test there. The runs of cargo nextest run -p mu-cli -p mu-server passed.
-- verify: Task 7.2 is open, and its only step is this review, so it gets no open-task finding.
-- verify: a_world_on_a_new_game checks the line enabled = true # games/alpha.toml without the [tls] heading above it. tls.enabled is the only field path named enabled in FIELD_PATHS (crates/mu-cli/src/world.rs value_of), so the line can only come from the table tls.
-- verify: Task 7.2 is the one open task. Its step is this review, so it gets no open-task finding.
-- verify: Decision D2 for this batch holds: NewGame::text writes enabled in a table tls (crates/mu-core/src/world/new_files.rs:76-80), and check_game_flags compares --tls with world.tls.enabled (crates/mu-server/src/store/worlds.rs:568-572).
-- verify: Task 7.2 is open, but its only step is this review, so it is the exception of Completeness and gets no open-task finding.
-- verify: D7 holds at head: WorldRecipe::setup builds a TlsTransport for tls.enabled with the roots and the pin of the world, and PortalError::NoTransport replaces TlsNotSupported with a message that names the world.
-- verify: The failed connect of the scenario comes from the secret read in Session::connect, which runs before the transport starts, so the world stays disconnected and never reaches mux.example.org.
-- verify: Task 7.2 is open, and its only step is this review, so it is the exception of Completeness and gets no open-task finding.
-- verify: unnamed_error_falls_back_only_on_apple compares with cfg!(target_vendor = "apple"). The recorded run on macOS proves only the macOS half of the scenario An error with no name. The half for other systems rests on the Linux job of CI.
-- verify: wrong_key_purpose_falls_back builds its input from the production constant WRONG_KEY_PURPOSE, so a typo in the constant would not fail it. The constant matches the Display text of EkuError in rustls-platform-verifier 0.7.1 (src/verification/mod.rs line 45) at head.
-- verify: handshakes() in crates/mu-cli/tests/tls.rs reads what the fake game recorded after the client's connect event. The game records the handshake in a spawned task after accept, so the read can race with that record. This is a risk of flakes, not a false pass.
-- verify: trusted_authority_with_no_pin_connects asserts at the level of the transport (the read of hello), not the journal connect event that its scenario names. The other mu-core TLS tests go through the portal and the journal.
+- verify: R-22 is gone at head: pin_from_the_game_and_tls_from_the_global_layer runs mu world show alpha/aria --config <dir> and asserts the enabled line under [tls] ends in # global.toml and the pin line ends in # games/alpha.toml. Run 98 of verification-runs.txt passed it.
+- verify: The test takes the text after [tls] to the end of the output, so the later tables login, keepalive and reconnect are in the slice too. None of them has a key enabled or pin, so the assertion still reads only the tls lines.
 
 ## Ledger
 
@@ -286,7 +269,7 @@ None.
 | R-19 | 1 | 3 | suggestion | in-change |  | ["path","crates/mu-cli/src/journal.rs",82] | resolved | resolved in round 3 from fixed 71a1177d206a92e7fbad07b46adc1277c6d8c77f | 1 |  |  | The Reuse row for the data directory names journal.rs, but the only resolver there, default_journal, hard-codes the file name journal.db. A second path for certificates.toml would copy the XDG_DATA_HOME then HOME logic. |
 | R-20 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","8. Review and integration"],"- [ ] 8.2 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding."] | resolved | resolved in round 4 from fixed 9dbd5201257c012f392c2907770fb12d4d364998 | 3 |  |  | Task 8.2 is not done. Its step is a suite review of the branch, not this review or the archive, so it is not the exception for an open review task. |
 | R-21 | 3 | 4 | should-fix | in-change | unmet-requirement | ["artifact",["specs/world-tls/spec.md","Requirement: The roots of the system come first"],"IF the store cannot keep the mark, THEN the connect SHALL go on, and the world SHALL record a line that names the `host:port` and the error."] | resolved | resolved in round 4 from fixed fd6b122226f1ceafb999ce2a3642075913be9369 | 3 |  |  | When the roots accept a certificate and the store of the pins cannot be read, the verifier accepts with no mark and the world records no line. The requirement says that a store that cannot keep the mark gives a line that names the host:port and the error, and the test trusted_certificate_with_broken_store asserts that no line comes. |
-| R-22 | 4 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The tables and arrays of a layer"] | fixed | 90a3d6f6ccf9f58bd5c1c64f273f4b33fe005a09 | 4 |  |  | the requirement 'The tables and arrays of a layer' is PARTIAL: The code at head produces both scenarios: TlsFields denies unknown fields, resolve merges tls.enabled and tls.pin apart with their own sources, and render prints each under [tls] with its source. But the scenario A pin from the game and TLS from the global layer has no test of its THEN. Its only test, tls_fields_have_their_own_sources, sets the pin in the character, calls resolve() and compares the sources map. No test runs mu world show and reads the enabled and pin lines under [tls], and no test of show reads the [tls] table at all. Fix: add a mu-cli test in crates/mu-cli/tests/world_config.rs that writes the pin in games/alpha.toml and tls.enabled in global.toml, runs Config::show, and asserts lines_under(text, "tls") holds enabled = true # global.toml and the pin line ending in # games/alpha.toml. |
+| R-22 | 4 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The tables and arrays of a layer"] | resolved | resolved in round 5 from fixed 90a3d6f6ccf9f58bd5c1c64f273f4b33fe005a09 | 4 |  |  | the requirement 'The tables and arrays of a layer' is PARTIAL: The code at head produces both scenarios: TlsFields denies unknown fields, resolve merges tls.enabled and tls.pin apart with their own sources, and render prints each under [tls] with its source. But the scenario A pin from the game and TLS from the global layer has no test of its THEN. Its only test, tls_fields_have_their_own_sources, sets the pin in the character, calls resolve() and compares the sources map. No test runs mu world show and reads the enabled and pin lines under [tls], and no test of show reads the [tls] table at all. Fix: add a mu-cli test in crates/mu-cli/tests/world_config.rs that writes the pin in games/alpha.toml and tls.enabled in global.toml, runs Config::show, and asserts lines_under(text, "tls") holds enabled = true # global.toml and the pin line ending in # games/alpha.toml. |
 
 ## Reviewed files
 
@@ -302,7 +285,7 @@ None.
 | crates/mu-cli/tests/support/collector.rs | 586834ef037dcfd882ebbea627af5085dd38bce0 |
 | crates/mu-cli/tests/tls.rs | 5be5f81f7392bd6ac5dceb11b9c673750f1f5f27 |
 | crates/mu-cli/tests/workspace_boundary.rs | 9dfab547f8d7cc087ae023ceddb96a56e5c5e90c |
-| crates/mu-cli/tests/world_config.rs | 3e2e601ecc809436adeeadaa058bb0565bcfca7d |
+| crates/mu-cli/tests/world_config.rs | cdd3a7fb08ab32d9689d94c988b7892b4474391b |
 | crates/mu-cli/tests/world_edit.rs | 4e0722e7e7e66bc1dc7fa7079f00f924548220f8 |
 | crates/mu-cli/tests/worlds.rs | faec3f98d54f61f254a9ea663126f9d1dc3ab2cf |
 | crates/mu-core/Cargo.toml | 23bc6f2d9d9bf6ed5fa420b01564a0ce2d3aa6ad |

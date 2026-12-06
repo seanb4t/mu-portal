@@ -57,7 +57,7 @@
 ## 7. Review and integration
 
 - [x] 7.1 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding. Make sure that every check of the workspace passes. Verify with `mise run check`. Covers: none
-- [ ] 7.2 Run `/sb:openspec-review tls implementation`, and fix each finding that blocks. Make sure that the verdict of `review.md` is not `changes-requested`. Verify with `openspec validate tls --strict`. Covers: none
+- [x] 7.2 Run `/sb:openspec-review tls implementation`, and fix each finding that blocks. Make sure that the verdict of `review.md` is not `changes-requested`. Verify with `openspec validate tls --strict`. Covers: none
 
 ## Workflow follow-up
 
