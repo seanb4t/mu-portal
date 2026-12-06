@@ -2120,20 +2120,27 @@ dependencies = [
  "mu-fake-server",
  "proptest",
  "rand_core 0.10.1",
+ "rcgen",
  "rusqlite",
+ "rustls",
+ "rustls-platform-verifier",
+ "rustls-webpki",
  "secrecy",
  "serde",
  "serde_path_to_error",
+ "sha2 0.11.3",
  "sha3",
  "strum",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-rustls",
  "toml",
  "tracing",
  "tracing-subscriber",
  "ulid",
  "walkdir",
+ "x509-parser",
 ]
 
 [[package]]
@@ -2142,7 +2149,10 @@ version = "0.1.0"
 dependencies = [
  "futures",
  "mu-core",
+ "rcgen",
+ "rustls",
  "tokio",
+ "tokio-rustls",
 ]
 
 [[package]]
