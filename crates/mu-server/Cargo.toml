@@ -28,5 +28,6 @@ tracing = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
+mu-core = { path = "../mu-core", features = ["contract"] }
 proptest = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

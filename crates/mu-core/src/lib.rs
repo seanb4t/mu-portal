@@ -10,6 +10,7 @@ pub mod framer;
 pub mod id;
 pub mod journal;
 pub mod lock;
+pub mod pins;
 pub mod portal;
 mod registry;
 pub mod rules;
@@ -33,6 +34,7 @@ pub use journal::{
     BadJournal, FileJournal, Journal, JournalError, MemoryJournal, Opened, Page, StreamError,
     Subscription,
 };
+pub use pins::{CertificatePins, Fingerprint, MemoryPins, PinsError};
 pub use portal::{Portal, Retired, WorldSetup};
 pub use script::{DEPTH_LIMIT, Handler, Hook, HookAction, RATE_PER_SECOND};
 pub use secret::{
