@@ -28,7 +28,7 @@ use crate::registry::Router;
 use crate::rules::{RuleState, Rules};
 use crate::script::{DEPTH_LIMIT, Handler, Hook, RATE_PER_SECOND, run_hooks};
 use crate::secret::{MASK, Secret, SecretSource};
-use crate::transport::{ByteStream, Transport};
+use crate::transport::{ByteStream, Connected, Transport};
 use crate::world::{Keepalive, LineBreak, Login, Reconnect};
 
 /// The state of a world.
@@ -298,7 +298,7 @@ enum Failure {
 enum Conn {
     Down,
     Connecting {
-        connect: BoxFuture<'static, Result<Box<dyn ByteStream>, Failure>>,
+        connect: BoxFuture<'static, Result<Connected, Failure>>,
         depth: u8,
         frames: WaitingFrames,
         /// The `world.connection` span. It closes when its last clone drops: `down` drops this
@@ -408,7 +408,7 @@ impl Conn {
 
 enum Step {
     Request(Option<Request>),
-    Connected(Result<Box<dyn ByteStream>, Failure>, u8),
+    Connected(Result<Connected, Failure>, u8),
     Read(io::Result<usize>),
     /// The deadline of a timer came.
     Timer(Timer, Instant),
@@ -1000,7 +1000,7 @@ impl Session {
         }
         self.take_pending();
         let Some(transport) = self.settings.transport.clone() else {
-            return Err(PortalError::TlsNotSupported(self.world().clone()));
+            return Err(PortalError::NoTransport(self.world().clone()));
         };
         if let Some(password) = self.read_secret()? {
             self.password = Some(password);
@@ -1078,11 +1078,15 @@ impl Session {
 
     async fn on_connect(
         &mut self,
-        result: Result<Box<dyn ByteStream>, Failure>,
+        result: Result<Connected, Failure>,
         depth: u8,
     ) -> Result<(), PortalError> {
         match result {
-            Ok(stream) => {
+            Ok(Connected { stream, notes }) => {
+                for note in &notes {
+                    self.record(EventKind::Echo, Origin::System, note, depth)
+                        .await?;
+                }
                 let (read, write) = tokio::io::split(stream);
                 let (frames, span) = match &mut self.conn {
                     Conn::Connecting { frames, span, .. } => (std::mem::take(frames), span.clone()),

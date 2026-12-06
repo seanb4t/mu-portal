@@ -12,9 +12,9 @@
 
 ## 2. The connect returns notes
 
-- [ ] 2.1 Change `Transport::connect` in `crates/mu-core/src/transport.rs` to return `Connected { stream, notes }`, and change `TcpTransport`, `FakeTransport` and `ScriptedGame` to return no note. Make sure that the connection tests of `mu-core` and `mu-cli` pass with no other change. Verify with `cargo nextest run -p mu-core -p mu-cli --test connection --locked`. Covers: none
-- [ ] 2.2 Make `Session` record each note as an `Echo` event with the source system before the connect event. Add the test `notes_come_before_the_connect` to `crates/mu-core/tests/connection.rs`, with a transport that returns one note. Make sure that the test fails before the change to `Session`. Verify with `cargo nextest run -p mu-core --test connection --locked -E 'test(=notes_come_before_the_connect)'`. Covers: A new pin shows as a line of the world
-- [ ] 2.3 Replace `PortalError::TlsNotSupported` with `PortalError::NoTransport`, and update the doc comments of `WorldSetup::without_transport` and `WorldRecipe::setup`. Make sure that no source file names `TlsNotSupported`. Verify with `bash -c '! rg -q TlsNotSupported crates'`. Covers: none
+- [x] 2.1 Change `Transport::connect` in `crates/mu-core/src/transport.rs` to return `Connected { stream, notes }`, and change `TcpTransport`, `FakeTransport` and `ScriptedGame` to return no note. Make sure that the connection tests of `mu-core` and `mu-cli` pass with no other change. Verify with `cargo nextest run -p mu-core -p mu-cli --test connection --locked`. Covers: none
+- [x] 2.2 Make `Session` record each note as an `Echo` event with the source system before the connect event. Add the test `notes_come_before_the_connect` to `crates/mu-core/tests/connection.rs`, with a transport that returns one note. Make sure that the test fails before the change to `Session`. Verify with `cargo nextest run -p mu-core --test connection --locked -E 'test(=notes_come_before_the_connect)'`. Covers: A new pin shows as a line of the world
+- [x] 2.3 Replace `PortalError::TlsNotSupported` with `PortalError::NoTransport`, and update the doc comments of `WorldSetup::without_transport` and `WorldRecipe::setup`. Make sure that no source file names `TlsNotSupported`. Verify with `bash -c '! rg -q TlsNotSupported crates'`. Covers: none
 
 ## 3. The store of the pins
 

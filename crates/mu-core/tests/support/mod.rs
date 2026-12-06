@@ -12,9 +12,9 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 use mu_core::{
-    ByteStream, Command, Event, EventKind, Handler, Journal, JournalError, LineBreak,
-    MemoryJournal, NewEvent, Opened, Page, Portal, PortalError, Reconnect, ResolvedWorld, Secret,
-    Seq, Transport, WorldId, WorldSetup, WorldState,
+    Command, Connected, Event, EventKind, Handler, Journal, JournalError, LineBreak, MemoryJournal,
+    NewEvent, Opened, Page, Portal, PortalError, Reconnect, ResolvedWorld, Secret, Seq, Transport,
+    WorldId, WorldSetup, WorldState,
 };
 use mu_fake_server::{FakeGame, FakeTransport};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
@@ -230,14 +230,14 @@ impl BrokenTransport {
 }
 
 impl Transport for BrokenTransport {
-    fn connect(&self, _: &WorldId) -> BoxFuture<'static, io::Result<Box<dyn ByteStream>>> {
+    fn connect(&self, _: &WorldId) -> BoxFuture<'static, io::Result<Connected>> {
         let stream = BrokenStream {
             writes_left: self.writes_allowed,
             incoming: self.incoming,
             stalls: self.stalls,
             reader: None,
         };
-        Box::pin(async move { Ok(Box::new(stream) as Box<dyn ByteStream>) })
+        Box::pin(async move { Ok(Connected::new(Box::new(stream))) })
     }
 }
 

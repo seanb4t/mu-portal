@@ -39,7 +39,7 @@ pub use secret::{
     EnvSecretStore, Secret, SecretError, SecretRef, SecretSource, SecretStore, load_password,
 };
 pub use session::{WorldState, WorldStatus};
-pub use transport::{ByteStream, TcpTransport, Transport};
+pub use transport::{ByteStream, Connected, TcpTransport, Transport};
 pub use ulid::Ulid;
 pub use world::{
     Backoff, Keepalive, KeepaliveMode, LineBreak, Login, Reconnect, ReconnectMode, ResolvedWorld,

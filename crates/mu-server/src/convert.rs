@@ -12,9 +12,9 @@ pub fn status(error: &PortalError) -> ConnectError {
     let message = error.to_string();
     match error {
         PortalError::UnknownWorld(_) => ConnectError::not_found(message),
-        PortalError::NotConnected(_)
-        | PortalError::TlsNotSupported(_)
-        | PortalError::NoSecret(..) => ConnectError::failed_precondition(message),
+        PortalError::NotConnected(_) | PortalError::NoTransport(_) | PortalError::NoSecret(..) => {
+            ConnectError::failed_precondition(message)
+        }
         PortalError::LineBreak(_) => ConnectError::invalid_argument(message),
         PortalError::PastEnd { .. } => ConnectError::out_of_range(message),
         PortalError::Stopped | PortalError::Journal(_) => ConnectError::unavailable(message),
@@ -115,7 +115,7 @@ mod tests {
                 ErrorCode::FailedPrecondition,
             ),
             (
-                PortalError::TlsNotSupported(world.clone()),
+                PortalError::NoTransport(world.clone()),
                 ErrorCode::FailedPrecondition,
             ),
             (

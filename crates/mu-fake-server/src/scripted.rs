@@ -9,7 +9,7 @@ use std::time::Duration;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use mu_core::id::WorldId;
-use mu_core::transport::{ByteStream, Transport};
+use mu_core::transport::{Connected, Transport};
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, ReadHalf};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
@@ -261,7 +261,7 @@ impl ScriptedGame {
 }
 
 impl Transport for ScriptedGame {
-    fn connect(&self, _world: &WorldId) -> BoxFuture<'static, io::Result<Box<dyn ByteStream>>> {
+    fn connect(&self, _world: &WorldId) -> BoxFuture<'static, io::Result<Connected>> {
         let game = self.clone();
         async move {
             if game.take_refusal() {
@@ -269,7 +269,7 @@ impl Transport for ScriptedGame {
             }
             let (client, server) = tokio::io::duplex(BUFFER);
             game.serve(server);
-            Ok(Box::new(client) as Box<dyn ByteStream>)
+            Ok(Connected::new(Box::new(client)))
         }
         .boxed()
     }
@@ -402,13 +402,14 @@ mod tests {
     use tokio::time::Instant;
 
     use super::*;
+    use mu_core::transport::ByteStream;
 
     fn world() -> WorldId {
         "alpha/aria".parse().unwrap()
     }
 
     async fn connect(game: &ScriptedGame) -> Box<dyn ByteStream> {
-        game.connect(&world()).await.unwrap()
+        game.connect(&world()).await.unwrap().stream
     }
 
     async fn read_exact(stream: &mut (impl AsyncRead + Unpin), count: usize) -> Vec<u8> {

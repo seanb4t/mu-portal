@@ -73,8 +73,8 @@ impl WorldSetup {
         self
     }
 
-    /// A world with no transport and no password: a TLS world. It stays disconnected, and a
-    /// connect of it fails with [`PortalError::TlsNotSupported`].
+    /// A world with no transport and no password, for an engine with no connection to a game.
+    /// It stays disconnected, and a connect of it fails with [`PortalError::NoTransport`].
     #[must_use]
     pub fn without_transport(world: ResolvedWorld) -> Self {
         Self::with(world, None, None)
@@ -362,7 +362,7 @@ impl Portal {
     /// # Errors
     ///
     /// [`PortalError::UnknownWorld`], [`PortalError::NotConnected`],
-    /// [`PortalError::TlsNotSupported`], [`PortalError::NoSecret`], [`PortalError::LineBreak`], or
+    /// [`PortalError::NoTransport`], [`PortalError::NoSecret`], [`PortalError::LineBreak`], or
     /// [`PortalError::Stopped`].
     pub async fn submit(&self, envelope: Envelope) -> Result<Option<Seq>, PortalError> {
         let world = envelope.command.world().clone();

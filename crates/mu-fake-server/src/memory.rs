@@ -11,7 +11,7 @@ use tokio::sync::{mpsc, watch};
 
 use mu_core::framer::{Framer as _, Inbound, LineFramer};
 use mu_core::id::WorldId;
-use mu_core::transport::{ByteStream, Transport};
+use mu_core::transport::{Connected, Transport};
 
 /// The answer of the fake game to a wrong login.
 pub const WRONG_LOGIN: &str = "Either that player does not exist, or has a different password.";
@@ -176,7 +176,7 @@ impl FakeTransport {
 }
 
 impl Transport for FakeTransport {
-    fn connect(&self, _world: &WorldId) -> BoxFuture<'static, io::Result<Box<dyn ByteStream>>> {
+    fn connect(&self, _world: &WorldId) -> BoxFuture<'static, io::Result<Connected>> {
         let account = self.account.clone();
         let game = self.game.clone();
         let held = self.gate.clone();
@@ -189,7 +189,7 @@ impl Transport for FakeTransport {
             let (ours, theirs) = tokio::io::duplex(BUFFER);
             game.connects.send_modify(|n| *n += 1);
             tokio::spawn(serve(theirs, account, game));
-            Ok(Box::new(ours) as Box<dyn ByteStream>)
+            Ok(Connected::new(Box::new(ours)))
         }
         .boxed()
     }
@@ -201,6 +201,7 @@ mod tests {
 
     use super::*;
     use mu_core::telnet::{self, IAC, WILL, opt};
+    use mu_core::transport::ByteStream;
 
     async fn open() -> (FakeGame, tokio::io::Lines<BufReader<Box<dyn ByteStream>>>) {
         let (game, stream) = open_raw().await;
@@ -229,7 +230,8 @@ mod tests {
         let stream = transport
             .connect(&"alpha/aria".parse().unwrap())
             .await
-            .unwrap();
+            .unwrap()
+            .stream;
         (game, stream)
     }
 
