@@ -2,7 +2,7 @@
 //!
 //! A store runs the contract with [`pins_contract!`](crate::pins_contract), which takes a
 //! function that makes a fresh store with no pin. The contract needs the feature `contract` of
-//! this crate, and the crate that runs it needs `proptest`.
+//! this crate.
 #![expect(
     clippy::missing_panics_doc,
     reason = "each function of the contract panics when its store breaks the contract"

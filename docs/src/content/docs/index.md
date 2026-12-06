@@ -9,7 +9,7 @@ mu-portal is a client for MU* text games: MUSH, MUX, AresMUSH and Evennia games.
 
 The project has no release yet. The repository builds one binary, `mu`. `mu server` holds the game connections and owns the [configuration directory](guides/configuration/). A configured world connects to its game over plain TCP, or over TLS with `tls = true`.
 
-`mu client` is a terminal client that attaches to the server. It gets its keys, its theme and its layout from the server. It shows notices in an alert bar. It opens the help and the list of commands in a modal. It completes a command while you type it. `mu world` lists, shows, adds and removes the configured worlds. `mu config` shows the client configuration and reloads the configuration directory, worlds included, and `mu layout` shows, chooses and changes the layouts.
+`mu client` is a terminal client that attaches to the server. It gets its keys, its theme and its layout from the server. It shows notices in an alert bar. It opens the help and the list of commands in a modal. It completes a command while you type it. `mu world` lists, shows, adds and removes the configured worlds, and forgets the pinned certificate of a TLS world. `mu config` shows the client configuration and reloads the configuration directory, worlds included, and `mu layout` shows, chooses and changes the layouts.
 
 The [first-run guide](guides/first-run/) starts the server with two fake worlds and attaches the client. The [client guide](guides/client/) and the [layouts guide](guides/layouts/) show how to change the client.
 

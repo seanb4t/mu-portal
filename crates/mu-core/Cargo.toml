@@ -39,7 +39,7 @@ walkdir = { workspace = true }
 x509-parser = { workspace = true }
 
 [features]
-# The contract tests of `Journal`, for a crate that implements the trait.
+# The contract tests of `Journal` and `CertificatePins`, for a crate that implements them.
 contract = ["dep:proptest"]
 
 [dev-dependencies]

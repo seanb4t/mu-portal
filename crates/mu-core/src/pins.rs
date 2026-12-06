@@ -1,5 +1,5 @@
-//! The pins of the certificates of TLS games: the fingerprint that a game showed at its first
-//! connect, kept for its `host:port`.
+//! The pins of the certificates of TLS games, kept for each `host:port`: the fingerprint that a
+//! game showed at its first connect, or the mark that the roots of the system trust it.
 
 use std::collections::HashMap;
 use std::fmt;

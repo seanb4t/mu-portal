@@ -18,7 +18,8 @@ pub struct Connected {
     /// The byte stream of the connection.
     pub stream: Box<dyn ByteStream>,
     /// Lines for the world, which it records as `Echo` events from the system before its
-    /// connect event. The TLS transport puts the line of a new pin here.
+    /// connect event. The TLS transport puts here the line of a new fingerprint pin, or the
+    /// reason why it could not record that the roots trust the game.
     pub notes: Vec<String>,
 }
 

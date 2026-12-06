@@ -221,8 +221,8 @@ async fn game_with_only_tls_1_1() {
     assert_state(&session, WorldState::WORLD_STATE_RECONNECTING).await;
 }
 
-/// Connects `alpha/aria` on `host` to a game that shows `signed` with `tls`, and gives what the
-/// game read in its handshakes.
+/// Connects `alpha/aria` on `host` to a game with `tls`, and gives what the game read in its
+/// handshakes.
 async fn handshakes(host: &str, tls: GameTls) -> Vec<mu_fake_server::Handshake> {
     let (game, listening) = serve(tls, Script::new()).await;
     let conf = tls_world(host, listening.addr().port(), "");

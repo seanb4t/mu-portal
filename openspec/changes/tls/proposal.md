@@ -60,6 +60,7 @@ A world with `tls = true` cannot connect today, and the server refuses it. The o
 
 - `world-connection`: the refusal of a TLS world goes away, the connect time covers the handshake, and a world does not reconnect after a refused certificate.
 - `world-sessions`: the scenario "A failed connect at the start" uses a TLS world to make a connect fail. It needs another cause of failure.
+- `client-bootstrap`: `mu world forget-certificate` takes the URL of the server as the other client verbs do.
 
 ## Impact
 

@@ -1,5 +1,5 @@
 //! The verb `mu world`: the configured worlds, read from the files with no server, and the
-//! add and the remove of a world through the server.
+//! add and the remove of a world and the forget of its certificate through the server.
 
 use std::fmt::Write as _;
 use std::io::Read as _;
@@ -56,7 +56,7 @@ enum WorldCommand {
         #[command(flatten)]
         bootstrap: BootstrapArgs,
     },
-    /// Ask the server to forget the pinned certificate of a TLS world
+    /// Ask the server to forget the pin or the roots mark of a TLS world, so that the next connect pins again
     ForgetCertificate {
         /// The id of the world, `<game>/<character>`
         id: WorldId,
@@ -264,7 +264,7 @@ fn reached<T>(
         mu_tui::timed(steps, server.wait, || {
             if called.get() {
                 format!(
-                    "{}; the server can have got the call and can still make the change: the configuration directory of the server shows whether it did",
+                    "{}; the server can have got the call and can still make the change",
                     reach.late()
                 )
             } else {

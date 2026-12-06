@@ -20,7 +20,7 @@ This guide shows how to configure your worlds. A world is one character on one g
 
 If the directory does not exist, there are no configured worlds.
 
-If `mu client`, `mu world add` or `mu world remove` starts a server, that server finds the directory by the same rule, from the environment of the command. `mu world add` and `mu world remove` take no `--config`: they write the directory of the server.
+If `mu client`, `mu world add`, `mu world remove` or `mu world forget-certificate` starts a server, that server finds the directory by the same rule, from the environment of the command. `mu world add` and `mu world remove` take no `--config`: they write the directory of the server.
 
 The directory can also hold `server.toml`, the configuration of the server, and the directory `clients/`, the configuration of the clients. Neither makes a world. The guide [The server file and telemetry](/guides/telemetry/) describes `server.toml`. The guide [The client configuration](/guides/client/) describes the layers in `clients/`. Those layers hold the fields `layout`, `[tabs]`, `[statusline]` and `[world-layouts]`, and the guide [The layout of the client](/guides/layouts/) describes the layout files in `clients/layouts/`.
 
@@ -120,7 +120,7 @@ attempts = 0
 
 A world with `tls = true` connects with TLS 1.2 or TLS 1.3. If the `host` is a DNS name, the handshake sends it to the game. The certificate of the game must be for the `host` of the world.
 
-The server trusts the roots of the system first. A certificate from a public authority, or from an authority that you installed on the machine, connects with no more step. The server then marks the `host:port` as trusted by the roots. If the game later shows a certificate that the roots refuse, the server refuses it, and does not pin it. So a host on the network path cannot put its own certificate in place of the certificate of a trusted game.
+The server trusts the roots of the system first. A certificate from a public authority, or from an authority that you installed on the machine, connects with no more step. The server then marks the `host:port` as trusted by the roots. If the game later shows a certificate that the roots refuse, the server refuses it, and does not pin it. So after that connect, a host on the network path cannot put its own certificate in place of the certificate of the game. The first connect has no such protection. To protect it, add the line `"<host>:<port>" = "roots"` under `[pins]` in the pins file before the first connect.
 
 Many games show a certificate that signs itself, or one that expired. The roots refuse such a certificate. At the first connect to its `host:port`, the server then pins the certificate. A pin is the SHA-256 fingerprint of the certificate, which the server keeps. The world records a line such as this one before its connect event:
 
@@ -128,7 +128,7 @@ Many games show a certificate that signs itself, or one that expired. The roots 
 pinned the certificate of mux.example.org:4201: SHA-256 3F:9A:…:C2
 ```
 
-To compare the fingerprint with the one that the owner of the game gives, run `openssl x509 -fingerprint -sha256` on the certificate. At each later connect, the game must show the pinned certificate. The worlds of one game on one `host` and `port` share one pin.
+To compare the fingerprint with the one that the owner of the game gives, run `openssl x509 -fingerprint -sha256` on the certificate. At each later connect, the game must show the pinned certificate, or a certificate that the roots accept. The mark `roots` then replaces the pin. The worlds of one game on one `host` and `port` share one pin.
 
 The server refuses a certificate for another name, a revoked certificate, and a certificate that differs from its pin. It also refuses a certificate that the roots refuse, for a game that the roots trusted before. A refused certificate ends the connect, and the world does not connect again by itself. The text of the disconnect event names the cause.
 
@@ -140,7 +140,7 @@ If the game changed its certificate, and you trust the new one, remove the pin o
 mu world forget-certificate alpha/aria
 ```
 
-The command prints `alpha/aria: forgot the certificate of mux.example.org:4201`. The next connect pins the new certificate. If no certificate is pinned, the command says so and exits with status 0. A world with `tls = false` has no certificate, so the command fails for it.
+The command prints `alpha/aria: forgot the certificate of mux.example.org:4201`. The next connect pins the new certificate. If the server has no pin for the game, the command says so and exits with status 0. A world with `tls = false` has no certificate, so the command fails for it.
 
 ## The layers
 
