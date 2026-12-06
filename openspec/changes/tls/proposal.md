@@ -6,7 +6,7 @@ A world with TLS on cannot connect today, and the server refuses it. The owner p
 
 ## What Changes
 
-- **BREAKING**: the field `tls` of a world becomes a table with two fields. `enabled` turns TLS on. `pin` is the SHA-256 fingerprint of the one certificate that the world trusts. The boolean `tls = true` becomes `[tls]` with `enabled = true`. `mu world add --tls` writes `enabled` in the table.
+- **BREAKING**: the field `tls` of a world becomes a table with two fields. `enabled` turns TLS on. `pin` is the SHA-256 fingerprint of the one certificate that the world trusts. `mu world add --tls` writes `enabled` in the table.
 - A world with TLS on connects over TLS 1.2 or TLS 1.3. The server uses `tokio-rustls` behind the `Transport` trait. The TCP connect and the TLS handshake share the existing connect time of 10 seconds.
 - If the host is a DNS name, the server sends it as the server name (SNI). If the host is an IP address, the server sends no server name.
 - With no pin, the server trusts only the root certificates of the system. It uses `rustls-platform-verifier`, so macOS and Linux use their own trust stores.

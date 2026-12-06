@@ -26,4 +26,4 @@ The ask is the `goal` of `.openspec.yaml`, in the requester's words. It is the t
 
 ### Q6: Where does TLS live in the configuration of a world?
 
-**Answer:** In a table `tls` with the fields `enabled` and `pin`, in place of the boolean `tls`. The table leaves room for later fields. The project has no release, so the boolean form goes away with no alias.
+**Answer:** In a table `tls` with the fields `enabled` and `pin`, in place of the boolean `tls`. The table leaves room for later fields.

@@ -43,12 +43,6 @@ The tables of a layer SHALL be `login`, `keepalive`, `reconnect` and `tls`. `log
 - **THEN** stderr names `games/alpha.toml` and the field
 - **AND** the exit status is 1
 
-#### Scenario: The boolean form of tls
-- **GIVEN** the game `alpha` sets `tls = true`
-- **WHEN** the user runs `mu world list --config <dir>`
-- **THEN** stderr names `games/alpha.toml` and `tls`
-- **AND** the exit status is 1
-
 #### Scenario: A pin from the game and TLS from the global layer
 - **GIVEN** `global.toml` sets `tls.enabled = true`, and the game `alpha` sets `tls.pin`
 - **WHEN** the user runs `mu world show alpha/aria --config <dir>`
