@@ -3,6 +3,7 @@
 //! the single source of the edge rule, and `ALLOWED_CRATES` of the
 //! third-party crates of each member.
 
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -1052,4 +1053,200 @@ fn publishable_workspace_fails() {
             "with {publish:?}"
         );
     }
+}
+
+/// One package of a resolved dependency graph.
+struct Resolved {
+    id: String,
+    name: String,
+    edges: Vec<Edge>,
+    /// The optional dependencies that the resolved features of the package turn on.
+    enabled: HashSet<String>,
+}
+
+/// One edge of the resolved graph.
+struct Edge {
+    to: String,
+    kinds: Vec<DependencyKind>,
+    /// The key of an optional dependency in the manifest of the package.
+    optional: Option<String>,
+}
+
+impl Edge {
+    /// A dev edge never goes into the binary. An optional dependency goes in
+    /// only when a feature turns it on: `cargo metadata` also lists one that
+    /// only a weak feature such as `ring?/alloc` names.
+    fn links(&self, from: &Resolved) -> bool {
+        self.kinds
+            .iter()
+            .any(|kind| *kind != DependencyKind::Development)
+            && self
+                .optional
+                .as_ref()
+                .is_none_or(|key| from.enabled.contains(key))
+    }
+}
+
+/// The resolved graph of the workspace of `manifest`, with every dependency.
+fn resolved_graph(manifest: &Path) -> Vec<Resolved> {
+    let metadata = cargo_metadata::MetadataCommand::new()
+        .manifest_path(manifest)
+        .other_options(vec!["--locked".to_owned()])
+        .exec()
+        .expect("cargo metadata resolves the workspace");
+    let resolve = metadata
+        .resolve
+        .as_ref()
+        .expect("cargo metadata gives the resolve");
+    resolve
+        .nodes
+        .iter()
+        .map(|node| {
+            let package = &metadata[&node.id];
+            let edges = node
+                .deps
+                .iter()
+                .map(|dep| Edge {
+                    to: dep.pkg.repr.clone(),
+                    kinds: dep.dep_kinds.iter().map(|info| info.kind).collect(),
+                    optional: optional_key(package, &metadata[&dep.pkg].name),
+                })
+                .collect();
+            Resolved {
+                id: node.id.repr.clone(),
+                name: package.name.to_string(),
+                edges,
+                enabled: enabled_dependencies(package, &node.features),
+            }
+        })
+        .collect()
+}
+
+/// The manifest key of the dependency `name` of `package`, when every linked
+/// declaration of it is optional.
+fn optional_key(package: &cargo_metadata::Package, name: &str) -> Option<String> {
+    let mut linked = package
+        .dependencies
+        .iter()
+        .filter(|dependency| {
+            dependency.name == name && dependency.kind != DependencyKind::Development
+        })
+        .peekable();
+    let first = linked.peek()?;
+    let key = first.rename.clone().unwrap_or_else(|| first.name.clone());
+    linked.all(|dependency| dependency.optional).then_some(key)
+}
+
+/// The optional dependencies that the active `features` of `package` turn on.
+fn enabled_dependencies(
+    package: &cargo_metadata::Package,
+    features: &[cargo_metadata::FeatureName],
+) -> HashSet<String> {
+    let mut enabled = HashSet::new();
+    for feature in features {
+        let feature = feature.to_string();
+        let Some(entries) = package.features.get(&feature) else {
+            // A feature with no entry of its own is the implicit feature of an optional dependency.
+            enabled.insert(feature);
+            continue;
+        };
+        for entry in entries {
+            if let Some(key) = entry.strip_prefix("dep:") {
+                enabled.insert(key.to_owned());
+            } else if let Some((key, _)) = entry.split_once('/')
+                && !key.ends_with('?')
+            {
+                enabled.insert(key.to_owned());
+            }
+        }
+    }
+    enabled
+}
+
+/// Whether the package `from` reaches a package named `to` through the edges
+/// that go into the binary.
+fn links(graph: &[Resolved], from: &str, to: &str) -> bool {
+    let by_id: HashMap<&str, &Resolved> = graph
+        .iter()
+        .map(|package| (package.id.as_str(), package))
+        .collect();
+    let mut seen = HashSet::new();
+    let mut stack: Vec<&Resolved> = graph
+        .iter()
+        .filter(|package| package.name == from)
+        .collect();
+    while let Some(package) = stack.pop() {
+        if !seen.insert(package.id.as_str()) {
+            continue;
+        }
+        if package.name == to {
+            return true;
+        }
+        let linked = package.edges.iter().filter(|edge| edge.links(package));
+        stack.extend(linked.filter_map(|edge| by_id.get(edge.to.as_str()).copied()));
+    }
+    false
+}
+
+/// A graph of packages whose id is their name, with no optional dependency.
+fn graph(edges: &[(&str, &[(&str, DependencyKind)])]) -> Vec<Resolved> {
+    edges
+        .iter()
+        .map(|(name, deps)| Resolved {
+            id: (*name).to_owned(),
+            name: (*name).to_owned(),
+            edges: deps
+                .iter()
+                .map(|(to, kind)| Edge {
+                    to: (*to).to_owned(),
+                    kinds: vec![*kind],
+                    optional: None,
+                })
+                .collect(),
+            enabled: HashSet::new(),
+        })
+        .collect()
+}
+
+#[test]
+fn mu_links_no_ring() {
+    let graph = resolved_graph(&support::repo_root().join("Cargo.toml"));
+    assert!(!links(&graph, "mu-cli", "ring"));
+}
+
+#[test]
+fn ring_through_a_dev_edge_passes() {
+    let graph = graph(&[
+        ("mu-cli", &[("rcgen", DependencyKind::Development)]),
+        ("rcgen", &[("ring", DependencyKind::Normal)]),
+        ("ring", &[]),
+    ]);
+    assert!(!links(&graph, "mu-cli", "ring"));
+}
+
+#[test]
+fn ring_through_a_normal_edge_fails() {
+    let graph = graph(&[
+        ("mu-cli", &[("mu-fake-server", DependencyKind::Normal)]),
+        (
+            "mu-fake-server",
+            &[("tokio-rustls", DependencyKind::Normal)],
+        ),
+        ("tokio-rustls", &[("ring", DependencyKind::Build)]),
+        ("ring", &[]),
+    ]);
+    assert!(links(&graph, "mu-cli", "ring"));
+}
+
+#[test]
+fn ring_that_no_feature_turns_on_passes() {
+    let mut graph = graph(&[
+        ("mu-cli", &[("rustls-webpki", DependencyKind::Normal)]),
+        ("rustls-webpki", &[("ring", DependencyKind::Normal)]),
+        ("ring", &[]),
+    ]);
+    graph[1].edges[0].optional = Some("ring".to_owned());
+    assert!(!links(&graph, "mu-cli", "ring"));
+    graph[1].enabled.insert("ring".to_owned());
+    assert!(links(&graph, "mu-cli", "ring"));
 }

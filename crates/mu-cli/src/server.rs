@@ -117,7 +117,7 @@ pub fn run(args: &ServerArgs) -> ExitCode {
         binary_modified_ns,
     };
     // The crypto provider of the process, for reqwest and tonic. A second call finds it installed.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     if args.check {
         return match load(args, &journal, |_| Ok(())) {
             Ok(_) => ExitCode::SUCCESS,

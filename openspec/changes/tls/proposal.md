@@ -17,7 +17,7 @@ A world with `tls = true` cannot connect today, and the server refuses it. The o
 - A new verb, `mu world forget-certificate <game>/<character>`, removes the pin of the `host:port` of that world. The next connect then pins the certificate again. The verb uses a new API call, `ForgetCertificate`.
 - The server keeps the pins in the file `certificates.toml` in the data directory of `mu`: `$XDG_DATA_HOME/mu`, else `~/.local/share/mu`. That is the default directory of the journal.
 - The whole workspace moves from the `ring` crypto provider to `aws-lc-rs`, telemetry and the test certificates included. With the `rustls` feature `prefer-post-quantum`, the handshake prefers the hybrid post-quantum group `X25519MLKEM768`. If the game does not offer that group, it uses `X25519`.
-- `deny.toml` allows the OpenSSL license for the crate `aws-lc-sys` alone, as an exception. The license of `aws-lc-sys` is "ISC AND (Apache-2.0 OR ISC) AND OpenSSL".
+- The licenses of `aws-lc-sys` are ISC, Apache-2.0, MIT and BSD-3-Clause, which the allow list of `deny.toml` already holds. `deny.toml` does not change.
 - **BREAKING**: the requirement "A TLS world cannot connect yet" goes away, together with its error in `mu-core`. `Connect` on a world with `tls = true` no longer fails with `failed_precondition`.
 
 ## Choices the owner will notice
@@ -31,7 +31,6 @@ A world with `tls = true` cannot connect today, and the server refuses it. The o
 - A renewed self-signed certificate has a new fingerprint, even with the same key, so the owner runs `forget-certificate` after each renewal.
 - `forget-certificate` on a world with `tls = false` fails and says that the world does not use TLS. On a world with no pin, it succeeds and says that no certificate was pinned.
 - The build needs a C compiler for `aws-lc-rs`, on Linux and on macOS.
-- The binary now holds code under the OpenSSL license, through `aws-lc-sys`. That license asks for an acknowledgment in material that advertises the binary.
 - Untested: the trust of a real system root store at the level of the binary. A test cannot add a root to the store of the system. A test of `mu-core` checks the root path with a test authority instead. No test connects to a real game over TLS.
 
 ## Where this differs from the convention of the field
@@ -69,5 +68,5 @@ A world with `tls = true` cannot connect today, and the server refuses it. The o
 - `mu-proto`: the `ForgetCertificate` call.
 - `mu-client` and `mu-cli`: the verb `mu world forget-certificate`.
 - `mu-fake-server` or the test support: a fake game over TLS, with certificates from `rcgen`.
-- Dependencies: `tokio-rustls`, `rustls-platform-verifier`, `x509-parser` and `sha2` enter `mu-core` through `[workspace.dependencies]`. `rustls`, `opentelemetry-otlp`, `tonic` and `rcgen` move from their `ring` features to `aws-lc-rs`. The allowlist in `crates/mu-cli/tests/workspace_boundary.rs` grows, and `deny.toml` gets one exception.
+- Dependencies: `tokio-rustls`, `rustls-platform-verifier`, `x509-parser` and `sha2` enter `mu-core` through `[workspace.dependencies]`. `rustls`, `opentelemetry-otlp`, `tonic` and `rcgen` move from their `ring` features to `aws-lc-rs`. The allowlist in `crates/mu-cli/tests/workspace_boundary.rs` grows.
 - Documentation: the pages `index.md`, `guides/first-run.md` and `guides/configuration.md` stop saying that a TLS world cannot connect. The configuration guide explains TLS, the pins and `forget-certificate`. A new decision page covers the trust model and the crypto provider.

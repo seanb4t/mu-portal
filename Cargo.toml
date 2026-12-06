@@ -49,7 +49,7 @@ insta = "1.49.0"
 miniz_oxide = "0.9.1"
 nucleo-matcher = "0.3.1"
 opentelemetry = { version = "0.33.1", default-features = false, features = ["internal-logs", "metrics", "trace"] }
-opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["grpc-tonic", "http-proto", "internal-logs", "metrics", "reqwest-blocking-client", "tls-ring", "trace"] }
+opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["grpc-tonic", "http-proto", "internal-logs", "metrics", "reqwest-blocking-client", "tls-aws-lc", "trace"] }
 opentelemetry-proto = { version = "0.33.1", default-features = false, features = ["gen-tonic", "metrics", "trace"] }
 opentelemetry_sdk = { version = "0.33.1", default-features = false, features = ["internal-logs", "metrics", "trace"] }
 portable-pty = "0.9.0"
@@ -59,12 +59,12 @@ prost = "0.14.6"
 pulldown-cmark = { version = "0.13.6", default-features = false }
 ratatui = { version = "0.30.2", default-features = false, features = ["layout-cache", "termina", "underline-color"] }
 ratatui-textarea = { version = "0.9.4", default-features = false }
-rcgen = "0.14.10"
+rcgen = { version = "0.14.10", default-features = false, features = ["aws_lc_rs", "pem"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "rustls-no-provider"] }
 rand_core = "0.10.1"
 rusqlite = { version = "0.43.0", default-features = false, features = ["bundled", "cache"] }
 rustix = { version = "1.1.6", features = ["fs", "process", "pty", "system"] }
-rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"] }
+rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 secrecy = "0.10.3"
 serde = { version = "1.0.229", features = ["derive"] }
 serde-saphyr = "2.1.1"
@@ -81,7 +81,7 @@ thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 toml = "1.2.1"
 toml_edit = { version = "0.25.19", default-features = false, features = ["display", "parse"] }
-tonic = { version = "0.14.9", default-features = false, features = ["tls-native-roots", "tls-ring"] }
+tonic = { version = "0.14.9", default-features = false, features = ["tls-aws-lc", "tls-native-roots"] }
 tracing = "0.1.44"
 tracing-opentelemetry = { version = "0.34.0", default-features = false, features = ["metrics"] }
 tracing-subscriber = "0.3.23"

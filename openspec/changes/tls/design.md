@@ -79,7 +79,7 @@ The transport returns an `io::Error` whose inner error is `CertificateRefused`, 
 
 `rustls` takes the features `aws_lc_rs` and `prefer-post-quantum` in place of `ring`. `tonic` takes `tls-aws-lc` in place of `tls-ring`. `rcgen` turns off its default features and takes `aws_lc_rs` and `pem`. `x509-parser` keeps its `verify` feature off, because that feature pulls `ring`. If `opentelemetry-otlp` has an `aws-lc` TLS feature, it moves to that feature. Otherwise it keeps only the features that leave the provider to rustls. A task reads the documentation of both crates first. The calls that install the default provider in `crates/mu-cli/src/server.rs`, `crates/mu-cli/src/telemetry/pipeline.rs` and `crates/mu-cli/tests/support/collector.rs` install `aws-lc-rs`. A test checks that `ring` is not in the dependency tree of `mu`.
 
-The license of `aws-lc-sys` is "ISC AND (Apache-2.0 OR ISC) AND OpenSSL". The OpenSSL license is not in the allow list of `deny.toml`. The owner chose an exception for that one crate, in the form of the exception of `nucleo-matcher`. The decision page of the telemetry gave this license as the reason for `ring`. A link to the new decision page replaces that reason.
+The decision page of the telemetry gave the OpenSSL license of `aws-lc-sys` as the reason for `ring`. The owner chose an exception in `deny.toml` for it. The pinned `aws-lc-sys` no longer carries the OpenSSL license. Its licenses are ISC, Apache-2.0, MIT and BSD-3-Clause, which the allow list already holds, so `deny.toml` needs no exception. A link to the new decision page replaces the old reason.
 
 ### D10: A fake game over TLS
 
@@ -130,7 +130,6 @@ None. The project has no published release.
 - `crates/mu-cli/src/journal.rs`: one function for a file in the data directory, which `default_journal` and the path of `certificates.toml` call.
 - `crates/mu-cli/tests/support/mod.rs`: the test environment sets `XDG_DATA_HOME`.
 - `crates/mu-core/src/connection.rs`: `Cause::Refused`.
-- `deny.toml`: the exception for `aws-lc-sys` follows the exception for `nucleo-matcher`.
 - `crates/mu-fake-server/src/scripted.rs`: `listen_tls` follows `listen`.
 - `crates/mu-cli/tests/support/collector.rs`: the `rcgen` certificates of the tests.
 - `crates/mu-cli/tests/workspace_boundary.rs`: the allowlist of crates.

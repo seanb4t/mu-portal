@@ -556,7 +556,7 @@ mod tests {
 
     /// The providers of an export to `127.0.0.1` with the protocols of the two signals.
     fn started(traces: &str, metrics: &str) -> Providers {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let export = super::super::tests::on(
             &[
                 (super::super::ENDPOINT, "http://127.0.0.1:4318"),
