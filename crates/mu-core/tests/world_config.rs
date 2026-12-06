@@ -10,9 +10,9 @@ use mu_core::id::WorldId;
 use mu_core::secret::SecretRef;
 use mu_core::world::{
     BUILT_IN_TYPES, ConfigError, DirSnapshot, FIELD_PATHS, FieldError, Layer, LayerFields,
-    LayerKey, LayerOrigin, LayerSource, LineBreak, LoginFields, NewGame, NewLogin, TlsFields,
-    Trust, WorldLoad, built_in_layers, character_path, character_text, game_path, parse_quirks,
-    resolve,
+    LayerKey, LayerOrigin, LayerSource, LineBreak, LoginFields, NewGame, NewLogin, ResolvedWorld,
+    TlsFields, Trust, WorldLoad, built_in_layers, character_path, character_text, game_path,
+    parse_quirks, resolve,
 };
 
 /// A source that gives fixed layers.
@@ -125,6 +125,56 @@ fn tls_fields_have_their_own_sources() {
             LayerOrigin::File("global.toml".to_owned()),
             LayerOrigin::File("characters/alpha/aria.toml".to_owned()),
         )
+    );
+}
+
+/// The base with a pin in the character, and `game_tls` as the table `tls` of `global.toml`.
+fn pinned(game_tls: Option<TlsFields>) -> Result<Vec<ResolvedWorld>, ConfigError> {
+    let mut layers = base(LayerFields {
+        tls: Some(TlsFields {
+            enabled: None,
+            pin: Some(PIN.to_owned()),
+        }),
+        ..LayerFields::default()
+    });
+    layers.push(owner(
+        LayerKey::Global,
+        "global.toml",
+        None,
+        LayerFields {
+            tls: game_tls,
+            ..LayerFields::default()
+        },
+    ));
+    resolve(&[&Layers(layers)])
+}
+
+#[test]
+fn pin_turns_tls_on() {
+    let worlds = pinned(None).unwrap();
+    assert_eq!(
+        (
+            worlds[0].tls.enabled,
+            worlds[0].sources["tls.enabled"].clone()
+        ),
+        (
+            true,
+            LayerOrigin::File("characters/alpha/aria.toml".to_owned())
+        )
+    );
+}
+
+#[test]
+fn pin_with_tls_off() {
+    let error = pinned(Some(TlsFields {
+        enabled: Some(false),
+        pin: None,
+    }))
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.contains("tls.pin") && error.contains("global.toml"),
+        "{error}"
     );
 }
 

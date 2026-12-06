@@ -38,10 +38,15 @@
 - [x] 4.6 Change the tests `certificate_for_another_name`, `common_name_only`, `common_name_for_another_host` and `common_name_hidden_by_san` of `crates/mu-cli/tests/tls.rs` to give the pin of the certificate. Add the test `another_name_with_no_pin_shows_no_line`. With the comparison of the name removed, make sure that each test fails. Verify with `cargo nextest run -p mu-cli --test tls --locked -E 'test(/another_name|common_name|another_host|hidden_by_san/)'`. Covers: The name of a certificate matches the host
 - [x] 4.7 Change the test `no_reconnect_after_refusal` of `crates/mu-cli/tests/tls.rs` to write the table `tls`. Remove the tests of the pin store and of the verb from `crates/mu-cli/tests/tls.rs` and `crates/mu-server/tests/host.rs`, and the variable `XDG_DATA_HOME` that only they need. Make sure that every test of `mu-cli` and `mu-server` passes. Verify with `cargo nextest run -p mu-cli -p mu-server --locked`. Covers: A refused certificate ends the connect
 - [x] 4.8 Remove the test of the removed scenario "A TLS world". Change the test of the scenario "A failed connect at the start", so that its world has a secret variable that is not set. Make sure that no test of `mu-cli` or `mu-server` expects a TLS world to be refused. Verify with `cargo nextest run -p mu-cli -p mu-server --locked`. Covers: Worlds connect at the start or on request
+- [x] 4.9 Make a pin turn TLS on in `crates/mu-core/src/world/resolve.rs` when no layer sets `tls.enabled`, with the source of the pin and a warning in the log. Make a pin beside `tls.enabled = false` an error that names `tls.pin` and the layer. Add the tests `pin_turns_tls_on` and `pin_with_tls_off` to `crates/mu-core/tests/world_config.rs`. Verify with `cargo nextest run -p mu-core --test world_config --locked -E 'test(/^pin_(turns|with)/)'`. Covers: A pin turns TLS on
+- [x] 4.10 Make `is_fallback_cause` in `crates/mu-core/src/tls.rs` count an error with no name only on macOS, and a wrong key purpose on each system. Add the unit tests `unnamed_error_falls_back_only_on_apple` and `wrong_key_purpose_falls_back`. Verify with `cargo nextest run -p mu-core --lib --locked -E 'test(/falls_back/)'`. Covers: Only macOS errors with no name are fallback causes
+- [x] 4.11 Make `TlsTransport` refuse each connect with a `CertificateRefused` when the roots did not load, and make `WorldRecipe::new` log a warning once. Add the test `no_roots_is_refused` to `crates/mu-core/tests/tls.rs`. Verify with `cargo nextest run -p mu-core --test tls --locked -E 'test(=no_roots_is_refused)'`. Covers: A system with no roots refuses each TLS world
+- [x] 4.12 Refuse a certificate of X.509 version 1 with a text that names version 1, on the path of the roots and on the path of the handshake signature. Add the fixtures `game-v1.der` and `game-v1.key`, `GameTls::from_der`, and the tests `version_1_certificate_is_refused` and `version_1_certificate_past_the_roots_is_refused` to `crates/mu-core/tests/tls.rs`. Verify with `cargo nextest run -p mu-core --test tls --locked -E 'test(/^version_1_/)'`. Covers: A certificate of version 1 is refused
 
 ## 5. Remove what is left of the pin on first use
 
 - [x] 5.1 Remove each mention of `certificates.toml`, `forget-certificate`, `ForgetCertificate` and the mark `roots`. Look in `docs/`, `architecture/` and the doc comments of `crates/`. Make sure that no file names them. Verify with `bash -c '! rg -q "certificates\.toml|forget-certificate|ForgetCertificate|Pin::Roots" crates docs architecture'`. Covers: none
+- [x] 5.2 Remove `Store::world`, `GameTls::chain` and `ScriptedGame::listen_tls_on`, which only the pin on first use used. Correct the doc comments that say that the roots or the pin decide, and the doc of `Cause::Refused`. Verify with `bash -c '! rg -q "fn listen_tls_on|pub fn chain|pub async fn world\\(&self, id" crates'`. Covers: none
 
 ## 6. Documentation
 
@@ -51,7 +56,7 @@
 
 ## 7. Review and integration
 
-- [ ] 7.1 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding. Make sure that every check of the workspace passes. Verify with `mise run check`. Covers: none
+- [x] 7.1 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding. Make sure that every check of the workspace passes. Verify with `mise run check`. Covers: none
 - [ ] 7.2 Run `/sb:openspec-review tls implementation`, and fix each finding that blocks. Make sure that the verdict of `review.md` is not `changes-requested`. Verify with `openspec validate tls --strict`. Covers: none
 
 ## Workflow follow-up

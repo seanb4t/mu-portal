@@ -50,14 +50,17 @@ struct Network {
 }
 
 impl WorldRecipe {
-    /// The recipe of a server: each world reads its secret from `secrets` at each connect.
+    /// The recipe of a server: each world reads its secret from `secrets` at each connect. If
+    /// the roots of the system do not load, the server logs a warning once, and each TLS world
+    /// refuses its connect.
     #[must_use]
     pub fn new(secrets: Secrets) -> Self {
+        let roots = platform_verifier();
+        if let Err(error) = &roots {
+            tracing::warn!("{error}: each TLS world refuses its connect");
+        }
         Self {
-            kind: Kind::Network(Network {
-                secrets,
-                roots: platform_verifier(),
-            }),
+            kind: Kind::Network(Network { secrets, roots }),
         }
     }
 
@@ -69,7 +72,7 @@ impl WorldRecipe {
         }
     }
 
-    /// The setup of `world`: TCP, or TLS with the roots of the system or the pin of the world,
+    /// The setup of `world`: TCP, or TLS with the roots of the system and the pin of the world,
     /// telnet in its character set and window size, the login after a quiet second or after 10
     /// seconds at the latest, and its secret read from the store at each connect. Each world of
     /// [`WorldRecipe::offline`] gets no transport.

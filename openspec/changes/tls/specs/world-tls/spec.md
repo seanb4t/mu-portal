@@ -64,7 +64,7 @@ WHILE a TLS world has no `tls.pin`, the server SHALL accept a certificate that t
 - **THEN** the journal holds a connect event for the world
 
 ### Requirement: A certificate that the roots reject shows its fingerprint
-A fallback cause is an unknown issuer, a certificate that signs itself, or the dates. IF the roots reject the certificate of a world with no pin only for fallback causes, and its name matches, THEN the server SHALL refuse it. The disconnect event SHALL name the `host:port` and the line `pin = "<fingerprint>"`. The fingerprint SHALL be the SHA-256 of the certificate in upper-case hex pairs joined by `:`.
+A fallback cause is an unknown issuer, a certificate that signs itself, a wrong key purpose, or the dates. IF the roots reject the certificate of a world with no pin only for fallback causes, and its name matches, THEN the server SHALL refuse it. The disconnect event SHALL name the `host:port`, the cause and the line `pin = "<fingerprint>"`. The fingerprint SHALL be the SHA-256 of the certificate in upper-case hex pairs joined by `:`.
 
 #### Scenario: A self-signed certificate with no pin
 - **GIVEN** a fake game over TLS on `127.0.0.1` with a self-signed certificate for `127.0.0.1`
@@ -170,6 +170,40 @@ IF the server refuses the certificate of a game, THEN the connect SHALL fail. It
 - **AND** the certificate expired a day ago, and the world of the game has its pin
 - **WHEN** the world connects
 - **THEN** the journal holds a disconnect event whose text starts with `the connect failed:` and names the revocation
+
+### Requirement: Only macOS errors with no name are fallback causes
+On macOS, an error of the roots that rustls does not name SHALL be a fallback cause. On another system, such an error SHALL refuse the certificate, unless it is a wrong key purpose.
+
+#### Scenario: An error with no name
+- **GIVEN** the roots reject a certificate with an error that rustls does not name, and that is not a wrong key purpose
+- **WHEN** the verifier classifies the error
+- **THEN** the error is a fallback cause on macOS, and on no other system
+
+#### Scenario: A wrong key purpose
+- **GIVEN** the roots reject a certificate for a wrong key purpose, with or without a name of rustls for the error
+- **WHEN** the verifier classifies the error
+- **THEN** the error is a fallback cause
+
+### Requirement: A system with no roots refuses each TLS world
+IF the roots of the system do not load, THEN the server SHALL log a warning at its start. The server SHALL then refuse the connect of each TLS world, also with a pin, and the world SHALL NOT reconnect.
+
+#### Scenario: No roots
+- **GIVEN** a TLS transport whose roots did not load, and a game with the pinned certificate
+- **WHEN** the transport connects
+- **THEN** the connect fails with a refused certificate whose text names the `host:port` and the reason
+
+### Requirement: A certificate of version 1 is refused
+The server SHALL refuse a certificate of X.509 version 1, also with its pin. The disconnect event SHALL say that the server does not support X.509 version 1.
+
+#### Scenario: A version 1 certificate that the roots reject
+- **GIVEN** a game with a self-signed certificate of X.509 version 1, and a world with its pin
+- **WHEN** the world connects
+- **THEN** the refusal contains `X.509 version 1`
+
+#### Scenario: A version 1 certificate that the roots accept
+- **GIVEN** roots that accept each certificate, a game with a self-signed certificate of X.509 version 1, and a world with its pin
+- **WHEN** the world connects
+- **THEN** the refusal contains `X.509 version 1`
 
 ### Requirement: A pin has the form of a fingerprint
 The value of `tls.pin` SHALL be 32 pairs of hex digits joined by `:`, in either case. Another value SHALL be an error of the configuration that names the file and `tls.pin`.

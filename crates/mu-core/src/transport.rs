@@ -7,6 +7,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 
 use crate::id::WorldId;
+use crate::tls::host_port;
 
 /// The byte stream of one connection to a game.
 pub trait ByteStream: AsyncRead + AsyncWrite + Send + Unpin + 'static {}
@@ -15,7 +16,9 @@ impl<T: AsyncRead + AsyncWrite + Send + Unpin + 'static> ByteStream for T {}
 
 /// Opens a byte stream for a world.
 pub trait Transport: Send + Sync + 'static {
-    /// Connects to the game of `world`.
+    /// Connects to the game of `world`. A refusal that only the user can fix, such as a refused
+    /// certificate, has a [`crate::tls::CertificateRefused`] as the direct inner error of the
+    /// `io::Error`. The session then does not connect again by itself.
     fn connect(&self, world: &WorldId) -> BoxFuture<'static, io::Result<Box<dyn ByteStream>>>;
 }
 
@@ -48,12 +51,12 @@ impl Transport for TcpTransport {
 /// The TCP connection to `host` and `port`. One future resolves the name and connects, so the
 /// timeout of a connect covers both.
 pub(crate) async fn open_tcp(host: &str, port: u16) -> io::Result<TcpStream> {
-    let stream = TcpStream::connect((host, port))
-        .await
-        .map_err(|error| io::Error::new(error.kind(), format!("{host}:{port}: {error}")))?;
+    let stream = TcpStream::connect((host, port)).await.map_err(|error| {
+        io::Error::new(error.kind(), format!("{}: {error}", host_port(host, port)))
+    })?;
     // A MU sends short lines. Without the option the connection still works, only slower.
     if let Err(error) = stream.set_nodelay(true) {
-        tracing::warn!(%error, "{host}:{port}: TCP_NODELAY is not set");
+        tracing::warn!(%error, "{}: TCP_NODELAY is not set", host_port(host, port));
     }
     Ok(stream)
 }

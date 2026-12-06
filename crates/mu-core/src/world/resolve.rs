@@ -188,6 +188,40 @@ impl<'a> Index<'a> {
     }
 }
 
+/// The TLS of the world `id`. A pin turns TLS on when no layer sets `tls.enabled`, so a pin
+/// never goes with a plain TCP connection that sends the password in clear text. The source
+/// of `tls.enabled` is then the source of the pin, and the server logs a warning.
+fn tls(
+    id: &WorldId,
+    fields: TlsFields,
+    sources: &mut BTreeMap<String, LayerOrigin>,
+) -> Result<Tls, ConfigError> {
+    let pin = fields
+        .pin
+        .map(|pin| pin.parse())
+        .transpose()
+        .map_err(|error: FingerprintError| ConfigError::field(id, "tls.pin", error.to_string()))?;
+    let mut enabled = fields.enabled.unwrap_or(WorldDefaults::default().tls);
+    if pin.is_some() && !enabled {
+        let set_by = sources
+            .get("tls.enabled")
+            .filter(|origin| **origin != LayerOrigin::Default);
+        if let Some(origin) = set_by {
+            return Err(ConfigError::field(
+                id,
+                "tls.pin",
+                format!("needs TLS, but {origin} sets tls.enabled = false"),
+            ));
+        }
+        tracing::warn!("{id}: the pin turns TLS on. Add `enabled = true` to the table `tls`.");
+        enabled = true;
+        if let Some(origin) = sources.get("tls.pin").cloned() {
+            sources.insert("tls.enabled".to_owned(), origin);
+        }
+    }
+    Ok(Tls { enabled, pin })
+}
+
 /// The layer of the defaults.
 fn defaults() -> LayerFields {
     let defaults = WorldDefaults::default();
@@ -335,14 +369,8 @@ fn finish(
     let keepalive = keepalive(&id, keepalive_fields)?;
     let reconnect = reconnect(&id, &merged.reconnect.unwrap_or_default())?;
     let defaults = WorldDefaults::default();
-    let tls_fields = merged.tls.unwrap_or_default();
-    let tls = Tls {
-        enabled: tls_fields.enabled.unwrap_or(defaults.tls),
-        pin: tls_fields.pin.map(|pin| pin.parse()).transpose().map_err(
-            |error: FingerprintError| ConfigError::field(&id, "tls.pin", error.to_string()),
-        )?,
-    };
     let mut sources = sources;
+    let tls = tls(&id, merged.tls.unwrap_or_default(), &mut sources)?;
     if login.is_none() {
         sources.retain(|path, _| !path.starts_with("login."));
     }

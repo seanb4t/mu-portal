@@ -132,21 +132,23 @@ enabled = true
 pin = "3F:9A:…:C2"
 ```
 
-A world with `enabled = true` connects with TLS 1.2 or TLS 1.3. If the `host` is a DNS name, the handshake sends it to the game. The certificate of the game must be for the `host` of the world.
+A world with `enabled = true` connects with TLS 1.2 or TLS 1.3. A `pin` also turns TLS on when no file sets `enabled`, and the server then logs a warning. A `pin` with `enabled = false` is an error of the configuration, because the world would send its password in clear text. If the `host` is a DNS name, the handshake sends it to the game. The certificate of the game must be for the `host` of the world.
 
 With no `pin`, the server trusts only a certificate that the roots of the system accept. A certificate from a public authority, or from an authority that you installed on the machine, connects with no more step.
 
 Many games show a certificate that signs itself, or one that expired. The roots refuse such a certificate, so the connect fails. The disconnect event shows the SHA-256 fingerprint (a hash of the whole certificate) and the line that pins it:
 
 ```text
-the connect failed: mux.example.org:4201: the roots of the system do not trust the certificate: … To trust only this certificate, add the line `pin = "3F:9A:…:C2"` to the table `tls` of the world
+the connect failed: mux.example.org:4201: the roots of the system do not trust the certificate: its issuer is not known. Its SHA-256 fingerprint is 3F:9A:…:C2. Compare it with the fingerprint that the owner of the game gives. To trust only this certificate, add the line `pin = "3F:9A:…:C2"` to the table `tls` of the world
 ```
 
 Before you add the line, compare the fingerprint with the one that the owner of the game gives. `openssl x509 -fingerprint -sha256` prints the same form. Then run `mu config reload`.
 
 A `pin` is 32 pairs of hex digits joined by `:`, in either case. With a `pin`, the server accepts only the certificate with that fingerprint, also when the roots trust another certificate. A pin in `games/<game>.toml` serves each character of the game. A renewed self-signed certificate has a new fingerprint, so change the `pin` after each renewal. If the game moves to a certificate that the roots accept, remove the `pin`.
 
-The server refuses a certificate for another name, a revoked certificate, and a certificate whose fingerprint is not the `pin`. A refused certificate ends the connect, and the world does not connect again by itself. The text of the disconnect event names the cause.
+The server refuses a certificate for another name, and a certificate whose fingerprint is not the `pin`. It also refuses a certificate that the system reports as revoked. macOS checks revocation by its own rules. On Linux, the server checks no revocation list. The server also refuses a certificate of X.509 version 1, even with its pin, because rustls cannot read it. Ask the owner of the game for a certificate of version 3. A refused certificate ends the connect, and the world does not connect again by itself. The text of the disconnect event names the cause.
+
+If the roots of the system do not load, the server logs a warning at the start. Each TLS world then refuses its connect, and the world does not connect again by itself. On Linux, this happens when the system has no root certificate.
 
 The server never writes the `pin`. You write it, and `mu world show` names the file that sets it.
 

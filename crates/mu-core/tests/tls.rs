@@ -11,9 +11,9 @@ use mu_fake_server::certificates::{
 };
 use mu_fake_server::{Listening, Script, ScriptedGame};
 use rustls::client::WebPkiServerVerifier;
-use rustls::client::danger::ServerCertVerifier;
-use rustls::pki_types::CertificateRevocationListDer;
-use rustls::{RootCertStore, version};
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::pki_types::{CertificateDer, CertificateRevocationListDer, ServerName, UnixTime};
+use rustls::{DigitallySignedStruct, RootCertStore, SignatureScheme, version};
 use tokio::io::AsyncReadExt as _;
 
 mod support;
@@ -210,4 +210,113 @@ async fn pin_never_skips_the_tls13_signature() {
     let error = pinned_then_signed_by_another_key(&version::TLS13).await;
     let refused = refusal(&error).unwrap_or_else(|| panic!("{error}"));
     assert!(refused.0.contains("did not sign"), "{refused}");
+}
+
+/// A self-signed certificate of X.509 version 1 for the common name `127.0.0.1`, and its key.
+/// `openssl req -x509 -x509v1 -subj "/CN=127.0.0.1"` made them, because rcgen makes only
+/// version 3.
+fn version_1() -> GameTls {
+    let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/tls");
+    let der = std::fs::read(format!("{fixtures}/game-v1.der")).unwrap();
+    let key = std::fs::read(format!("{fixtures}/game-v1.key")).unwrap();
+    GameTls::from_der(
+        der.into(),
+        rustls::pki_types::PrivateKeyDer::Pkcs8(key.into()),
+    )
+}
+
+/// A verifier that accepts each certificate, as a platform can, and checks each handshake
+/// signature as rustls does.
+#[derive(Debug)]
+struct AcceptsEach;
+
+impl ServerCertVerifier for AcceptsEach {
+    fn verify_server_cert(
+        &self,
+        _end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _server_name: &ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        Ok(ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        let algorithms = provider().signature_verification_algorithms;
+        rustls::crypto::verify_tls12_signature(message, cert, dss, &algorithms)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        let algorithms = provider().signature_verification_algorithms;
+        rustls::crypto::verify_tls13_signature(message, cert, dss, &algorithms)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        provider()
+            .signature_verification_algorithms
+            .supported_schemes()
+    }
+}
+
+/// The refusal of the version-1 certificate with its pin, with `base` as the roots.
+async fn version_1_refusal(base: Arc<dyn ServerCertVerifier>) -> String {
+    let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/tls");
+    let der = std::fs::read(format!("{fixtures}/game-v1.der")).unwrap();
+    let (_game, listening) = game(version_1()).await;
+    let transport = transport(&listening, base, Some(Fingerprint::of(&der)));
+    let error = transport.connect(&id("alpha/aria")).await.err().unwrap();
+    refusal(&error)
+        .unwrap_or_else(|| panic!("{error}"))
+        .0
+        .clone()
+}
+
+#[tokio::test]
+async fn version_1_certificate_is_refused() {
+    let text = version_1_refusal(roots(&Authority::new(), Vec::new())).await;
+    assert!(text.contains("X.509 version 1"), "{text}");
+}
+
+#[tokio::test]
+async fn version_1_certificate_past_the_roots_is_refused() {
+    let text = version_1_refusal(Arc::new(AcceptsEach)).await;
+    assert!(text.contains("X.509 version 1"), "{text}");
+}
+
+#[tokio::test]
+async fn no_roots_is_refused() {
+    let signed = signed_for_localhost(&Authority::new());
+    let (_game, listening) = game(GameTls::new(&signed)).await;
+    let transport = TlsTransport::new(
+        "127.0.0.1",
+        listening.addr().port(),
+        Err("the roots of the system did not load: none".to_owned()),
+        Some(Fingerprint::of(&signed.der)),
+    );
+    let error = transport.connect(&id("alpha/aria")).await.err().unwrap();
+    let refused = error
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<CertificateRefused>())
+        .map(ToString::to_string);
+    assert_eq!(
+        refused.as_deref(),
+        Some(
+            format!(
+                "{}: the roots of the system did not load: none",
+                key(&listening)
+            )
+            .as_str()
+        )
+    );
 }

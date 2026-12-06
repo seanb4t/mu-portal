@@ -39,6 +39,8 @@ The check of a layer parses `pin` into a `Fingerprint`: 32 pairs of hex digits j
 
 `NewGame` in `crates/mu-core/src/world/new_files.rs` writes `enabled` in a table `tls` for `mu world add --tls`. The check of a game flag against an existing game compares the flag with `tls.enabled`.
 
+A pin turns TLS on when no layer sets `tls.enabled`. The resolve step then gives `tls.enabled` the source of the pin and logs a warning. A layer that sets `tls.enabled = false` beside a pin is an error that names `tls.pin` and that layer. So a pin never goes with plain TCP, which sends the password in clear text. The owner chose this after the review, over an error for each pin with no `enabled`.
+
 Alternative: a boolean `tls` and a separate field `certificate`. Rejected, because the table groups what belongs to TLS and has room for later fields.
 
 ### D3: One verifier for the roots and the pin
@@ -46,10 +48,12 @@ Alternative: a boolean `tls` and a separate field `certificate`. Rejected, becau
 `PinningVerifier` in `mu-core` implements `rustls::client::danger::ServerCertVerifier`. It holds a base verifier, the `host:port`, and the pin of the world or none.
 
 1. It asks the base verifier. If the base accepts, a world with no pin accepts the certificate. A world with a pin compares the fingerprint (step 3).
-2. If the base fails with `UnknownIssuer`, `Expired`, `NotValidYet`, their context forms, or `Other`, the certificate goes to the fallback. An `Other` that holds a `webpki` error goes to the fallback only for `CaUsedAsEndEntity`. `webpki` gives that error for a certificate that signs itself and says that it is an authority. Each other `webpki` error, such as a broken name constraint, refuses it, and so does each other error. Revocation, a bad signature and a name that does not match are such errors. On macOS, `rustls-platform-verifier` maps a name mismatch, an unknown chain and a revocation to their own errors. It gives each other error of the system, such as an untrusted root or an expired certificate, as `Other`. `webpki` checks the dates before the revocation. So for a date error or an `Other` from the platform, the verifier asks the base again at a time inside the dates of the certificate. It uses that answer.
+2. If the base fails with `UnknownIssuer`, `Expired`, `NotValidYet`, `InvalidPurpose`, their context forms, or `Other`, the certificate can go to the fallback. An `Other` that holds a `webpki` error goes to the fallback only for `CaUsedAsEndEntity`. An `Other` with no `webpki` error goes to the fallback on macOS, and elsewhere only for the wrong key purpose of `rustls-platform-verifier`. Its type is private, so its text names it. The owner chose this after the review: on Linux an unknown error type refuses, so a second copy of `webpki` cannot widen the fallback. `webpki` gives that error for a certificate that signs itself and says that it is an authority. Each other `webpki` error, such as a broken name constraint, refuses it, and so does each other error. Revocation, a bad signature and a name that does not match are such errors. On macOS, `rustls-platform-verifier` maps a name mismatch, an unknown chain and a revocation to their own errors. It gives each other error of the system, such as an untrusted root or an expired certificate, as `Other`. `webpki` checks the dates before the revocation. So for a date error or an `Other` from the platform, the verifier asks the base again at a time inside the dates of the certificate. It uses that answer.
 3. The fallback checks the name (D4). Then, with no pin, it refuses and names the fingerprint and the line `pin = "<fingerprint>"`. With a pin, it compares the SHA-256 fingerprint of the end certificate with the pin. With an equal pin it accepts. With a different pin it refuses and names both.
 
-The signature of the handshake always goes through `rustls::crypto::verify_tls12_signature` and `verify_tls13_signature` with the algorithms of the provider. A pin never skips it.
+The signature of the handshake always goes through `rustls::crypto::verify_tls12_signature` and `verify_tls13_signature` with the algorithms of the provider. A pin never skips it. These functions read the certificate through `webpki`, which cannot read X.509 version 1. So a certificate of version 1 is refused on each platform, also with its pin, with a refusal that names version 1. The owner chose this over a check of the raw public key, which needs code of our own for TLS 1.2.
+
+If the roots of the system do not load, the transport refuses each connect with a `CertificateRefused`, so the world does not reconnect. The recipe logs a warning once at the start.
 
 The server uses `rustls_platform_verifier::Verifier` as the base. A test uses `rustls::client::WebPkiServerVerifier` with a test authority, and with a CRL for the revoked case. This is the one difference between the server and a test.
 
@@ -137,6 +141,7 @@ None. The project has no published release.
 - I3: A refused certificate never starts a reconnect wait. Enforced: `crates/mu-core/src/session.rs`. Test: the scenario "No reconnect after a refusal".
 - I4: A pinned world never accepts a certificate with another fingerprint, also one that the roots trust. Enforced: `crates/mu-core/src/tls.rs`. Test: `trusted_certificate_with_another_pin_is_refused`.
 - I5: The server writes no pin and no file for TLS. Enforced: review alone, because no code path writes a pin.
+- I7: A pin never goes with plain TCP. Enforced: `crates/mu-core/src/world/resolve.rs`. Test: `pin_turns_tls_on` and `pin_with_tls_off` in `crates/mu-core/tests/world_config.rs`.
 - I6: `mu` does not link `ring`. The tree of `mu` is the normal and build edges from the binary of `mu-cli`. A dev edge does not count. Enforced: `Cargo.toml`. Test: `mu_links_no_ring` in `crates/mu-cli/tests/workspace_boundary.rs`, with the fixture cases `ring_through_a_dev_edge_passes` and `ring_through_a_normal_edge_fails`.
 
 ## Not covered
@@ -144,5 +149,6 @@ None. The project has no published release.
 - Revocation on Linux. `rustls-platform-verifier` checks revocation only where the platform does, which is macOS. A certificate with an unknown issuer has no revocation data that the server can read.
 - A wildcard in a common name. The fallback compares the common name exactly, and only `webpki` handles wildcards in subject alternative names.
 - A host name with non-ASCII letters. `ServerName::try_from` takes the host as it is, with no conversion to punycode.
-- An error of macOS that `rustls-platform-verifier` gives as `Other`, and a wrong key purpose, which it gives as `Other` on Linux and on macOS. Both go to the fallback, which still checks the name, the pin and the signature.
+- An error of macOS that `rustls-platform-verifier` gives as `Other`, such as a certificate that the user marked as never trusted. It goes to the fallback, which still checks the name, the pin and the signature.
+- A certificate of X.509 version 1. The server refuses it.
 - The system trust store at the level of the binary. A test cannot add a root to it.

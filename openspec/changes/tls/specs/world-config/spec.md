@@ -60,3 +60,18 @@ A layer from a shared plugin source SHALL NOT set `host`, `port`, `tls.enabled`,
 - **GIVEN** a layer from a shared plugin source named `colors` that sets `columns = 72`
 - **WHEN** the configuration resolves the world `alpha/aria` with that layer after the game
 - **THEN** the resolved world has `columns = 72`
+
+## ADDED Requirements
+
+### Requirement: A pin turns TLS on
+IF a world has a `tls.pin` and no layer sets `tls.enabled`, THEN TLS SHALL be on for the world. The source of `tls.enabled` SHALL then be the file of the pin, and the server SHALL log a warning. IF a layer sets `tls.enabled = false` and the world has a `tls.pin`, THEN the configuration SHALL be an error that names `tls.pin` and that layer.
+
+#### Scenario: A pin with no enabled
+- **GIVEN** the character `alpha/aria` sets `tls.pin`, and no layer sets `tls.enabled`
+- **WHEN** the configuration resolves `alpha/aria`
+- **THEN** TLS is on for `alpha/aria`, and the source of `tls.enabled` is `characters/alpha/aria.toml`
+
+#### Scenario: A pin with TLS off
+- **GIVEN** `global.toml` sets `tls.enabled = false`, and the character `alpha/aria` sets `tls.pin`
+- **WHEN** the configuration resolves `alpha/aria`
+- **THEN** the resolution fails with an error that names `tls.pin` and `global.toml`

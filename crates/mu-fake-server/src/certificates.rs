@@ -211,11 +211,16 @@ impl GameTls {
         }
     }
 
-    /// Shows `chain` in place of the certificate alone.
+    /// A game that shows `certificate` alone and signs with `key`, for a certificate that
+    /// rcgen cannot make, such as one of X.509 version 1.
     #[must_use]
-    pub fn chain(mut self, chain: Vec<CertificateDer<'static>>) -> Self {
-        self.chain = chain;
-        self
+    pub fn from_der(certificate: CertificateDer<'static>, key: PrivateKeyDer<'static>) -> Self {
+        Self {
+            chain: vec![certificate],
+            key,
+            versions: vec![&version::TLS13, &version::TLS12],
+            groups: None,
+        }
     }
 
     /// Signs the handshake with the key of `other`, which does not match the certificate.
