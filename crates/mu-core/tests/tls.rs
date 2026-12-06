@@ -12,7 +12,10 @@ use mu_fake_server::certificates::{
 use mu_fake_server::{Listening, Script, ScriptedGame};
 use rustls::client::WebPkiServerVerifier;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::pki_types::{CertificateDer, CertificateRevocationListDer, ServerName, UnixTime};
+use rustls::pki_types::pem::PemObject as _;
+use rustls::pki_types::{
+    CertificateDer, CertificateRevocationListDer, PrivateKeyDer, ServerName, UnixTime,
+};
 use rustls::{DigitallySignedStruct, RootCertStore, SignatureScheme, version};
 use tokio::io::AsyncReadExt as _;
 
@@ -212,17 +215,22 @@ async fn pin_never_skips_the_tls13_signature() {
     assert!(refused.0.contains("did not sign"), "{refused}");
 }
 
-/// A self-signed certificate of X.509 version 1 for the common name `127.0.0.1`, and its key.
-/// `openssl req -x509 -x509v1 -subj "/CN=127.0.0.1"` made them, because rcgen makes only
-/// version 3.
+/// The fixture `name` of the TLS tests.
+fn fixture(name: &str) -> String {
+    concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/tls/").to_owned() + name
+}
+
+/// A self-signed certificate of X.509 version 1 for the common name `127.0.0.1`.
+/// `openssl req -x509 -x509v1 -subj "/CN=127.0.0.1"` made it and its key, because rcgen makes
+/// only version 3.
+fn version_1_certificate() -> CertificateDer<'static> {
+    CertificateDer::from_pem_file(fixture("game-v1.pem")).unwrap()
+}
+
+/// A game that shows the certificate of version 1 and signs with its key.
 fn version_1() -> GameTls {
-    let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/tls");
-    let der = std::fs::read(format!("{fixtures}/game-v1.der")).unwrap();
-    let key = std::fs::read(format!("{fixtures}/game-v1.key")).unwrap();
-    GameTls::from_der(
-        der.into(),
-        rustls::pki_types::PrivateKeyDer::Pkcs8(key.into()),
-    )
+    let key = PrivateKeyDer::from_pem_file(fixture("game-v1.key.pem")).unwrap();
+    GameTls::from_der(version_1_certificate(), key)
 }
 
 /// A verifier that accepts each certificate, as a platform can, and checks each handshake
@@ -271,10 +279,9 @@ impl ServerCertVerifier for AcceptsEach {
 
 /// The refusal of the version-1 certificate with its pin, with `base` as the roots.
 async fn version_1_refusal(base: Arc<dyn ServerCertVerifier>) -> String {
-    let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/tls");
-    let der = std::fs::read(format!("{fixtures}/game-v1.der")).unwrap();
+    let pin = Fingerprint::of(&version_1_certificate());
     let (_game, listening) = game(version_1()).await;
-    let transport = transport(&listening, base, Some(Fingerprint::of(&der)));
+    let transport = transport(&listening, base, Some(pin));
     let error = transport.connect(&id("alpha/aria")).await.err().unwrap();
     refusal(&error)
         .unwrap_or_else(|| panic!("{error}"))

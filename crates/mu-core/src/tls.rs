@@ -604,13 +604,14 @@ fn ip_text(bytes: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
+    use rustls::pki_types::pem::PemObject as _;
 
     use super::*;
 
     #[test]
     fn fingerprint_form() {
         let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/tls");
-        let der = std::fs::read(format!("{fixtures}/game.der")).unwrap();
+        let der = CertificateDer::from_pem_file(format!("{fixtures}/game.pem")).unwrap();
         let openssl = std::fs::read_to_string(format!("{fixtures}/game.fingerprint")).unwrap();
         let (_, expected) = openssl.trim_end().split_once('=').unwrap();
         assert_eq!(Fingerprint::of(&der).to_string(), expected);
