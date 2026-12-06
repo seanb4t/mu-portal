@@ -239,6 +239,49 @@ async fn revoked_and_expired_is_refused() {
     revoked(&authority, &signed).await;
 }
 
+#[tokio::test]
+async fn self_signed_authority_falls_back_to_a_pin() {
+    let mut params = params(&["127.0.0.1"], None);
+    params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+    let signed = self_signed(params);
+    let (_game, listening) = game(GameTls::new(&signed)).await;
+    let pins = Arc::new(MemoryPins::new());
+    let transport = transport(
+        &listening,
+        roots(&Authority::new(), Vec::new()),
+        pins.clone(),
+    );
+    connect_and_read(&transport).await;
+    assert_eq!(
+        pins.pin_of(&key(&listening)).unwrap(),
+        Some(Pin::Fingerprint(Fingerprint::of(&signed.der)))
+    );
+}
+
+#[tokio::test]
+async fn broken_name_constraint_is_refused() {
+    let authority = Authority::excluding_localhost();
+    let (_game, listening) = game(GameTls::new(&signed_for_localhost(&authority))).await;
+    let pins = Arc::new(MemoryPins::new());
+    let text = refusal_text(transport(
+        &listening,
+        roots(&authority, Vec::new()),
+        pins.clone(),
+    ))
+    .await;
+    assert_eq!(
+        (
+            text.starts_with(&format!(
+                "the connect failed: {}: the certificate is refused:",
+                key(&listening)
+            )),
+            pins.pin_of(&key(&listening)).unwrap()
+        ),
+        (true, None),
+        "{text}"
+    );
+}
+
 /// Pins the certificate of a game, then connects to a game that shows the same certificate but
 /// signs the handshake of `version` with another key. Gives the error of the second connect.
 async fn pinned_then_signed_by_another_key(

@@ -123,9 +123,29 @@ impl Authority {
     /// A new authority with a new key.
     #[must_use]
     pub fn new() -> Self {
+        Self::with(|_| {})
+    }
+
+    /// A new authority whose name constraints exclude `127.0.0.0/8`. A certificate that it signs
+    /// for `127.0.0.1` breaks them.
+    #[must_use]
+    pub fn excluding_localhost() -> Self {
+        Self::with(|params| {
+            params.name_constraints = Some(rcgen::NameConstraints {
+                permitted_subtrees: Vec::new(),
+                excluded_subtrees: vec![rcgen::GeneralSubtree::IpAddress(rcgen::CidrSubnet::V4(
+                    [127, 0, 0, 0],
+                    [255, 0, 0, 0],
+                ))],
+            });
+        })
+    }
+
+    fn with(change: impl FnOnce(&mut CertificateParams)) -> Self {
         let key = KeyPair::generate().unwrap();
         let mut params = CertificateParams::new(Vec::<String>::new()).unwrap();
         params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        change(&mut params);
         params
             .distinguished_name
             .push(DnType::CommonName, "mu test authority");

@@ -18,8 +18,8 @@ use crate::id::WorldId;
 use crate::pins::{CertificatePins, Fingerprint, Pin, PinsError, host_port};
 use crate::transport::{Connected, Transport, open_tcp};
 
-/// A certificate that the server refused. A connect that fails with it does not start a
-/// reconnect wait. The text names the `host:port` and the cause.
+/// A certificate that the server refused, or whose pin it could not read or keep. A connect that
+/// fails with it does not start a reconnect wait. The text names the `host:port` and the cause.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CertificateRefused(pub String);
 
@@ -72,8 +72,9 @@ impl fmt::Debug for TlsTransport {
 }
 
 impl TlsTransport {
-    /// A transport to `host` and `port`. `base` decides the trust of the roots, and `pins` keeps
-    /// the pins of the certificates that fall back.
+    /// A transport to `host` and `port`. `base` decides the trust of the roots, and `pins` keeps,
+    /// for each `host:port`, the fingerprint of a certificate that fell back or the mark that the
+    /// roots trust it.
     #[must_use]
     pub fn new(
         host: impl Into<String>,
@@ -154,6 +155,8 @@ impl TlsTransport {
                 (Pin::Fingerprint(fingerprint), Ok(())) => notes.push(format!(
                     "pinned the certificate of {key}: SHA-256 {fingerprint}"
                 )),
+                // With no pin, the next connect would trust any certificate, so a fingerprint
+                // that cannot be kept refuses the connect.
                 (Pin::Fingerprint(_), Err(error)) => {
                     return Err(io::Error::other(CertificateRefused(format!(
                         "{key}: {error}"
@@ -199,8 +202,8 @@ pub struct Target {
 /// What the verifier decided for the certificate of one handshake.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Decision {
-    /// The roots accepted it and the store already marks them, or it had the pinned
-    /// fingerprint.
+    /// The roots accepted it and the store already has the mark for this `host:port`, or it had
+    /// the pinned fingerprint.
     Accepted,
     /// The roots accepted it or it fell back with no pin, so the transport keeps this pin.
     NewPin(Pin),
@@ -258,8 +261,9 @@ impl PinningVerifier {
     }
 
     /// The decision for a certificate that the roots accepted. It marks the `host:port`, so
-    /// that a later certificate that the roots refuse cannot fall back to a pin. A store that
-    /// cannot be read gets the mark too: its write then fails, and the world records why.
+    /// that a later certificate that the roots refuse cannot fall back to a pin. A fingerprint pin
+    /// gives way to the mark. A store that cannot be read gets the mark too. `FilePins` never
+    /// writes over a file that it cannot read, so that write fails, and the world records why.
     fn trusted(&self) -> Result<ServerCertVerified, rustls::Error> {
         match &self.pin {
             Ok(Some(Pin::Roots)) => self.decide(Decision::Accepted),
@@ -308,9 +312,10 @@ impl PinningVerifier {
         result
     }
 
-    /// The answer of the base for a certificate with a date error, asked again at a time inside
-    /// its dates. `webpki` checks the dates before the revocation, so a revoked certificate that
-    /// also expired first shows only its dates.
+    /// The answer of the base for a certificate with a date error or an error of the platform,
+    /// asked again at a time inside its dates. `webpki` checks the dates before the revocation,
+    /// so a revoked certificate that also expired first shows only its dates. macOS gives an
+    /// expired certificate as an error of the platform.
     fn inside_the_dates(
         &self,
         end_entity: &CertificateDer<'_>,
@@ -367,18 +372,38 @@ impl PinningVerifier {
 }
 
 /// Whether the roots rejected a certificate only for a cause that a pin can stand in for: an
-/// unknown issuer, the dates, or an error of the platform that rustls does not name.
+/// unknown issuer, a certificate that signs itself, or the dates. `webpki` refuses a certificate
+/// that signs itself and says that it is an authority with `CaUsedAsEndEntity`. Each other error
+/// of `webpki` that rustls does not name, such as a broken name constraint, refuses the
+/// certificate. The platform verifier gives each other error of the system only as text in
+/// `Other`. On macOS that text carries an unknown root and an expired certificate, so it falls
+/// back. It also carries a wrong key purpose, on Linux and on macOS, which then falls back too.
 fn is_fallback_cause(error: &rustls::Error) -> bool {
-    matches!(
-        error,
+    match error {
         rustls::Error::InvalidCertificate(
             CertificateError::UnknownIssuer
-                | CertificateError::Expired
-                | CertificateError::ExpiredContext { .. }
-                | CertificateError::NotValidYet
-                | CertificateError::NotValidYetContext { .. }
-                | CertificateError::Other(_)
-        )
+            | CertificateError::Expired
+            | CertificateError::ExpiredContext { .. }
+            | CertificateError::NotValidYet
+            | CertificateError::NotValidYetContext { .. },
+        ) => true,
+        rustls::Error::InvalidCertificate(CertificateError::Other(other)) => {
+            match other.0.downcast_ref::<webpki::Error>() {
+                Some(webpki::Error::CaUsedAsEndEntity) | None => true,
+                Some(_) => false,
+            }
+        }
+        _ => false,
+    }
+}
+
+/// Whether the error is an error of the platform that rustls does not name. It can hide an
+/// expired certificate, as on macOS.
+fn is_platform_error(error: &rustls::Error) -> bool {
+    matches!(
+        error,
+        rustls::Error::InvalidCertificate(CertificateError::Other(other))
+            if other.0.downcast_ref::<webpki::Error>().is_none()
     )
 }
 
@@ -428,7 +453,7 @@ impl ServerCertVerifier for PinningVerifier {
         ) else {
             return self.trusted();
         };
-        if is_date_error(&error) {
+        if is_date_error(&error) || is_platform_error(&error) {
             match self.inside_the_dates(end_entity, intermediates, server_name, ocsp_response) {
                 // Only the dates are wrong.
                 Ok(()) => return self.fallback(end_entity, server_name, &error),
@@ -469,7 +494,8 @@ impl ServerCertVerifier for PinningVerifier {
 }
 
 /// Checks that `end_entity` is for `host`, the host of the world, which `server_name` holds
-/// as a DNS name or an IP address. A subject alternative name of the kind of the host decides.
+/// as a DNS name or an IP address. A certificate that falls back did not pass the roots, so the
+/// roots never checked its name. A subject alternative name of the kind of the host decides.
 /// With none of that kind, a common name must equal the host, with no regard to ASCII case.
 ///
 /// # Errors

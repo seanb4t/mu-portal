@@ -61,8 +61,8 @@ impl LoginMoment for Quiet {
 pub enum Cause {
     /// The connect of the transport failed.
     ConnectFailed,
-    /// The server refused the certificate of the game. A new connect gives the same answer, so
-    /// the world does not connect again.
+    /// The server refused the certificate of the game, or could not read or keep its pin. Each
+    /// of these needs the user to act, so the world does not connect again by itself.
     Refused,
     /// The connect of the transport took longer than its timeout.
     Timeout,
