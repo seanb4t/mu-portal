@@ -4,9 +4,9 @@ The ask is the `goal` of `.openspec.yaml`, in the requester's words. It is the t
 
 ## Questions
 
-### Q1: Many MU servers use self-signed or expired certificates. Which certificates does a world with `tls = true` trust?
+### Q1: Many MU servers use self-signed or expired certificates. Which certificates does a world with TLS on trust?
 
-**Answer:** The roots of the system, then a pin on first use, and the name of the certificate must match the host also for a self-signed or expired certificate. The requester chose the pin on first use and added the match of the host name.
+**Answer:** With no pin, only a certificate that the roots of the system trust. With a pin, only the certificate whose SHA-256 fingerprint is the pin. The name of the certificate must match the host in both cases. The requester first chose a pin on first use. After the first implementation, the requester replaced it with a pin that the owner writes in the configuration. The server then keeps no state of its own and writes no file.
 
 ### Q2: The workspace uses the `ring` crypto provider. `ring` has no post-quantum key exchange, and `aws-lc-rs` prefers `X25519MLKEM768`. Which provider?
 
@@ -16,10 +16,14 @@ The ask is the `goal` of `.openspec.yaml`, in the requester's words. It is the t
 
 **Answer:** Not after a certificate that the server refuses. Other handshake failures, such as a reset or a timeout, count as a failed connect and reconnect under backoff.
 
-### Q4: At the first use of a certificate that the roots reject but whose name matches the host, how does the pin happen?
+### Q4: The roots reject the certificate of a game, and the world has no pin. What happens?
 
-**Answer:** The server pins the certificate with no question and shows a notice with its fingerprint, as `accept-new` of SSH does. No API change for this part.
+**Answer:** The server refuses the certificate. The disconnect event shows its fingerprint and the line that pins it, so that the owner can compare the fingerprint and add the line.
 
-### Q5: A pinned game later shows a different certificate that the roots also reject. How does the owner accept the new certificate?
+### Q5: A pinned game later shows a different certificate. How does the owner accept the new certificate?
 
-**Answer:** A CLI verb forgets the pin, and the next connect pins again. The verb uses one new API call.
+**Answer:** The owner changes `pin` in the configuration and runs `mu config reload`. No verb and no API call are needed.
+
+### Q6: Where does TLS live in the configuration of a world?
+
+**Answer:** In a table `tls` with the fields `enabled` and `pin`, in place of the boolean `tls`. The table leaves room for later fields. The project has no release, so the boolean form goes away with no alias.

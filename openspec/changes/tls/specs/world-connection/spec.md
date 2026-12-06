@@ -25,5 +25,5 @@ With `reconnect.mode = "backoff"`, a world SHALL connect again after a drop that
 ## REMOVED Requirements
 
 ### Requirement: A TLS world cannot connect yet
-**Reason**: A world with `tls = true` now connects over TLS. The requirements of the capability `world-tls` state how.
-**Migration**: None. A world with `tls = true` connects with no change to its configuration.
+**Reason**: A world with `tls.enabled = true` now connects over TLS. The requirements of the capability `world-tls` state how.
+**Migration**: None. The project has no published release.
