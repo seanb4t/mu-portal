@@ -34,6 +34,9 @@ The script runs with `uv run --script` and needs `gh`. It is read-only. It print
 
 - Each blocker of a change in the plan matches what the change needs first.
 - Each `kind:followup` issue either has a parent issue or is Parked. At the end of a phase, group the follow-up issues into themed parent issues with sub-issues, so that no review row is lost.
+- Each issue at Next, and each themed parent issue, has a Priority.
+- Each sub-issue has the milestone of its parent.
+- At the end of a phase, follow the part "The end of a phase" of the Contributing page.
 
 ## 3. Repair
 
