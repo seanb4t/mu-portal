@@ -109,5 +109,7 @@ Alternative: close the menu on the resize event in `update`. The resize event ca
 - A panic on the thread of the event loop itself. The hook returns the terminal and the panic ends the process, as today.
 - A panic in a task that is not a call of the client, such as the telemetry pipeline. The hook finds no `CALL`, so the client goes on as today. The spec leaves this case out.
 - A second failure of the leave after the hook. Then `screen::finish` adds the error of the restore to the line, so the last line on stderr is longer than the spec line.
+- A frame that started before the panic hook ran on another thread. The guard of `draw_frame` reads `Restore` before the draw, so that frame can finish on the main screen.
+- An image or a clipboard write of the step before the next frame. These writes are not frames, and they can still reach the returned terminal.
 - A test of a real panic in the built binary. The client has no seam that makes a call panic, so the tests give the call path a task that panics.
 - An editor that fills each row of the screen, so the menu fits neither above nor below. `complete-menu` then does nothing, as the spec says.

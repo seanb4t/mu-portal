@@ -192,13 +192,26 @@ async fn a_list_whose_task_panics() {
 
 #[tokio::test(start_paused = true)]
 async fn a_panic_wins_over_a_reply() {
-    let (replies, mut answers) = reply_channel();
-    spawn_reply(&replies, Call::List, async { Msg::Tick(0) });
-    spawn_reply(&replies, Call::Send, panicking_call());
-    // The paused clock moves only when each task waits, so both tasks ended before the read.
-    tokio::time::sleep(std::time::Duration::from_millis(1)).await;
-    let error = next_reply(&mut answers).await.expect_err("a panic");
-    assert_eq!(error.to_string(), "the send call panicked");
+    // An unbiased select picks a ready branch at random, so 32 rounds catch it on almost each run.
+    let mut errors = Vec::new();
+    for _ in 0..32 {
+        let (replies, mut answers) = reply_channel();
+        spawn_reply(&replies, Call::List, async { Msg::Tick(0) });
+        spawn_reply(&replies, Call::Send, panicking_call());
+        // The paused clock moves only when each task waits, so both tasks ended before the read.
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        errors.push(
+            next_reply(&mut answers)
+                .await
+                .map_err(|error| error.to_string()),
+        );
+    }
+    assert!(
+        errors.iter().all(|error| error
+            .as_ref()
+            .is_err_and(|text| text == "the send call panicked")),
+        "{errors:?}"
+    );
 }
 
 #[tokio::test]

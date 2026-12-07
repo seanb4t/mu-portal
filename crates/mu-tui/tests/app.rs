@@ -6242,11 +6242,15 @@ fn the_menu_above_with_3_rows_above() {
 
 #[test]
 fn the_menu_below_with_2_rows_above() {
-    // The tabs and the rule under them are the 2 rows above the editor.
-    let lines = ["output", "editor above main", "tabs above editor"];
+    // The output `upper` takes rows 0 and 1, and the rule above the editor is row 2.
+    let lines = [
+        "output",
+        "editor above main",
+        "output as upper above editor, 2",
+    ];
     let (mut app, mut terminal) = menu_in(&lines, 80, 24, "/disc");
     let (area, editor) = menu_and_editor(&mut app, &mut terminal);
-    assert_eq!((editor.y, area.y), (2, editor.bottom() + 1));
+    assert_eq!((editor.y, area.y), (3, editor.bottom() + 1));
 }
 
 #[test]
