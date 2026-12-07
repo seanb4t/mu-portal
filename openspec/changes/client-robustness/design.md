@@ -27,20 +27,23 @@ See proposal.md for the three bugs. The facts below shape the approach.
 
 ### D1: A panic of a task ends the event loop
 
-`spawn_reply` takes the kind of its call. The kind is a new enum `Call`, with the variants `Send`, `List`, `Connect`, `Disconnect`, `Config`, `Layout` and `Timer`. Its `Display` gives the word of the spec. Three parts carry the requirement.
+`spawn_reply` takes the kind of its call. The kind is a new enum `Call`, with the variants `Send`, `List`, `Connect`, `Disconnect`, `Config`, `Layout` and `Timer`. Its `Display` gives the word of the spec. Five parts carry the requirement.
 
 - The kind of the task: `spawn_reply` runs the call inside the scope of a tokio task-local `CALL` that holds its `Call`.
-- The mark of the hook: the hook closure of `screen::open` calls `Restore::note_panic`. That function reads `CALL` with `try_with` and stores the kind in `Restore`. A panic hook runs on the thread of the panic, inside the poll of the task, so the task-local is set there. A panic outside a call task finds no `CALL` and stores nothing.
-- The wake of the loop: `spawn_reply` also spawns a second task that awaits the `JoinHandle`. If the join error is a panic, that task sends the `Call` on a channel of panics.
+- The mark of the hook: the hook closure of `screen::open` calls `Restore::note_panic` before it leaves the screen. That function reads `CALL` with `try_get`. It stores the `Call`, or a mark of a task that is no call. A panic hook runs on the thread of the panic, inside the poll of the task, so the task-local is set there. The first mark stays.
+- The wake of the loop: `note_panic` also calls `notify_one` on a tokio `Notify` in `Restore`. `Restore::woken` awaits it and gives the error of the mark. The event loop awaits `woken` as the first branch of a `biased` `select!`, so a panic ends a loop that waits for a key.
+- The wake by the join: `spawn_reply` also spawns a second task that awaits the `JoinHandle`. If the join error is a panic, that task sends the `Call` on a channel of panics. This covers a hook that found no terminal to open.
+- The leave once: `Restore` holds a flag of the leave. `screen::leave` swaps it, so only the first leave writes. The hook leaves first, and the leave of `run` then writes nothing.
 
-Two public functions of `crates/mu-tui/src/run.rs` hold the rules, so that the tests reach them without a terminal or a client:
+Three public functions of `crates/mu-tui/src/run.rs` hold the rules, so that the tests reach them without a terminal or a client:
 
-- `next_reply(replies, panics)` awaits the two channels in a `biased` `select!`, with the channel of panics first. It gives the next `Msg`, or the error `the <call> call panicked`. The event loop awaits it as one branch of its own `select!`.
-- `draw_frame(terminal, model, restore)` gives the error `the <call> call panicked` if `Restore` holds a kind, and draws nothing. Else it draws the frame of `model`. The event loop draws only through it. It takes any ratatui backend, so a test gives it a `TestBackend`.
+- `next_reply(answers)` awaits the two channels in a `biased` `select!`, with the channel of panics first. It gives the next `Msg`, or the error `the <call> call panicked`.
+- `draw_frame(terminal, model, restore)` gives the error of the mark if `Restore` holds one, and draws nothing. Else it draws the frame of `model`. The event loop draws only through it. It takes any ratatui backend, so a test gives it a `TestBackend`.
+- `take(model, clock, msg, restore)` gives the error of the mark if `Restore` holds one, and steps nothing. Else it gives the effects of `step`. The event loop steps only through it, so no key, event or reply acts after the hook.
 
-So no frame comes after the hook, and a panic ends the loop even when it waits for a key. `run` then leaves the screen as on any error, and `mu-cli` prints `mu client: the <call> call panicked` through `fail`. The leave after the hook writes the leave sequences a second time. Each of them only turns a mode off, so a second write changes nothing.
+The error of a mark is `the <call> call panicked`, or `a task of the client panicked`. `run` then leaves the screen as on any error, and `mu-cli` prints `mu client: ` and the error through `fail`.
 
-Alternative: `catch_unwind` around the future, and a failed reply in place of the panic. Rejected, because the hook has already returned the terminal before the unwind ends. Alternative: the channel of panics alone. Rejected, because the join ends after the hook, and the loop can draw a frame between the two. Alternative: turn raw mode and the alternate screen on again and redraw. The owner chose the exit (clarify.md Q3).
+Alternative: `catch_unwind` around the future, and a failed reply in place of the panic. Rejected, because the hook has already restored the terminal before the unwind ends. Alternative: the channel of panics alone. Rejected, because the join ends after the hook, and the loop can draw a frame between the two. It also misses a task that is no call. Alternative: turn raw mode and the alternate screen on again and redraw. The owner chose the exit (clarify.md Q3).
 
 ### D2: One alert notice for each owner
 
@@ -65,17 +68,25 @@ In `view`, after the new anchor, the client asks `menu_area` for the box. With n
 
 Alternative: close the menu on the resize event in `update`. The resize event carries the size, and `update` can solve the layout. Rejected, because `view` is the one place that writes the size and the anchor of the menu, and the close belongs beside those writes. A close in `update` needs a second solve of the layout for each resize.
 
+### D5: A key of the menu bound to none does nothing
+
+`Keymap::with_bindings` in `crates/mu-tui/src/keymap.rs` binds a key bound to `"none"` to the entry `ignore` in the panes, the modal and arrange mode. In the completion context it removes the binding today. The change drops that case, so the completion context also binds `ignore`. `on_menu_key` in `crates/mu-tui/src/update.rs` then finds the binding and runs `ignore`, which does nothing. The menu stays open.
+
+Alternative: keep the removal, and make the client-config spec match the code. Rejected by the owner (clarify.md Q5), so that `"none"` means one thing in each table.
+
 ## Risks / Trade-offs
 
 - [A panic in a task of the client now ends the client] → The server keeps each session, and a new `mu client` replays the journal. The stderr line names the call, so the bug can be found.
 - [The hook writes before the loop ends, so the frame of the client stays on the main screen] → The hook already does this today. The loop now ends at once in place of drawing on the returned terminal.
+- [A panic that the telemetry code catches now ends the client] → The hook already restored the terminal for that panic, so the client could not go on drawing.
 - [A menu below the editor covers the rows under it, such as the statusline] → The box takes only the rows that fit. Esc closes it.
 
 ## Requirement map
 
 | Requirement | Decision |
 |---|---|
-| A call that panics ends the client | D1 |
+| A panic ends the client | D1 |
+| The error of a panic names its task | D1 |
 | The alert bar keeps one notice for each world | D2 |
 | A warning or an error shows in the alert bar | D2 |
 | The alert bar goes after its time or a dismiss | D2 |
@@ -83,6 +94,8 @@ Alternative: close the menu on the resize event in `update`. The resize event ca
 | A resize closes a completion menu with no room | D4 |
 | The completion menu sits on the editor | D3 |
 | The completion menu needs room above the editor | D3 |
+| The completion menu has its own key context | D5 |
+| The table keys.completion binds the keys of the completion menu | D5 |
 
 ## Reuse
 
@@ -91,12 +104,16 @@ Alternative: close the menu on the resize event in `update`. The resize event ca
 - The map of alerts follows `Model::sends`, a map keyed by world, in `crates/mu-tui/src/model.rs`.
 - The rule under the editor follows the rule above it in `anchor_in` in `crates/mu-tui/src/view.rs`.
 - The mark of the hook follows the flags of `Restore` in `crates/mu-tui/src/screen.rs`, which the hook already reads.
+- The flag of the leave follows the swap of the keyboard flag in `screen::leave`.
+- The binding of `"none"` in the completion context follows the binding of `ignore` in the modal and arrange contexts.
 - The box of the menu stays in `menu_area` in `crates/mu-tui/src/modal.rs`.
 - The tests follow `crates/mu-tui/tests/send.rs` for the calls and `crates/mu-tui/tests/app.rs` for the alert bar and the menu.
 
 ## Invariants
 
-- I1: After the panic hook ran for a call task, the client draws no frame and ends with an error that names the call. Enforced: `crates/mu-tui/src/run.rs` and `crates/mu-tui/src/screen.rs`. Test: `a_send_whose_task_panics`, `a_list_whose_task_panics`, `no_frame_after_the_panic_hook` and `a_panic_wins_over_a_reply`.
+- I1: After the panic hook ran, the client begins no frame, takes no other message, and ends with the error of the mark. Enforced: `crates/mu-tui/src/run.rs` and `crates/mu-tui/src/screen.rs`. Test: `a_send_whose_task_panics`, `a_list_whose_task_panics`, `no_frame_after_the_panic_hook`, `no_frame_after_a_panic_outside_a_call`, `a_panic_wakes_the_wait`, `no_step_after_the_panic_hook` and `a_panic_wins_over_a_reply`. The use of `woken` and `take` in the event loop is enforced by review alone.
+- I8: The client leaves the alternate screen only once. Enforced: `crates/mu-tui/src/screen.rs`. Test: `a_second_leave_writes_nothing`.
+- I9: A key of the menu bound to `"none"` does nothing. Enforced: `crates/mu-tui/src/keymap.rs`. Test: `a_key_of_the_menu_bound_to_none`.
 - I2: A warning or an error never replaces the alert notice of another owner. Enforced: `crates/mu-tui/src/model.rs`. Test: `a_warning_of_another_world_keeps_an_error`.
 - I5: The alert bar picks the newer notice only from the notices that still show by their time. Enforced: `crates/mu-tui/src/model.rs`. Test: `an_older_error_shows_again`.
 - I6: Of two notices at the same time, the notice of the world shows. Enforced: `crates/mu-tui/src/model.rs`. Test: `two_notices_at_the_same_time`.
@@ -107,9 +124,9 @@ Alternative: close the menu on the resize event in `update`. The resize event ca
 ## Not covered
 
 - A panic on the thread of the event loop itself. The hook returns the terminal and the panic ends the process, as today.
-- A panic in a task that is not a call of the client, such as the telemetry pipeline. The hook finds no `CALL`, so the client goes on as today. The spec leaves this case out.
-- A second failure of the leave after the hook. Then `screen::finish` adds the error of the restore to the line, so the last line on stderr is longer than the spec line.
 - A frame that started before the panic hook ran on another thread. The guard of `draw_frame` reads `Restore` before the draw, so that frame can finish on the main screen.
-- An image or a clipboard write of the step before the next frame. These writes are not frames, and they can still reach the returned terminal.
+- An effect of a step that began before the hook ran, such as an image or a clipboard write. It can still reach the restored terminal.
+- The order of `note_panic` and the leave in the hook closure of `screen::open`. A test of it needs a real terminal and a panic, so review alone enforces it.
+- A hook that cannot open the terminal. termina then calls no closure, so no mark is set, and the join of a call still ends the loop.
 - A test of a real panic in the built binary. The client has no seam that makes a call panic, so the tests give the call path a task that panics.
 - An editor that fills each row of the screen, so the menu fits neither above nor below. `complete-menu` then does nothing, as the spec says.

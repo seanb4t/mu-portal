@@ -25,6 +25,30 @@ WHEN a resize leaves an open completion menu no room for its frame and one row, 
 
 ## MODIFIED Requirements
 
+### Requirement: The completion menu has its own key context
+WHILE a modal of the kind `completion` is open, each key SHALL go to the completion context and not to the modal context. A key that the completion context binds SHALL run its entry. A printable character that it does not bind SHALL go to the editor. A paste SHALL close the menu and go to the editor. Each other key SHALL close the menu and then go to the keymap of the panes. A key that the panes bind to `send` or `send-lines` SHALL only close the menu.
+
+#### Scenario: A letter reaches the editor
+- **GIVEN** the user typed `/dis` and pressed Ctrl+Space
+- **WHEN** the user types `c`
+- **THEN** the editor holds `/disc`, and the menu is still open
+
+#### Scenario: Left closes the menu
+- **GIVEN** the user typed `/disc` and pressed Ctrl+Space
+- **WHEN** the user presses Left and types `x`
+- **THEN** no modal shows, and the editor holds `/disxc`
+
+#### Scenario: Up closes the menu
+- **GIVEN** the user typed `/disc` and pressed Ctrl+Space
+- **WHEN** the user presses Up
+- **THEN** no modal shows
+- **AND** the editor shows what Up gives with no menu open
+
+#### Scenario: A paste closes the menu
+- **GIVEN** the user typed `/dis` and pressed Ctrl+Space
+- **WHEN** the user pastes `c x`
+- **THEN** no modal shows, and the editor holds `/disc x`
+
 ### Requirement: The completion menu sits on the editor
 A modal of the kind `completion` SHALL put the bottom row of its frame on the row above the editor that has the input focus. If a rule is above that editor, it SHALL go above the rule. Its left edge SHALL be at the column of the `/`, and it SHALL move left to stay inside the screen. Its width SHALL be at most the width of the screen. IF only its frame and some of its rows fit above the editor, THEN it SHALL show the rows that fit, from the first row of the screen.
 
