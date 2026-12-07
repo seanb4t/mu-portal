@@ -449,9 +449,9 @@ fn draw_detail(
     );
 }
 
-/// The alert bar: the notice that `Model::alert` gives, over the top row of the lines of the pane of
-/// `main`, in the style of its level with `reverse` added. The alert bar moves no pane. With no
-/// pane of `main` on the screen, it does not draw.
+/// The alert bar: the notice that `Model::alert` gives, over the top row of the lines of the
+/// pane of `main`, in the style of its level with `reverse` added. The alert bar moves no pane.
+/// With no pane of `main` on the screen, it does not draw.
 fn draw_alert_bar(model: &Model, solved: &Solved, frame: &mut Frame) {
     let Some(shown) = model.alert() else {
         return;

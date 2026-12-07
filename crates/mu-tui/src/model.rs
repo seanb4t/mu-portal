@@ -798,8 +798,8 @@ impl Model {
     }
 
     /// Removes the notice that the alert bar shows, if one shows. An older notice that it hid
-    /// then shows, if its time did not end. An alert of a world without the focus stays until that world has the focus
-    /// again.
+    /// then shows, if its time did not end. An alert of a world without the focus stays until
+    /// that world has the focus again.
     pub(crate) fn dismiss_alert(&mut self) {
         if let Some(owner) = self.alert().map(|shown| shown.owner.clone()) {
             self.alerts.remove(&owner);

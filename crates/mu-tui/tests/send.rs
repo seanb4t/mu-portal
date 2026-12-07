@@ -197,7 +197,8 @@ async fn a_list_whose_task_panics() {
 
 #[tokio::test(start_paused = true)]
 async fn a_panic_wins_over_a_reply() {
-    // An unbiased select picks a ready branch at random, so 32 rounds catch it on almost each run.
+    // If `next_reply` used an unbiased select, it would pick a ready branch at random, so 32
+    // rounds fail on almost every run.
     let mut errors = Vec::new();
     for _ in 0..32 {
         let (replies, mut answers) = reply_channel();
@@ -261,14 +262,30 @@ async fn a_panic_wakes_the_wait() {
     // The paused clock moves only when no task can run, so the wait began before the panic.
     tokio::time::sleep(Duration::from_millis(1)).await;
     // A panic hook runs on the thread of the panic, which need not be a thread of the runtime.
-    std::thread::spawn(move || restore.note_panic())
-        .join()
-        .unwrap();
+    std::thread::spawn(move || {
+        restore.note_panic();
+        restore.end_hook();
+    })
+    .join()
+    .unwrap();
     let error = tokio::time::timeout(LIMIT, waiting)
         .await
         .expect("a wake before the time limit")
         .unwrap();
     assert_eq!(error, "a task of the client panicked");
+}
+
+#[tokio::test(start_paused = true)]
+async fn no_wake_before_the_hook_ends() {
+    let restore = Restore::default();
+    restore.note_panic();
+    let early = tokio::time::timeout(LIMIT, restore.woken()).await;
+    restore.end_hook();
+    let late = tokio::time::timeout(LIMIT, restore.woken()).await;
+    assert_eq!(
+        (early.is_err(), late.map(|error| error.to_string()).ok()),
+        (true, Some("a task of the client panicked".to_owned()))
+    );
 }
 
 #[tokio::test]

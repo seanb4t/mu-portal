@@ -165,7 +165,8 @@ impl Modal {
 
     /// The box of the frame on a screen of `screen`. The entry view takes the size of its
     /// content, inside the margin, in the center. The completion menu sits above or below its
-    /// editor, and a menu with no room has an empty box.
+    /// editor. An open menu always has room, because `view` closes a menu with none. In a
+    /// release build, a menu with no room has an empty box.
     #[must_use]
     pub fn area(&self, screen: Rect) -> Rect {
         if let Content::Completion(menu) = &self.content {

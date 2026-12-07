@@ -45,8 +45,17 @@ pub async fn run(
     // The probe sets mode 2027, so a panic before its replies turns the mode off.
     let restore = Arc::new(Restore::default());
     restore.set_grapheme_mode(true);
-    let (mut terminal, reader) = screen::open(&restore)?;
-    let probed = probe::run(terminal.backend_mut(), probe::WAIT).and_then(|probed| {
+    let (mut terminal, reader) = match screen::open(&restore) {
+        Ok(opened) => opened,
+        Err(error) => {
+            after_the_hook(&restore).await;
+            return Err(error);
+        }
+    };
+    let probed = restore
+        .check()
+        .and_then(|()| probe::run(terminal.backend_mut(), probe::WAIT));
+    let probed = probed.and_then(|probed| {
         // Only a terminal that answered the query in time gets the flag. A late answer is a
         // terminal event, which the update drops.
         if probed.0.keyboard == probe::KeyboardProtocol::Kitty {
@@ -82,9 +91,21 @@ pub async fn run(
         }
         Err(error) => Err(error),
     };
+    after_the_hook(&restore).await;
     // Dropping the backend returns the terminal to cooked mode.
     let left = screen::leave(terminal.backend_mut(), &restore);
     screen::finish(result, left)
+}
+
+/// The longest wait of the client for the end of the panic hook.
+const HOOK_WAIT: Duration = Duration::from_secs(1);
+
+/// Waits until the panic hook ended, if it recorded a panic, for at most [`HOOK_WAIT`]. The hook
+/// restores the terminal and prints the panic, so the error of the client comes after them.
+async fn after_the_hook(restore: &Restore) {
+    if restore.panicked().is_some() {
+        let _ = tokio::time::timeout(HOOK_WAIT, restore.hook_ended()).await;
+    }
 }
 
 #[expect(
@@ -322,10 +343,8 @@ pub fn take(
     msg: Msg,
     restore: &Restore,
 ) -> io::Result<Vec<Effect>> {
-    match restore.panicked() {
-        Some(panic) => Err(panic.into()),
-        None => Ok(step(model, clock, msg)),
-    }
+    restore.check()?;
+    Ok(step(model, clock, msg))
 }
 
 /// The longest time that the client waits for the reply of a send or a list of the worlds. A
@@ -414,7 +433,7 @@ impl Call {
         CALL.scope(self, future).await
     }
 
-    /// The kind of the task that runs now, or none outside a task of the client. The panic hook
+    /// The kind of the call that runs now, or none outside a call. The panic hook
     /// reads it: a hook runs on the thread of the panic, inside the poll of the task.
     #[must_use]
     pub fn current() -> Option<Self> {
@@ -525,9 +544,7 @@ pub fn draw_frame<B: ratatui::backend::Backend>(
 where
     B::Error: std::error::Error + Send + Sync + 'static,
 {
-    if let Some(panic) = restore.panicked() {
-        return Err(panic.into());
-    }
+    restore.check()?;
     terminal
         .draw(|frame| view(model, frame))
         .map(drop)
