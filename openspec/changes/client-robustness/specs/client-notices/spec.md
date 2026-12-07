@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: The alert bar keeps one notice for each world
-The alert bar SHALL keep one warning or error for each world, and one for no world. A new warning or error SHALL replace only the one of its own world, or the one of no world. With a world in focus, the alert bar SHALL show the newer of the notice of that world and the notice of no world.
+The alert bar SHALL keep one warning or error for each world, and one for no world. A new warning or error SHALL replace only the one of its own world, or the one of no world. With a world in focus, the alert bar SHALL show the newer of the notice of that world and the notice of no world, of the ones that still show by their time. If the two came at the same time, the notice of the world SHALL show.
 
 #### Scenario: A warning of another world keeps an error
 - **GIVEN** the fake worlds `alpha/aria` and `beta/bryn`, and the alert bar of `alpha/aria` holds an error that the user did not dismiss
@@ -17,6 +17,17 @@ The alert bar SHALL keep one warning or error for each world, and one for no wor
 #### Scenario: A newer notice of the world
 - **GIVEN** `alpha/aria` has the focus, and a warning of no world came at the time 0 of the clock of the client
 - **WHEN** a warning of `alpha/aria` comes at the time 1000 of the clock of the client
+- **THEN** the alert bar shows the warning of `alpha/aria`
+
+#### Scenario: An older error shows again
+- **GIVEN** `alpha/aria` has the focus, and its alert bar holds an error that came at the time 0 of the clock of the client
+- **WHEN** a warning of no world comes at the time 1000 of the clock of the client
+- **THEN** at the time 10999 the alert bar shows the warning of no world
+- **AND** at the time 11000 the alert bar shows the error of `alpha/aria`
+
+#### Scenario: Two notices at the same time
+- **GIVEN** `alpha/aria` has the focus
+- **WHEN** a warning of no world and a warning of `alpha/aria` both come at the time 0 of the clock of the client
 - **THEN** the alert bar shows the warning of `alpha/aria`
 
 ## MODIFIED Requirements
@@ -43,7 +54,7 @@ A warning or an error SHALL show in the alert bar: one row over the top row of t
 - **THEN** the alert bar of the first frame shows a warning that contains `clients/devices/laptop.toml`
 
 ### Requirement: The alert bar goes after its time or a dismiss
-A warning SHALL leave the alert bar 10 seconds after the client adds it, by the clock of the client. An error SHALL stay in the alert bar until the user dismisses it. The entry `alert-dismiss` SHALL remove the warning or error of the world in focus and the one of no world. Esc SHALL run it by default. With no alert bar, `alert-dismiss` SHALL do nothing. A line of the notices output SHALL stay after the alert bar goes.
+A warning SHALL leave the alert bar 10 seconds after the client adds it, by the clock of the client. An error SHALL stay in the alert bar until the user dismisses it. The entry `alert-dismiss` SHALL remove the warning or error that the alert bar shows. An older notice that it hid SHALL then show. Esc SHALL run it by default. With no alert bar, `alert-dismiss` SHALL do nothing. A line of the notices output SHALL stay after the alert bar goes.
 
 #### Scenario: A warning goes after 10 seconds
 - **GIVEN** the alert bar shows a warning that came at the time 0 of the clock of the client
@@ -73,7 +84,8 @@ A warning SHALL leave the alert bar 10 seconds after the client adds it, by the 
 - **WHEN** the user presses Esc, and then moves the focus to `alpha/aria`
 - **THEN** the alert bar shows the warning `down`
 
-#### Scenario: Esc removes the notice of no world too
-- **GIVEN** `alpha/aria` has the focus, its alert bar holds a warning, and a warning of no world came after it
+#### Scenario: Esc shows the older notice
+- **GIVEN** `alpha/aria` has the focus, its alert bar holds an error, and a warning of no world came after it
 - **WHEN** the user presses Esc
-- **THEN** the top row of the pane of `main` shows no alert bar
+- **THEN** the alert bar shows the error of `alpha/aria`
+- **AND** when the user presses Esc again, the top row of the pane of `main` shows no alert bar

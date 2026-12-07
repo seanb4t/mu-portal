@@ -18,6 +18,11 @@ WHEN a resize leaves an open completion menu no room for its frame and one row, 
 - **THEN** no modal shows, and the editor holds `/disc`
 - **AND** when the screen changes back to 80 columns and 24 rows, no modal shows
 
+#### Scenario: A resize to a narrow screen
+- **GIVEN** the layout `default` is in use on a screen of 80 columns and 24 rows, the user typed `/disc` and pressed Ctrl+Space, and the menu is open
+- **WHEN** the screen changes to 2 columns and 24 rows
+- **THEN** no modal shows, and the editor holds `/disc`
+
 ## MODIFIED Requirements
 
 ### Requirement: The completion menu sits on the editor
@@ -43,9 +48,14 @@ A modal of the kind `completion` SHALL put the bottom row of its frame on the ro
 - **THEN** the frame of the modal starts in column 1 and ends in column 10
 
 ### Requirement: The completion menu needs room above the editor
-IF the frame and one row of the completion menu fit neither above nor below the editor, THEN `complete-menu` SHALL do nothing.
+The frame and one row of the completion menu need 3 columns and 3 rows. IF they fit neither above nor below the editor, THEN `complete-menu` SHALL do nothing.
 
 #### Scenario: No room above the editor
 - **GIVEN** the client runs on a screen of 80 columns and 3 rows, and the user typed `/disc`
+- **WHEN** the user presses Ctrl+Space
+- **THEN** no modal shows
+
+#### Scenario: No room on a screen of 2 columns
+- **GIVEN** the client runs on a screen of 2 columns and 24 rows, and the user typed `/disc`
 - **WHEN** the user presses Ctrl+Space
 - **THEN** no modal shows

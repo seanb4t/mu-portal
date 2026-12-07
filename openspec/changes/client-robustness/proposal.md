@@ -7,7 +7,7 @@ Three Phase 1 bugs can leave the terminal client in a state that the owner canno
 ## What Changes
 
 - If the task of a call of the client panics, the client stops at once. It exits with status 1, and stderr names the call. The panic hook of the client already returns the terminal, so the client does not draw again. The server keeps each session, and a new `mu client` replays the journal.
-- The alert bar keeps one notice for each world and one for no world. A newer warning or error replaces only the notice of its own world. With a world in focus, the alert bar shows the newer of the notice of that world and the notice of no world. A dismiss removes the notice that shows.
+- The alert bar keeps one notice for each world and one for no world. A newer warning or error replaces only the notice of its own world. With a world in focus, the alert bar shows the newer of the notice of that world and the notice of no world. A dismiss removes the notice that shows. An older notice that it hid then shows, so a second dismiss removes that one.
 - If the frame and one row of the completion menu do not fit above the editor, the menu opens below the editor. If they fit in neither place, `complete-menu` does nothing, as it does today with no room above.
 - A completion menu that a resize leaves with no room above or below the editor closes. Its keys go to the editor and the panes again.
 
@@ -15,6 +15,7 @@ Three Phase 1 bugs can leave the terminal client in a state that the owner canno
 
 - A panic in any call ends `mu client`, with the line `mu client: the <call> call panicked` on stderr after the message of the panic. `<call>` is `send`, `list`, `connect`, `disconnect`, `config`, `layout` or `timer`.
 - An error of one world stays in its alert bar until a dismiss on that world. Warnings of other worlds do not remove it. A warning still goes after 10 seconds.
+- If a newer notice of no world hides an error of the world, the first Esc removes the newer notice, and the error shows again. A second Esc removes the error.
 - The completion menu can now show under the editor. Its frame then starts on the row below the editor, or below the rule under the editor.
 - A resize can close the completion menu. The text of the editor does not change.
 - Untested: a real panic of a call in the built binary. A test gives the reply path a call that panics on purpose, and checks that the loop ends with the error.
