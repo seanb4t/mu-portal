@@ -12,6 +12,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block as Boxed, BorderType, Clear, Paragraph};
 
+use crate::completion::Anchor;
 use crate::editor::Editor;
 use crate::model::Model;
 use crate::pane::OutputPane;
@@ -137,6 +138,14 @@ pub fn view(model: &mut Model, frame: &mut Frame) {
     if let Some(menu) = model.modal.as_mut().and_then(crate::modal::Modal::menu_mut) {
         menu.set_anchor(anchor);
     }
+    // A resize can leave the menu no room. It closes, so no key goes to a menu that is not drawn.
+    if model
+        .modal
+        .as_ref()
+        .is_some_and(|open| !open.has_room(area))
+    {
+        model.modal = None;
+    }
     draw_modal(model, frame);
 }
 
@@ -149,24 +158,43 @@ fn model_input(solved: &Solved, id: &BlockId) -> Option<Area> {
         .map(|pane| pane.area)
 }
 
-/// The anchor of the completion menu above the editor pane `editor` of `solved` on a screen of
-/// `screen`: the column of the editor, and the row of the rule above it, if the solve has one
-/// there, or else the first row of the editor. With no editor, the bottom left of the screen.
-fn anchor_in(editor: Option<Area>, solved: &Solved, screen: Rect) -> (u16, u16) {
+/// The anchor of the completion menu next to the editor pane `editor` of `solved` on a screen of
+/// `screen`: the column of the editor, the row of the rule above it or else the first row of the
+/// editor, and the row under the editor and the rule under it. With no editor, the bottom left
+/// of the screen.
+fn anchor_in(editor: Option<Area>, solved: &Solved, screen: Rect) -> Anchor {
     let Some(editor) = editor else {
-        return (0, screen.height);
+        return Anchor {
+            x: 0,
+            above: screen.height,
+            below: screen.height,
+        };
     };
-    let rule = editor.y.checked_sub(1).filter(|above| {
-        mu_config::layout::rule_cells(solved, Area::new(screen.width, screen.height))
-            .into_iter()
-            .any(|cell| cell.y == *above && cell.x >= editor.x && cell.x < editor.x + editor.width)
-    });
-    (editor.x, rule.unwrap_or(editor.y))
+    let rules = mu_config::layout::rule_cells(solved, Area::new(screen.width, screen.height));
+    let rule_at = |row: u16| {
+        rules
+            .iter()
+            .any(|cell| cell.y == row && cell.x >= editor.x && cell.x < editor.x + editor.width)
+    };
+    let under = editor.y.saturating_add(editor.height);
+    Anchor {
+        x: editor.x,
+        above: editor
+            .y
+            .checked_sub(1)
+            .filter(|&row| rule_at(row))
+            .unwrap_or(editor.y),
+        below: if rule_at(under) {
+            under.saturating_add(1)
+        } else {
+            under
+        },
+    }
 }
 
-/// The anchor of the completion menu on the screen of the last draw: the column of the editor
-/// with the input focus, and the row under the bottom row of the frame.
-pub(crate) fn menu_anchor(model: &Model) -> (u16, u16) {
+/// The anchor of the completion menu on the screen of the last draw, next to the editor with
+/// the input focus.
+pub(crate) fn menu_anchor(model: &Model) -> Anchor {
     let screen = model.screen_rect();
     let solved = solved(model, screen.width, screen.height);
     anchor_in(model_input(&solved, &model.input_id()), &solved, screen)

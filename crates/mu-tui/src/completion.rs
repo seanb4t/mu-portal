@@ -275,20 +275,32 @@ pub const MENU_ROWS: usize = 8;
 /// The text of the one row of a menu with no match.
 pub const NO_MATCH: &str = "no match";
 
+/// Where the completion menu can sit next to the editor with the input focus.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Anchor {
+    /// The column of the left edge of the menu.
+    pub x: u16,
+    /// The row under the bottom row of the frame of a menu above the editor: the rule above the
+    /// editor, or else the first row of the editor.
+    pub above: u16,
+    /// The top row of the frame of a menu below the editor: the row under the editor and the
+    /// rule under it.
+    pub below: u16,
+}
+
 /// The completion menu: at most `MENU_ROWS` matches of the word under the cursor, with a selection.
 #[derive(Clone, Debug)]
 pub struct Menu {
     matches: Matches,
     title: String,
     selected: usize,
-    /// The column of the left edge, and the row under the bottom row of the frame.
-    anchor: (u16, u16),
+    anchor: Anchor,
 }
 
 impl Menu {
     /// The menu of `matches` with the title `title` and the first row selected.
     #[must_use]
-    pub fn new(mut matches: Matches, title: &str, anchor: (u16, u16)) -> Self {
+    pub fn new(mut matches: Matches, title: &str, anchor: Anchor) -> Self {
         matches.texts.truncate(MENU_ROWS);
         Self {
             matches,
@@ -326,14 +338,14 @@ impl Menu {
         &self.matches
     }
 
-    /// The column of the left edge, and the row under the bottom row of the frame.
+    /// Where the menu can sit next to its editor.
     #[must_use]
-    pub const fn anchor(&self) -> (u16, u16) {
+    pub const fn anchor(&self) -> Anchor {
         self.anchor
     }
 
-    /// Puts the menu above the editor at `anchor`.
-    pub(crate) const fn set_anchor(&mut self, anchor: (u16, u16)) {
+    /// Puts the menu next to the editor at `anchor`.
+    pub(crate) const fn set_anchor(&mut self, anchor: Anchor) {
         self.anchor = anchor;
     }
 
@@ -392,7 +404,7 @@ fn menu_title(found: &Matches, text: &str, cursor: usize) -> String {
 
 /// The menu of the word under the cursor of the editor with the input focus, above the editor
 /// at `anchor`. `None` if the text is no command, or its name is empty.
-pub(crate) fn open_menu(model: &mut Model, anchor: (u16, u16)) -> Option<Menu> {
+pub(crate) fn open_menu(model: &mut Model, anchor: Anchor) -> Option<Menu> {
     let (text, cursor) = command_text(model)?;
     let found = matches(model, &text, cursor)?;
     let title = menu_title(&found, &text, cursor);

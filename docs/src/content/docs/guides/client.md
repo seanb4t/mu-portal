@@ -235,7 +235,7 @@ Outside a command, and in a command with no name such as `/` alone, Tab does wha
 
 ### The completion menu
 
-Press Ctrl+Space to open the completion menu. It is a modal above the editor that lists at most 8 matches of the word, best first, with the first match selected. Its title is `command` for names, and the kind of the argument for values, such as `world`. With no match, it shows `no match`. The menu needs a name of at least 1 character, so Ctrl+Space on `/` alone does nothing. It also needs room for its frame and one row above the editor. If more matches exist than rows fit, the bottom row of the frame shows the rows in view. The panes outside the menu keep their look.
+Press Ctrl+Space to open the completion menu. It is a modal next to the editor that lists at most 8 matches of the word, best first, with the first match selected. Its title is `command` for names, and the kind of the argument for values, such as `world`. With no match, it shows `no match`. The menu needs a name of at least 1 character, so Ctrl+Space on `/` alone does nothing. The menu sits above the editor. If its frame and one row do not fit there, it sits below the editor. If they fit in neither place, Ctrl+Space does nothing. The frame and one row need 3 columns and 3 rows. If a resize leaves an open menu no room, the menu closes, and the editor keeps its text. If more matches exist than rows fit, the bottom row of the frame shows the rows in view. The panes outside the menu keep their look.
 
 While the menu is open, the table `[keys.completion]` binds its keys:
 
