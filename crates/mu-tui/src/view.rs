@@ -160,8 +160,8 @@ fn model_input(solved: &Solved, id: &BlockId) -> Option<Area> {
 
 /// The anchor of the completion menu next to the editor pane `editor` of `solved` on a screen of
 /// `screen`: the column of the editor, the row of the rule above it or else the first row of the
-/// editor, and the row under the editor and the rule under it. With no editor, the bottom left
-/// of the screen.
+/// editor, and the row under the editor, or under the rule under it if a rule is there. With no
+/// editor, the bottom left of the screen.
 fn anchor_in(editor: Option<Area>, solved: &Solved, screen: Rect) -> Anchor {
     let Some(editor) = editor else {
         return Anchor {
@@ -449,7 +449,7 @@ fn draw_detail(
     );
 }
 
-/// The alert bar: the newest warning or error, over the top row of the lines of the pane of
+/// The alert bar: the notice that `Model::alert` gives, over the top row of the lines of the pane of
 /// `main`, in the style of its level with `reverse` added. The alert bar moves no pane. With no
 /// pane of `main` on the screen, it does not draw.
 fn draw_alert_bar(model: &Model, solved: &Solved, frame: &mut Frame) {

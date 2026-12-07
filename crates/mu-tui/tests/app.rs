@@ -5791,8 +5791,8 @@ fn menu_after_draw(app: &mut Model, width: u16, height: u16) -> Option<(Rect, Op
 proptest! {
     #[test]
     fn the_menu_never_covers_the_editor(
-        first in (1u16..120, 1u16..40),
-        second in (1u16..120, 1u16..40),
+        first in (1u16..=120, 1u16..=40),
+        second in (1u16..=120, 1u16..=40),
         layout in 0usize..3,
     ) {
         let mut app = app(&["alpha/aria"]);

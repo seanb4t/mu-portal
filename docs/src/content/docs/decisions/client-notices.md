@@ -12,7 +12,7 @@ A notice is a line from the client about the client itself. Four rules decide ho
 1. Each notice has one of three levels: info, warning or error. An info notice states a fact. A warning states a thing that did not happen, such as an unknown command. An error states a thing that failed and needs the player, such as a failed list of the worlds. A system line is a line about a world, such as a connect, and is not a notice.
 2. Each kind of line starts with a leader glyph and takes a style of the theme. The built-in leaders are 💬 for info, 🔶 for a warning, ⛔ for an error and 🔌 for a system line. No line starts with an ASCII mark such as `-- `. The table `[theme]` sets each leader and each style, and it can set an empty leader.
 3. Each notice goes to the block `notices` of its world, or to `main` with no such block. The level picks one more place. An info notice that is not a reply shows in the segment `notice` of the statusline for 5 seconds. A warning shows in the alert bar for 10 seconds. An error shows in the alert bar until the player presses Esc.
-4. The alert bar is one row drawn over the top row of the lines of `main`, in the style of its level with reverse added. It moves no pane, and a newer warning or error replaces it. Nothing on it blinks or moves.
+4. The alert bar is one row drawn over the top row of the lines of `main`, in the style of its level with reverse added. It moves no pane. The client keeps one warning or error for each world, and one for no world. A newer one replaces only the one of its own world. The alert bar shows the newer of the one of the world in focus and the one of no world. Nothing on it blinks or moves.
 
 The guide [The client configuration](/guides/client/#notices) gives the times, the key and the fields of the theme.
 
@@ -32,6 +32,7 @@ Only the cursor blinks, so the alert bar shows steadily and goes away once. A bl
 
 - The server sends no level. Each notice of the server, such as a bad layer, is a warning.
 - One alert bar shows at a time. The block of the notices keeps each notice that a newer one replaced.
-- The alert bar hides the top line of `main` while it shows. Esc removes it, and the line shows again.
+- A warning of one world never hides an error of another world.
+- The alert bar hides the top line of `main` while it shows. Esc removes the notice that shows. An older notice that it hid then shows, if its time did not end. With no notice left, the line shows again.
 - The place of a notice is apart from its level and its times. A later change can show the notices in a toast and change no call site.
 - The tests read the text, the color and the attributes of the cells of each state. The page [The style of the client](/contributing/tui-style/) holds the rules of the look.

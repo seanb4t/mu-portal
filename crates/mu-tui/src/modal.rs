@@ -23,7 +23,7 @@ const CHROME_Y: u16 = 2;
 pub enum ModalKind {
     /// The entry view: the help or the list of commands.
     Entries,
-    /// The completion menu above the editor.
+    /// The completion menu above or below the editor.
     Completion,
 }
 
@@ -169,7 +169,9 @@ impl Modal {
     #[must_use]
     pub fn area(&self, screen: Rect) -> Rect {
         if let Content::Completion(menu) = &self.content {
-            return menu_area(menu, screen).unwrap_or_default();
+            let area = menu_area(menu, screen);
+            debug_assert!(area.is_some(), "an open completion menu has room");
+            return area.unwrap_or_default();
         }
         let wanted_width = u16::try_from(self.width)
             .unwrap_or(u16::MAX)
@@ -188,7 +190,8 @@ impl Modal {
     }
 
     /// Whether the modal has room on a screen of `screen`. Only a completion menu can have none:
-    /// its frame and one row fit neither above nor below its editor.
+    /// the screen has under 3 columns, or its frame and one row fit neither above nor below its
+    /// editor.
     #[must_use]
     pub fn has_room(&self, screen: Rect) -> bool {
         match &self.content {

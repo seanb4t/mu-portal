@@ -38,8 +38,9 @@ const MOUSE: [DecPrivateModeCode; 4] = [
     DecPrivateModeCode::SGRMouse,
 ];
 
-/// The modes that the client set after the alternate screen, which the exit must undo. The loop
-/// and the panic hook share one value.
+/// The modes that the client set after the alternate screen, which the exit must undo, whether
+/// the exit already left the screen, and the panic that the hook recorded. The loop and the
+/// panic hook share one value.
 #[derive(Debug, Default)]
 pub struct Restore {
     grapheme_mode: AtomicBool,

@@ -2115,7 +2115,7 @@ fn input_key(key: KeyEvent) -> Input {
     }
 }
 
-/// Removes the alert bar. With no alert bar, nothing changes.
+/// Removes the notice that the alert bar shows. With no alert bar, nothing changes.
 fn dismissed(model: &mut Model) -> Vec<Effect> {
     model.dismiss_alert();
     Vec::new()

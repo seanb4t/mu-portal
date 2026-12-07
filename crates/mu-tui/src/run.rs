@@ -26,14 +26,15 @@ use crate::view::view;
 /// until the Quit action or the end of terminal input. A new store hash of the watch of the
 /// configuration fetches the configuration of the kind `tui`, the OS of the machine and
 /// `device` again. The terminal comes back on exit, and on a panic through the panic hook of
-/// Termina.
+/// Termina. A panic of any task of the client then ends the loop.
 ///
 /// Each message takes the time of `clock`, in milliseconds, before its update. The program
 /// passes [`system_ms`].
 ///
 /// # Errors
 ///
-/// An I/O error of the terminal.
+/// An I/O error of the terminal, or the error of a [`Panic`] after a task of the client
+/// panicked.
 pub async fn run(
     client: PortalClient,
     device: String,
@@ -503,16 +504,18 @@ pub async fn next_reply(answers: &mut Answers) -> io::Result<Msg> {
         biased;
         Some(call) = answers.panics.recv() => Err(Panic::Call(call).into()),
         Some(msg) = answers.msgs.recv() => Ok(msg),
+        // With both channels closed, no reply comes, so the other branches of the loop decide.
         else => std::future::pending().await,
     }
 }
 
-/// Draws `model` on `terminal`, unless the panic hook ran for a task of the client. The hook
-/// already returned the terminal, so no frame follows it.
+/// Draws `model` on `terminal`, unless the panic hook ran. The hook already restored the
+/// terminal, so no new frame begins after it. A frame that began before the hook can still
+/// finish on the main screen.
 ///
 /// # Errors
 ///
-/// `the <call> call panicked` after the hook ran, and draws nothing. Else an I/O error of the
+/// The error of the [`Panic`] after the hook ran, and draws nothing. Else an I/O error of the
 /// terminal.
 pub fn draw_frame<B: ratatui::backend::Backend>(
     terminal: &mut Terminal<B>,

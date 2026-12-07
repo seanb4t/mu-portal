@@ -173,8 +173,8 @@ async fn panicking_call() -> Msg {
     panic!("a call that panics");
 }
 
-/// The error of the loop after a task of the kind `kind` panics. A loop that waits for the time
-/// limit of a call fails it.
+/// The error of `next_reply` after a task of the kind `kind` panics. If `next_reply` waits for
+/// the time limit of a call, the test fails.
 async fn panic_of(kind: Call) -> String {
     let (replies, mut answers) = reply_channel();
     spawn_reply(&replies, kind, panicking_call());
@@ -203,7 +203,7 @@ async fn a_panic_wins_over_a_reply() {
         let (replies, mut answers) = reply_channel();
         spawn_reply(&replies, Call::List, async { Msg::Tick(0) });
         spawn_reply(&replies, Call::Send, panicking_call());
-        // The paused clock moves only when each task waits, so both tasks ended before the read.
+        // The paused clock moves only when no task can run, so both calls ended before the read.
         tokio::time::sleep(Duration::from_millis(1)).await;
         errors.push(
             next_reply(&mut answers)
@@ -258,7 +258,7 @@ async fn a_panic_wakes_the_wait() {
         let restore = Arc::clone(&restore);
         async move { restore.woken().await.to_string() }
     });
-    // The paused clock moves only when each task waits, so the wait began before the panic.
+    // The paused clock moves only when no task can run, so the wait began before the panic.
     tokio::time::sleep(Duration::from_millis(1)).await;
     // A panic hook runs on the thread of the panic, which need not be a thread of the runtime.
     std::thread::spawn(move || restore.note_panic())

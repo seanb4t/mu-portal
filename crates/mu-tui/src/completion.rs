@@ -283,8 +283,8 @@ pub struct Anchor {
     /// The row under the bottom row of the frame of a menu above the editor: the rule above the
     /// editor, or else the first row of the editor.
     pub above: u16,
-    /// The top row of the frame of a menu below the editor: the row under the editor and the
-    /// rule under it.
+    /// The top row of the frame of a menu below the editor: the row under the editor, or under
+    /// the rule under it if a rule is there.
     pub below: u16,
 }
 
@@ -402,8 +402,8 @@ fn menu_title(found: &Matches, text: &str, cursor: usize) -> String {
         .map_or_else(|| "value".to_owned(), |arg| arg.kind.word().to_owned())
 }
 
-/// The menu of the word under the cursor of the editor with the input focus, above the editor
-/// at `anchor`. `None` if the text is no command, or its name is empty.
+/// The menu of the word under the cursor of the editor with the input focus, next to the
+/// editor at `anchor`. `None` if the text is no command, or its name is empty.
 pub(crate) fn open_menu(model: &mut Model, anchor: Anchor) -> Option<Menu> {
     let (text, cursor) = command_text(model)?;
     let found = matches(model, &text, cursor)?;

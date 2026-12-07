@@ -756,7 +756,7 @@ impl Model {
     }
 
     /// Whether the screen changes with the clock: the layout on the screen shows a time, or a
-    /// notice shows that goes at a later time.
+    /// notice goes at a later time. A kept notice of a world without the focus counts too.
     pub(crate) fn needs_tick(&self) -> bool {
         self.shows_a_time()
             || self
@@ -798,7 +798,7 @@ impl Model {
     }
 
     /// Removes the notice that the alert bar shows, if one shows. An older notice that it hid
-    /// then shows. An alert of a world without the focus stays until that world has the focus
+    /// then shows, if its time did not end. An alert of a world without the focus stays until that world has the focus
     /// again.
     pub(crate) fn dismiss_alert(&mut self) {
         if let Some(owner) = self.alert().map(|shown| shown.owner.clone()) {
@@ -807,7 +807,7 @@ impl Model {
     }
 
     /// Shows the new notice `text` of `level` in its place: an info notice in the statusline,
-    /// and a warning or an error in the alert bar of `owner`. A newer info notice replaces the
+    /// and a warning or an error in the alert slot of `owner`. A newer info notice replaces the
     /// one of the statusline. A newer warning or error replaces only the one of its owner.
     fn place_notice(&mut self, owner: &Owner, level: Level, text: &str) {
         let lasts = match level {

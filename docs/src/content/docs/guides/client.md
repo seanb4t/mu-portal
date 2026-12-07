@@ -37,7 +37,7 @@ If a server listens but the list fails for another reason, the client does not s
 
 ## A fault in the client
 
-The client runs each call to the server, and each wait of its own, as a separate task. If one of these tasks panics, the client stops at once and draws nothing more. A panic is a fault in the client. The client exits with status 1, and the last line on stderr names the task, for example `mu client: the send call panicked`. The server keeps each session. When you start `mu client` again, it shows the output of your worlds.
+The client does its work in separate tasks, such as each call to the server and each wait of its own. If one of these tasks panics, the client stops at once. It begins no new frame and acts on no other key. A frame that it began before the panic can still show on the main screen. A panic is a fault in the client. The client exits with status 1. The last line on stderr names the call, for example `mu client: the send call panicked`. For a task that is no call, the line is `mu client: a task of the client panicked`. The server keeps each session. When you start `mu client` again, it shows the output of your worlds.
 
 ## The device name
 
@@ -398,7 +398,7 @@ The modal entries do not run as commands, and `[keys]` cannot bind them. If a la
 
 ### The keys of the completion menu
 
-The completion menu is the list of matches that Ctrl+Space opens above the editor. While it is open, the table `[keys.completion]` binds its keys. It uses the same key names, and it merges key by key, as `[keys]` does. It binds only `modal-up`, `modal-down`, `modal-run`, `modal-close`, `modal-erase` and `quit`.
+The completion menu is the list of matches that Ctrl+Space opens next to the editor. While it is open, the table `[keys.completion]` binds its keys. It uses the same key names, and it merges key by key, as `[keys]` does. It binds only `modal-up`, `modal-down`, `modal-run`, `modal-close`, `modal-erase` and `quit`.
 
 ```toml
 # clients/global.toml
@@ -407,7 +407,7 @@ The completion menu is the list of matches that Ctrl+Space opens above the edito
 "up" = "modal-up"
 ```
 
-A key that `[keys.completion]` does not bind closes the menu and then acts as it does with no menu. A printable character is different: it goes to the editor, and the menu stays open. The value `none` removes the binding of a key, so the key closes the menu. A key that `[keys]` binds to `send` or `send-lines` only closes the menu, so no key in the menu sends a line.
+A key that `[keys.completion]` does not bind closes the menu and then acts as it does with no menu. A printable character is different: it goes to the editor, and the menu stays open. A key bound to `none` does nothing, and the menu stays open. A key that `[keys]` binds to `send` or `send-lines` only closes the menu, so no key in the menu sends a line.
 
 ### The keys of arrange mode
 
