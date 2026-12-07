@@ -17,7 +17,29 @@ Two tools hold the work. OpenSpec holds the content. The GitHub Project named "m
 
 ## GitHub Project
 
-Each change and each spike is one issue in the Project. The status of an issue is one of Parked, Next, In progress, In review and Done.
+Each issue of the repository is an item in the Project. Each change and each spike is one issue. The Project gives each item two fields:
+
+- Status: Parked, Next, In progress, In review or Done.
+- Priority: P0, P1 or P2. The part "Priority" below gives the meaning of each value.
+
+### Setup
+
+The Project is a user project with one board view grouped by Status. It has the single-select fields Status and Priority, with the values above. These built-in workflows are on:
+
+| Workflow | What it does |
+|---|---|
+| Auto-add to project | Adds each new issue and pull request of the repository |
+| Auto-add sub-issues to project | Adds each sub-issue of an issue in the Project |
+| Item added to project | Sets Parked |
+| Item reopened | Sets Next |
+| Item closed | Sets Done |
+| Pull request linked to issue | Sets In review |
+| Pull request merged | Sets Done |
+| Auto-close issue | Closes an issue that you set to Done |
+
+The `gh` CLI needs a login with the `project` scope to read or change the Project.
+
+### Rules of the status
 
 - Several changes can be in progress at a time. Each one works in its own workspace, which `agent-workspace open` makes.
 - Two changes in progress do not edit the same files. If a change needs the files of another one, it waits in Next until that one merges.
@@ -39,6 +61,8 @@ The workflows of the Project set most of the status. You set the rest by hand.
 | You choose the next item. For a change, it is the next change of the plan | Next, by hand |
 | The work starts | In progress, by hand |
 
+To set a field from the shell, use `gh project item-edit` with the id of the item, the field and the option. `gh project field-list` prints the ids of the fields and their options.
+
 A pull request names its issue with `Closes #<number>` in its body. The merge then closes the issue, and the Project moves it to Done. A pull request that belongs to an issue but does not finish it writes `Part of #<number>`. Examples are an archive and a follow-up to merged work. Only a trivial fix, such as a typo or a format change, writes `Closes: none` and the reason. Dependency updates from Renovate need no line, because the Dependency Dashboard tracks them.
 
 ### Labels and milestones
@@ -52,9 +76,45 @@ The milestone of an issue is the phase that it serves. An issue with no mileston
 
 Each phase has one plan issue with the label `kind:plan`. The sub-issues of the plan are the changes of the phase, in order. If a change needs another change first, the issue of the first change blocks the issue of the second, as a GitHub issue dependency. The next change is the first open sub-issue that no open issue blocks. The plan issue holds no status, because the Project holds it. So an archive does not edit the plan.
 
+### Priority
+
+The priority says how soon an item must be done. It is set on each issue at Next, and on each themed parent issue.
+
+| Value | Meaning |
+|---|---|
+| P0 | The current phase cannot close without it, or it breaks the use of `mu` |
+| P1 | Next in line: in the current phase, or the first work of the next phase |
+| P2 | Later work |
+
+A sub-issue with no priority takes the priority of its parent.
+
+### Dependencies
+
+When an issue needs another issue first, the first issue blocks the second, as a GitHub issue dependency. This holds for each kind of issue, not only for changes. An issue with an open blocker does not go to In progress.
+
+### How to choose the next item
+
+1. Take the items at Next.
+2. Drop each item that an open issue blocks.
+3. Take the item with the highest priority. Between two changes of the same priority, take the first one in the order of the plan.
+
 ### Follow-up issues
 
-A review can defer rows to follow-up issues. Each follow-up issue gets the label `kind:followup`. At the end of a phase, the owner groups the follow-up issues into themed parent issues with sub-issues, so that no deferred row is lost.
+A review can defer rows to follow-up issues. Each follow-up issue gets the label `kind:followup`. If the acceptance outcome of the current phase needs it, it gets the milestone of that phase. Otherwise it has no milestone until the end of the phase.
+
+### The end of a phase
+
+When every change of the plan is closed, the owner triages the open issues before the phase closes:
+
+1. Run the audit.
+2. Read each open issue of the milestone of the phase, and each Parked issue with no milestone.
+3. Keep in the phase only the issues that the acceptance outcome needs. Set each one to Next and give it a priority.
+4. Group the other follow-up issues into themed parent issues with sub-issues, so that no deferred row is lost. A parent gets the milestone of the phase that will do its work, or no milestone. Its sub-issues get the same milestone.
+5. Write the close-out order in a part "Close-out" of the plan issue.
+6. Open one acceptance issue with the label `test`, for the acceptance outcome of the phase. The issues that the outcome needs first block it.
+7. Read the ideas, and give each one a milestone or leave it Parked.
+
+After the acceptance issue closes, the phase is done. Close the plan issue and the milestone, and open the plan issue of the next phase.
 
 ### The audit
 
