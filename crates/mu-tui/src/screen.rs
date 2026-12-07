@@ -2,8 +2,8 @@
 //! the sequences that undo them, and [`finish`], which keeps the first error when a restore also fails.
 
 use std::io::{self, Write};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use ratatui::Terminal;
 use ratatui::backend::{Backend, TerminaBackend, WindowSize};
@@ -12,6 +12,8 @@ use termina::escape::csi::{
     Csi, DecPrivateMode, DecPrivateModeCode, Keyboard, KittyKeyboardFlags, Mode,
 };
 use termina::{EventReader, PlatformTerminal, Terminal as _};
+
+use crate::run::Call;
 
 /// The ratatui terminal on the Termina backend.
 pub type Screen = Terminal<TerminaBackend<PlatformTerminal>>;
@@ -40,6 +42,7 @@ const MOUSE: [DecPrivateModeCode; 4] = [
 pub struct Restore {
     grapheme_mode: AtomicBool,
     keyboard_flag: AtomicBool,
+    panicked: OnceLock<Call>,
 }
 
 impl Restore {
@@ -51,6 +54,21 @@ impl Restore {
     /// Sets whether the exit pops one entry of the kitty keyboard flags.
     pub fn set_keyboard_flag(&self, on: bool) {
         self.keyboard_flag.store(on, Ordering::Relaxed);
+    }
+
+    /// Records the kind of the task of the client that panics now. The panic hook calls it. A
+    /// panic outside a task of the client records nothing, and a later panic keeps the first.
+    pub fn note_panic(&self) {
+        if let Some(call) = Call::current() {
+            // A second panic keeps the kind of the first.
+            let _ = self.panicked.set(call);
+        }
+    }
+
+    /// The kind of the task of the client whose panic the hook recorded, if one did.
+    #[must_use]
+    pub fn panicked(&self) -> Option<Call> {
+        self.panicked.get().copied()
     }
 }
 
@@ -136,6 +154,7 @@ pub fn open(restore: &Arc<Restore>) -> io::Result<(Screen, EventReader)> {
     platform.enter_raw_mode()?;
     let hook_restore = Arc::clone(restore);
     platform.set_panic_hook(move |out| {
+        hook_restore.note_panic();
         // The panic hook has no caller to report a failed write to.
         let _ = leave(out, &hook_restore);
     });

@@ -3,7 +3,14 @@
 use std::time::Duration;
 
 use mu_client::ClientError;
-use mu_tui::{CALL_LIMIT, ControlError, Msg, Reply, control_error, control_of, reply_of, within};
+use mu_tui::screen::Restore;
+use mu_tui::{
+    CALL_LIMIT, Call, ControlError, Msg, Reply, control_error, control_of, draw_frame, next_reply,
+    reply_channel, reply_of, spawn_reply, start, within,
+};
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+use ratatui::buffer::Buffer;
 
 const LIMIT: Duration = Duration::from_secs(3);
 
@@ -137,4 +144,75 @@ fn the_code_of_a_control_error_names_a_refusal_or_a_failure() {
     for code in ["unavailable", "internal", "unknown", "deadline_exceeded"] {
         assert_eq!(of(code), ControlError::Failed(format!("{code}: m")));
     }
+}
+
+#[test]
+fn the_words_of_the_calls() {
+    let words = [
+        (Call::Send, "send"),
+        (Call::List, "list"),
+        (Call::Connect, "connect"),
+        (Call::Disconnect, "disconnect"),
+        (Call::Config, "config"),
+        (Call::Layout, "layout"),
+        (Call::Timer, "timer"),
+    ];
+    for (call, word) in words {
+        assert_eq!(call.to_string(), word);
+    }
+}
+
+/// A call whose task panics.
+async fn panicking_call() -> Msg {
+    tokio::task::yield_now().await;
+    panic!("a call that panics");
+}
+
+/// The error of the loop after a task of the kind `kind` panics. A loop that waits for the time
+/// limit of a call fails it.
+async fn panic_of(kind: Call) -> String {
+    let (replies, mut answers) = reply_channel();
+    spawn_reply(&replies, kind, panicking_call());
+    tokio::time::timeout(CALL_LIMIT, next_reply(&mut answers))
+        .await
+        .expect("an end before the time limit")
+        .expect_err("a panic")
+        .to_string()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_send_whose_task_panics() {
+    assert_eq!(panic_of(Call::Send).await, "the send call panicked");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_list_whose_task_panics() {
+    assert_eq!(panic_of(Call::List).await, "the list call panicked");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_panic_wins_over_a_reply() {
+    let (replies, mut answers) = reply_channel();
+    spawn_reply(&replies, Call::List, async { Msg::Tick(0) });
+    spawn_reply(&replies, Call::Send, panicking_call());
+    // The paused clock moves only when each task waits, so both tasks ended before the read.
+    tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+    let error = next_reply(&mut answers).await.expect_err("a panic");
+    assert_eq!(error.to_string(), "the send call panicked");
+}
+
+#[tokio::test]
+async fn no_frame_after_the_panic_hook() {
+    let restore = Restore::default();
+    Call::Send.scope(async { restore.note_panic() }).await;
+    let mut model = start("laptop", mu_proto::GetClientConfigResponse::default(), 0);
+    let mut terminal = Terminal::new(TestBackend::new(20, 4)).unwrap();
+    let error = draw_frame(&mut terminal, &mut model, &restore).expect_err("no frame");
+    assert_eq!(
+        (error.to_string(), terminal.backend().buffer().clone()),
+        (
+            "the send call panicked".to_owned(),
+            Buffer::empty(ratatui::layout::Rect::new(0, 0, 20, 4))
+        )
+    );
 }

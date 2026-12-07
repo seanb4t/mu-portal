@@ -35,6 +35,10 @@ Before the screen opens, the client lists the worlds and gets its configuration 
 
 If a server listens but the list fails for another reason, the client does not start a second server. It writes the error and exits with status 1.
 
+## A fault in the client
+
+The client runs each call to the server, and each wait of its own, as a separate task. If one of these tasks panics, the client stops at once and draws nothing more. A panic is a fault in the client. The client exits with status 1, and the last line on stderr names the task, for example `mu client: the send call panicked`. The server keeps each session. When you start `mu client` again, it shows the output of your worlds.
+
 ## The device name
 
 The device name tells the server which machine the client runs on. The server uses it to pick the device layer of the client. The client takes the name in this order:

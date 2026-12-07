@@ -1,12 +1,14 @@
 //! The loop of the terminal client: keys, the event stream and the replies of calls.
 
 use std::collections::VecDeque;
+use std::fmt;
 use std::io::{self, Write};
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures::StreamExt as _;
 use mu_client::{ClientError, PortalClient};
+use ratatui::Terminal;
 use termina::escape::osc::{Osc, Selection};
 use termina::{EventReader, EventStream};
 use tokio::sync::mpsc;
@@ -69,6 +71,7 @@ pub async fn run(
                 &client,
                 &device,
                 clock,
+                &restore,
             )
             .await;
             if model.keeps_grapheme_mode() {
@@ -83,6 +86,10 @@ pub async fn run(
     screen::finish(result, left)
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the loop takes each part of the client that `run` sets up"
+)]
 async fn event_loop(
     terminal: &mut Screen,
     reader: EventReader,
@@ -91,21 +98,22 @@ async fn event_loop(
     client: &PortalClient,
     device: &str,
     clock: fn() -> i64,
+    restore: &Restore,
 ) -> io::Result<()> {
     let mut terminal_events = EventStream::new(reader, |_| true);
     let mut events = Box::pin(client.events());
     let mut hashes = Box::pin(client.config_hashes());
-    let (replies, mut reply) = mpsc::unbounded_channel();
+    let (replies, mut answers) = reply_channel();
     // The model takes the time of the clock before the first frame.
     early.push_back(Msg::Clock(clock()));
     // The first list of the worlds, which `Model::starting` marks as asked.
-    spawn_reply(&replies, listed_of(client.clone()));
+    spawn_reply(&replies, Call::List, listed_of(client.clone()));
     loop {
         // No frame is drawn while an early message waits.
         let msg = if let Some(msg) = early.pop_front() {
             msg
         } else {
-            terminal.draw(|frame| view(model, frame))?;
+            draw_frame(terminal, model, restore)?;
             tokio::select! {
             event = terminal_events.next() => match event {
                 Some(Ok(event)) => Msg::Terminal(event),
@@ -114,7 +122,7 @@ async fn event_loop(
             },
             Some(item) = events.next() => Msg::Client(item),
             Some(item) = hashes.next() => Msg::Client(item),
-            Some(msg) = reply.recv() => msg,
+            msg = next_reply(&mut answers) => msg?,
             }
         };
         for effect in step(model, &clock, msg) {
@@ -132,7 +140,7 @@ async fn event_loop(
                 }
                 Effect::Send { world, text } => {
                     let client = client.clone();
-                    spawn_reply(&replies, async move {
+                    spawn_reply(&replies, Call::Send, async move {
                         let call = async {
                             client
                                 .send(&world, &text)
@@ -144,20 +152,26 @@ async fn event_loop(
                     });
                 }
                 Effect::Connect { world } => {
-                    spawn_reply(&replies, control(client.clone(), world, true));
+                    spawn_reply(
+                        &replies,
+                        Call::Connect,
+                        control(client.clone(), world, true),
+                    );
                 }
                 Effect::Disconnect { world } => {
-                    spawn_reply(&replies, control(client.clone(), world, false));
+                    let call = control(client.clone(), world, false);
+                    spawn_reply(&replies, Call::Disconnect, call);
                 }
-                Effect::ListWorlds => spawn_reply(&replies, listed_of(client.clone())),
+                Effect::ListWorlds => spawn_reply(&replies, Call::List, listed_of(client.clone())),
                 Effect::FetchConfig => {
-                    spawn_reply(&replies, config_of(client.clone(), device.to_owned()));
+                    let call = config_of(client.clone(), device.to_owned());
+                    spawn_reply(&replies, Call::Config, call);
                 }
                 effect @ (Effect::SaveLayout { .. }
                 | Effect::UseLayout { .. }
                 | Effect::ListLayouts { .. }) => layout_call(&replies, client, effect),
                 Effect::Wait { after, then } => {
-                    spawn_reply(&replies, async move {
+                    spawn_reply(&replies, Call::Timer, async move {
                         tokio::time::sleep(after).await;
                         ended(then, clock)
                     });
@@ -168,7 +182,7 @@ async fn event_loop(
 }
 
 /// Starts the call of an effect of the layouts, and gives its result back as a message.
-fn layout_call(replies: &mpsc::UnboundedSender<Msg>, client: &PortalClient, effect: Effect) {
+fn layout_call(replies: &Replies, client: &PortalClient, effect: Effect) {
     let client = client.clone();
     match effect {
         Effect::SaveLayout {
@@ -176,12 +190,16 @@ fn layout_call(replies: &mpsc::UnboundedSender<Msg>, client: &PortalClient, effe
             lines,
             device,
             then,
-        } => spawn_reply(replies, save_layout(client, name, lines, device, then)),
+        } => spawn_reply(
+            replies,
+            Call::Layout,
+            save_layout(client, name, lines, device, then),
+        ),
         Effect::UseLayout {
             device,
             name,
             choice,
-        } => spawn_reply(replies, async move {
+        } => spawn_reply(replies, Call::Layout, async move {
             let call = async {
                 client
                     .use_layout(
@@ -194,7 +212,7 @@ fn layout_call(replies: &mpsc::UnboundedSender<Msg>, client: &PortalClient, effe
             };
             Msg::LayoutSaved(within(call, CALL_LIMIT, UNKNOWN_RESULT).await)
         }),
-        Effect::ListLayouts { next } => spawn_reply(replies, async move {
+        Effect::ListLayouts { next } => spawn_reply(replies, Call::Layout, async move {
             let call = async {
                 client
                     .list_layouts()
@@ -325,16 +343,146 @@ async fn config_of(client: PortalClient, device: String) -> Msg {
     Msg::Config(within(call, CALL_LIMIT, "").await)
 }
 
-/// Runs `call` on a task, and gives its message to the loop.
-fn spawn_reply(
-    replies: &mpsc::UnboundedSender<Msg>,
+/// The kind of a task of the client: a call to the server, or a timer of the client.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Call {
+    /// A send of a line to a world.
+    Send,
+    /// A list of the worlds.
+    List,
+    /// A connect of a world.
+    Connect,
+    /// A disconnect of a world.
+    Disconnect,
+    /// A fetch of the client configuration.
+    Config,
+    /// A save, a choice or a list of the layouts.
+    Layout,
+    /// A wait of the client, such as the tick of the clock.
+    Timer,
+}
+
+impl fmt::Display for Call {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Send => "send",
+            Self::List => "list",
+            Self::Connect => "connect",
+            Self::Disconnect => "disconnect",
+            Self::Config => "config",
+            Self::Layout => "layout",
+            Self::Timer => "timer",
+        })
+    }
+}
+
+tokio::task_local! {
+    static CALL: Call;
+}
+
+impl Call {
+    /// Runs `future` as a task of this kind, so that [`Call::current`] gives the kind inside it.
+    pub async fn scope<F: Future>(self, future: F) -> F::Output {
+        CALL.scope(self, future).await
+    }
+
+    /// The kind of the task that runs now, or none outside a task of the client. The panic hook
+    /// reads it: a hook runs on the thread of the panic, inside the poll of the task.
+    #[must_use]
+    pub fn current() -> Option<Self> {
+        CALL.try_get().ok()
+    }
+}
+
+/// The error that ends the client after the task of `call` panicked.
+fn panicked(call: Call) -> io::Error {
+    io::Error::other(format!("the {call} call panicked"))
+}
+
+/// The sending ends of the replies of the tasks of the client.
+#[derive(Clone, Debug)]
+pub struct Replies {
+    msgs: mpsc::UnboundedSender<Msg>,
+    panics: mpsc::UnboundedSender<Call>,
+}
+
+/// The receiving ends of the replies of the tasks of the client, which the loop reads.
+#[derive(Debug)]
+pub struct Answers {
+    msgs: mpsc::UnboundedReceiver<Msg>,
+    panics: mpsc::UnboundedReceiver<Call>,
+}
+
+/// A new channel of the replies of the tasks of the client.
+#[must_use]
+pub fn reply_channel() -> (Replies, Answers) {
+    let (msgs, msgs_out) = mpsc::unbounded_channel();
+    let (panics, panics_out) = mpsc::unbounded_channel();
+    (
+        Replies { msgs, panics },
+        Answers {
+            msgs: msgs_out,
+            panics: panics_out,
+        },
+    )
+}
+
+/// Runs `call` on a task of the kind `kind`, and gives its message to `replies`. If the task
+/// panics, a second task gives `kind` to the channel of panics.
+pub fn spawn_reply(
+    replies: &Replies,
+    kind: Call,
     call: impl Future<Output = Msg> + Send + 'static,
 ) {
-    let replies = replies.clone();
-    tokio::spawn(async move {
+    let msgs = replies.msgs.clone();
+    let task = tokio::spawn(kind.scope(async move {
         // The loop holds the receiver until it returns.
-        let _ = replies.send(call.await);
+        let _ = msgs.send(call.await);
+    }));
+    let panics = replies.panics.clone();
+    tokio::spawn(async move {
+        if task.await.is_err_and(|error| error.is_panic()) {
+            let _ = panics.send(kind);
+        }
     });
+}
+
+/// The next reply of a task of the client. A panic comes before any reply that waits.
+///
+/// # Errors
+///
+/// `the <call> call panicked`, after the task of `<call>` panicked.
+pub async fn next_reply(answers: &mut Answers) -> io::Result<Msg> {
+    tokio::select! {
+        biased;
+        Some(call) = answers.panics.recv() => Err(panicked(call)),
+        Some(msg) = answers.msgs.recv() => Ok(msg),
+        else => std::future::pending().await,
+    }
+}
+
+/// Draws `model` on `terminal`, unless the panic hook ran for a task of the client. The hook
+/// already returned the terminal, so no frame follows it.
+///
+/// # Errors
+///
+/// `the <call> call panicked` after the hook ran, and draws nothing. Else an I/O error of the
+/// terminal.
+pub fn draw_frame<B: ratatui::backend::Backend>(
+    terminal: &mut Terminal<B>,
+    model: &mut Model,
+    restore: &Restore,
+) -> io::Result<()>
+where
+    B::Error: std::error::Error + Send + Sync + 'static,
+{
+    if let Some(call) = restore.panicked() {
+        return Err(panicked(call));
+    }
+    terminal
+        .draw(|frame| view(model, frame))
+        .map(drop)
+        .map_err(io::Error::other)
 }
 
 /// The result of `call`, or a reason if it gives no answer within `limit`.
