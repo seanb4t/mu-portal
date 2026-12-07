@@ -4187,6 +4187,115 @@ fn a_notice_of_no_world() {
     );
 }
 
+#[test]
+fn a_warning_of_another_world_keeps_an_error() {
+    let mut app = two_worlds();
+    an_error(&mut app);
+    on_reply(&mut app, refused("beta/bryn", "hi", "down"));
+    let on_alpha = alert_row(&mut app);
+    run_command(&mut app, "/focus beta/bryn");
+    assert_eq!(
+        (on_alpha, alert_row(&mut app)),
+        (
+            Some(support::error("could not list the layouts: boom")),
+            Some(support::warning("down"))
+        )
+    );
+}
+
+/// The list of the worlds changes to `ids`.
+fn list_as(app: &mut Model, ids: &[&str]) {
+    update(
+        app,
+        Msg::Listed(Ok(ids.iter().map(|id| world_of(id)).collect())),
+    );
+}
+
+/// A warning of no world at the clock time `at`: a line sent while the list holds no world. The
+/// list then holds `alpha/aria`, which takes the focus.
+fn a_warning_of_no_world(app: &mut Model, at: i64) {
+    list_as(app, &[]);
+    update(app, Msg::Clock(at));
+    type_text(app, "hi");
+    press(app, key(KeyCode::Enter));
+    clear_input(app);
+    list_as(app, &["alpha/aria"]);
+}
+
+/// A warning of the world in focus at the clock time `at`: an unknown command.
+fn a_warning_of_the_world(app: &mut Model, at: i64) {
+    update(app, Msg::Clock(at));
+    run_command(app, "/nosuch");
+    clear_input(app);
+}
+
+#[test]
+fn a_newer_notice_of_no_world() {
+    let mut app = starting();
+    list_as(&mut app, &["alpha/aria"]);
+    a_warning_of_the_world(&mut app, 0);
+    a_warning_of_no_world(&mut app, 1000);
+    assert!(alert_row(&mut app).is_some_and(|text| text.contains("no world")));
+}
+
+#[test]
+fn a_newer_notice_of_the_world() {
+    let mut app = starting();
+    a_warning_of_no_world(&mut app, 0);
+    a_warning_of_the_world(&mut app, 1000);
+    assert!(alert_row(&mut app).is_some_and(|text| text.contains("unknown command")));
+}
+
+#[test]
+fn two_notices_at_the_same_time() {
+    let mut app = starting();
+    a_warning_of_no_world(&mut app, 0);
+    a_warning_of_the_world(&mut app, 0);
+    assert!(alert_row(&mut app).is_some_and(|text| text.contains("unknown command")));
+}
+
+/// An error of `alpha/aria` at the clock time 0, then a warning of no world at 1000.
+fn an_error_under_a_warning() -> Model {
+    let mut app = starting();
+    list_as(&mut app, &["alpha/aria"]);
+    an_error(&mut app);
+    a_warning_of_no_world(&mut app, 1000);
+    app
+}
+
+#[test]
+fn an_older_error_shows_again() {
+    let mut app = an_error_under_a_warning();
+    tick(&mut app, 10_999);
+    let before = alert_row(&mut app);
+    tick(&mut app, 11_000);
+    assert_eq!(
+        (
+            before.is_some_and(|text| text.contains("no world")),
+            alert_row(&mut app)
+        ),
+        (
+            true,
+            Some(support::error("could not list the layouts: boom"))
+        )
+    );
+}
+
+#[test]
+fn esc_shows_the_older_notice() {
+    let mut app = an_error_under_a_warning();
+    press(&mut app, key(KeyCode::Escape));
+    let first = alert_row(&mut app);
+    press(&mut app, key(KeyCode::Escape));
+    assert_eq!(
+        (first, alert_row(&mut app)),
+        (
+            Some(support::error("could not list the layouts: boom")),
+            None
+        )
+    );
+}
+
 /// The screen of `app` at 60 by 12, one row of text each. A row that starts in reverse, the
 /// alert bar, has `▐` in front, and each other row has a space.
 fn look(app: &mut Model) -> String {

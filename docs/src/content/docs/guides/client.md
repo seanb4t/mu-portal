@@ -161,9 +161,11 @@ Each notice goes to the block `notices` of its world. If the layout has no block
 - A warning shows in the alert bar for 10 seconds.
 - An error shows in the alert bar until you dismiss it.
 
-The alert bar is one row over the top row of the lines of `main`. It shows the leader and the text in reverse, cut to the width of the pane. It moves no pane. A newer warning or error replaces it. The alert bar and the statusline notice show only while their world has the focus. A notice of no world shows with each focus.
+The alert bar is one row over the top row of the lines of `main`. It shows the leader and the text in reverse, cut to the width of the pane. It moves no pane. The alert bar and the statusline notice show only while their world has the focus. A notice of no world shows with each focus.
 
-Press Esc to dismiss the alert bar. The text stays in the block of the notices, and the editor keeps its text. With no alert bar, Esc does nothing. If a modal is open, the first Esc closes the modal, and a second Esc dismisses the alert bar. The entry is `alert-dismiss`, so a layer can bind it to another key. In arrange mode, Esc keeps its meaning of that mode.
+Each world keeps its own warning or error, and the client keeps one more for no world. A newer warning or error replaces only the one of its own world. With a world in focus, the alert bar shows the newer of the notice of that world and the notice of no world. A warning of one world never hides an error of another world.
+
+Press Esc to dismiss the notice in the alert bar. If that notice hid an older one, the older notice then shows, and a second Esc dismisses it. The text stays in the block of the notices, and the editor keeps its text. With no alert bar, Esc does nothing. If a modal is open, the first Esc closes the modal, and a second Esc dismisses the alert bar. The entry is `alert-dismiss`, so a layer can bind it to another key. In arrange mode, Esc keeps its meaning of that mode.
 
 If the server starts again, the client puts each kept notice back in its block once. The alert bar and the statusline notice do not come back.
 
