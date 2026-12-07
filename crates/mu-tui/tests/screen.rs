@@ -100,8 +100,8 @@ fn leave_turns_off_bracketed_paste() {
 
 #[test]
 fn leave_pops_the_keyboard_flag_only_after_a_push() {
+    assert!(!left(&mu_tui::screen::Restore::default()).contains("\x1b[<1u"));
     let restore = mu_tui::screen::Restore::default();
-    assert!(!left(&restore).contains("\x1b[<1u"));
     let mut out = Vec::new();
     mu_tui::screen::push_keyboard_flag(&mut out, &restore).unwrap();
     assert_eq!(out, b"\x1b[>1u");
@@ -112,8 +112,8 @@ fn leave_pops_the_keyboard_flag_only_after_a_push() {
 
 #[test]
 fn leave_turns_off_mode_2027_only_when_asked() {
+    assert!(!left(&mu_tui::screen::Restore::default()).contains("\x1b[?2027l"));
     let restore = mu_tui::screen::Restore::default();
-    assert!(!left(&restore).contains("\x1b[?2027l"));
     restore.set_grapheme_mode(true);
     assert!(left(&restore).contains("\x1b[?2027l"));
 }
@@ -130,5 +130,16 @@ fn enter_and_leave_set_and_clear_any_motion() {
             left.contains("\x1b[?1003l")
         ),
         (true, true)
+    );
+}
+
+#[test]
+fn a_second_leave_writes_nothing() {
+    let restore = mu_tui::screen::Restore::default();
+    mu_tui::screen::push_keyboard_flag(&mut Vec::new(), &restore).unwrap();
+    let first = left(&restore);
+    assert_eq!(
+        (first.contains("\x1b[?1049l"), left(&restore)),
+        (true, String::new())
     );
 }

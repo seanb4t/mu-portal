@@ -40,8 +40,9 @@ pub use model::{FALLBACK_LAYOUT, Level, Model, NO_OUTPUT_MAX, Owner, PaneId, Pan
 pub use pane::{Caps, OutputPane, PaneState, Position};
 pub use registry::{Arg, ArgKind, ENTRIES, Entry, EntryId, Group, candidates};
 pub use run::{
-    Answers, CALL_LIMIT, Call, Replies, control_error, control_of, draw_frame, ended, next_reply,
-    reply_channel, reply_of, run, spawn_reply, start, step, system_ms, timed, within,
+    Answers, CALL_LIMIT, Call, Panic, Replies, control_error, control_of, draw_frame, ended,
+    next_reply, reply_channel, reply_of, run, spawn_reply, start, step, system_ms, take, timed,
+    within,
 };
 pub use text::echo_rows;
 pub use update::{Action, ControlError, Effect, Msg, Reply, TICK, Timer, update, update_at};

@@ -114,18 +114,27 @@ async fn event_loop(
             msg
         } else {
             draw_frame(terminal, model, restore)?;
+            let next = async {
+                tokio::select! {
+                    event = terminal_events.next() => {
+                        event.transpose().map(|event| event.map(Msg::Terminal))
+                    }
+                    Some(item) = events.next() => Ok(Some(Msg::Client(item))),
+                    Some(item) = hashes.next() => Ok(Some(Msg::Client(item))),
+                    msg = next_reply(&mut answers) => msg.map(Some),
+                }
+            };
+            // The panic hook wakes the loop, so a panic ends a loop that waits for a key.
             tokio::select! {
-            event = terminal_events.next() => match event {
-                Some(Ok(event)) => Msg::Terminal(event),
-                Some(Err(error)) => return Err(error),
-                None => return Ok(()),
-            },
-            Some(item) = events.next() => Msg::Client(item),
-            Some(item) = hashes.next() => Msg::Client(item),
-            msg = next_reply(&mut answers) => msg?,
+                biased;
+                error = restore.woken() => return Err(error),
+                msg = next => match msg? {
+                    Some(msg) => msg,
+                    None => return Ok(()),
+                },
             }
         };
-        for effect in step(model, &clock, msg) {
+        for effect in take(model, &clock, msg, restore)? {
             match effect {
                 Effect::Quit => return Ok(()),
                 Effect::TransmitImage { image, png } => {
@@ -300,6 +309,24 @@ pub fn step(model: &mut Model, clock: &impl Fn() -> i64, msg: Msg) -> Vec<Effect
     update_at(model, clock(), msg)
 }
 
+/// The effects of `msg`, as [`step`] gives them, unless the panic hook ran. The hook already
+/// restored the terminal, so no key, event or reply acts after it.
+///
+/// # Errors
+///
+/// The error of the panic after the hook ran, and `model` does not change.
+pub fn take(
+    model: &mut Model,
+    clock: &impl Fn() -> i64,
+    msg: Msg,
+    restore: &Restore,
+) -> io::Result<Vec<Effect>> {
+    match restore.panicked() {
+        Some(panic) => Err(panic.into()),
+        None => Ok(step(model, clock, msg)),
+    }
+}
+
 /// The longest time that the client waits for the reply of a send or a list of the worlds. A
 /// send waits on the server for at most two writes to the game, of `WRITE_TIMEOUT` (10 s) each
 /// in `mu_core::session`. The limit is above that, so the server's own answer comes first when
@@ -394,9 +421,28 @@ impl Call {
     }
 }
 
-/// The error that ends the client after the task of `call` panicked.
-fn panicked(call: Call) -> io::Error {
-    io::Error::other(format!("the {call} call panicked"))
+/// The task of the client whose panic ends the client.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Panic {
+    /// The task of a call.
+    Call(Call),
+    /// A task that is no call of the client.
+    Task,
+}
+
+impl fmt::Display for Panic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Call(call) => write!(f, "the {call} call panicked"),
+            Self::Task => f.write_str("a task of the client panicked"),
+        }
+    }
+}
+
+impl From<Panic> for io::Error {
+    fn from(panic: Panic) -> Self {
+        Self::other(panic.to_string())
+    }
 }
 
 /// The sending ends of the replies of the tasks of the client.
@@ -455,7 +501,7 @@ pub fn spawn_reply(
 pub async fn next_reply(answers: &mut Answers) -> io::Result<Msg> {
     tokio::select! {
         biased;
-        Some(call) = answers.panics.recv() => Err(panicked(call)),
+        Some(call) = answers.panics.recv() => Err(Panic::Call(call).into()),
         Some(msg) = answers.msgs.recv() => Ok(msg),
         else => std::future::pending().await,
     }
@@ -476,8 +522,8 @@ pub fn draw_frame<B: ratatui::backend::Backend>(
 where
     B::Error: std::error::Error + Send + Sync + 'static,
 {
-    if let Some(call) = restore.panicked() {
-        return Err(panicked(call));
+    if let Some(panic) = restore.panicked() {
+        return Err(panic.into());
     }
     terminal
         .draw(|frame| view(model, frame))

@@ -6010,6 +6010,36 @@ fn the_completion_table_binds_the_wheel_of_the_menu() {
 }
 
 #[test]
+fn a_key_of_the_menu_bound_to_none() {
+    let mut app = app(&["alpha/aria"]);
+    support::bind_keys(
+        &mut app,
+        &[(mu_config::KeyContext::Completion, &[("tab", "none")])],
+    );
+    draw(&mut app);
+    type_text(&mut app, "/la");
+    ctrl_space(&mut app);
+    press(&mut app, key(KeyCode::Tab));
+    assert_eq!(
+        (menu_selected(&app), app.input()),
+        (Some(0), "/la".to_owned())
+    );
+}
+
+#[test]
+fn a_paste_closes_the_menu() {
+    let mut app = app(&["alpha/aria"]);
+    draw(&mut app);
+    type_text(&mut app, "/dis");
+    ctrl_space(&mut app);
+    update(&mut app, Msg::Terminal(TermEvent::Paste("c x".to_owned())));
+    assert_eq!(
+        (app.modal().is_none(), app.input()),
+        (true, "/disc x".to_owned())
+    );
+}
+
+#[test]
 fn a_wheel_bound_to_newline() {
     let mut app = app(&["alpha/aria"]);
     support::bind_keys(

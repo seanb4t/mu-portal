@@ -5,6 +5,8 @@ use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
+use tokio::sync::Notify;
+
 use ratatui::Terminal;
 use ratatui::backend::{Backend, TerminaBackend, WindowSize};
 use ratatui::layout::Size;
@@ -13,7 +15,7 @@ use termina::escape::csi::{
 };
 use termina::{EventReader, PlatformTerminal, Terminal as _};
 
-use crate::run::Call;
+use crate::run::{Call, Panic};
 
 /// The ratatui terminal on the Termina backend.
 pub type Screen = Terminal<TerminaBackend<PlatformTerminal>>;
@@ -42,7 +44,9 @@ const MOUSE: [DecPrivateModeCode; 4] = [
 pub struct Restore {
     grapheme_mode: AtomicBool,
     keyboard_flag: AtomicBool,
-    panicked: OnceLock<Call>,
+    left: AtomicBool,
+    panicked: OnceLock<Panic>,
+    woke: Notify,
 }
 
 impl Restore {
@@ -56,19 +60,30 @@ impl Restore {
         self.keyboard_flag.store(on, Ordering::Relaxed);
     }
 
-    /// Records the kind of the task of the client that panics now. The panic hook calls it. A
-    /// panic outside a task of the client records nothing, and a later panic keeps the first.
+    /// Records the task that panics now, and wakes [`Restore::woken`]. The panic hook calls it.
+    /// A later panic keeps the first.
     pub fn note_panic(&self) {
-        if let Some(call) = Call::current() {
-            // A second panic keeps the kind of the first.
-            let _ = self.panicked.set(call);
-        }
+        let _ = self
+            .panicked
+            .set(Call::current().map_or(Panic::Task, Panic::Call));
+        self.woke.notify_one();
     }
 
-    /// The kind of the task of the client whose panic the hook recorded, if one did.
+    /// The panic that the hook recorded, if one did.
     #[must_use]
-    pub fn panicked(&self) -> Option<Call> {
+    pub fn panicked(&self) -> Option<Panic> {
         self.panicked.get().copied()
+    }
+
+    /// The error of the panic that the hook records, once it records one.
+    pub async fn woken(&self) -> io::Error {
+        loop {
+            if let Some(panic) = self.panicked() {
+                return panic.into();
+            }
+            // A wake before this wait leaves a permit, so the wait ends at once.
+            self.woke.notified().await;
+        }
     }
 }
 
@@ -88,12 +103,16 @@ pub fn push_keyboard_flag(out: &mut impl Write, restore: &Restore) -> io::Result
 }
 
 /// Turns off mouse capture and bracketed paste, and each mode of `restore`, then leaves the
-/// alternate screen and shows the cursor.
+/// alternate screen and shows the cursor. Only the first leave with `restore` writes: after the
+/// panic hook left the screen, the leave of the loop writes nothing to the main screen.
 ///
 /// # Errors
 ///
 /// An I/O error of the terminal.
 pub fn leave(out: &mut impl Write, restore: &Restore) -> io::Result<()> {
+    if restore.left.swap(true, Ordering::Relaxed) {
+        return Ok(());
+    }
     for mode in MOUSE.into_iter().rev() {
         write!(out, "{}", private_mode(mode, false))?;
     }
@@ -111,8 +130,7 @@ pub fn leave(out: &mut impl Write, restore: &Restore) -> io::Result<()> {
     }
     // The terminal keeps the flags of the alternate screen apart, so the pop comes before the
     // client leaves that screen.
-    // The pop is not idempotent, so one push gets one pop, also if this runs twice.
-    if restore.keyboard_flag.swap(false, Ordering::Relaxed) {
+    if restore.keyboard_flag.load(Ordering::Relaxed) {
         write!(out, "{}", Csi::Keyboard(Keyboard::PopFlags(1)))?;
     }
     write!(

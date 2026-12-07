@@ -1,16 +1,21 @@
 //! The reply of one send: a refusal when the call fails or gives no answer in time.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use mu_client::ClientError;
 use mu_tui::screen::Restore;
 use mu_tui::{
     CALL_LIMIT, Call, ControlError, Msg, Reply, control_error, control_of, draw_frame, next_reply,
-    reply_channel, reply_of, spawn_reply, start, within,
+    reply_channel, reply_of, spawn_reply, start, take, within,
 };
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
+use termina::Event as TermEvent;
+use termina::event::{KeyCode, KeyEvent, Modifiers};
+
+mod support;
 
 const LIMIT: Duration = Duration::from_secs(3);
 
@@ -199,7 +204,7 @@ async fn a_panic_wins_over_a_reply() {
         spawn_reply(&replies, Call::List, async { Msg::Tick(0) });
         spawn_reply(&replies, Call::Send, panicking_call());
         // The paused clock moves only when each task waits, so both tasks ended before the read.
-        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        tokio::time::sleep(Duration::from_millis(1)).await;
         errors.push(
             next_reply(&mut answers)
                 .await
@@ -227,5 +232,58 @@ async fn no_frame_after_the_panic_hook() {
             "the send call panicked".to_owned(),
             Buffer::empty(ratatui::layout::Rect::new(0, 0, 20, 4))
         )
+    );
+}
+
+#[tokio::test]
+async fn no_frame_after_a_panic_outside_a_call() {
+    let restore = Restore::default();
+    restore.note_panic();
+    let mut model = start("laptop", mu_proto::GetClientConfigResponse::default(), 0);
+    let mut terminal = Terminal::new(TestBackend::new(20, 4)).unwrap();
+    let error = draw_frame(&mut terminal, &mut model, &restore).expect_err("no frame");
+    assert_eq!(
+        (error.to_string(), terminal.backend().buffer().clone()),
+        (
+            "a task of the client panicked".to_owned(),
+            Buffer::empty(ratatui::layout::Rect::new(0, 0, 20, 4))
+        )
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_panic_wakes_the_wait() {
+    let restore = Arc::new(Restore::default());
+    let waiting = tokio::spawn({
+        let restore = Arc::clone(&restore);
+        async move { restore.woken().await.to_string() }
+    });
+    // The paused clock moves only when each task waits, so the wait began before the panic.
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    // A panic hook runs on the thread of the panic, which need not be a thread of the runtime.
+    std::thread::spawn(move || restore.note_panic())
+        .join()
+        .unwrap();
+    let error = tokio::time::timeout(LIMIT, waiting)
+        .await
+        .expect("a wake before the time limit")
+        .unwrap();
+    assert_eq!(error, "a task of the client panicked");
+}
+
+#[tokio::test]
+async fn no_step_after_the_panic_hook() {
+    let restore = Restore::default();
+    Call::Send.scope(async { restore.note_panic() }).await;
+    let mut model = start("laptop", mu_proto::GetClientConfigResponse::default(), 0);
+    support::type_text(&mut model, "hi");
+    let enter = Msg::Terminal(TermEvent::Key(KeyEvent::new(
+        KeyCode::Enter,
+        Modifiers::NONE,
+    )));
+    let error = take(&mut model, &|| 0, enter, &restore).expect_err("no step");
+    assert_eq!(
+        (error.to_string(), model.input()),
+        ("the send call panicked".to_owned(), "hi".to_owned())
     );
 }
