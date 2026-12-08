@@ -23,7 +23,7 @@
 
 ## 4. The guide
 
-- [ ] 4.1 Edit `docs/src/content/docs/guides/configuration.md`. Add `match_kib` to the table of fields. In the part "Line rules", replace "too many steps" with the backtrack limit. Describe the cut, a slow rule, an error of the engine and a panic, as design D4 says. Make sure that the docs build. Verify with `mise run docs:check`. Covers: none
+- [x] 4.1 Edit `docs/src/content/docs/guides/configuration.md`. Add `match_kib` to the table of fields. In the part "Line rules", replace "too many steps" with the backtrack limit. Describe the cut, a slow rule, an error of the engine and a panic, as design D4 says. Make sure that the docs build. Verify with `mise run docs:check`. Covers: none
 
 ## 5. Reviews and the whole check
 

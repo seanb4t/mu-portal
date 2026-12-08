@@ -63,6 +63,7 @@ secret = "env:ARIA_PW"
 | `charset` | The text encoding, `utf-8` or `iso-8859-1` |
 | `line_break` | The text that the game reads as a line break inside one command, such as `%r` |
 | `columns`, `rows` | The size of the window that the game sees |
+| `match_kib` | How much of a line the line rules see, in KiB: 8 to 32. The default is 8 |
 | `login.template` | The login line, with `{login}` and `{password}` in it |
 | `login.name` | The login name |
 | `login.secret` | A reference to the password, such as `env:ARIA_PW` |
@@ -228,7 +229,27 @@ A rule with no `stream` does nothing, and mu checks only its id. A rule with `st
 
 The rules run on each line from the game, after the scripts, in their merged order. The first rule whose `pattern` matches applies, and no later rule runs on that line. The server matches only the lines from the game. A prompt, a line that the player sends and a notice of the server are always in `main`.
 
-A pattern has the full syntax of fancy-regex: named groups, lookahead, lookbehind, back-references and flags such as `(?i)`. Case counts unless a flag says otherwise. A pattern sees the text of the line without its color codes, as the screen shows it, and with the password of the world masked. If a match takes too many steps, it stops and counts as no match. The next rule then runs, and the server records one script error that names the rule.
+A pattern has the full syntax of fancy-regex: named groups, lookahead, lookbehind, back-references and flags such as `(?i)`. Case counts unless a flag says otherwise. A pattern sees the text of the line without its color codes, as the screen shows it, and with the password of the world masked.
+
+### Long lines and slow rules
+
+A pattern and an `until` see only the first `match_kib` KiB of the text of a line. mu cuts the text at a character boundary, so no character is cut in two. On a longer line, `$` matches at the cut, not at the end of the line, and a word after the cut does not match. The line itself is not cut: the stream and the screen hold all of it. If a rule must see more of a line, set `match_kib` up to 32.
+
+```toml
+# characters/alpha/aria.toml
+match_kib = 16
+```
+
+The server records one script error that names the rule in each of these cases:
+
+| Case | The line | The rule |
+|---|---|---|
+| A match passes the backtrack limit of 1,000,000 backtracks | Counts as no match for that rule, and the next rule runs | Stays on |
+| The regex engine fails in another way | Counts as no match for that rule, and the next rule runs | Stays on |
+| One match takes more than 250 ms | Keeps the result of the match | Off until the world connects again |
+| The regex engine panics | Counts as no match for that rule, and the next rule runs | Off until the world connects again |
+
+Each kind of error is recorded once for each rule, until the world connects again. A rule that is off does not run, and a reload of the configuration does not turn it on. A capture whose rule goes off ends at that line, and that line keeps the streams of the capture. `mu world match` applies the same rules, and prints each error on stderr.
 
 ### Names from the match
 
