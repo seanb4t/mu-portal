@@ -775,11 +775,18 @@ impl Session {
         run_handlers(&self.settings.handlers, &self.parts.router, event);
     }
 
-    async fn script_error(&mut self, text: &str, depth: u8) -> Result<(), PortalError> {
+    /// Records a script error of the kind `kind`, the value of `mu.script.error.kind`.
+    async fn script_error(
+        &mut self,
+        kind: &'static str,
+        text: &str,
+        depth: u8,
+    ) -> Result<(), PortalError> {
         tracing::event!(
             target: crate::METRICS_TARGET,
             tracing::Level::INFO,
             mu.world = %self.parts.world,
+            mu.script.error.kind = kind,
             "monotonic_counter.mu.script.errors" = 1_u64,
         );
         self.record(EventKind::ScriptError, Origin::Script, text, depth)
@@ -798,7 +805,7 @@ impl Session {
             let text = format!(
                 "a handler sent more than {RATE_PER_SECOND} commands in one second, so the engine dropped a command"
             );
-            self.script_error(&text, depth).await?;
+            self.script_error("rate", &text, depth).await?;
         }
         Ok(())
     }
@@ -1237,7 +1244,7 @@ impl Session {
                         route.streams = checked.streams;
                     }
                     for error in &route.errors {
-                        self.script_error(&error.text, 0).await?;
+                        self.script_error(error.kind.name(), &error.text, 0).await?;
                     }
                     if !hooked.gagged {
                         self.record_in(
@@ -1290,7 +1297,7 @@ impl Session {
                 "a chain of handlers passed the depth limit of {DEPTH_LIMIT}, so the engine dropped a command"
             );
             self.dropped("depth");
-            self.script_error(&text, depth).await?;
+            self.script_error("depth", &text, depth).await?;
             return Ok(None);
         }
         if origin == Origin::Script && self.limiter.check().is_err() {
@@ -1312,6 +1319,7 @@ impl Session {
                 let text = hooked.text;
                 if has_line_break(&text) {
                     self.script_error(
+                        "line-break",
                         "a hook replaced a line with text that holds a line break, so the engine dropped the line",
                         depth,
                     )

@@ -294,6 +294,20 @@ pub enum ErrorKind {
     Panicked,
 }
 
+impl ErrorKind {
+    /// The value of the kind in the attribute `mu.script.error.kind` of the telemetry.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::BadName => "bad-name",
+            Self::SlowMatch => "slow-match",
+            Self::SlowRule => "slow-rule",
+            Self::EngineError => "engine-error",
+            Self::Panicked => "panicked",
+        }
+    }
+}
+
 /// An error of a rule on one line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RuleError {
@@ -1045,6 +1059,28 @@ mod tests {
         assert_eq!(
             names(&state.route(&rules, "Aria", MatchKib::DEFAULT)),
             "main"
+        );
+    }
+
+    #[test]
+    fn each_kind_has_its_name() {
+        let names = [
+            ErrorKind::BadName,
+            ErrorKind::SlowMatch,
+            ErrorKind::SlowRule,
+            ErrorKind::EngineError,
+            ErrorKind::Panicked,
+        ]
+        .map(ErrorKind::name);
+        assert_eq!(
+            names,
+            [
+                "bad-name",
+                "slow-match",
+                "slow-rule",
+                "engine-error",
+                "panicked"
+            ]
         );
     }
 
