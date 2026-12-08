@@ -25,6 +25,18 @@ The server SHALL give `pattern` and `until` only the first `match_kib` KiB of th
 - **AND** the first line is 32767 `a` characters and then `b`, and the second line is 32768 `a` characters and then `b`
 - **THEN** the first fields of the two lines on stdout are `x` and `main`
 
+#### Scenario: A character that ends at the cut
+- **GIVEN** `global.toml` has the rule `end` with `pattern = 'é'` and `stream = "x"`, and no layer sets `match_kib`
+- **WHEN** the user runs `mu world match alpha/aria --config <dir>` with one stdin line of 8190 `a` characters and then `é`
+- **THEN** the first field of the line on stdout is `x`
+
+#### Scenario: A wider cut in the session
+- **GIVEN** `global.toml` has the rule `end` with `pattern = 'b"$'` and `stream = "x"`, and the character `alpha/aria` sets `match_kib = 32`
+- **AND** a server runs with `--config <dir>` and the fake world `alpha/aria`
+- **WHEN** a client sends a line of 9000 `a` characters and then `b` to `alpha/aria`, and reads the stream
+- **THEN** the game event of that line has the one stream `x`
+- **AND** its text holds all 9001 characters that the client sent
+
 #### Scenario: Color codes do not count
 - **GIVEN** `global.toml` has the rule `end` with `pattern = 'b'` and `stream = "x"`, and no layer sets `match_kib`
 - **WHEN** the user runs `mu world match alpha/aria --config <dir>` with one stdin line of ESC `[1m`, 8191 `a` characters and then `b`
@@ -36,7 +48,7 @@ The server SHALL give `pattern` and `until` only the first `match_kib` KiB of th
 - **THEN** the first fields of the three lines on stdout are `who`, `who` and `who`
 
 ### Requirement: A slow rule is off until the world connects again
-IF one match of a rule takes more than 250 ms, THEN the server SHALL turn that rule off until the world connects again. This applies to `pattern` and to `until`. The result of that match SHALL stand for its line. The server SHALL record one script error that names the rule and the limit of 250 ms. A rule that is off SHALL NOT run, SHALL start no capture, and SHALL record no other error.
+IF one match of a rule takes more than 250 ms, THEN the server SHALL turn that rule off until the world connects again. This applies to `pattern` and to `until`, and to each result of the match, an error of the engine included. A match of exactly 250 ms SHALL NOT be slow. The result of that match SHALL stand for its line. The server SHALL record one script error that names the rule and the limit of 250 ms. A rule that is off SHALL NOT run, SHALL start no capture, and SHALL record no other error.
 
 #### Scenario: A slow pattern
 - **GIVEN** the rule `slow` with `pattern = '^a'` and `stream = "slow"`, and then the rule `all` with `pattern = '^a'` and `stream = "rest"`
@@ -44,6 +56,34 @@ IF one match of a rule takes more than 250 ms, THEN the server SHALL turn that r
 - **WHEN** the rules of one world match the lines `a1` and `a2`
 - **THEN** the streams of the two lines are `slow` and `rest`
 - **AND** the first line gives one error whose text contains `slow` and `250 ms`, and the second line gives no error
+
+#### Scenario: A slow pattern with no match
+- **GIVEN** the rule `slow` with `pattern = '^b'` and `stream = "slow"`, and then the rule `all` with `pattern = '^a'` and `stream = "rest"`
+- **AND** the match of `slow` on the line `a1` takes more than 250 ms
+- **WHEN** the rules of one world match the line `a1`
+- **THEN** the stream of the line is `rest`
+- **AND** the line gives one error whose text contains `slow` and `250 ms`
+
+#### Scenario: A slow match that ends at the backtrack limit
+- **GIVEN** the rule `slow` with `pattern = '^a'` and `stream = "slow"`, and then the rule `all` with `pattern = '^a'` and `stream = "rest"`
+- **AND** the match of `slow` on the line `a1` ends at the backtrack limit after more than 250 ms
+- **WHEN** the rules of one world match the lines `a1` and `a2`
+- **THEN** the streams of the two lines are `rest` and `rest`
+- **AND** the first line gives an error whose text contains `slow` and `250 ms`, and the second line gives no error
+
+#### Scenario: A slow pattern with a bad name
+- **GIVEN** the rule `chan` with `pattern = '^\[([^\]]+)\] '` and `stream = "chan-$1"`
+- **AND** the match of `chan` on the line `[Role Play] hi` takes more than 250 ms
+- **WHEN** the rules of one world match the line `[Role Play] hi`
+- **THEN** the stream of the line is `main`
+- **AND** the line gives two errors: one whose text contains `250 ms`, and one whose text contains `chan-role play`
+
+#### Scenario: A match of exactly 250 ms
+- **GIVEN** the rule `slow` with `pattern = '^a'` and `stream = "slow"`
+- **AND** the match of `slow` on the line `a1` takes exactly 250 ms
+- **WHEN** the rules of one world match the lines `a1` and `a2`
+- **THEN** the streams of the two lines are `slow` and `slow`
+- **AND** neither line gives an error
 
 #### Scenario: A connect turns the rule on again
 - **GIVEN** the rule `slow` of the scenario "A slow pattern" is off after the line `a1`

@@ -23,11 +23,11 @@ fancy-regex 0.21 counts backtracks for one search, for all its start positions t
 
 ### D1: `match_kib` is a field of the world, in a newtype
 
-`LayerFields` gets `match_kib: Option<u16>`. `check_fields` refuses a value outside 8 to 32, with the message "must be from 8 to 32". The merge takes the value of the highest layer, as for `columns`. The resolver gives `ResolvedWorld` the field `match_kib: MatchKib`, with `MatchKib::DEFAULT` of 8 and the source `default`. `FIELD_PATHS` gets `match_kib` after `line_break`, so `mu world show`, the configuration store and `mu config` list it.
+`LayerFields` gets `match_kib: Option<u16>`. A function `check_match_kib` in `check.rs` refuses a value outside 8 to 32, with the message "must be from 8 to 32". `check_fields` and `MatchKib::new` both call it, as `check_fields` and `LineBreak::new` both call `check_line_break`. So the range has one copy. The merge takes the value of the highest layer, as for `columns`. The resolver gives `ResolvedWorld` the field `match_kib: MatchKib`, with `MatchKib::DEFAULT` of 8 and the source `default`. `FIELD_PATHS` of `mu-core` gets `match_kib` after `line_break`, and `value_of` in `crates/mu-cli/src/world.rs` gets its arm, after the arm of `columns`. Only `mu world show` lists this `FIELD_PATHS`. The configuration store and `mu config` list the client fields of `mu-config`, so they do not change.
 
 `MatchKib` is a newtype in `crates/mu-core/src/world/mod.rs`, as `LineBreak` is. Its constructor refuses a value outside 8 to 32, so a `MatchKib` is always in range. `MatchKib::bytes` gives the count of bytes.
 
-The session `Settings` get `match_kib` from the world in `crates/mu-core/src/portal.rs`, as they get `line_break`. A reload gives the new value to the next line.
+The session `Settings` get `match_kib` from the world in `crates/mu-core/src/portal.rs`, as they get `line_break`. A reload puts new settings in `pending`, and the session takes them at the next connect or disconnect. So a connected world gets a new `match_kib` at its next connect, as it gets new rules.
 
 Rejected: a field of each rule. One value for the world is simpler, and the owner asked for one setting. Rejected: a table such as `[matching]`. A table for one field adds a level with no gain.
 
@@ -43,17 +43,22 @@ Each call of `captures` or `is_match` in `route` goes through one generic method
 
 ```rust
 trait Guard {
-    fn run<T>(&mut self, rule: &str, f: impl FnOnce() -> Result<T, fancy_regex::Error>) -> Ran<T>;
+    fn run<T>(&mut self, rule: &str, f: impl FnOnce() -> Result<T, fancy_regex::Error>) -> Timed<T>;
 }
 
 enum Ran<T> {
-    Done(T, Duration),
+    Done(T),
     Failed(fancy_regex::Error),
     Panicked(String),
 }
+
+struct Timed<T> {
+    ran: Ran<T>,
+    took: Duration,
+}
 ```
 
-`Watch`, the guard of production, reads `Instant::now()` before and after `f`, and runs `f` inside `catch_unwind(AssertUnwindSafe(f))`. On a panic, it keeps the payload text of a `&str` or a `String` payload. The public `route` uses `Watch`. A `route_with` that takes any `Guard` holds the logic. The unit tests give it a guard that reports a rule as slow, failed or panicked on purpose.
+Each outcome carries the time of the match, so a slow failure is slow too. `Watch`, the guard of production, reads `Instant::now()` before and after `f`, and runs `f` inside `catch_unwind(AssertUnwindSafe(f))`. On a panic, it keeps the payload text of a `&str` or a `String` payload. The public `route` uses `Watch`. A `route_with` that takes any `Guard` holds the logic. The unit tests give it a guard that reports a rule as slow, failed or panicked on purpose.
 
 The trait is private to `rules.rs`. It is not a seam between crates, so the part "Seams" of the Contributing page for the workspace does not apply. The tests of `Watch` stand in for contract tests: a closure that panics gives `Panicked`, a closure that returns an error gives `Failed`, and a closure that returns gives `Done`.
 
@@ -61,19 +66,20 @@ Rejected: a test-only matcher inside `Rule`. That puts code for tests into a pro
 
 ### D4: What each outcome does
 
-`route_with` acts on each `Ran`:
+`route_with` acts on each `Ran`. Then, if the match took more than 250 ms, it also turns the rule off and reports `SlowRule`. A `Panicked` rule is already off, so it gets no `SlowRule`.
 
 | Outcome | The line | The rule | The error, once for each rule and kind until a connect |
 |---|---|---|---|
-| `Done` in 250 ms or less | The result counts | Stays on | None |
-| `Done` in more than 250 ms | The result counts | Off | `SlowRule`: "rule <id>: one match took more than 250 ms, so the rule is off until the world connects again" |
+| `Done` | The result counts | Stays on | None |
 | `Failed` with `BacktrackLimitExceeded` | No match | Stays on | `SlowMatch`, the text of today |
 | `Failed` with any other error | No match | Stays on | `EngineError`: "rule <id>: the engine failed, so the match counts as no match: <error>" |
 | `Panicked` | No match | Off | `Panicked`: "rule <id>: the match panicked, so the rule is off until the world connects again: <payload>" |
 
+The text of `SlowRule` is "rule <id>: one match took more than 250 ms, so the rule is off until the world connects again". So a slow match can give two errors on its line. A slow `Failed` gives its own error and `SlowRule`. A slow match with a bad name gives `SlowRule` and `BadName`, and the line goes to `main`. A slow match with no match lets the next rule try the line.
+
 `RuleState` gets a set `off` of rule ids. `route_with` skips each rule in `off`. A capture whose rule goes off ends at that line, and the line keeps the streams of the capture. A slow match of `pattern` that matches still gives its streams, but it starts no capture, because its rule is off. `reset`, at each connect and disconnect, clears `off`, as it clears the reported errors.
 
-The limit is the constant `SLOW_MATCH`, 250 ms. A `Done` that takes exactly 250 ms is not slow.
+The limit is the constant `SLOW_MATCH`, 250 ms. The test is `took > SLOW_MATCH`, so a match of exactly 250 ms is not slow.
 
 Rejected: turn a rule off after an error of the engine. The backtrack limit already counts as no match and keeps the rule. An error of the engine is as cheap, so it keeps the rule too.
 
@@ -102,7 +108,8 @@ The comment of `BACKTRACK_LIMIT` in `rules.rs` says "backtracks" in place of "st
 
 ## Reuse
 
-- `MatchKib` follows `LineBreak` in `crates/mu-core/src/world/mod.rs`.
+- `MatchKib` follows `LineBreak` in `crates/mu-core/src/world/mod.rs`, and `check_match_kib` follows `check_line_break` in `crates/mu-core/src/world/check.rs`.
+- The arm of `match_kib` in `value_of` follows the arm of `columns` in `crates/mu-cli/src/world.rs`.
 - The check of `match_kib` follows the checks of `columns` and `rows` in `crates/mu-core/src/world/check.rs`.
 - The merge and the default follow `columns` in `crates/mu-core/src/world/merge.rs` and `crates/mu-core/src/world/resolve.rs`.
 - The field in the layer follows `line_break` in `crates/mu-core/src/world/layer.rs`.
@@ -110,14 +117,18 @@ The comment of `BACKTRACK_LIMIT` in `rules.rs` says "backtracks" in place of "st
 - `Watch` follows the `catch_unwind(AssertUnwindSafe(..))` of `helper` in `crates/mu-cli/src/telemetry/pipeline.rs`.
 - The errors reported once follow `RuleState::report` in `crates/mu-core/src/rules.rs`.
 - The tests of `mu world match` follow `crates/mu-cli/tests/world_config.rs`.
+- The session test of the cut follows `a_pattern_that_backtracks_too_much` in `crates/mu-cli/tests/journal.rs`.
+- The proptest of the guard follows `a_capture_never_holds_more_than_its_lines` in `crates/mu-core/src/rules.rs`.
 
 ## Invariants
 
-- I1: A `MatchKib` holds a value from 8 to 32. Enforced: `crates/mu-core/src/world/mod.rs`. Test: `match_kib_out_of_range_is_refused` in `crates/mu-core/src/world/check.rs`.
-- I2: The text that a rule sees is a prefix of the plain text, at most `match_kib` KiB, and ends at a character boundary. Enforced: `crates/mu-core/src/rules.rs`. Test: the proptest `the_cut_is_a_prefix_on_a_boundary` in `crates/mu-core/src/rules.rs`.
+- I1: A `MatchKib` holds a value from 8 to 32. Enforced: `crates/mu-core/src/world/mod.rs`. Test: `match_kib_new_takes_8_to_32` in `crates/mu-core/src/world/mod.rs`, for 7, 8, 32 and 33.
+- I2: The text that a rule sees is the longest prefix of the plain text that is at most `match_kib` KiB and ends at a character boundary. Enforced: `crates/mu-core/src/rules.rs`. Test: the proptest `the_cut_is_a_prefix_on_a_boundary` in `crates/mu-core/src/rules.rs`.
 - I3: A panic of a match never leaves `route`. Enforced: `crates/mu-core/src/rules.rs`. Test: `watch_catches_a_panic` in `crates/mu-core/src/rules.rs`.
-- I4: A rule that is off runs no match until `reset`. Enforced: `crates/mu-core/src/rules.rs`. Test: `a_rule_that_is_off_runs_no_match` in `crates/mu-core/src/rules.rs`, with a guard that counts its calls.
-- I5: Each rule reports each kind of error at most once until `reset`. Enforced: `crates/mu-core/src/rules.rs`. Test: `a_rule_reports_each_kind_once` in `crates/mu-core/src/rules.rs`, extended with the new kinds.
+- I4: A rule that is off runs no match until `reset`. Enforced: `crates/mu-core/src/rules.rs`. Test: `a_rule_that_is_off_runs_no_match`, and the proptest `off_and_once_hold_for_any_sequence`, in `crates/mu-core/src/rules.rs`.
+- I5: Each rule reports each kind of error at most once until `reset`. Enforced: `crates/mu-core/src/rules.rs`. Test: `a_rule_reports_each_kind_once`, extended with the new kinds, and the proptest `off_and_once_hold_for_any_sequence`, in `crates/mu-core/src/rules.rs`.
+- I6: Each match of more than 250 ms turns its rule off, whatever its result, and a match of exactly 250 ms does not. Enforced: `crates/mu-core/src/rules.rs`. Test: `a_slow_backtrack_limit_turns_the_rule_off` and `the_slow_limit_is_above_250_ms` in `crates/mu-core/src/rules.rs`.
+- I7: The session routes with the `match_kib` of its world. Enforced: `crates/mu-core/src/session.rs`. Test: `a_wider_cut_in_the_session` in `crates/mu-cli/tests/journal.rs`.
 
 ## Not covered
 

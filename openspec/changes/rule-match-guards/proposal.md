@@ -7,24 +7,25 @@ A line rule runs inside the session task of its world. So one slow or broken mat
 ## What Changes
 
 - A rule sees only the first `match_kib` KiB of the text of a line, cut at a character boundary. `match_kib` is a new field of a world, from 8 to 32, and the default is 8. `pattern` and `until` both see the cut text. The line itself is not cut: the journal and the client get all of it.
-- The server measures each match of a rule. If one match takes more than 250 ms, the server turns that rule off until the world connects again. It records one script error that names the rule. The result of the slow match stands for its line.
+- The server measures each match of a rule. If one match takes more than 250 ms, the server turns that rule off until the world connects again. It records one script error that names the rule. This holds for each result of the match: a match, no match, the backtrack limit or another error of the engine. The result of the slow match stands for its line.
 - A runtime error of the engine other than the backtrack limit counts as no match, as a slow match does. The server records one script error that names the rule and the error of the engine. The text no longer calls it the backtrack limit.
 - If the engine panics during a match, the server catches the panic. The match counts as no match. The server turns that rule off until the world connects again, and records one script error that names the rule. The session goes on.
 - A capture whose `until` is slow or panics ends at that line. The line keeps the streams of the capture.
 - `mu world match` applies the same cap, limit and guards, and prints each error on stderr.
-- The comment of the backtrack limit in `rules.rs` says "backtracks", not "steps". The configuration guide says the same.
 
 ## Choices the owner will notice
 
 - The new field `match_kib`: 8 to 32, default 8. Each layer can set it. `mu world show` names its source. If no layer sets it, the source is `default`.
 - A pattern does not see the text after the cut. On a longer line, `$` matches at the cut, not at the real end, and a word after the cut does not match.
-- The limit of 250 ms is fixed. No field sets it.
+- The limit of 250 ms is fixed. No field sets it. A match of exactly 250 ms is not slow.
+- A reload gives a new `match_kib` to a connected world at its next connect, as it does for the rules.
+- A slow match that gives a bad stream name records two script errors on its line: the slow rule and the bad name.
 - A rule that is off stays off until the world connects again. A reload of the configuration does not turn it back on. This is also true when the reload changes the pattern. A connect after a drop turns it on again.
 - The texts of the new script errors: a slow rule, an error of the engine, and a panic. Each one names the rule.
 - A panic of the engine still prints its message on the stderr of the server, through the default panic hook of Rust.
 - `optimize(false)` of fancy-regex is not set, as the owner chose.
 - Untested: a real panic or a real stack overflow of fancy-regex. Tests give the guard a match that panics or that returns a stack overflow on purpose.
-- Untested: a real match that takes more than 250 ms. Tests set the limit to zero, so that each match is slow.
+- Untested: a real match that takes more than 250 ms. Tests give the guard a match that reports its time on purpose.
 
 ## Where this differs from the convention of the field
 
@@ -56,7 +57,8 @@ None.
 
 - `crates/mu-core/src/rules.rs`: the cut of the text, the timing, the guard against a panic, the kinds of errors, and the rules that are off.
 - `crates/mu-core/src/world/`: the field `match_kib` in the layer, the check, the merge, the resolve and `FIELD_PATHS`.
-- `crates/mu-core/src/session.rs` and `crates/mu-cli/src/world.rs`: the rules carry `match_kib`. No change to the calls.
-- The configuration store of the server and `mu config`, which list `FIELD_PATHS`.
+- `crates/mu-core/src/portal.rs` and `crates/mu-core/src/session.rs`: the session settings carry `match_kib`, and the call of `route` passes it.
+- `crates/mu-cli/src/world.rs`: `run_match` passes `match_kib` to `route`, and `value_of` gives its value to `mu world show`.
+- The comment of the backtrack limit in `rules.rs` and the guide say "backtracks", not "steps". This edit changes no behavior.
 - The guide `guides/configuration.md`: the field, the cut, the slow rule and the panic.
 - No change to the API, the journal or the client.
