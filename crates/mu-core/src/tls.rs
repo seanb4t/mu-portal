@@ -18,7 +18,7 @@ use tokio_rustls::TlsConnector;
 use x509_parser::prelude::{FromDer as _, GeneralName, X509Certificate};
 
 use crate::id::WorldId;
-use crate::transport::{ByteStream, Transport, open_tcp};
+use crate::transport::{ByteStream, Refused, Transport, open_tcp};
 
 /// The SHA-256 fingerprint of a whole certificate. Its text is the form of
 /// `openssl x509 -fingerprint -sha256`: upper-case hex pairs joined by `:`.
@@ -84,20 +84,6 @@ impl FromStr for Fingerprint {
         Ok(Self(bytes))
     }
 }
-
-/// A certificate that the server refused. A connect that fails with it does not start a
-/// reconnect wait, because only the user can change the answer. The text names the `host:port`
-/// and the cause.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CertificateRefused(pub String);
-
-impl fmt::Display for CertificateRefused {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for CertificateRefused {}
 
 /// The crypto provider of each TLS connection to a game.
 #[must_use]
@@ -179,7 +165,7 @@ impl TlsTransport {
         let base = self
             .base
             .clone()
-            .map_err(|error| io::Error::other(CertificateRefused(format!("{key}: {error}"))))?;
+            .map_err(|error| io::Error::other(Refused(format!("{key}: {error}"))))?;
         let server_name = ServerName::try_from(self.host.clone()).map_err(|error| {
             io::Error::new(io::ErrorKind::InvalidInput, format!("{key}: {error}"))
         })?;
@@ -231,7 +217,7 @@ struct PinningVerifier {
     target: Target,
     pin: Option<Fingerprint>,
     algorithms: WebPkiSupportedAlgorithms,
-    refusal: Mutex<Option<CertificateRefused>>,
+    refusal: Mutex<Option<Refused>>,
 }
 
 impl PinningVerifier {
@@ -253,7 +239,7 @@ impl PinningVerifier {
     }
 
     /// The reason of a refused certificate, after a handshake.
-    fn refusal(&self) -> Option<CertificateRefused> {
+    fn refusal(&self) -> Option<Refused> {
         self.refusal
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -261,7 +247,7 @@ impl PinningVerifier {
     }
 
     fn refuse<T>(&self, cause: impl fmt::Display) -> Result<T, rustls::Error> {
-        let refused = CertificateRefused(format!("{}: {cause}", self.target.host_port));
+        let refused = Refused(format!("{}: {cause}", self.target.host_port));
         let error = rustls::Error::General(refused.0.clone());
         *self.refusal.lock().unwrap_or_else(PoisonError::into_inner) = Some(refused);
         Err(error)

@@ -471,7 +471,7 @@ pub struct Entry {
 
 /// The TLS of a world.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Tls {
+pub struct TlsSettings {
     /// Whether the connection uses TLS.
     pub enabled: bool,
     /// The fingerprint of the one certificate that the world trusts. With none, the world
@@ -490,7 +490,7 @@ pub struct ResolvedWorld {
     /// The port of the game. The resolver never gives port 0, but [`ResolvedWorld::new`] does.
     pub port: u16,
     /// The TLS of the connection.
-    pub tls: Tls,
+    pub tls: TlsSettings,
     /// Whether the world connects at the start of the server.
     pub autoconnect: bool,
     /// The character set of the text.
@@ -530,7 +530,7 @@ impl ResolvedWorld {
             id,
             host: String::new(),
             port: 0,
-            tls: Tls {
+            tls: TlsSettings {
                 enabled: defaults.tls,
                 pin: None,
             },

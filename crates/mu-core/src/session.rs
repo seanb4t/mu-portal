@@ -28,7 +28,7 @@ use crate::registry::Router;
 use crate::rules::{RuleState, Rules};
 use crate::script::{DEPTH_LIMIT, Handler, Hook, RATE_PER_SECOND, run_hooks};
 use crate::secret::{MASK, Secret, SecretSource};
-use crate::tls::CertificateRefused;
+use crate::transport::Refused;
 use crate::transport::{ByteStream, Transport};
 use crate::world::{Keepalive, LineBreak, Login, MatchKib, Reconnect};
 
@@ -1120,8 +1120,7 @@ impl Session {
                 }
             }
             Err(Failure::Connect(error)) => {
-                let refused =
-                    matches!(error.get_ref(), Some(inner) if inner.is::<CertificateRefused>());
+                let refused = matches!(error.get_ref(), Some(inner) if inner.is::<Refused>());
                 let cause = if refused {
                     Cause::Refused
                 } else {
