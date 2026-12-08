@@ -87,6 +87,12 @@ Rejected: turn a rule off after an error of the engine. The backtrack limit alre
 
 The comment of `BACKTRACK_LIMIT` in `rules.rs` says "backtracks" in place of "steps". The guide `guides/configuration.md` says the same, and describes `match_kib`, the slow rule, the error of the engine and the panic. The archived design of `spawns` keeps its text, because an archive is a record.
 
+### D6: The telemetry names the kind of each script error
+
+`script_error` in `crates/mu-core/src/session.rs` takes a kind, and puts it in the attribute `mu.script.error.kind` of `mu.script.errors`. A rule error gives `ErrorKind::name`: `bad-name`, `slow-match`, `slow-rule`, `engine-error` or `panicked`. A dropped command gives `depth`, `rate` or `line-break`. The set of values is closed and small, so the attribute adds few series. Each script error gets a kind, so no data point of the counter lacks the attribute.
+
+Rejected: a `tracing::warn!` line for each rule error. A line in the log of the server is easy to miss, and an operator who watches the metrics would still not see a panic.
+
 ## Risks / Trade-offs
 
 - [The first slow match of a rule still holds the session until it ends] → The cut bounds its cost. The backtrack limit bounds the count of backtracks. The rule is then off, so the cost comes at most once for each connect.
@@ -106,6 +112,10 @@ The comment of `BACKTRACK_LIMIT` in `rules.rs` says "backtracks" in place of "st
 | A panic in a match turns the rule off | D3, D4 |
 | Each value is in its range | D1 |
 | A line rule sees 8 KiB by default | D1 |
+| A pattern has the full syntax of fancy-regex | D2 |
+| A slow match counts as no match | D4 |
+| A script error names its kind | D6 |
+| Metrics of the worlds | D6 |
 
 ## Reuse
 
@@ -117,6 +127,7 @@ The comment of `BACKTRACK_LIMIT` in `rules.rs` says "backtracks" in place of "st
 - The session setting follows `line_break` in `crates/mu-core/src/portal.rs` and `crates/mu-core/src/session.rs`.
 - `Watch` follows the `catch_unwind(AssertUnwindSafe(..))` of `helper` in `crates/mu-cli/src/telemetry/pipeline.rs`.
 - The errors reported once follow `RuleState::report` in `crates/mu-core/src/rules.rs`.
+- The attribute `mu.script.error.kind` follows `mu.drop.reason` of `mu.commands.dropped` in `crates/mu-core/src/session.rs`.
 - The tests of `mu world match` follow `crates/mu-cli/tests/world_config.rs`.
 - The session test of the cut follows `a_hook_sets_the_streams` in `crates/mu-core/tests/scripts.rs`, and `world_with_rules` in `crates/mu-core/tests/support/mod.rs` reads its `match_kib`.
 - The proptest of the guard follows `a_capture_never_holds_more_than_its_lines` in `crates/mu-core/src/rules.rs`.
@@ -130,6 +141,7 @@ The comment of `BACKTRACK_LIMIT` in `rules.rs` says "backtracks" in place of "st
 - I5: Each rule reports each kind of error at most once until `reset`. Enforced: `crates/mu-core/src/rules.rs`. Test: `a_rule_reports_each_kind_once`, extended with the new kinds, and the proptest `off_and_once_hold_for_any_sequence`, in `crates/mu-core/src/rules.rs`.
 - I6: Each match of more than 250 ms turns its rule off, whatever its result, and a match of exactly 250 ms does not. Enforced: `crates/mu-core/src/rules.rs`. A panic gets no `SlowRule`. Test: `a_slow_backtrack_limit_turns_the_rule_off`, `a_slow_engine_error_turns_the_rule_off`, `a_slow_panic_gets_no_slow_rule`, `the_slow_limit_is_above_250_ms` and `watch_measures_a_match` in `crates/mu-core/src/rules.rs`.
 - I7: The session routes with the `match_kib` of its world. Enforced: `crates/mu-core/src/session.rs`. Test: `a_wider_cut_in_the_session` in `crates/mu-core/tests/scripts.rs`.
+- I8: Each point of `mu.script.errors` carries `mu.script.error.kind`. Enforced: `crates/mu-core/src/session.rs`. Test: `command_past_the_depth_limit`, `command_over_the_rate`, `hook_line_break_names_its_kind` and `rule_error_names_its_kind` in `crates/mu-cli/tests/telemetry_engine.rs`, and `each_kind_has_its_name` in `crates/mu-core/src/rules.rs`.
 
 ## Not covered
 

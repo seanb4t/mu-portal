@@ -12,6 +12,7 @@ A line rule runs inside the session task of its world. So one slow or broken mat
 - If the engine panics during a match, the server catches the panic. The match counts as no match. The server turns that rule off until the world connects again, and records one script error that names the rule. The session goes on.
 - A capture whose `until` is slow or panics ends at that line. The line keeps the streams of the capture.
 - `mu world match` applies the same cap, limit and guards, and prints each error on stderr.
+- The telemetry counter `mu.script.errors` gets the attribute `mu.script.error.kind`. It names the kind of each script error, so a panic or a slow rule is not hidden among the bad stream names.
 
 ## Choices the owner will notice
 
@@ -52,6 +53,7 @@ None.
 
 - `line-rules`: a rule sees at most `match_kib` KiB of a line. A slow rule, an error of the engine and a panic each count as no match, with one script error. A slow rule or a rule that panics is off until the world connects again.
 - `world-config`: the new field `match_kib`, its range and its default.
+- `telemetry`: the attribute `mu.script.error.kind` of `mu.script.errors`.
 
 ## Impact
 
@@ -61,4 +63,5 @@ None.
 - `crates/mu-cli/src/world.rs`: `run_match` passes `match_kib` to `route`, and `value_of` gives its value to `mu world show`.
 - The comment of the backtrack limit in `rules.rs` and the guide say "backtracks", not "steps". This edit changes no behavior.
 - The guide `guides/configuration.md`: the field, the cut, the slow rule and the panic.
+- `crates/mu-core/src/session.rs` and the decision page `decisions/telemetry.md`: the kind of each script error in the telemetry.
 - No change to the API, the journal or the client.
