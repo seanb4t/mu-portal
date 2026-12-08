@@ -138,7 +138,7 @@ A bad command names no entry, or an entry that does not run as a command. It can
 - **THEN** the top row shows `[beta/bryn]`
 
 ### Requirement: Quit by command
-`/quit` SHALL do what Ctrl+C does, under the requirement "Ctrl+C quits the client only". If a `/quit` armed the quit because texts wait, the keys that type the next command SHALL NOT cancel the arm. A second `/quit` SHALL then quit. Any other send or command, also a bad command, SHALL cancel the arm.
+`/quit` SHALL do what Ctrl+C does, under the requirement "Ctrl+C quits the client only". If a `/quit` armed the quit because texts wait, the keys that type the next command SHALL NOT cancel the arm, except on a screen under 40 columns or under 8 rows, where another key SHALL cancel it, under the requirement "Below the minimum only quit acts". A second `/quit` SHALL then quit. Any other send or command, also a bad command, SHALL cancel the arm.
 
 #### Scenario: Quit
 - **GIVEN** no text of a world waits for the server

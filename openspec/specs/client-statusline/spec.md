@@ -15,9 +15,9 @@ The block `statusline` SHALL show one row. The segments of `left` SHALL start at
 - **THEN** row 24 starts with `alpha/aria | connected`
 
 #### Scenario: A narrow terminal
-- **GIVEN** the layout `default` is in use, `[statusline]` with `left = ["world"]` and `right = ["state"]`, and the connected fake world `alpha/aria`
-- **WHEN** the user starts `mu client` in a terminal of 12 columns
-- **THEN** the row of the statusline ends with `connected`
+- **GIVEN** the layout `default` is in use, `[statusline]` with `left = ["world"]` and `right = ["state"]`, and a connected world whose id is `alpha/` and 34 letters `x`
+- **WHEN** the user starts `mu client` in a terminal of 40 columns
+- **THEN** the row of the statusline starts with `alpha/x` and ends with `connected`
 
 ### Requirement: The segments of the statusline
 `[statusline]` SHALL hold `left` and `right`, two lists of segments. Their defaults SHALL be `["world", "state", "notice"]` and `["idle"]`. These segments SHALL be about the world in focus:

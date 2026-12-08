@@ -15,9 +15,9 @@ The editor SHALL wrap a line that is wider than its area at a space. It SHALL br
 - **AND** the server records one player event with the 59 characters as typed
 
 #### Scenario: A word wider than the editor
-- **GIVEN** the client runs in a terminal of 20 columns
-- **WHEN** the user types 30 letters `x` with no space
-- **THEN** the editor shows 20 letters on its first row and 10 on its second
+- **GIVEN** the client runs in a terminal of 40 columns
+- **WHEN** the user types 50 letters `x` with no space
+- **THEN** the editor shows 40 letters on its first row and 10 on its second
 
 ### Requirement: The editor grows with its text
 The editor SHALL take one row for each wrapped row of its text, and at least one row. It SHALL take at most 8 rows, and at most half the rows of the terminal, rounded down, but at least one. It SHALL leave each other pane of its split its smallest size. If the text has more rows, the editor SHALL scroll so that the row of the cursor shows.
@@ -46,13 +46,18 @@ The editor SHALL take one row for each wrapped row of its text, and at least one
 
 #### Scenario: A terminal of 3 rows
 - **GIVEN** the layout `default` is in use, in a terminal of 80 columns and 3 rows
-- **WHEN** the user types `one`, Ctrl+J, `two`, Ctrl+J and `three`
-- **THEN** the editor takes row 3 and shows `three`
+- **WHEN** the user types `one`, Ctrl+J, `two`, Ctrl+J and `three`, and then the terminal becomes 80 columns and 24 rows
+- **THEN** the editor is empty
 
 #### Scenario: A terminal of 1 row
 - **GIVEN** the client runs in a terminal of 80 columns and 1 row
 - **WHEN** the user types `one`, Ctrl+J, `two`, Ctrl+J and `three`
-- **THEN** the client draws the frame, and the editor takes at most 1 row
+- **THEN** row 1 shows `need 40x8, have 80x1`, and the client is still running
+
+#### Scenario: A terminal of 8 rows
+- **GIVEN** the layout `default` is in use, in a terminal of 80 columns and 8 rows
+- **WHEN** the user types the lines `1` to `12`, with Ctrl+J between each two
+- **THEN** the last row of the editor shows `12`, the output pane takes 2 rows, and row 8 is the statusline
 
 #### Scenario: Back to one row
 - **GIVEN** the editor shows 3 lines
@@ -160,11 +165,11 @@ After each frame, the client SHALL show the terminal cursor at the cell of the i
 - **THEN** the terminal cursor shows, and it is on row 22 at column 6
 
 #### Scenario: The cursor on a wrapped row after a wide grapheme
-- **GIVEN** the client runs in a terminal of 20 columns
-- **WHEN** the user types 18 letters `x`, then `漢字`
+- **GIVEN** the client runs in a terminal of 40 columns
+- **WHEN** the user types 38 letters `x`, then `漢字`
 - **THEN** the terminal cursor is on the second row of the editor, at column 3, after `字`
 
 #### Scenario: The cursor after a full row
-- **GIVEN** the client runs in a terminal of 20 columns
-- **WHEN** the user types 20 letters `x`
-- **THEN** the editor takes 1 row, and the terminal cursor is on that row at column 20
+- **GIVEN** the client runs in a terminal of 40 columns
+- **WHEN** the user types 40 letters `x`
+- **THEN** the editor takes 1 row, and the terminal cursor is on that row at column 40
