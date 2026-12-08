@@ -14,13 +14,15 @@ WORKDIR /src
 RUN git clone --depth 1 --branch "${TINYMUX_VERSION}" https://github.com/brazilofmux/tinymux.git .
 
 # The repository ships the generated autotools files, but a git checkout gives them
-# arbitrary mtimes and make would try to regenerate them. Giving them all one
-# timestamp later than the checkout keeps the shipped files in use.
+# arbitrary mtimes and make would try to regenerate them. So each file gets an old fixed
+# time, and the generated files one second later. Both times are in the past, so the files
+# that configure writes are newer than all of them, however fast configure runs.
 #
 # Default configure options. `make install` puts netmux in game/bin and symlinks
 # libmux.so and engine.so there from the build tree.
 WORKDIR /src/mux
-RUN find . \( -name aclocal.m4 -o -name configure -o -name Makefile.in -o -name autoconf.h.in \) -exec touch -d "@$(($(date +%s) + 1))" {} + \
+RUN find /src -exec touch -h -d @1000000000 {} + \
+ && find . \( -name aclocal.m4 -o -name configure -o -name Makefile.in -o -name autoconf.h.in \) -exec touch -d @1000000001 {} + \
  && ./configure \
  && make -j"$(nproc)" \
  && make install
