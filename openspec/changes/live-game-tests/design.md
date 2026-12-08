@@ -113,12 +113,13 @@ Each test subscribes to the events of its world from the first sequence, connect
 | AresMUSH | `Headwiz` / `change_me!` | `tos/agree`, `look`, `emit Plain text, then UTF-8: café ✓ 日本 😀`, `quit` | holds `café ✓ 日本 😀` |
 | Evennia | `admin` / `mu-live-admin` | `look`, `say Plain text, then UTF-8: café ✓ 日本 😀`, `quit` | holds `café ✓ 日本 😀` |
 
-The test checks four things, each with a bound of 60 seconds on the real clock:
+The test checks five things, each with a bound of 60 seconds on the real clock:
 
 1. A login event comes. The event records the login line of the client. It does not prove that the game took the login.
-2. After `look`, a line names the start room of the game. A game shows that room only to a player who logged in, so this check proves the login. Task 2.3 found these rooms by hand: `Auxiliary Room(#11RF)` on TinyMUX, `Welcome Room` on AresMUSH and `Limbo(#2)` on Evennia. Before a login, TinyMUX and Evennia answer `look` with the connect screen, and AresMUSH with `You must be logged in`.
-3. After the text line, a line holds the text of the table.
-4. After the quit, a disconnected event comes with the cause that the game closed the connection.
+2. The script waits for the answer of the login before it sends the next command: the start room on TinyMUX and Evennia, and the terms of service on AresMUSH. A game refuses commands until it checked the password, and AresMUSH checks it slowly. A game also shows the start room by itself, so each command of the script waits for the end of its answer.
+3. After `look`, a line names the start room of the game. A game shows that room only to a player who logged in, so this check proves the login. Task 2.3 found these rooms by hand: `Auxiliary Room(#11RF)` on TinyMUX, `Welcome Room` on AresMUSH and `Limbo(#2)` on Evennia. Before a login, TinyMUX and Evennia answer `look` with the connect screen, and AresMUSH with `You must be logged in`.
+4. After the text line, a line holds the text of the table.
+5. After the quit, a disconnected event comes with the cause that the game closed the connection.
 
 At the end, the test checks that no event of the world is a message of the side protocol `telnet`. A failed check prints the last 50 events of the world, so the cause shows in the log of CI.
 
@@ -132,7 +133,7 @@ For TinyMUX the client sends each character outside ISO-8859-1 as `?`. `日本` 
 - Every Monday at 06:00 UTC.
 - At a start by hand.
 
-The paths of the pull request filter are these:
+The paths of the pull request filter are the files whose change most likely breaks a live game. The weekly run catches a change to another file, such as the journal or the secret store. The paths are these:
 
 - `crates/mu-server/tests/games/**`
 - `crates/mu-server/tests/live_games.rs`
@@ -144,6 +145,9 @@ The paths of the pull request filter are these:
 - `crates/mu-core/src/world/builtin.rs`
 - `crates/mu-core/src/world/resolve.rs`
 - `crates/mu-core/src/session.rs`
+- `crates/mu-core/src/connection.rs`
+- `crates/mu-core/src/transport.rs`
+- `crates/mu-core/src/portal.rs`
 - `Cargo.lock`
 - `mise.toml`
 - `.config/nextest.toml`
@@ -183,7 +187,7 @@ Alternatives:
 - [A game changes its output, and a check fails, but the client has no defect] → The checks look for a part of a line, not a whole line. The failure prints the events, so the reader can tell a change of the game from a defect.
 - [The AresMUSH build is slow and can fail on the network] → Docker keeps the layers between runs on one host. In CI, a failed build fails the job with the build log, and a run by hand repeats it.
 - [Renovate moves the two copies of a pin apart] → The dependency names are the same in both copies, so Renovate moves both in one pull request. At the deletion of the spike crate, review checks this.
-- [Renovate proposes updates for a fixture manifest under a `tests/` directory] → No such file exists today. The description in `renovate.json` and the Build and test page say to add an entry to `ignorePaths` for one.
+- [Renovate proposes updates for a fixture manifest under a `tests/` directory] → The fixture workspace under `crates/mu-cli/tests/fixtures/` holds such manifests, so `ignorePaths` names that directory. The description in `renovate.json` and the Build and test page say to add an entry for a new one.
 - [The weekly run fails, and no one reads it] → GitHub sends a mail to the owner for a failed scheduled run. This change adds no other alert.
 - [testcontainers needs an unmaintained tar crate] → `deny.toml` ignores only that advisory, RUSTSEC-2026-0440, with a reason. The crate is a dev-dependency only. Follow-up issue #369 removes the exception after an upstream release.
 - [A known password opens a game on the host] → The port is published only while the test runs, and on `127.0.0.1` only.
