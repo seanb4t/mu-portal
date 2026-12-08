@@ -452,8 +452,11 @@ async fn a_pattern_that_backtracks_too_much() {
         .await;
     let errors = script_errors(&session);
     assert_eq!(streams_of(&line), ["rest"]);
+    // A busy machine can also make the match slow, which adds the error of a slow rule.
     assert!(
-        errors.len() == 1 && errors[0].text.contains("slow"),
+        errors.first().is_some_and(|error| {
+            error.text.contains("slow") && error.text.contains("backtrack limit")
+        }),
         "{errors:?}"
     );
 }

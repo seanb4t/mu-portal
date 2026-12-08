@@ -3,16 +3,19 @@
 //! line from the game. A hook that sets streams wins over them (see
 //! [`HookAction::Change`](crate::HookAction::Change)).
 
+use std::any::Any;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::fmt;
+use std::panic::{self, UnwindSafe};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use fancy_regex::{Captures, Regex, RegexBuilder};
 use mu_config::ansi::{SCREEN, Sink, walk};
 use mu_config::stream::{NOTICES, STREAMS_MAX, StreamName, Streams};
 
-use crate::world::{ConfigError, Entry, FieldError};
+use crate::world::{ConfigError, Entry, FieldError, MatchKib};
 
 /// The name in the errors of the streams that a hook set.
 const HOOK: &str = "hook";
@@ -23,8 +26,12 @@ pub const LINES_DEFAULT: u16 = 100;
 /// The most lines of one capture.
 pub const LINES_MAX: u16 = 1000;
 
-/// The most steps of one match before it stops: the default of `fancy-regex`.
+/// The most backtracks of one match before it stops: the default of `fancy-regex`.
 const BACKTRACK_LIMIT: usize = 1_000_000;
+
+/// The time of one match above which its rule goes off until [`RuleState::reset`]. Nothing stops
+/// a match: the guard measures its time after it ends.
+const SLOW_MATCH: Duration = Duration::from_millis(250);
 
 /// The fields of a rule with an action.
 const FIELDS: &[&str] = &["id", "pattern", "until", "lines", "stream"];
@@ -277,8 +284,28 @@ impl Rules {
 pub enum ErrorKind {
     /// A name from the captures is not a stream name.
     BadName,
-    /// A match passed the backtrack limit.
+    /// A match passed the backtrack limit. The rule stays on.
     SlowMatch,
+    /// A match took more than 250 ms, so the rule is off until the world connects again.
+    SlowRule,
+    /// The engine failed for a reason other than the backtrack limit, such as a stack overflow.
+    EngineError,
+    /// The engine panicked, so the rule is off until the world connects again.
+    Panicked,
+}
+
+impl ErrorKind {
+    /// The value of the kind in the attribute `mu.script.error.kind` of the telemetry.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::BadName => "bad-name",
+            Self::SlowMatch => "slow-match",
+            Self::SlowRule => "slow-rule",
+            Self::EngineError => "engine-error",
+            Self::Panicked => "panicked",
+        }
+    }
 }
 
 /// An error of a rule on one line.
@@ -323,48 +350,120 @@ impl Capture {
     }
 }
 
-/// The state of the rules of one world: the capture that runs, and the errors already reported.
+/// What one match of a rule gave.
+enum Ran<T> {
+    /// The match ended with this result.
+    Done(T),
+    /// The engine returned an error.
+    Failed(fancy_regex::Error),
+    /// The engine panicked, with the text of the panic.
+    Panicked(String),
+}
+
+/// What one match gave, and how long it took.
+struct Timed<T> {
+    ran: Ran<T>,
+    took: Duration,
+}
+
+/// Runs each match of a rule. [`Watch`] is the guard of [`RuleState::route`]. The tests give their
+/// own guard, which reads `rule` to choose what each match gives.
+///
+/// `f` is `UnwindSafe`: it reads only a `fancy_regex::Regex`, which is `RefUnwindSafe`, and the
+/// text. So a regex whose match panicked is still sound for its next match.
+trait Guard {
+    fn run<T>(
+        &mut self,
+        rule: &str,
+        f: impl FnOnce() -> Result<T, fancy_regex::Error> + UnwindSafe,
+    ) -> Timed<T>;
+}
+
+/// The guard of [`RuleState::route`]: it times each match and catches a panic of the engine.
+struct Watch;
+
+impl Guard for Watch {
+    fn run<T>(
+        &mut self,
+        _rule: &str,
+        f: impl FnOnce() -> Result<T, fancy_regex::Error> + UnwindSafe,
+    ) -> Timed<T> {
+        let start = Instant::now();
+        let ran = match panic::catch_unwind(f) {
+            Ok(Ok(value)) => Ran::Done(value),
+            Ok(Err(error)) => Ran::Failed(error),
+            Err(payload) => Ran::Panicked(panic_text(payload.as_ref())),
+        };
+        Timed {
+            ran,
+            took: start.elapsed(),
+        }
+    }
+}
+
+/// The text of a panic whose payload is a `&str` or a `String`, and [`NO_PANIC_TEXT`] otherwise.
+fn panic_text(payload: &(dyn Any + Send)) -> String {
+    payload
+        .downcast_ref::<&str>()
+        .map(|text| (*text).to_owned())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| NO_PANIC_TEXT.to_owned())
+}
+
+/// The text of a panic whose payload is not text.
+const NO_PANIC_TEXT: &str = "a panic with no text";
+
+/// The state of the rules of one world: the capture that runs, the errors already reported, and
+/// the rules that are off.
 #[derive(Clone, Debug, Default)]
 pub struct RuleState {
     capture: Option<Capture>,
     reported: BTreeSet<(String, ErrorKind)>,
     hook_reported: bool,
+    /// The rules that are off until [`Self::reset`]. The rule of a capture is never in this set.
+    off: BTreeSet<String>,
 }
 
 impl RuleState {
-    /// The streams of the line `text` from the game, by `rules`.
-    pub fn route(&mut self, rules: &Rules, text: &str) -> Route {
+    /// The streams of the line `text` from the game, by `rules`. The rules see the first
+    /// `match_kib` KiB of the text of the line without its colors.
+    pub fn route(&mut self, rules: &Rules, text: &str, match_kib: MatchKib) -> Route {
+        self.route_with(&mut Watch, rules, text, match_kib)
+    }
+
+    fn route_with(
+        &mut self,
+        guard: &mut impl Guard,
+        rules: &Rules,
+        text: &str,
+        match_kib: MatchKib,
+    ) -> Route {
         let plain = plain(text);
+        let plain = cut(&plain, match_kib);
         let mut errors = Vec::new();
-        if let Some(capture) = &mut self.capture {
+        if let Some(mut capture) = self.capture.take() {
             capture.count += 1;
-            let streams = capture.streams.clone();
-            let ended = match capture
-                .until
-                .as_ref()
-                .map(|until| until.is_match(plain.as_ref()))
-            {
-                Some(Ok(found)) => found,
-                Some(Err(_)) => {
-                    let rule = capture.rule.clone();
-                    self.report(&mut errors, &rule, ErrorKind::SlowMatch, slow(&rule));
-                    false
+            let ended = match &capture.until {
+                Some(until) => {
+                    let timed = guard.run(&capture.rule, || until.is_match(plain));
+                    self.judge(&mut errors, &capture.rule, timed)
+                        .unwrap_or(false)
                 }
                 None => false,
             };
-            if ended || self.capture.as_ref().is_some_and(Capture::full) {
-                self.capture = None;
+            let streams = capture.streams.clone();
+            if !(ended || capture.full() || self.off.contains(&capture.rule)) {
+                self.capture = Some(capture);
             }
             return Route { streams, errors };
         }
         for rule in rules.compiled() {
-            let captures = match rule.matcher.pattern.captures(plain.as_ref()) {
-                Ok(Some(captures)) => captures,
-                Ok(None) => continue,
-                Err(_) => {
-                    self.report(&mut errors, &rule.id, ErrorKind::SlowMatch, slow(&rule.id));
-                    continue;
-                }
+            if self.off.contains(&rule.id) {
+                continue;
+            }
+            let timed = guard.run(&rule.id, || rule.matcher.pattern.captures(plain));
+            let Some(Some(captures)) = self.judge(&mut errors, &rule.id, timed) else {
+                continue;
             };
             let streams = match rule.streams(&captures) {
                 Ok(Some(streams)) => streams,
@@ -381,7 +480,8 @@ impl RuleState {
                     };
                 }
             };
-            if rule.matcher.until.is_some() {
+            // A rule that went off on this line starts no capture.
+            if rule.matcher.until.is_some() && !self.off.contains(&rule.id) {
                 let capture = Capture {
                     rule: rule.id.clone(),
                     until: rule.matcher.until.clone(),
@@ -397,6 +497,37 @@ impl RuleState {
             streams: Streams::main(),
             errors,
         }
+    }
+
+    /// The result of one match of `rule`, or none for a match that counts as no match. Reports
+    /// each error once until [`Self::reset`]. Turns the rule off after a panic, or after a match of
+    /// more than [`SLOW_MATCH`].
+    fn judge<T>(&mut self, errors: &mut Vec<RuleError>, rule: &str, timed: Timed<T>) -> Option<T> {
+        let value = match timed.ran {
+            Ran::Done(value) => Some(value),
+            Ran::Failed(error) => {
+                let (kind, text) = engine_error(rule, &error);
+                self.report(errors, rule, kind, text);
+                None
+            }
+            Ran::Panicked(payload) => {
+                self.off.insert(rule.to_owned());
+                let text = format!(
+                    "rule {rule}: the match panicked, so the rule is off until the world connects again: {payload}"
+                );
+                self.report(errors, rule, ErrorKind::Panicked, text);
+                return None;
+            }
+        };
+        if timed.took > SLOW_MATCH {
+            self.off.insert(rule.to_owned());
+            let text = format!(
+                "rule {rule}: one match took more than {} ms, so the rule is off until the world connects again",
+                SLOW_MATCH.as_millis()
+            );
+            self.report(errors, rule, ErrorKind::SlowRule, text);
+        }
+        value
     }
 
     /// The streams that a hook set for a line from the game. Streams that hold [`NOTICES`] give
@@ -421,11 +552,12 @@ impl RuleState {
         }
     }
 
-    /// Ends a capture, and forgets the errors already reported.
+    /// Ends a capture, forgets the errors already reported, and turns each rule on again.
     pub fn reset(&mut self) {
         self.capture = None;
         self.reported.clear();
         self.hook_reported = false;
+        self.off.clear();
     }
 
     fn report(&mut self, errors: &mut Vec<RuleError>, rule: &str, kind: ErrorKind, text: String) {
@@ -439,8 +571,27 @@ impl RuleState {
     }
 }
 
+/// The longest prefix of `text` that holds at most [`MatchKib::bytes`] bytes and ends at a
+/// character boundary.
+fn cut(text: &str, match_kib: MatchKib) -> &str {
+    &text[..text.floor_char_boundary(match_kib.bytes())]
+}
+
 fn slow(rule: &str) -> String {
     format!("rule {rule}: the match passed the backtrack limit, so it counts as no match")
+}
+
+/// The kind and the text of an error of the engine in a match of `rule`.
+fn engine_error(rule: &str, error: &fancy_regex::Error) -> (ErrorKind, String) {
+    match error {
+        fancy_regex::Error::RuntimeError(fancy_regex::RuntimeError::BacktrackLimitExceeded) => {
+            (ErrorKind::SlowMatch, slow(rule))
+        }
+        _ => (
+            ErrorKind::EngineError,
+            format!("rule {rule}: the engine failed, so the match counts as no match: {error}"),
+        ),
+    }
 }
 
 struct Plain(String);
@@ -470,6 +621,7 @@ mod tests {
     use super::*;
     use crate::world::LayerOrigin;
     use proptest::prelude::*;
+    use std::collections::BTreeMap;
 
     fn table(text: &str) -> toml::Table {
         text.parse().expect("a table")
@@ -500,7 +652,7 @@ mod tests {
         let mut state = RuleState::default();
         lines
             .iter()
-            .map(|line| names(&state.route(rules, line)))
+            .map(|line| names(&state.route(rules, line, MatchKib::DEFAULT)))
             .collect()
     }
 
@@ -604,7 +756,7 @@ mod tests {
             "chan",
             &format!("pattern = '{pattern}'\nstream = '{stream}'"),
         )]);
-        RuleState::default().route(&rules, line)
+        RuleState::default().route(&rules, line, MatchKib::DEFAULT)
     }
 
     #[test]
@@ -681,7 +833,8 @@ mod tests {
 
     #[test]
     fn one_bad_name_gives_main() {
-        let route = RuleState::default().route(&bad_name_rules(), "[Role Play] hi");
+        let route =
+            RuleState::default().route(&bad_name_rules(), "[Role Play] hi", MatchKib::DEFAULT);
         assert_eq!((names(&route), route.errors.len()), ("main".to_owned(), 1));
     }
 
@@ -689,8 +842,8 @@ mod tests {
     fn a_bad_name_is_reported_once() {
         let rules = bad_name_rules();
         let mut state = RuleState::default();
-        let first = state.route(&rules, "[Role Play] one");
-        let second = state.route(&rules, "[Role Play] two");
+        let first = state.route(&rules, "[Role Play] one", MatchKib::DEFAULT);
+        let second = state.route(&rules, "[Role Play] two", MatchKib::DEFAULT);
         assert_eq!(
             (
                 first.errors.len(),
@@ -710,7 +863,7 @@ mod tests {
     #[test]
     fn a_capture_cannot_name_the_notices() {
         let rules = rules(&[("chan", "pattern = '^\\[(\\w+)\\] '\nstream = '$1'")]);
-        let route = RuleState::default().route(&rules, "[notices] hi");
+        let route = RuleState::default().route(&rules, "[notices] hi", MatchKib::DEFAULT);
         assert_eq!((names(&route), route.errors.len()), ("main".to_owned(), 1));
     }
 
@@ -718,9 +871,15 @@ mod tests {
     fn reset_reports_a_bad_name_again() {
         let rules = bad_name_rules();
         let mut state = RuleState::default();
-        state.route(&rules, "[Role Play] one");
+        state.route(&rules, "[Role Play] one", MatchKib::DEFAULT);
         state.reset();
-        assert_eq!(state.route(&rules, "[Role Play] two").errors.len(), 1);
+        assert_eq!(
+            state
+                .route(&rules, "[Role Play] two", MatchKib::DEFAULT)
+                .errors
+                .len(),
+            1
+        );
     }
 
     #[test]
@@ -739,12 +898,19 @@ mod tests {
         let rules = rules(&[("hook", "pattern = '^\\[([^\\]]+)\\] '\nstream = 'chan-$1'")]);
         let mut state = RuleState::default();
         let hooked = state.hooked(Streams::new(vec![StreamName::notices()]).unwrap());
-        let routed = state.route(&rules, "[Role Play] one");
+        let routed = state.route(&rules, "[Role Play] one", MatchKib::DEFAULT);
         assert_eq!((hooked.errors.len(), routed.errors.len()), (1, 1));
     }
 
     /// A pattern that passes the backtrack limit on a line of 40 `a` characters.
     const SLOW: &str = "^(a|aa)+\\\\1b";
+
+    /// The route of `text` with the real engine, through a guard that reports each match as taking
+    /// no time. A real match at the backtrack limit takes long enough on a busy machine to turn its
+    /// rule off, so the tests of that limit do not read the clock.
+    fn untimed(state: &mut RuleState, rules: &Rules, text: &str) -> Route {
+        state.route_with(&mut Fake::default(), rules, text, MatchKib::DEFAULT)
+    }
 
     #[test]
     fn a_rule_reports_each_kind_once() {
@@ -753,22 +919,37 @@ mod tests {
             &format!("pattern = \"{SLOW}|^\\\\[([^\\\\]]+)\\\\] \"\nstream = 'chan-$2'"),
         )]);
         let mut state = RuleState::default();
-        let slow = state.route(&rules, &"a".repeat(40));
-        let bad = state.route(&rules, "[Role Play] hi");
-        let again = state.route(&rules, &"a".repeat(40));
+        let slow = untimed(&mut state, &rules, &"a".repeat(40));
+        let bad = untimed(&mut state, &rules, "[Role Play] hi");
+        let again = untimed(&mut state, &rules, &"a".repeat(40));
+        let mut guard = Fake::plan(&[(
+            "both",
+            &[
+                Act::Overflow(Duration::ZERO),
+                Act::Overflow(Duration::ZERO),
+                Act::Took(SLOWER),
+            ],
+        )]);
+        let engine = kinds(&state.route_with(&mut guard, &rules, "x", MatchKib::DEFAULT));
+        let engine_again = kinds(&state.route_with(&mut guard, &rules, "x", MatchKib::DEFAULT));
+        let slow_rule = kinds(&state.route_with(&mut guard, &rules, "x", MatchKib::DEFAULT));
         assert_eq!(
             (
-                slow.errors
-                    .iter()
-                    .map(|error| error.kind)
-                    .collect::<Vec<_>>(),
-                bad.errors
-                    .iter()
-                    .map(|error| error.kind)
-                    .collect::<Vec<_>>(),
-                again.errors.len()
+                kinds(&slow),
+                kinds(&bad),
+                again.errors.len(),
+                engine,
+                engine_again,
+                slow_rule
             ),
-            (vec![ErrorKind::SlowMatch], vec![ErrorKind::BadName], 0)
+            (
+                vec![ErrorKind::SlowMatch],
+                vec![ErrorKind::BadName],
+                0,
+                vec![ErrorKind::EngineError],
+                vec![],
+                vec![ErrorKind::SlowRule]
+            )
         );
     }
 
@@ -778,7 +959,7 @@ mod tests {
             ("slow", &format!("pattern = \"{SLOW}\"\nstream = 'slow'")),
             ("chan", "pattern = '^(a+)'\nstream = 'chan-$1 x'"),
         ]);
-        let route = RuleState::default().route(&rules, &"a".repeat(40));
+        let route = untimed(&mut RuleState::default(), &rules, &"a".repeat(40));
         assert_eq!(
             route
                 .errors
@@ -795,7 +976,7 @@ mod tests {
             ("slow", &format!("pattern = \"{SLOW}\"\nstream = 'slow'")),
             ("all", "pattern = '^a'\nstream = 'rest'"),
         ]);
-        let route = RuleState::default().route(&rules, &"a".repeat(40));
+        let route = untimed(&mut RuleState::default(), &rules, &"a".repeat(40));
         assert_eq!((names(&route), route.errors.len()), ("rest".to_owned(), 1));
     }
 
@@ -854,15 +1035,15 @@ mod tests {
     }
 
     #[test]
-    fn a_slow_until_keeps_the_capture() {
+    fn an_until_at_the_backtrack_limit_keeps_the_capture() {
         let rules = rules(&[(
             "who",
             &format!("pattern = '^WHO'\nuntil = \"{SLOW}\"\nstream = 'who'"),
         )]);
         let mut state = RuleState::default();
-        state.route(&rules, "WHO");
-        let slow = state.route(&rules, &"a".repeat(40));
-        let next = state.route(&rules, "Aria");
+        untimed(&mut state, &rules, "WHO");
+        let slow = untimed(&mut state, &rules, &"a".repeat(40));
+        let next = untimed(&mut state, &rules, "Aria");
         assert_eq!(
             (names(&slow), slow.errors.len(), names(&next)),
             ("who".to_owned(), 1, "who".to_owned())
@@ -873,12 +1054,596 @@ mod tests {
     fn reset_ends_a_capture() {
         let rules = who("");
         let mut state = RuleState::default();
-        state.route(&rules, "WHO");
+        state.route(&rules, "WHO", MatchKib::DEFAULT);
         state.reset();
-        assert_eq!(names(&state.route(&rules, "Aria")), "main");
+        assert_eq!(
+            names(&state.route(&rules, "Aria", MatchKib::DEFAULT)),
+            "main"
+        );
+    }
+
+    #[test]
+    fn each_kind_has_its_name() {
+        let names = [
+            ErrorKind::BadName,
+            ErrorKind::SlowMatch,
+            ErrorKind::SlowRule,
+            ErrorKind::EngineError,
+            ErrorKind::Panicked,
+        ]
+        .map(ErrorKind::name);
+        assert_eq!(
+            names,
+            [
+                "bad-name",
+                "slow-match",
+                "slow-rule",
+                "engine-error",
+                "panicked"
+            ]
+        );
+    }
+
+    // The guard of each match.
+
+    #[test]
+    fn watch_catches_a_panic() {
+        let timed = Watch.run("r", || -> Result<(), fancy_regex::Error> { panic!("boom") });
+        assert!(matches!(timed.ran, Ran::Panicked(text) if text == "boom"));
+    }
+
+    #[test]
+    fn watch_keeps_the_text_of_a_formatted_panic() {
+        let timed = Watch.run("r", || -> Result<(), fancy_regex::Error> {
+            panic!("boom {}", 7)
+        });
+        assert!(matches!(timed.ran, Ran::Panicked(text) if text == "boom 7"));
+    }
+
+    #[test]
+    fn watch_names_a_panic_with_no_text() {
+        let timed = Watch.run("r", || -> Result<(), fancy_regex::Error> {
+            panic::panic_any(7_u8)
+        });
+        assert!(matches!(timed.ran, Ran::Panicked(text) if text == NO_PANIC_TEXT));
+    }
+
+    #[test]
+    fn watch_returns_an_error() {
+        let timed = Watch.run("r", || -> Result<(), fancy_regex::Error> {
+            Err(overflow())
+        });
+        assert!(matches!(
+            timed.ran,
+            Ran::Failed(fancy_regex::Error::RuntimeError(
+                fancy_regex::RuntimeError::StackOverflow
+            ))
+        ));
+    }
+
+    #[test]
+    fn watch_measures_a_match() {
+        let outer = Instant::now();
+        let timed = Watch.run("r", || {
+            let inner = Instant::now();
+            while inner.elapsed().is_zero() {}
+            Ok(inner.elapsed())
+        });
+        let bound = outer.elapsed();
+        assert!(matches!(
+            timed.ran,
+            Ran::Done(inner) if !inner.is_zero() && inner <= timed.took && timed.took <= bound
+        ));
+    }
+
+    fn overflow() -> fancy_regex::Error {
+        fancy_regex::Error::RuntimeError(fancy_regex::RuntimeError::StackOverflow)
+    }
+
+    /// More than [`SLOW_MATCH`].
+    const SLOWER: Duration = SLOW_MATCH.saturating_add(Duration::from_nanos(1));
+
+    /// What the test guard makes of one match of a rule.
+    #[derive(Clone, Copy, Debug)]
+    enum Act {
+        /// Runs the match, and reports this time.
+        Took(Duration),
+        /// Fails with the backtrack limit, and reports this time.
+        Backtrack(Duration),
+        /// Fails with a stack overflow, and reports this time.
+        Overflow(Duration),
+        /// Panics with the text [`PANIC`], and reports this time.
+        Panic(Duration),
+    }
+
+    /// The text of each panic of the test guard.
+    const PANIC: &str = "engine-bug";
+
+    /// Whether `act` turns an on rule off.
+    fn turns_off(act: Act) -> bool {
+        match act {
+            Act::Took(took) | Act::Backtrack(took) | Act::Overflow(took) => took > SLOW_MATCH,
+            Act::Panic(_) => true,
+        }
+    }
+
+    /// A guard that gives each rule the acts of its plan, in order, and then runs each match in
+    /// no time. It counts the calls of each rule.
+    #[derive(Default)]
+    struct Fake {
+        plan: BTreeMap<String, Vec<Act>>,
+        calls: BTreeMap<String, usize>,
+    }
+
+    impl Fake {
+        fn plan(plan: &[(&str, &[Act])]) -> Self {
+            Self {
+                plan: plan
+                    .iter()
+                    .map(|(rule, acts)| ((*rule).to_owned(), acts.to_vec()))
+                    .collect(),
+                calls: BTreeMap::new(),
+            }
+        }
+
+        fn calls(&self, rule: &str) -> usize {
+            self.calls.get(rule).copied().unwrap_or_default()
+        }
+    }
+
+    /// The outcome of a match that the test guard runs.
+    fn done<T>(f: impl FnOnce() -> Result<T, fancy_regex::Error>) -> Ran<T> {
+        match f() {
+            Ok(value) => Ran::Done(value),
+            Err(error) => Ran::Failed(error),
+        }
+    }
+
+    impl Guard for Fake {
+        fn run<T>(
+            &mut self,
+            rule: &str,
+            f: impl FnOnce() -> Result<T, fancy_regex::Error> + UnwindSafe,
+        ) -> Timed<T> {
+            *self.calls.entry(rule.to_owned()).or_default() += 1;
+            let act = self
+                .plan
+                .get_mut(rule)
+                .filter(|acts| !acts.is_empty())
+                .map(|acts| acts.remove(0));
+            let (ran, took) = match act {
+                None => (done(f), Duration::ZERO),
+                Some(Act::Took(took)) => (done(f), took),
+                Some(Act::Backtrack(took)) => (
+                    Ran::Failed(fancy_regex::Error::RuntimeError(
+                        fancy_regex::RuntimeError::BacktrackLimitExceeded,
+                    )),
+                    took,
+                ),
+                Some(Act::Overflow(took)) => (Ran::Failed(overflow()), took),
+                Some(Act::Panic(took)) => (Ran::Panicked(PANIC.to_owned()), took),
+            };
+            Timed { ran, took }
+        }
+    }
+
+    fn kinds(route: &Route) -> Vec<ErrorKind> {
+        route.errors.iter().map(|error| error.kind).collect()
+    }
+
+    /// The streams and the error kinds of each of `lines`, through `state` and `guard`.
+    fn walk_with(
+        state: &mut RuleState,
+        guard: &mut Fake,
+        rules: &Rules,
+        lines: &[&str],
+    ) -> Vec<(String, Vec<ErrorKind>)> {
+        lines
+            .iter()
+            .map(|line| {
+                let route = state.route_with(guard, rules, line, MatchKib::DEFAULT);
+                (names(&route), kinds(&route))
+            })
+            .collect()
+    }
+
+    fn line(streams: &str, kinds: &[ErrorKind]) -> (String, Vec<ErrorKind>) {
+        (streams.to_owned(), kinds.to_vec())
+    }
+
+    /// The rule `slow` with `pattern`, and then the rule `all` that matches each line that starts
+    /// with `a`.
+    fn slow_then_all(pattern: &str) -> Rules {
+        rules(&[
+            ("slow", &format!("pattern = '{pattern}'\nstream = 'slow'")),
+            ("all", "pattern = '^a'\nstream = 'rest'"),
+        ])
+    }
+
+    #[test]
+    fn a_slow_pattern() {
+        let mut guard = Fake::plan(&[("slow", &[Act::Took(SLOWER)])]);
+        let out = walk_with(
+            &mut RuleState::default(),
+            &mut guard,
+            &slow_then_all("^a"),
+            &["a1", "a2"],
+        );
+        assert_eq!(
+            out,
+            [line("slow", &[ErrorKind::SlowRule]), line("rest", &[])]
+        );
+    }
+
+    #[test]
+    fn the_text_of_a_slow_rule() {
+        let mut guard = Fake::plan(&[("slow", &[Act::Took(SLOWER)])]);
+        let route = RuleState::default().route_with(
+            &mut guard,
+            &slow_then_all("^a"),
+            "a1",
+            MatchKib::DEFAULT,
+        );
+        let text = &route.errors[0].text;
+        assert!(text.contains("slow") && text.contains("250 ms"), "{text}");
+    }
+
+    #[test]
+    fn a_slow_pattern_with_no_match_tries_the_next_rule() {
+        let mut guard = Fake::plan(&[("slow", &[Act::Took(SLOWER)])]);
+        let out = walk_with(
+            &mut RuleState::default(),
+            &mut guard,
+            &slow_then_all("^b"),
+            &["a1"],
+        );
+        assert_eq!(out, [line("rest", &[ErrorKind::SlowRule])]);
+    }
+
+    #[test]
+    fn a_slow_backtrack_limit_turns_the_rule_off() {
+        let mut guard = Fake::plan(&[("slow", &[Act::Backtrack(SLOWER)])]);
+        let out = walk_with(
+            &mut RuleState::default(),
+            &mut guard,
+            &slow_then_all("^a"),
+            &["a1", "a2"],
+        );
+        assert_eq!(
+            (out, guard.calls("slow")),
+            (
+                vec![
+                    line("rest", &[ErrorKind::SlowMatch, ErrorKind::SlowRule]),
+                    line("rest", &[])
+                ],
+                1
+            )
+        );
+    }
+
+    #[test]
+    fn a_slow_pattern_with_a_bad_name() {
+        let rules = rules(&[("chan", "pattern = '^\\[([^\\]]+)\\] '\nstream = 'chan-$1'")]);
+        let mut guard = Fake::plan(&[("chan", &[Act::Took(SLOWER)])]);
+        let out = walk_with(
+            &mut RuleState::default(),
+            &mut guard,
+            &rules,
+            &["[Role Play] hi"],
+        );
+        assert_eq!(
+            out,
+            [line("main", &[ErrorKind::SlowRule, ErrorKind::BadName])]
+        );
+    }
+
+    #[test]
+    fn the_slow_limit_is_above_250_ms() {
+        let rules = rules(&[
+            ("exact", "pattern = '^a'\nstream = 'exact'"),
+            ("past", "pattern = '^b'\nstream = 'past'"),
+        ]);
+        let mut guard = Fake::plan(&[
+            ("exact", &[Act::Took(SLOW_MATCH)]),
+            ("past", &[Act::Took(SLOWER)]),
+        ]);
+        let out = walk_with(
+            &mut RuleState::default(),
+            &mut guard,
+            &rules,
+            &["a1", "a2", "b1", "b2"],
+        );
+        assert_eq!(
+            out,
+            [
+                line("exact", &[]),
+                line("exact", &[]),
+                line("past", &[ErrorKind::SlowRule]),
+                line("main", &[])
+            ]
+        );
+    }
+
+    #[test]
+    fn a_connect_turns_the_rule_on_again() {
+        let rules = slow_then_all("^a");
+        let mut guard = Fake::plan(&[("slow", &[Act::Took(SLOWER)])]);
+        let mut state = RuleState::default();
+        walk_with(&mut state, &mut guard, &rules, &["a1"]);
+        state.reset();
+        let out = walk_with(&mut state, &mut guard, &rules, &["a3"]);
+        assert_eq!(out, [line("slow", &[])]);
+    }
+
+    fn who_alone() -> Rules {
+        rules(&[("who", "pattern = '^WHO'\nuntil = '^End'\nstream = 'who'")])
+    }
+
+    #[test]
+    fn a_slow_pattern_starts_no_capture() {
+        let mut guard = Fake::plan(&[("who", &[Act::Took(SLOWER)])]);
+        let out = walk_with(
+            &mut RuleState::default(),
+            &mut guard,
+            &who_alone(),
+            &["WHO", "Aria"],
+        );
+        assert_eq!(
+            out,
+            [line("who", &[ErrorKind::SlowRule]), line("main", &[])]
+        );
+    }
+
+    #[test]
+    fn a_slow_until_ends_the_capture() {
+        let mut guard = Fake::plan(&[("who", &[Act::Took(Duration::ZERO), Act::Took(SLOWER)])]);
+        let out = walk_with(
+            &mut RuleState::default(),
+            &mut guard,
+            &who_alone(),
+            &["WHO", "Aria", "Bob"],
+        );
+        assert_eq!(
+            out,
+            [
+                line("who", &[]),
+                line("who", &[ErrorKind::SlowRule]),
+                line("main", &[])
+            ]
+        );
+    }
+
+    #[test]
+    fn a_rule_that_is_off_runs_no_match() {
+        let mut guard = Fake::plan(&[("slow", &[Act::Took(SLOWER)])]);
+        walk_with(
+            &mut RuleState::default(),
+            &mut guard,
+            &slow_then_all("^a"),
+            &["a1", "a2", "a3"],
+        );
+        assert_eq!(guard.calls("slow"), 1);
+    }
+
+    #[test]
+    fn a_slow_panic_gets_no_slow_rule() {
+        let mut guard = Fake::plan(&[("slow", &[Act::Panic(SLOWER)])]);
+        let out = walk_with(
+            &mut RuleState::default(),
+            &mut guard,
+            &slow_then_all("^a"),
+            &["a1"],
+        );
+        assert_eq!(out, [line("rest", &[ErrorKind::Panicked])]);
+    }
+
+    #[test]
+    fn a_slow_engine_error_turns_the_rule_off() {
+        let mut guard = Fake::plan(&[("slow", &[Act::Overflow(SLOWER)])]);
+        let out = walk_with(
+            &mut RuleState::default(),
+            &mut guard,
+            &slow_then_all("^a"),
+            &["a1", "a2"],
+        );
+        assert_eq!(
+            (out, guard.calls("slow")),
+            (
+                vec![
+                    line("rest", &[ErrorKind::EngineError, ErrorKind::SlowRule]),
+                    line("rest", &[])
+                ],
+                1
+            )
+        );
+    }
+
+    #[test]
+    fn an_engine_error_in_until_keeps_the_capture() {
+        let mut guard = Fake::plan(&[(
+            "who",
+            &[Act::Took(Duration::ZERO), Act::Overflow(Duration::ZERO)],
+        )]);
+        let out = walk_with(
+            &mut RuleState::default(),
+            &mut guard,
+            &who_alone(),
+            &["WHO", "Aria", "Bob"],
+        );
+        assert_eq!(
+            out,
+            [
+                line("who", &[]),
+                line("who", &[ErrorKind::EngineError]),
+                line("who", &[])
+            ]
+        );
+    }
+
+    #[test]
+    fn a_stack_overflow_of_the_engine() {
+        let mut guard = Fake::plan(&[(
+            "deep",
+            &[Act::Overflow(Duration::ZERO), Act::Overflow(Duration::ZERO)],
+        )]);
+        let rules = rules(&[
+            ("deep", "pattern = '^a'\nstream = 'deep'"),
+            ("all", "pattern = '^a'\nstream = 'rest'"),
+        ]);
+        let mut state = RuleState::default();
+        let first = state.route_with(&mut guard, &rules, "a1", MatchKib::DEFAULT);
+        let second = state.route_with(&mut guard, &rules, "a2", MatchKib::DEFAULT);
+        let text = first
+            .errors
+            .first()
+            .map_or_else(String::new, |error| error.text.clone());
+        assert_eq!(
+            (
+                names(&first),
+                names(&second),
+                kinds(&first),
+                second.errors.len(),
+                text.contains("deep")
+                    && text.contains("stack")
+                    && !text.contains("backtrack limit")
+            ),
+            (
+                "rest".to_owned(),
+                "rest".to_owned(),
+                vec![ErrorKind::EngineError],
+                0,
+                true
+            ),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_pattern_that_panics() {
+        let mut guard = Fake::plan(&[(
+            "boom",
+            &[Act::Panic(Duration::ZERO), Act::Panic(Duration::ZERO)],
+        )]);
+        let rules = rules(&[
+            ("boom", "pattern = '^a'\nstream = 'boom'"),
+            ("all", "pattern = '^a'\nstream = 'rest'"),
+        ]);
+        let mut state = RuleState::default();
+        let first = state.route_with(&mut guard, &rules, "a1", MatchKib::DEFAULT);
+        let second = state.route_with(&mut guard, &rules, "a2", MatchKib::DEFAULT);
+        let text = first
+            .errors
+            .first()
+            .map_or_else(String::new, |error| error.text.clone());
+        assert_eq!(
+            (
+                names(&first),
+                names(&second),
+                kinds(&first),
+                second.errors.len(),
+                text.contains("boom") && text.contains("panicked") && text.contains(PANIC)
+            ),
+            (
+                "rest".to_owned(),
+                "rest".to_owned(),
+                vec![ErrorKind::Panicked],
+                0,
+                true
+            ),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn an_until_that_panics() {
+        let mut guard = Fake::plan(&[(
+            "who",
+            &[Act::Took(Duration::ZERO), Act::Panic(Duration::ZERO)],
+        )]);
+        let out = walk_with(
+            &mut RuleState::default(),
+            &mut guard,
+            &who_alone(),
+            &["WHO", "Aria", "WHO"],
+        );
+        assert_eq!(
+            out,
+            [
+                line("who", &[]),
+                line("who", &[ErrorKind::Panicked]),
+                line("main", &[])
+            ]
+        );
     }
 
     proptest! {
+        #[test]
+        fn the_cut_is_a_prefix_on_a_boundary(
+            lead in 8180_usize..8200,
+            tail in proptest::collection::vec(prop_oneof![Just('a'), Just('é'), Just('€'), Just('😀')], 0..12),
+        ) {
+            let text: String = "a".repeat(lead).chars().chain(tail).collect();
+            let limit = MatchKib::DEFAULT.bytes();
+            let seen = cut(&text, MatchKib::DEFAULT);
+            prop_assert!(text.starts_with(seen));
+            prop_assert!(seen.len() <= limit);
+            prop_assert!(text.is_char_boundary(seen.len()));
+            if let Some(next) = text[seen.len()..].chars().next() {
+                prop_assert!(seen.len() + next.len_utf8() > limit);
+            }
+        }
+
+        #[test]
+        fn off_and_once_hold_for_any_sequence(
+            steps in proptest::collection::vec(
+                prop_oneof![
+                    Just(None),
+                    Just(Some(Act::Took(Duration::ZERO))),
+                    Just(Some(Act::Took(SLOWER))),
+                    Just(Some(Act::Backtrack(Duration::ZERO))),
+                    Just(Some(Act::Backtrack(SLOWER))),
+                    Just(Some(Act::Overflow(Duration::ZERO))),
+                    Just(Some(Act::Overflow(SLOWER))),
+                    Just(Some(Act::Panic(Duration::ZERO))),
+                    Just(Some(Act::Panic(SLOWER))),
+                ],
+                0..40,
+            ),
+        ) {
+            // A `None` is a connect. Each act is a line on which the rule `r` does that act.
+            let rules = rules(&[
+                ("r", "pattern = '^a'\nstream = 'r'"),
+                ("all", "pattern = '^a'\nstream = 'rest'"),
+            ]);
+            let mut state = RuleState::default();
+            let mut seen = BTreeSet::new();
+            let mut off = false;
+            for step in steps {
+                let Some(act) = step else {
+                    state.reset();
+                    seen.clear();
+                    off = false;
+                    continue;
+                };
+                let mut guard = Fake::plan(&[("r", &[act])]);
+                let route = state.route_with(&mut guard, &rules, "a", MatchKib::DEFAULT);
+                prop_assert_eq!(guard.calls("r"), usize::from(!off));
+                for error in &route.errors {
+                    prop_assert!(seen.insert((error.rule.clone(), error.kind)), "{:?}", error);
+                }
+                if !off && turns_off(act) {
+                    let kinds = kinds(&route);
+                    prop_assert!(
+                        kinds.contains(&ErrorKind::SlowRule) || kinds.contains(&ErrorKind::Panicked),
+                        "{:?} gave {:?}",
+                        act,
+                        kinds
+                    );
+                    off = true;
+                }
+            }
+        }
+
         #[test]
         fn a_capture_never_holds_more_than_its_lines(lines in 1_u16..=1000, more in 0_usize..1100) {
             let rules = rules(&[(
@@ -888,7 +1653,7 @@ mod tests {
             let mut state = RuleState::default();
             let caught = std::iter::once("start")
                 .chain(std::iter::repeat_n("x", more))
-                .filter(|line| names(&state.route(&rules, line)) == "who")
+                .filter(|line| names(&state.route(&rules, line, MatchKib::DEFAULT)) == "who")
                 .count();
             prop_assert_eq!(caught, usize::from(lines).min(more + 1));
         }

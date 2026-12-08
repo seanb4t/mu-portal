@@ -1,6 +1,7 @@
 //! The checks of one layer: its values, then its trust. Each layer passes them before the merge.
-//! [`Login::new`](super::Login::new), [`Keepalive::new`](super::Keepalive::new) and
-//! [`LineBreak::new`](super::LineBreak::new) run the same checks of their values.
+//! [`Login::new`](super::Login::new), [`Keepalive::new`](super::Keepalive::new),
+//! [`LineBreak::new`](super::LineBreak::new) and [`MatchKib::new`](super::MatchKib::new) run the
+//! same checks of their values.
 
 use std::collections::BTreeSet;
 
@@ -8,6 +9,7 @@ use crate::framer::{Charset, has_line_break};
 use crate::secret::SecretRef;
 use crate::tls::Fingerprint;
 
+use super::MatchKib;
 use super::error::{ConfigError, FieldError};
 use super::layer::{Layer, LayerFields, Trust};
 
@@ -117,6 +119,17 @@ pub(crate) fn check_line_break(line_break: &str) -> Result<(), FieldError> {
     Ok(())
 }
 
+/// Checks `match_kib`: from [`MatchKib::MIN`] to [`MatchKib::MAX`].
+pub(crate) fn check_match_kib(kib: u16) -> Result<(), FieldError> {
+    if (MatchKib::MIN..=MatchKib::MAX).contains(&kib) {
+        return Ok(());
+    }
+    Err(FieldError::new(
+        "match_kib",
+        format!("must be from {} to {}", MatchKib::MIN, MatchKib::MAX),
+    ))
+}
+
 /// Checks the ranges of the fields of a reconnect.
 pub(crate) fn check_reconnect(
     initial: Option<u32>,
@@ -180,6 +193,9 @@ fn check_fields(fields: &LayerFields) -> Result<(), FieldError> {
     }
     if let Some(line_break) = &fields.line_break {
         check_line_break(line_break)?;
+    }
+    if let Some(kib) = fields.match_kib {
+        check_match_kib(kib)?;
     }
     if let Some(pin) = fields.tls.as_ref().and_then(|tls| tls.pin.as_deref())
         && let Err(error) = pin.parse::<Fingerprint>()
@@ -283,5 +299,20 @@ mod tests {
         };
         let error = check_layer(&layer(fields)).unwrap_err().to_string();
         assert!(!error.contains("hunter2"), "{error}");
+    }
+
+    #[test]
+    fn match_kib_out_of_range_is_refused() {
+        let refused = [7, 33].map(|kib| {
+            let fields = LayerFields {
+                match_kib: Some(kib),
+                ..LayerFields::default()
+            };
+            check_layer(&layer(fields))
+                .unwrap_err()
+                .to_string()
+                .contains("match_kib")
+        });
+        assert_eq!(refused, [true, true]);
     }
 }

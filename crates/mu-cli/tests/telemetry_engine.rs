@@ -6,9 +6,9 @@ use std::time::Duration;
 use futures::StreamExt as _;
 use mu_cli::telemetry::Providers;
 use mu_core::{
-    Backoff, Command, Event, EventKind, Journal, JournalError, Keepalive, KeepaliveMode,
-    MemoryJournal, NewEvent, Opened, Page, Portal, Reconnect, ResolvedWorld, Seq, Source,
-    Subscription, WorldId, WorldSetup, WorldState,
+    Backoff, Command, Event, EventKind, Hook, HookAction, Journal, JournalError, Keepalive,
+    KeepaliveMode, MemoryJournal, NewEvent, Opened, Page, Portal, Reconnect, ResolvedWorld, Seq,
+    Source, Subscription, WorldId, WorldSetup, WorldState,
 };
 use mu_fake_server::{Script, ScriptedGame};
 use opentelemetry::KeyValue;
@@ -22,7 +22,7 @@ use tracing_subscriber::layer::SubscriberExt as _;
 
 use engine::{
     BrokenTransport, bare_world, broken_world, id, idle, on, portal, started, wait_event,
-    wait_state, world,
+    wait_state, world, world_with_rules,
 };
 
 #[path = "../../mu-core/tests/support/mod.rs"]
@@ -463,7 +463,13 @@ fn command_past_the_depth_limit() {
             memory.value("mu.commands.dropped", &[world, ("mu.drop.reason", "depth")]),
             Some(1)
         );
-        assert_eq!(memory.value("mu.script.errors", &[world]), Some(1));
+        assert_eq!(
+            memory.value(
+                "mu.script.errors",
+                &[world, ("mu.script.error.kind", "depth")]
+            ),
+            Some(1)
+        );
     });
 }
 
@@ -482,6 +488,70 @@ fn command_over_the_rate() {
                 &[("mu.world", "alpha/aria"), ("mu.drop.reason", "rate")]
             ),
             Some(5)
+        );
+        assert_eq!(
+            memory.value(
+                "mu.script.errors",
+                &[("mu.world", "alpha/aria"), ("mu.script.error.kind", "rate")]
+            ),
+            Some(1)
+        );
+    });
+}
+
+/// A hook that changes each player line to text with a line break.
+struct Break;
+
+impl Hook for Break {
+    fn on_player_line(&self, _line: &str) -> HookAction {
+        HookAction::Change {
+            text: Some("say hi\nsay bye".to_owned()),
+            streams: None,
+        }
+    }
+}
+
+#[test]
+fn hook_line_break_names_its_kind() {
+    let memory = Memory::new();
+    run_paused(memory.subscriber(), async {
+        let (aria, _game) = world("alpha/aria", PW);
+        let portal = started(vec![aria.with_hook(Arc::new(Break))]).await;
+        assert_eq!(portal.send(&id("alpha/aria"), "hi").await, Ok(None));
+        idle(&portal).await;
+        assert_eq!(
+            memory.value(
+                "mu.script.errors",
+                &[
+                    ("mu.world", "alpha/aria"),
+                    ("mu.script.error.kind", "line-break")
+                ]
+            ),
+            Some(1)
+        );
+    });
+}
+
+#[test]
+fn rule_error_names_its_kind() {
+    let memory = Memory::new();
+    run_paused(memory.subscriber(), async {
+        let rule =
+            "[[rules]]\nid = \"chan\"\npattern = '^\\[([^\\]]+)\\] '\nstream = \"chan-$1\"\n";
+        let (aria, game) = world_with_rules("alpha/aria", PW, rule);
+        let portal = started(vec![aria]).await;
+        assert!(game.say("[Role Play] hi"));
+        wait_event(&portal, |event| event.kind == EventKind::ScriptError).await;
+        idle(&portal).await;
+        assert_eq!(
+            memory.value(
+                "mu.script.errors",
+                &[
+                    ("mu.world", "alpha/aria"),
+                    ("mu.script.error.kind", "bad-name")
+                ]
+            ),
+            Some(1)
         );
     });
 }

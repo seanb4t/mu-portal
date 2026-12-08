@@ -626,6 +626,17 @@ stream = "who"
 "#;
 
 #[tokio::test(start_paused = true)]
+async fn a_wider_cut_in_the_session() {
+    let rules = "match_kib = 32\n[[rules]]\nid = \"end\"\npattern = 'b\"$'\nstream = \"x\"\n";
+    let (aria, _game) = world_with_rules("alpha/aria", PW, rules);
+    let portal = started(vec![aria]).await;
+    let text = format!("{}b", "a".repeat(9000));
+    portal.send(&id("alpha/aria"), &text).await.unwrap();
+    let event = game_line(&portal, &format!("You say, \"{text}\"")).await;
+    assert_eq!(event.streams, streams(&["x"]));
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_hook_sets_the_streams() {
     let rule = "[[rules]]\nid = \"chat\"\npattern = 'hi'\nstream = \"chat\"\n";
     let (aria, _game) = world_with_rules("alpha/aria", PW, rule);

@@ -49,6 +49,8 @@ pub struct WorldDefaults {
     pub columns: u16,
     /// The height of the window.
     pub rows: u16,
+    /// The count of KiB of a line that a line rule sees.
+    pub match_kib: MatchKib,
     /// Whether the connection uses TLS.
     pub tls: bool,
     /// The login template.
@@ -71,6 +73,7 @@ impl Default for WorldDefaults {
             charset: telnet.charset,
             columns: telnet.columns,
             rows: telnet.rows,
+            match_kib: MatchKib::DEFAULT,
             tls: false,
             login_template: DEFAULT_LOGIN_TEMPLATE,
             autoconnect: false,
@@ -164,6 +167,47 @@ impl LineBreak {
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+}
+
+/// The count of KiB of a line that a line rule sees: from [`Self::MIN`] to [`Self::MAX`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MatchKib(u16);
+
+impl MatchKib {
+    /// The lowest value.
+    pub const MIN: u16 = 8;
+    /// The highest value.
+    pub const MAX: u16 = 32;
+    /// The value of a world whose layers set none: 8 KiB, the lowest value on purpose.
+    pub const DEFAULT: Self = Self(8);
+
+    /// A count of `kib` KiB.
+    ///
+    /// # Errors
+    ///
+    /// A [`FieldError`] when `kib` is outside [`Self::MIN`] to [`Self::MAX`].
+    pub fn new(kib: u16) -> Result<Self, FieldError> {
+        check::check_match_kib(kib)?;
+        Ok(Self(kib))
+    }
+
+    /// The count of KiB.
+    #[must_use]
+    pub fn kib(self) -> u16 {
+        self.0
+    }
+
+    /// The count of bytes.
+    #[must_use]
+    pub fn bytes(self) -> usize {
+        usize::from(self.0) * 1024
+    }
+}
+
+impl Default for MatchKib {
+    fn default() -> Self {
+        Self::DEFAULT
     }
 }
 
@@ -455,6 +499,8 @@ pub struct ResolvedWorld {
     pub columns: u16,
     /// The height of the window.
     pub rows: u16,
+    /// The count of KiB of a line that a line rule sees.
+    pub match_kib: MatchKib,
     /// The text that the game reads as a line break inside one command, or none for a world
     /// that takes only a text of one line.
     pub line_break: Option<LineBreak>,
@@ -492,6 +538,7 @@ impl ResolvedWorld {
             charset: defaults.charset,
             columns: defaults.columns,
             rows: defaults.rows,
+            match_kib: defaults.match_kib,
             line_break: None,
             login: None,
             keepalive_mode: defaults.keepalive_mode,
@@ -522,6 +569,7 @@ impl ResolvedWorld {
             charset,
             columns,
             rows,
+            match_kib,
             line_break,
             login,
             keepalive_mode,
@@ -539,6 +587,7 @@ impl ResolvedWorld {
             && *charset == other.charset
             && *columns == other.columns
             && *rows == other.rows
+            && *match_kib == other.match_kib
             && *line_break == other.line_break
             && *login == other.login
             && *keepalive_mode == other.keepalive_mode
@@ -759,5 +808,11 @@ mod tests {
         }
         let keepalive = Keepalive::new("idle", 86_400).unwrap();
         assert_eq!(keepalive.period().as_secs(), 86_400);
+    }
+
+    #[test]
+    fn match_kib_new_takes_8_to_32() {
+        let taken = [7, 8, 32, 33].map(|kib| MatchKib::new(kib).is_ok());
+        assert_eq!(taken, [false, true, true, false]);
     }
 }

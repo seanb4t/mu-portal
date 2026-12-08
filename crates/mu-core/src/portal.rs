@@ -115,6 +115,7 @@ impl WorldSetup {
             reconnect: self.world.reconnect,
             hooks: self.hooks,
             rules: self.world.rules,
+            match_kib: self.world.match_kib,
             handlers: self.handlers,
         };
         (self.world.id, settings)
