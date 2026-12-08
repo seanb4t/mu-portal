@@ -1,6 +1,8 @@
 //! The model of the terminal client: one value that the loop owns. [`update`](crate::update)
 //! changes it for each message. [`view`](crate::view) records what each pane drew, and returns
-//! a scrolled pane to the bottom when the newest row shows.
+//! a scrolled pane to the bottom when the newest row shows. It also records the size of the
+//! screen: the first frame under the minimum ends what that frame cannot show, and the first
+//! frame that is big enough again says what ended.
 
 use mu_config::theme::{Part, Theme};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -296,13 +298,19 @@ fn order(id: &str) -> (Option<WorldId>, &str) {
     }
 }
 
+/// The fewest columns on which the client draws its layout.
+pub const MIN_COLUMNS: u16 = 40;
+
+/// The fewest rows on which the client draws its layout.
+pub const MIN_ROWS: u16 = 8;
+
 /// What set the arm of a quit, which decides what cancels it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum QuitArm {
     /// A key. The next key or action that is not a quit cancels it.
     Key,
     /// The command `/quit`. A `/quit` or a quit key leaves. Any other submitted text or command
-    /// cancels it, and another key does not.
+    /// cancels it, and another key does not, except on a screen under the minimum.
     Command,
 }
 
@@ -344,6 +352,9 @@ pub struct Model {
     pub(crate) arrange_keymap: Keymap,
     /// The steps of the key sequence that waits for its next key, empty with no wait.
     pub(crate) waiting: Vec<mu_config::Step>,
+    /// The edit that a screen under the minimum ended, to say at the next frame that is big
+    /// enough.
+    pub(crate) ended_small: crate::config::Ended,
     /// The open modal.
     pub(crate) modal: Option<crate::modal::Modal>,
     /// The ghost text and the undo steps of completion.
@@ -392,8 +403,8 @@ pub struct Model {
     /// The warnings and errors of the alert bar over the top row of `main`: the newest one of
     /// each world, and of no world.
     pub(crate) alerts: HashMap<Owner, Shown>,
-    /// The columns and the rows of the last frame.
-    pub(crate) screen: (u16, u16),
+    /// The columns and the rows of the last frame, or `None` before the first frame.
+    pub(crate) screen: Option<(u16, u16)>,
     /// The name of this device, which a save of the layout needs.
     pub(crate) device: String,
     /// The names of the layouts of the last list of the layouts.
@@ -505,6 +516,7 @@ impl Model {
             completion_keymap: Keymap::completion(),
             arrange_keymap: Keymap::arrange(),
             waiting: Vec::new(),
+            ended_small: crate::config::Ended::Nothing,
             modal: None,
             completion: crate::completion::Completion::default(),
             layout: default_layout(),
@@ -533,7 +545,7 @@ impl Model {
             tick: TickWait::Idle,
             status_notice: None,
             alerts: HashMap::new(),
-            screen: (0, 0),
+            screen: None,
             device: String::new(),
             layout_names: BUILT_IN.iter().map(|each| each.name.to_owned()).collect(),
             drag: None,
@@ -666,9 +678,28 @@ impl Model {
         self.modal.as_ref()
     }
 
+    /// Whether the last frame was under [`MIN_COLUMNS`] or [`MIN_ROWS`]. Before the first frame
+    /// it is false.
+    #[must_use]
+    pub const fn too_small(&self) -> bool {
+        matches!(self.screen, Some((columns, rows)) if columns < MIN_COLUMNS || rows < MIN_ROWS)
+    }
+
+    /// The count of the lines that wait to be sent, in all the worlds.
+    pub(crate) fn waiting_lines(&self) -> usize {
+        self.sends
+            .values()
+            .map(std::collections::VecDeque::len)
+            .sum()
+    }
+
     /// The screen of the last frame, as a rectangle at the origin.
     pub(crate) const fn screen_rect(&self) -> ratatui::layout::Rect {
-        ratatui::layout::Rect::new(0, 0, self.screen.0, self.screen.1)
+        let (columns, rows) = match self.screen {
+            Some(size) => size,
+            None => (0, 0),
+        };
+        ratatui::layout::Rect::new(0, 0, columns, rows)
     }
 
     /// This model with `keymap` in place of its keymap.

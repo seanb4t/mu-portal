@@ -630,14 +630,14 @@ async fn cursor_after_typing() {
     cursor_at(&client, 21, 5).await;
 }
 
-/// A server with two worlds, and a client in a terminal of 20 columns that shows the greeting.
+/// A server with two worlds, and a client in a terminal of 40 columns that shows the greeting.
 async fn attached_narrow() -> (Session, PtyClient) {
     let session = Session::with_worlds(TWO_WORLDS).await;
     let client = PtyClient::start_sized(
         session.server.socket(),
         session.server.dir().path(),
         Answers::Default,
-        (24, 20),
+        (24, 40),
     );
     client.wait_greeting().await;
     (session, client)
@@ -666,8 +666,8 @@ async fn cursor_with_rows(
 #[tokio::test]
 async fn cursor_on_a_wrapped_row_after_a_wide_grapheme() {
     let (_session, mut client) = attached_narrow().await;
-    client.send(format!("{}漢字", "x".repeat(18)).as_bytes());
-    let first = format!("{}漢", "x".repeat(18));
+    client.send(format!("{}漢字", "x".repeat(38)).as_bytes());
+    let first = format!("{}漢", "x".repeat(38));
     cursor_with_rows(&client, 21, 2, |rows| {
         editor_rows(rows, 2) == [first.as_str(), "字"]
     })
@@ -677,9 +677,9 @@ async fn cursor_on_a_wrapped_row_after_a_wide_grapheme() {
 #[tokio::test]
 async fn cursor_at_a_full_row() {
     let (_session, mut client) = attached_narrow().await;
-    client.send("x".repeat(20).as_bytes());
-    let full = "x".repeat(20);
-    cursor_with_rows(&client, 21, 19, |rows| {
+    client.send("x".repeat(40).as_bytes());
+    let full = "x".repeat(40);
+    cursor_with_rows(&client, 21, 39, |rows| {
         editor_rows(rows, 1) == [full.as_str()] && !rows[20].contains('x')
     })
     .await;
@@ -4378,5 +4378,48 @@ async fn a_shadowed_binding_keeps_its_defaults_out() {
         client.rows()[0].contains("[alpha/aria]"),
         "{:?}",
         client.rows()
+    );
+}
+
+/// A server with two worlds, and a client in a terminal of `columns` and 24 rows that shows
+/// the notice of the size that it needs.
+async fn attached_small(columns: u16) -> (Session, PtyClient) {
+    let session = Session::with_worlds(TWO_WORLDS).await;
+    let client = PtyClient::start_sized(
+        session.server.socket(),
+        session.server.dir().path(),
+        Answers::Default,
+        (24, columns),
+    );
+    let notice = format!("need 40x8, have {columns}x24");
+    client
+        .wait_screen(&format!("the notice {notice}"), |screen| {
+            screen
+                .rows(0, columns)
+                .next()
+                .is_some_and(|row| row.trim_end() == notice)
+        })
+        .await;
+    (session, client)
+}
+
+#[tokio::test]
+async fn a_screen_one_column_too_narrow_hides_the_cursor() {
+    let (_session, client) = attached_small(39).await;
+    client
+        .wait_screen("a hidden cursor", vt100::Screen::hide_cursor)
+        .await;
+}
+
+#[tokio::test]
+async fn quit_works_on_a_small_screen() {
+    let (_session, mut client) = attached_small(30).await;
+    client.send(b"\x03");
+    assert!(
+        client
+            .exit_within(BOUND)
+            .await
+            .expect("the client exits")
+            .success()
     );
 }

@@ -259,33 +259,6 @@ fn a_larger_block_stops_at_ninety_percent() {
 }
 
 #[test]
-fn a_larger_block_in_a_small_split_keeps_its_size() {
-    let mut app = laptop_with(&[
-        "output",
-        "editor below main",
-        "output as notices right of main, 30%",
-    ]);
-    draw_sized(&mut app, 20);
-    assert_eq!(key(&mut app, KeyCode::Char('l'), Modifiers::ALT), []);
-    draw_sized(&mut app, 20);
-    keys(&mut app, "b>");
-    assert_eq!(
-        app.layout().lines()[2],
-        "output as notices right of main, 30%"
-    );
-    // The last row says why, and the refused step is no step of the undo list.
-    let shown = rows(&mut app);
-    assert!(shown[23].contains("no room"), "{shown:?}");
-    // The same keys on a wider screen change the block, so the pick is on it.
-    draw_sized(&mut app, 80);
-    keys(&mut app, ">");
-    assert_eq!(
-        app.layout().lines()[2],
-        "output as notices right of main, 35%"
-    );
-}
-
-#[test]
 fn a_letter_bound_to_undo_still_picks() {
     let mut keymap = mu_tui::Keymap::default();
     keymap.bind(
@@ -471,54 +444,6 @@ fn a_new_configuration_ends_arrange_mode() {
     key(&mut app, KeyCode::Escape, Modifiers::NONE);
     assert_eq!(app.layout_name(), "other");
     assert_eq!(app.layout().lines(), other);
-}
-
-#[test]
-fn a_border_that_cannot_move_says_why() {
-    let mut app = laptop_with(&[
-        "output as main showing main",
-        "editor below main",
-        "output as notices right of main, 50%",
-    ]);
-    draw_sized(&mut app, 20);
-    let divider = area_of(&app, "notices").0 - 1;
-    mouse(
-        &mut app,
-        MouseEventKind::Down(MouseButton::Left),
-        divider,
-        5,
-    );
-    mouse(
-        &mut app,
-        MouseEventKind::Drag(MouseButton::Left),
-        divider - 3,
-        5,
-    );
-    let effects = mouse(
-        &mut app,
-        MouseEventKind::Up(MouseButton::Left),
-        divider - 3,
-        5,
-    );
-    assert_eq!(effects, []);
-    // The pane of `notices` is narrow, so the hint wraps: the test reads its words.
-    let shown = rows_sized(&mut app, 20).join(" ");
-    let plain = shown.replace('│', " ");
-    let words: Vec<&str> = plain.split_whitespace().collect();
-    assert!(words.join(" ").contains("has no room"), "{shown}");
-}
-
-/// The rows of a screen of `width` columns, with no trailing spaces.
-fn rows_sized(app: &mut Model, width: u16) -> Vec<String> {
-    let buffer = draw_sized(app, width);
-    (0..buffer.area.height)
-        .map(|y| {
-            let row: String = (0..buffer.area.width)
-                .map(|x| buffer[(x, y)].symbol())
-                .collect();
-            row.trim_end().to_owned()
-        })
-        .collect()
 }
 
 /// The configuration of [`laptop_with`] for `lines`.
@@ -813,4 +738,74 @@ fn the_leader_starts_arrange_mode() {
         assert_eq!(key(&mut app, code, modifiers), []);
     }
     assert!(app.arranges());
+}
+
+/// A layout that needs 43 columns, so on a screen of 40 columns its split of `y`, `z1` and
+/// `z2` gets 19 columns, too few for its three panes of 10 columns and two dividers.
+const NESTED: &[&str] = &[
+    "output",
+    "editor below main",
+    "output as x right of main",
+    "output as y below x",
+    "output as z1 right of y",
+    "output as z2 right of z1",
+];
+
+/// The rows of a screen of `width` columns, with no trailing spaces.
+fn rows_sized(app: &mut Model, width: u16) -> Vec<String> {
+    let buffer = draw_sized(app, width);
+    (0..buffer.area.height)
+        .map(|y| {
+            (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol().to_owned())
+                .collect::<String>()
+                .trim_end()
+                .to_owned()
+        })
+        .collect()
+}
+
+#[test]
+fn a_larger_block_in_a_small_split_keeps_its_size() {
+    let mut app = laptop_with(NESTED);
+    draw_sized(&mut app, 40);
+    arrange(&mut app);
+    draw_sized(&mut app, 40);
+    // The letter d picks `z1`.
+    keys(&mut app, "d>");
+    assert_eq!(app.layout().lines(), NESTED);
+    let shown = rows_sized(&mut app, 40);
+    assert!(shown[23].contains("no room"), "{shown:#?}");
+}
+
+#[test]
+fn a_border_that_cannot_move_says_why() {
+    let mut app = laptop_with(NESTED);
+    draw_sized(&mut app, 40);
+    let divider = area_of(&app, "z1").0 - 1;
+    mouse(
+        &mut app,
+        MouseEventKind::Down(MouseButton::Left),
+        divider,
+        15,
+    );
+    mouse(
+        &mut app,
+        MouseEventKind::Drag(MouseButton::Left),
+        divider - 3,
+        15,
+    );
+    let effects = mouse(
+        &mut app,
+        MouseEventKind::Up(MouseButton::Left),
+        divider - 3,
+        15,
+    );
+    assert_eq!(effects, []);
+    assert_eq!(app.layout().lines(), NESTED);
+    // The panes are narrow, so the hint wraps: the test reads its words.
+    let shown = rows_sized(&mut app, 40).join(" ");
+    let plain = shown.replace(['│', '─', '┴', '┬', '├'], " ");
+    let words: Vec<&str> = plain.split_whitespace().collect();
+    assert!(words.join(" ").contains("has no room"), "{shown}");
 }

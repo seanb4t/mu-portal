@@ -36,7 +36,9 @@ pub mod wrap;
 pub use config::Echo;
 pub use editor::{Editor, EditorState};
 pub use keymap::{Chord, Hint, Keymap, Next, Wheel};
-pub use model::{FALLBACK_LAYOUT, Level, Model, NO_OUTPUT_MAX, Owner, PaneId, PaneKey};
+pub use model::{
+    FALLBACK_LAYOUT, Level, MIN_COLUMNS, MIN_ROWS, Model, NO_OUTPUT_MAX, Owner, PaneId, PaneKey,
+};
 pub use pane::{Caps, OutputPane, PaneState, Position};
 pub use registry::{Arg, ArgKind, ENTRIES, Entry, EntryId, Group, candidates};
 pub use run::{

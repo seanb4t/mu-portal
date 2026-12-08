@@ -55,7 +55,7 @@ A size goes after a comma at the end of a sentence.
 
 Only a placed block takes a size. The side of its anchor shares the rest. The first line takes no size. `tabs` and `statusline` always take one row. An editor takes one row for each row of its text.
 
-A pane of `output` keeps at least 2 rows and 10 columns while the terminal has room.
+A pane of `output` keeps at least 2 rows and 10 columns while the terminal has room. The client needs a screen of at least 40 columns and 8 rows, as the guide [The client configuration](/guides/client/) describes.
 
 ## The built-in layout
 

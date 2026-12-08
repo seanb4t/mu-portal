@@ -35,6 +35,14 @@ Before the screen opens, the client lists the worlds and gets its configuration 
 
 If a server listens but the list fails for another reason, the client does not start a second server. It writes the error and exits with status 1.
 
+## The smallest screen
+
+The client draws its layout on a screen of at least 40 columns and 8 rows. On a smaller screen it keeps running, and the first row shows the size that it needs, for example `need 40x8, have 39x24`. The other rows stay empty, and the cursor hides.
+
+When the screen gets smaller than 40 by 8, the client closes an open modal. Arrange mode and a drag of a border end with no save. When the screen is big enough again, a notice says that the screen was too small. A selection of text under way ends, and a key sequence that waits for its next key ends.
+
+While the screen is too small, only Ctrl+C, or another single key of the entry `quit`, acts. A key sequence bound to `quit` does not run there. Every other key, paste and mouse event does nothing. A key still cancels a quit that waits for its second press, also one that `/quit` started. A paste is lost, so paste again after the screen is big enough. If lines wait to be sent, the first quit shows a short warning on the first row until they are sent, for example `1 unsent; quit again drops them`. The editor keeps its text, and the output of your worlds keeps arriving. When the screen is big enough again, the client draws its layout with no modal open.
+
 ## A fault in the client
 
 The client does its work in separate tasks, such as each call to the server and each wait of its own. If one of these tasks panics, the client stops at once. It begins no new frame and acts on no other key. A frame that it began before the panic can still show on the main screen. A panic is a fault in the client. The client exits with status 1. The last line on stderr names the call, for example `mu client: the send call panicked`. For a task that is no call, the line is `mu client: a task of the client panicked`. The server keeps each session. When you start `mu client` again, it shows the output of your worlds.

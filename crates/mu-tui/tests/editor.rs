@@ -112,16 +112,16 @@ fn line_wider_than_the_editor() {
 #[test]
 fn word_wider_than_the_editor() {
     let mut app = app();
-    type_text(&mut app, &"x".repeat(30));
+    type_text(&mut app, &"x".repeat(50));
     assert_eq!(
-        bottom(&mut app, 20, 24, 2),
-        ["x".repeat(20), "x".repeat(10)]
+        bottom(&mut app, 40, 24, 2),
+        ["x".repeat(40), "x".repeat(10)]
     );
 }
 
 #[test]
 fn editor_and_pane_wrap_alike() {
-    for (text, width) in [(ten_words(), 40), ("x".repeat(30), 20)] {
+    for (text, width) in [(ten_words(), 40), ("x".repeat(50), 40)] {
         let mut app = app();
         type_text(&mut app, &text);
         let mut pane_rows: Vec<Row> = Vec::new();
@@ -181,18 +181,31 @@ fn terminal_of_17_rows() {
 #[test]
 fn terminal_of_3_rows() {
     let mut app = app();
+    screen(&mut app, 80, 3);
     type_lines(&mut app, &["one", "two", "three"]);
-    let rows = screen(&mut app, 80, 3);
-    assert_eq!(rows, ["[alpha/aria]", RULE, "three"]);
+    screen(&mut app, 80, 24);
+    assert_eq!(app.input(), "");
 }
 
 #[test]
 fn terminal_of_1_row() {
     let mut app = app();
-    type_lines(&mut app, &["one", "two", "three"]);
     screen(&mut app, 80, 1);
-    let editor = app.editor(&app.input_id()).unwrap();
-    assert!(editor.area().height <= 1, "{:?}", editor.area());
+    type_lines(&mut app, &["one", "two", "three"]);
+    assert_eq!(screen(&mut app, 80, 1), ["need 40x8, have 80x1"]);
+}
+
+#[test]
+fn terminal_of_8_rows() {
+    let mut app = app();
+    screen(&mut app, 80, 8);
+    let lines: Vec<String> = (1..=12).map(|n| n.to_string()).collect();
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    type_lines(&mut app, &lines);
+    let rows = screen(&mut app, 80, 8);
+    // The tabs, a rule, 2 rows of output, a rule, the editor, a rule and the statusline.
+    assert_eq!(rows[1..6], [RULE, "", "", RULE, "12"], "{rows:#?}");
+    assert!(rows[7].starts_with("alpha/aria"), "{rows:#?}");
 }
 
 #[test]

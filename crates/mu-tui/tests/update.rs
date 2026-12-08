@@ -96,7 +96,7 @@ fn game_lines(model: &mut Model, lines: std::ops::Range<usize>) {
 fn press_after_a_trim() {
     let mut model = model();
     game_lines(&mut model, 0..CAPACITY);
-    let mut terminal = Terminal::new(TestBackend::new(20, 8)).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(40, 8)).unwrap();
     terminal.draw(|frame| view(&mut model, frame)).unwrap();
     game_lines(&mut model, 0..CAPACITY);
     // Row 0 is the tabs, row 1 the rule below them, and row 2 the first row of the output.
@@ -344,7 +344,7 @@ fn complete_probe_does_not_wait_for_late_replies() {
 
 /// True if the first cell of the first row that starts with `①` has its width forced to 2.
 fn forced_width_of_circled_one(model: &mut Model) -> bool {
-    let mut terminal = Terminal::new(TestBackend::new(20, 8)).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(40, 8)).unwrap();
     terminal.draw(|frame| view(model, frame)).unwrap();
     let buffer = terminal.backend().buffer();
     (0..8)
@@ -2950,8 +2950,8 @@ fn a_modal_that_fits_does_not_scroll() {
 proptest! {
     #[test]
     fn the_selection_stays_on_an_entry_in_view(
-        width in 20u16..=200,
-        height in 6u16..=80,
+        width in 40u16..=200,
+        height in 8u16..=80,
         palette in any::<bool>(),
         inputs in proptest::collection::vec(
             prop_oneof![
@@ -3832,4 +3832,79 @@ fn the_last_world_leaves() {
                 .any(|row| row.contains("no world has the focus")),
         "{effects:?} {rows:?}"
     );
+}
+
+// Below the minimum only quit acts.
+
+/// A key, a paste or a mouse event that is not a quit.
+fn input_that_is_not_quit() -> impl proptest::strategy::Strategy<Value = Msg> {
+    use proptest::prelude::*;
+    let code = prop_oneof![
+        proptest::char::range('a', 'z').prop_map(KeyCode::Char),
+        proptest::sample::select(vec![
+            KeyCode::Enter,
+            KeyCode::Tab,
+            KeyCode::Escape,
+            KeyCode::Backspace,
+            KeyCode::PageUp,
+            KeyCode::PageDown,
+            KeyCode::Up,
+            KeyCode::Function(1),
+        ]),
+    ];
+    let modifiers = proptest::sample::select(vec![
+        Modifiers::NONE,
+        Modifiers::CONTROL,
+        Modifiers::ALT,
+        Modifiers::SHIFT,
+    ]);
+    let key = (code, modifiers)
+        .prop_filter("Ctrl+C is the quit", |(code, modifiers)| {
+            !(*code == KeyCode::Char('c') && *modifiers == Modifiers::CONTROL)
+        })
+        .prop_map(|(code, modifiers)| {
+            Msg::Terminal(TermEvent::Key(termina::event::KeyEvent::new(
+                code, modifiers,
+            )))
+        });
+    let paste = "[a-z /]{1,12}".prop_map(|text| Msg::Terminal(TermEvent::Paste(text)));
+    let kind = proptest::sample::select(vec![
+        MouseEventKind::Down(MouseButton::Left),
+        MouseEventKind::Drag(MouseButton::Left),
+        MouseEventKind::Up(MouseButton::Left),
+        MouseEventKind::ScrollUp,
+        MouseEventKind::ScrollDown,
+    ]);
+    let mouse = (kind, 0u16..200, 0u16..200).prop_map(|(kind, column, row)| {
+        Msg::Terminal(TermEvent::Mouse(MouseEvent {
+            kind,
+            column,
+            row,
+            modifiers: Modifiers::NONE,
+        }))
+    });
+    prop_oneof![key, paste, mouse]
+}
+
+proptest::proptest! {
+    #[test]
+    fn no_input_acts_below_the_minimum(
+        size in proptest::prop_oneof![(1u16..40, 1u16..=200), (40u16..=200, 1u16..8)],
+        inputs in proptest::collection::vec(input_that_is_not_quit(), 1..16),
+    ) {
+        let mut model = model();
+        draw_at(&mut model, size.0, size.1);
+        for input in inputs {
+            proptest::prop_assert_eq!(update(&mut model, input), []);
+        }
+        proptest::prop_assert_eq!(model.input(), "");
+    }
+
+    #[test]
+    fn a_letter_acts_at_or_over_the_minimum(size in (40u16..=200, 8u16..=200)) {
+        let mut model = model();
+        draw_at(&mut model, size.0, size.1);
+        press(&mut model, KeyCode::Char('a'), Modifiers::NONE);
+        proptest::prop_assert_eq!(model.input(), "a");
+    }
 }

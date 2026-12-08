@@ -2,8 +2,6 @@
 //! the render of [`view`](crate::view) also changes the model, as the module doc of
 //! [`model`](crate::model) says.
 
-use std::collections::VecDeque;
-
 use std::time::Duration;
 
 use mu_client::ClientEvent;
@@ -610,8 +608,12 @@ fn on_cut_reply_key(model: &mut Model, mut bytes: Vec<u8>, key: KeyEvent) -> Vec
 
 /// A paste replaces a selection of the pose editor, and one undo removes its text. With the
 /// entry view open, the first line of the paste goes to the filter, with no tab. The completion
-/// menu closes, and the paste goes to the editor.
+/// menu closes, and the paste goes to the editor. On a screen under the minimum, a paste does
+/// nothing.
 fn on_paste(model: &mut Model, text: &str) -> Vec<Effect> {
+    if model.too_small() {
+        return Vec::new();
+    }
     model.waiting.clear();
     let clean = clean_paste(text);
     if model
@@ -645,11 +647,22 @@ fn on_paste(model: &mut Model, text: &str) -> Vec<Effect> {
 /// themselves, so a key or a wheel step runs them with no snapshot of the editor.
 const UNTRACKED: [&str; 3] = ["complete-next", "undo", "redo"];
 
-/// Arrange mode takes a key first. Else the keymap of an open modal applies, or the keymap of the
-/// panes with no modal. A key that the keymap does not bind cancels a quit that waits for a second
-/// press. With no modal, the pose editor then takes that key. With a modal, a printable character
-/// with no modifier or with only Shift goes to the filter, and any other key does nothing.
+/// On a screen under the minimum, only a single key bound to `quit` acts, and any other key
+/// cancels a quit that waits, whether a key or `/quit` armed it. Else arrange mode takes a key
+/// first. Else the keymap of an open modal applies, or the keymap of the panes with no modal. A
+/// key that the keymap does not bind cancels a quit that waits for a second press. With no modal,
+/// the pose editor then takes that key. With a modal, a printable character with no modifier or
+/// with only Shift goes to the filter, and any other key does nothing.
 fn on_input_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
+    if model.too_small() {
+        return match model.keymap.get(&key) {
+            Some(entry) if entry == EntryId::of("quit") => run_key_entry(model, entry, Some(key)),
+            _ => {
+                model.quit_arm = None;
+                Vec::new()
+            }
+        };
+    }
     if model.arrange.is_some() {
         return model.arrange_key(key);
     }
@@ -914,8 +927,12 @@ fn fit_modal(model: &mut Model) {
 /// An open modal takes each report first: a step of the wheel runs its entry in the keymap of the
 /// completion menu or of the modal, and any other report does nothing, so no rule lights and no
 /// pane takes a press. In arrange mode, a step of the wheel runs its entry in the arrange keymap
-/// and records no cell, and each other report goes to the mode.
+/// and records no cell, and each other report goes to the mode. On a screen under the minimum,
+/// each report does nothing.
 fn on_mouse(model: &mut Model, mouse: MouseEvent) -> Vec<Effect> {
+    if model.too_small() {
+        return Vec::new();
+    }
     let step = match mouse.kind {
         MouseEventKind::ScrollUp => Some(Wheel::Up),
         MouseEventKind::ScrollDown => Some(Wheel::Down),
@@ -1442,15 +1459,16 @@ fn act_layout(model: &mut Model, action: &Action) -> Vec<Effect> {
 fn act(model: &mut Model, action: &Action) -> Vec<Effect> {
     match *action {
         Action::Quit => {
-            let waiting: usize = model.sends.values().map(VecDeque::len).sum();
-            if waiting == 0 || model.quit_arm.is_some() {
+            if model.waiting_lines() == 0 || model.quit_arm.is_some() {
                 return vec![Effect::Quit];
             }
             model.quit_arm = Some(QuitArm::Key);
             // The warning shows in the alert bar, which a modal covers.
             model.modal = None;
-            let count = line_count(waiting);
-            let text = format!("{count} not sent yet, quit again to leave and drop them");
+            let text = format!(
+                "{} not sent yet, quit again to leave and drop them",
+                line_count(model.waiting_lines())
+            );
             model.hint(Level::Warning, &text);
             Vec::new()
         }
