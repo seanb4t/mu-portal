@@ -1,0 +1,70 @@
+## ADDED Requirements
+
+### Requirement: The client needs a screen of 40 columns and 8 rows
+`mu client` SHALL draw its layout only on a screen of at least 40 columns and 8 rows. On a smaller screen it SHALL keep running and SHALL draw only the notice `need 40x8, have <columns>x<rows>` on the first row, cut at the right edge of the screen. WHILE a quit waits for its second press, the first row SHALL show the warning of the quit in place of the notice. It SHALL hide the terminal cursor there. When the screen is big enough again, the client SHALL draw its layout at the next draw.
+
+#### Scenario: A screen at the minimum
+- **GIVEN** the layout `default` is in use, and a server has the fake world `alpha/aria`
+- **WHEN** the user starts `mu client` in a terminal of 40 columns and 8 rows
+- **THEN** the bottom row is the statusline, and no row shows `need 40x8`
+
+#### Scenario: A screen one column too narrow
+- **GIVEN** a server has the fake world `alpha/aria`
+- **WHEN** the user starts `mu client` in a terminal of 39 columns and 24 rows
+- **THEN** row 1 shows `need 40x8, have 39x24`, the other rows are empty, and the terminal cursor is hidden
+
+#### Scenario: A screen one row too short
+- **GIVEN** a server has the fake world `alpha/aria`
+- **WHEN** the user starts `mu client` in a terminal of 80 columns and 7 rows
+- **THEN** row 1 shows `need 40x8, have 80x7`, and the other rows are empty
+
+#### Scenario: A screen of one cell
+- **GIVEN** a server has the fake world `alpha/aria`
+- **WHEN** the user starts `mu client` in a terminal of 1 column and 1 row
+- **THEN** the only cell shows `n`, and the client is still running
+
+#### Scenario: A quit warning on a small screen
+- **GIVEN** the client runs in a terminal of 30 columns and 24 rows, and one line of `alpha/aria` waits to be sent
+- **WHEN** the user presses Ctrl+C
+- **THEN** the client is still running, and row 1 starts with `1 line not sent yet`
+
+#### Scenario: The screen grows back
+- **GIVEN** the client runs in a terminal of 30 columns and 24 rows, and shows the notice
+- **WHEN** the terminal becomes 80 columns and 24 rows
+- **THEN** the bottom row is the statusline, and no row shows `need 40x8`
+
+### Requirement: Below the minimum only quit acts
+On a screen under 40 columns or under 8 rows, a key that runs the entry `quit` SHALL run it as on a larger screen. Each other key, each paste and each mouse event SHALL do nothing. A key sequence that waits for its next key SHALL end with no entry run.
+
+#### Scenario: Typing does nothing
+- **GIVEN** the client runs in a terminal of 30 columns and 24 rows with the fake world `alpha/aria`, and the editor holds `draft`
+- **WHEN** the user types `hi` and presses Enter, and then the terminal becomes 80 columns and 24 rows
+- **THEN** the server records no player event, and the editor holds `draft`
+
+#### Scenario: A paste does nothing
+- **GIVEN** the client runs in a terminal of 30 columns and 24 rows, and the editor is empty
+- **WHEN** the user pastes `hello`, and then the terminal becomes 80 columns and 24 rows
+- **THEN** the editor is empty
+
+#### Scenario: Quit works
+- **GIVEN** the client runs in a terminal of 30 columns and 24 rows, and no line waits to be sent
+- **WHEN** the user presses Ctrl+C
+- **THEN** the client exits with status 0
+
+#### Scenario: A key sequence ends
+- **GIVEN** the client runs in a terminal of 80 columns and 24 rows with the built-in keys, and the user pressed Ctrl+G
+- **WHEN** the terminal becomes 30 columns and 24 rows, the user presses `h`, and the terminal becomes 80 columns and 24 rows
+- **THEN** the editor is empty, and a key `h` after that goes into the editor
+
+### Requirement: A resize below the minimum closes a modal
+When the screen goes under 40 columns or under 8 rows, the client SHALL close an open modal. The text of the editor SHALL NOT change. Lines from the worlds SHALL still reach their panes. When the screen is big enough again, no modal SHALL show.
+
+#### Scenario: The help closes
+- **GIVEN** the client runs in a terminal of 80 columns and 24 rows, the editor holds `draft`, and the user pressed F1
+- **WHEN** the terminal becomes 30 columns and 24 rows, and then 80 columns and 24 rows
+- **THEN** no modal shows, and the editor holds `draft`
+
+#### Scenario: Output arrives on a small screen
+- **GIVEN** the client shows the fake world `alpha/aria` in a terminal of 30 columns and 24 rows
+- **WHEN** a test sends `ping` to `alpha/aria` through the API, and then the terminal becomes 80 columns and 24 rows
+- **THEN** the pane of `alpha/aria` shows `ping` on its last row

@@ -1,0 +1,3 @@
+schema: spec-driven-reviewed
+created: 2026-12-08
+goal: "Give `mu client` a minimum screen size. Below it the client keeps running and draws only a notice of the size that it needs; any open modal closes, and every key except quit does nothing until the screen is big enough again. The size is 40 columns and 8 rows."
