@@ -885,11 +885,9 @@ mod tests {
     #[test]
     fn malformed_names_do_not_parse() {
         let der = certificate(&[], None, |params| {
-            // The subject alternative names, with bytes that are no list of names.
-            let names = rcgen::CustomExtension::from_oid_content(
-                &[2, 5, 29, 17],
-                vec![0x30, 0x03, 0xFF, 0xFF, 0xFF],
-            );
+            // The subject alternative names, as a list that is shorter than its length.
+            let names =
+                rcgen::CustomExtension::from_oid_content(&[2, 5, 29, 17], vec![0x30, 0x05, 0x01]);
             params.custom_extensions.push(names);
         });
         let error = check(&der, "localhost").unwrap_err();
