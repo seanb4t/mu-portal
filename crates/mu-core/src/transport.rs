@@ -17,15 +17,15 @@ impl<T: AsyncRead + AsyncWrite + Send + Unpin + 'static> ByteStream for T {}
 
 /// Opens a byte stream for a world.
 pub trait Transport: Send + Sync + 'static {
-    /// Connects to the game of `world`. A refusal that only the user can fix, such as a refused
-    /// certificate, has a [`Refused`] as the direct inner error of the `io::Error`. The session
-    /// then does not connect again by itself.
+    /// Connects to the game of `world`. A failed connect that a reconnect cannot fix, such as a
+    /// refused certificate, has a [`Refused`] as the direct inner error of the `io::Error`. The
+    /// session then does not connect again by itself.
     fn connect(&self, world: &WorldId) -> BoxFuture<'static, io::Result<Box<dyn ByteStream>>>;
 }
 
-/// A connect that only the user can fix, such as a refused certificate or a host that TLS
-/// cannot name. A connect that fails with it does not start a reconnect wait, because a
-/// reconnect gives the same answer. The text names the `host:port` and the cause.
+/// A failed connect that fails the same way each time, such as a refused certificate or a host
+/// that TLS cannot name. A reconnect cannot fix it, so it starts no reconnect wait. The text
+/// names the `host:port` and the cause.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refused(pub String);
 

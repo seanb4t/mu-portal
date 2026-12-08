@@ -2,7 +2,7 @@
 //!
 //! An implementation runs the contract with [`transport_contract!`](crate::transport_contract),
 //! which takes a [`Setup`]. The contract needs the feature `contract` of this crate, and the
-//! crate that runs it needs the macro `tokio::test`.
+//! crate that runs it needs `tokio` with the features `macros` and `rt`.
 #![expect(
     clippy::missing_panics_doc,
     reason = "each function of the contract panics when its transport breaks the contract"
@@ -22,12 +22,13 @@ pub type Guard = Box<dyn Any + Send>;
 
 /// The games of one implementation of [`Transport`].
 pub trait Setup: Sync {
-    /// Starts a game that runs `script`, and gives a transport to it. The game stops when the
-    /// guard drops.
+    /// Starts a game that runs `script`, and gives a transport to it. The guard keeps the game
+    /// reachable, for example its listener. A test keeps the guard until it ends.
     fn start(&self, script: Script) -> BoxFuture<'static, (Box<dyn Transport>, Guard)>;
 
-    /// A transport whose connect fails, because no game listens at its address.
-    fn unreachable(&self) -> BoxFuture<'static, Box<dyn Transport>>;
+    /// A transport whose connect fails in a way that a reconnect can fix, such as no game at its
+    /// address. The guard keeps the failure, for example a port that nothing else can take.
+    fn unreachable(&self) -> BoxFuture<'static, (Box<dyn Transport>, Guard)>;
 }
 
 /// Runs the contract of [`Transport`] on the games of `$setup`, a value of a type that
@@ -95,7 +96,7 @@ pub async fn drop_reads_as_end(setup: &dyn Setup) {
 
 /// A connect to no game fails, and a reconnect can fix it, so its error is not [`Refused`].
 pub async fn failed_connect_is_not_refused(setup: &dyn Setup) {
-    let transport = setup.unreachable().await;
+    let (transport, _guard) = setup.unreachable().await;
     let Err(error) = transport.connect(&world()).await else {
         panic!("the connect to no game succeeded");
     };

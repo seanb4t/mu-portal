@@ -425,7 +425,7 @@ async fn common_name_only() {
 }
 
 #[tokio::test]
-async fn no_reconnect_after_refusal() {
+async fn refused_certificate_does_not_reconnect() {
     let signed = self_signed(params(&["other.example.org"], None));
     let (game, listening) = serve(GameTls::new(&signed), Script::new()).await;
     let conf = tls_world(

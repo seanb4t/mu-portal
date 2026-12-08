@@ -14,12 +14,14 @@ use mu_fake_server::{Script, ScriptedGame};
 use rustls::RootCertStore;
 use rustls::client::WebPkiServerVerifier;
 use rustls::client::danger::ServerCertVerifier;
-use tokio::net::TcpListener;
+use tokio::net::TcpSocket;
 
-/// A port of `127.0.0.1` where nothing listens.
-async fn free_port() -> u16 {
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-    listener.local_addr().unwrap().port()
+/// A port of `127.0.0.1` where nothing listens. The socket holds the port, so that no other test
+/// can take it, but does not listen, so a connect to it fails.
+fn closed_port() -> (u16, Guard) {
+    let socket = TcpSocket::new_v4().unwrap();
+    socket.bind((Ipv4Addr::LOCALHOST, 0).into()).unwrap();
+    (socket.local_addr().unwrap().port(), Box::new(socket))
 }
 
 struct Tcp;
@@ -38,14 +40,15 @@ impl Setup for Tcp {
         .boxed()
     }
 
-    fn unreachable(&self) -> BoxFuture<'static, Box<dyn Transport>> {
-        async { Box::new(TcpTransport::new("127.0.0.1", free_port().await)) as Box<dyn Transport> }
-            .boxed()
+    fn unreachable(&self) -> BoxFuture<'static, (Box<dyn Transport>, Guard)> {
+        let (port, guard) = closed_port();
+        let transport = TcpTransport::new("127.0.0.1", port);
+        async move { (Box::new(transport) as Box<dyn Transport>, guard) }.boxed()
     }
 }
 
-/// TLS games with a certificate for `127.0.0.1` that a test authority signs, which is the only
-/// root of the transport.
+/// TLS games with a certificate for `127.0.0.1`. A test authority signs it, and the authority is
+/// the only root of the transport.
 struct Tls;
 
 impl Tls {
@@ -83,11 +86,10 @@ impl Setup for Tls {
         .boxed()
     }
 
-    fn unreachable(&self) -> BoxFuture<'static, Box<dyn Transport>> {
-        async {
-            Box::new(Self::transport(&Authority::new(), free_port().await)) as Box<dyn Transport>
-        }
-        .boxed()
+    fn unreachable(&self) -> BoxFuture<'static, (Box<dyn Transport>, Guard)> {
+        let (port, guard) = closed_port();
+        let transport = Self::transport(&Authority::new(), port);
+        async move { (Box::new(transport) as Box<dyn Transport>, guard) }.boxed()
     }
 }
 

@@ -34,7 +34,8 @@ pub enum Step {
     /// Closes the connection.
     Close,
     /// Ends the connection with no shutdown, so a TLS game sends no `close_notify`. Over TCP
-    /// and over the in-memory stream, it acts like [`Step::Close`].
+    /// and over the in-memory stream, it acts like [`Step::Close`]. Over TCP, bytes of the client
+    /// that the game did not read make the close a reset, so a script reads them first.
     Drop,
 }
 
@@ -300,7 +301,8 @@ impl ScriptedGame {
 
     /// Waits until the game finished `count` TLS handshakes in all. In TLS 1.3 the client can
     /// count as connected before the game ends its accept, so a test waits here before it reads
-    /// [`ScriptedGame::handshakes`].
+    /// [`ScriptedGame::handshakes`]. It waits with no limit, so a test puts its own timeout
+    /// around it.
     pub async fn wait_for_handshakes(&self, count: usize) {
         let mut receiver = self.shared.handshakes.subscribe();
         // The sender lives in `self`, so the channel stays open.
@@ -431,7 +433,11 @@ where
                 let _ = write.flush().await;
                 reader.abort();
                 // `split` keeps the stream while one half lives, so the reader must end first.
-                let _ = reader.await;
+                if let Err(error) = reader.await
+                    && error.is_panic()
+                {
+                    std::panic::resume_unwind(error.into_panic());
+                }
                 drop(write);
                 shared
                     .connections
@@ -521,10 +527,10 @@ mod tests {
             async move { (Box::new(game) as Box<dyn Transport>, Box::new(()) as _) }.boxed()
         }
 
-        fn unreachable(&self) -> BoxFuture<'static, Box<dyn Transport>> {
+        fn unreachable(&self) -> BoxFuture<'static, (Box<dyn Transport>, crate::contract::Guard)> {
             let game = ScriptedGame::new(Script::new());
             game.refuse(1);
-            async move { Box::new(game) as Box<dyn Transport> }.boxed()
+            async move { (Box::new(game) as Box<dyn Transport>, Box::new(()) as _) }.boxed()
         }
     }
 
