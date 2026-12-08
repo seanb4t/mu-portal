@@ -107,7 +107,7 @@ const ALLOWED: &[Allowed] = &[
         file: "src/rules.rs",
         text: "250",
         count: 1,
-        reason: "the longest time of one match of a line rule, 250 ms",
+        reason: "the time above which one match turns its line rule off, 250 ms",
     },
     Allowed {
         rule: Rule::Sleep,

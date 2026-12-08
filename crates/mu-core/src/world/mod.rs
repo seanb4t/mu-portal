@@ -179,8 +179,8 @@ impl MatchKib {
     pub const MIN: u16 = 8;
     /// The highest value.
     pub const MAX: u16 = 32;
-    /// The value of a world whose layers set none.
-    pub const DEFAULT: Self = Self(Self::MIN);
+    /// The value of a world whose layers set none: 8 KiB, the lowest value on purpose.
+    pub const DEFAULT: Self = Self(8);
 
     /// A count of `kib` KiB.
     ///

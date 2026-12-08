@@ -1,5 +1,5 @@
 //! The checks of one layer: its values, then its trust. Each layer passes them before the merge.
-//! [`Login::new`](super::Login::new), [`Keepalive::new`](super::Keepalive::new) and
+//! [`Login::new`](super::Login::new), [`Keepalive::new`](super::Keepalive::new),
 //! [`LineBreak::new`](super::LineBreak::new) and [`MatchKib::new`](super::MatchKib::new) run the
 //! same checks of their values.
 

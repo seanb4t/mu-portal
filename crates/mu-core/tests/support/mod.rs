@@ -11,9 +11,8 @@ use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use futures::future::BoxFuture;
-use mu_core::world::MatchKib;
 use mu_core::{
-    ByteStream, Command, Event, EventKind, Handler, Journal, JournalError, LineBreak,
+    ByteStream, Command, Event, EventKind, Handler, Journal, JournalError, LineBreak, MatchKib,
     MemoryJournal, NewEvent, Opened, Page, Portal, PortalError, Reconnect, ResolvedWorld, Secret,
     Seq, Transport, WorldId, WorldSetup, WorldState,
 };

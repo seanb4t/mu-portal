@@ -350,12 +350,13 @@ fn finish(
         .map(LineBreak::new)
         .transpose()
         .map_err(|error| ConfigError::of_field(&id, &error))?;
+    let defaults = WorldDefaults::default();
     let match_kib = merged
         .match_kib
         .map(MatchKib::new)
         .transpose()
         .map_err(|error| ConfigError::of_field(&id, &error))?
-        .unwrap_or_default();
+        .unwrap_or(defaults.match_kib);
     let login = merged.login.unwrap_or_default();
     let login = match (login.name, login.secret) {
         (Some(name), Some(secret)) => {
@@ -376,7 +377,6 @@ fn finish(
     let keepalive_mode = keepalive_fields.mode.unwrap_or_default();
     let keepalive = keepalive(&id, keepalive_fields)?;
     let reconnect = reconnect(&id, &merged.reconnect.unwrap_or_default())?;
-    let defaults = WorldDefaults::default();
     let mut sources = sources;
     let tls = tls(&id, merged.tls.unwrap_or_default(), &mut sources)?;
     if login.is_none() {
