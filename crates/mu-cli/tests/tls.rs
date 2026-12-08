@@ -380,6 +380,35 @@ async fn common_name_for_another_host() {
 }
 
 #[tokio::test]
+async fn common_name_with_a_final_dot() {
+    let signed = self_signed(params(&[], Some("localhost.")));
+    let (_game, listening) = serve(GameTls::new(&signed), Script::new()).await;
+    let conf = tls_world(
+        "localhost",
+        listening.addr().port(),
+        Some(&pin_of(&signed)),
+        "",
+    );
+    let mut session = Session::start(server(&conf)).await;
+    connected(&mut session, "alpha/aria").await;
+}
+
+#[tokio::test]
+async fn unreadable_common_name_is_named() {
+    let mut params = params(&[], None);
+    let name = rcgen::string::BmpString::try_from("localhost").unwrap();
+    params
+        .distinguished_name
+        .push(rcgen::DnType::CommonName, rcgen::DnValue::BmpString(name));
+    let signed = self_signed(params);
+    let text = refused_on("localhost", &signed, Some(&pin_of(&signed))).await;
+    assert!(
+        text.contains("a common name that the server cannot read"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
 async fn common_name_only() {
     for common_name in ["localhost", "LOCALHOST"] {
         let signed = self_signed(params(&[], Some(common_name)));
@@ -416,4 +445,30 @@ async fn no_reconnect_after_refusal() {
     let found = tokio::time::timeout(Duration::from_secs(2), again).await;
     assert!(found.is_err(), "{:?}", found.ok());
     assert_eq!(game.accepted(), 1);
+}
+
+#[tokio::test]
+async fn bad_host_does_not_reconnect() {
+    let conf = tls_world(
+        "bad host",
+        4201,
+        None,
+        "[reconnect]\nmode = \"backoff\"\ninitial = 1\n",
+    );
+    let mut session = Session::start(server(&conf)).await;
+    session.client.connect("alpha/aria").await.unwrap();
+    let first = session
+        .kind("alpha/aria", EventKind::EVENT_KIND_DISCONNECTED, 0)
+        .await;
+    assert!(
+        first.text.starts_with("the connect failed: bad host:")
+            && first.text.contains("not a valid server name"),
+        "{}",
+        first.text
+    );
+    assert_state(&session, WorldState::WORLD_STATE_DISCONNECTED).await;
+    let again = session.kind("alpha/aria", EventKind::EVENT_KIND_DISCONNECTED, first.seq);
+    // `reconnect.initial` plus one second.
+    let found = tokio::time::timeout(Duration::from_secs(2), again).await;
+    assert!(found.is_err(), "{:?}", found.ok());
 }

@@ -328,3 +328,17 @@ async fn no_roots_is_refused() {
         )
     );
 }
+
+#[tokio::test]
+async fn bad_host_is_refused() {
+    let base = roots(&Authority::new(), Vec::new());
+    let transport = TlsTransport::new("bad host", 4201, Ok(base), None);
+    let error = transport.connect(&id("alpha/aria")).await.err().unwrap();
+    let text = refusal(&error).map(|refused| refused.0.clone());
+    assert!(
+        text.as_deref()
+            .is_some_and(|text| text.starts_with("bad host:4201: ")
+                && text.contains("not a valid server name")),
+        "{error}"
+    );
+}

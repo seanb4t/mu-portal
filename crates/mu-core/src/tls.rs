@@ -61,28 +61,46 @@ impl fmt::Display for Fingerprint {
     }
 }
 
-/// Text that is not 32 hex pairs joined by `:`.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("is not a SHA-256 fingerprint: 32 hex pairs joined by `:`")]
-pub struct FingerprintError;
+/// Text that is not 32 hex pairs joined by `:`. It holds the text, which a pin can show,
+/// because a fingerprint is a public hash.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FingerprintError(pub String);
+
+impl fmt::Display for FingerprintError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{:?} is not a SHA-256 fingerprint: 32 hex pairs joined by `:`",
+            self.0
+        )?;
+        // `openssl x509 -fingerprint` prints a name and `=` before the fingerprint.
+        if self.0.contains('=') {
+            f.write_str(". Keep only the text after the last `=`")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for FingerprintError {}
 
 impl FromStr for Fingerprint {
     type Err = FingerprintError;
 
     /// Reads 32 hex pairs joined by `:`, in either case.
     fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let error = || FingerprintError(text.to_owned());
         let mut bytes = [0; 32];
         let mut pairs = text.split(':');
         for byte in &mut bytes {
-            let pair = pairs.next().ok_or(FingerprintError)?;
+            let pair = pairs.next().ok_or_else(error)?;
             // `from_str_radix` also takes a sign, which a pair must not have.
             if pair.len() != 2 || !pair.bytes().all(|digit| digit.is_ascii_hexdigit()) {
-                return Err(FingerprintError);
+                return Err(error());
             }
-            *byte = u8::from_str_radix(pair, 16).map_err(|_| FingerprintError)?;
+            *byte = u8::from_str_radix(pair, 16).map_err(|_| error())?;
         }
         if pairs.next().is_some() {
-            return Err(FingerprintError);
+            return Err(error());
         }
         Ok(Self(bytes))
     }
@@ -169,8 +187,11 @@ impl TlsTransport {
             .base
             .clone()
             .map_err(|error| io::Error::other(Refused(format!("{key}: {error}"))))?;
+        // A reconnect gives the same answer to each error before the TCP connect.
         let server_name = ServerName::try_from(self.host.clone()).map_err(|error| {
-            io::Error::new(io::ErrorKind::InvalidInput, format!("{key}: {error}"))
+            io::Error::other(Refused(format!(
+                "{key}: the host is not a valid server name for TLS: {error}"
+            )))
         })?;
         let provider = provider();
         let verifier = Arc::new(PinningVerifier::new(
@@ -184,7 +205,7 @@ impl TlsTransport {
         ));
         let config = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
-            .map_err(|error| io::Error::other(format!("{key}: {error}")))?
+            .map_err(|error| io::Error::other(Refused(format!("{key}: {error}"))))?
             .dangerous()
             .with_custom_certificate_verifier(Arc::clone(&verifier) as Arc<dyn ServerCertVerifier>)
             .with_no_client_auth();
@@ -565,23 +586,24 @@ impl ServerCertVerifier for PinningVerifier {
 
 /// Checks that `end_entity` is for `host`, the host of the world, which `server_name` holds
 /// as a DNS name or an IP address. A subject alternative name of the kind of the host decides.
-/// With none of that kind, a common name must equal the host, with no regard to ASCII case.
+/// With none of that kind, a common name must match the host, as [`common_name_matches`] says.
 ///
 /// # Errors
 ///
-/// The cause of a refusal. It names the names of the certificate when they parse.
+/// The cause of a refusal. A certificate that does not parse gives the error of its parser.
+/// Otherwise the cause names the names of the certificate, and a common name that the server
+/// cannot read as text.
 fn check_name(
     end_entity: &CertificateDer<'_>,
     server_name: &ServerName<'_>,
     host: &str,
 ) -> Result<(), String> {
-    let Ok((_, certificate)) = X509Certificate::from_der(end_entity) else {
-        return Err("the certificate does not parse".to_owned());
-    };
+    let (_, certificate) =
+        X509Certificate::from_der(end_entity).map_err(|error| format!("{NOT_PARSED}: {error}"))?;
     let alternative: Vec<&GeneralName<'_>> = match certificate.subject_alternative_name() {
         Ok(Some(extension)) => extension.value.general_names.iter().collect(),
         Ok(None) => Vec::new(),
-        Err(_) => return Err("the names of the certificate do not parse".to_owned()),
+        Err(error) => return Err(format!("{NOT_PARSED}: {error}")),
     };
     let ip_host = matches!(server_name, ServerName::IpAddress(_));
     let has_kind = alternative.iter().any(|name| {
@@ -590,16 +612,25 @@ fn check_name(
             (false, GeneralName::DNSName(_)) | (true, GeneralName::IPAddress(_))
         )
     });
+    let mut unreadable = false;
     let common: Vec<String> = certificate
         .subject()
         .iter_common_name()
-        .filter_map(|name| name.as_str().ok().map(str::to_owned))
+        .filter_map(|name| {
+            let text = name.as_str().ok().map(str::to_owned);
+            unreadable |= text.is_none();
+            text
+        })
         .collect();
     let valid = if has_kind {
         webpki::EndEntityCert::try_from(end_entity)
-            .is_ok_and(|cert| cert.verify_is_valid_for_subject_name(server_name).is_ok())
+            .map_err(|error| format!("{NOT_PARSED}: {error}"))?
+            .verify_is_valid_for_subject_name(server_name)
+            .is_ok()
     } else {
-        common.iter().any(|name| name.eq_ignore_ascii_case(host))
+        common
+            .iter()
+            .any(|name| common_name_matches(name, server_name))
     };
     if valid {
         return Ok(());
@@ -618,12 +649,35 @@ fn check_name(
             names.push(name);
         }
     }
+    if unreadable {
+        names.push("a common name that the server cannot read".to_owned());
+    }
     let names = if names.is_empty() {
         "no name".to_owned()
     } else {
         names.join(", ")
     };
     Err(format!("the certificate is for {names}, not for {host}"))
+}
+
+/// The start of the refusal of a certificate that does not parse.
+const NOT_PARSED: &str = "the certificate does not parse";
+
+/// Whether the common name `name` matches the host in `server_name`. An IP address matches the
+/// same address in any text form. A DNS name matches with no regard to ASCII case or to one
+/// final dot on either name.
+fn common_name_matches(name: &str, server_name: &ServerName<'_>) -> bool {
+    match server_name {
+        ServerName::IpAddress(address) => name
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|parsed| parsed == std::net::IpAddr::from(*address)),
+        ServerName::DnsName(dns) => {
+            let bare = |text: &'_ str| text.strip_suffix('.').unwrap_or(text).len();
+            let (name, dns) = (&name[..bare(name)], dns.as_ref());
+            name.eq_ignore_ascii_case(&dns[..bare(dns)])
+        }
+        _ => false,
+    }
 }
 
 /// The text of an IP address in a subject alternative name.
@@ -679,6 +733,24 @@ mod tests {
     }
 
     #[test]
+    fn pin_error_shows_the_value() {
+        let error = "AB:CD".parse::<Fingerprint>().unwrap_err().to_string();
+        let prefixed = format!("sha256 Fingerprint={}", ["AB"; 32].join(":"))
+            .parse::<Fingerprint>()
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.starts_with("\"AB:CD\" is not") && !error.contains("Keep only"),
+            "{error}"
+        );
+        assert!(
+            prefixed.starts_with("\"sha256 Fingerprint=AB:")
+                && prefixed.ends_with("Keep only the text after the last `=`"),
+            "{prefixed}"
+        );
+    }
+
+    #[test]
     fn host_port_keeps_an_ipv6_address_apart() {
         assert_eq!(
             [host_port("game.example.org", 4201), host_port("::1", 4201)],
@@ -692,6 +764,136 @@ mod tests {
             let fingerprint = Fingerprint::from_bytes(bytes);
             prop_assert_eq!(fingerprint.to_string().parse::<Fingerprint>(), Ok(fingerprint));
         }
+    }
+
+    /// A self-signed certificate with the subject alternative names `names`, the common name
+    /// `common_name` and the changes of `change`.
+    fn certificate(
+        names: &[&str],
+        common_name: Option<rcgen::DnValue>,
+        change: impl FnOnce(&mut rcgen::CertificateParams),
+    ) -> CertificateDer<'static> {
+        let names: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+        let mut params = rcgen::CertificateParams::new(names).unwrap();
+        params.distinguished_name = rcgen::DistinguishedName::new();
+        if let Some(common_name) = common_name {
+            params
+                .distinguished_name
+                .push(rcgen::DnType::CommonName, common_name);
+        }
+        change(&mut params);
+        let key = rcgen::KeyPair::generate().unwrap();
+        params.self_signed(&key).unwrap().der().clone()
+    }
+
+    /// A certificate with only the common name `name`.
+    fn common_name_only(name: &str) -> CertificateDer<'static> {
+        certificate(
+            &[],
+            Some(rcgen::DnValue::Utf8String(name.to_owned())),
+            |_| {},
+        )
+    }
+
+    /// The name check of `der` for the host `host`.
+    fn check(der: &CertificateDer<'_>, host: &str) -> Result<(), String> {
+        let server_name = ServerName::try_from(host.to_owned()).unwrap();
+        check_name(der, &server_name, host)
+    }
+
+    /// Whether `error` is the refusal of a certificate that does not parse, with a cause.
+    fn does_not_parse(error: &str) -> bool {
+        error
+            .strip_prefix("the certificate does not parse: ")
+            .is_some_and(|cause| !cause.is_empty())
+            && !error.contains("the certificate is for")
+    }
+
+    #[test]
+    fn ipv6_common_name_in_long_form() {
+        assert_eq!(check(&common_name_only("0:0:0:0:0:0:0:1"), "::1"), Ok(()));
+    }
+
+    #[test]
+    fn host_with_a_final_dot() {
+        assert_eq!(check(&common_name_only("localhost"), "localhost."), Ok(()));
+    }
+
+    #[test]
+    fn common_name_with_a_final_dot_matches() {
+        assert_eq!(check(&common_name_only("localhost."), "localhost"), Ok(()));
+    }
+
+    #[test]
+    fn another_address_is_refused() {
+        assert!(check(&common_name_only("::2"), "::1").is_err());
+    }
+
+    /// The long form of `address`: eight groups of hex with no `::`.
+    fn long_form(address: std::net::Ipv6Addr) -> String {
+        address
+            .segments()
+            .iter()
+            .map(|segment| format!("{segment:x}"))
+            .collect::<Vec<_>>()
+            .join(":")
+    }
+
+    proptest! {
+        #[test]
+        fn any_address_form_matches(
+            v6 in any::<[u8; 16]>(),
+            v4 in any::<[u8; 4]>(),
+            other in any::<[u8; 16]>(),
+        ) {
+            let v6 = std::net::Ipv6Addr::from(v6);
+            let v4 = std::net::Ipv4Addr::from(v4);
+            let host = ServerName::IpAddress(std::net::IpAddr::V6(v6).into());
+            for form in [v6.to_string(), long_form(v6), v6.to_string().to_ascii_uppercase()] {
+                prop_assert!(common_name_matches(&form, &host), "{form}");
+            }
+            let host_v4 = ServerName::IpAddress(std::net::IpAddr::V4(v4).into());
+            prop_assert!(common_name_matches(&v4.to_string(), &host_v4));
+            let other = std::net::Ipv6Addr::from(other);
+            prop_assert_eq!(common_name_matches(&other.to_string(), &host), other == v6);
+        }
+    }
+
+    #[test]
+    fn unreadable_certificate_does_not_parse() {
+        let der = certificate(&["localhost"], None, |params| {
+            // An extension that the server does not know, marked critical.
+            let mut unknown = rcgen::CustomExtension::from_oid_content(
+                &[1, 3, 6, 1, 4, 1, 55555, 1],
+                vec![0x05, 0x00],
+            );
+            unknown.set_criticality(true);
+            params.custom_extensions.push(unknown);
+        });
+        let error = check(&der, "localhost").unwrap_err();
+        assert!(does_not_parse(&error), "{error}");
+    }
+
+    #[test]
+    fn truncated_certificate_does_not_parse() {
+        let der = common_name_only("localhost");
+        let truncated = CertificateDer::from(der[..der.len() / 2].to_vec());
+        let error = check(&truncated, "localhost").unwrap_err();
+        assert!(does_not_parse(&error), "{error}");
+    }
+
+    #[test]
+    fn malformed_names_do_not_parse() {
+        let der = certificate(&[], None, |params| {
+            // The subject alternative names, with bytes that are no list of names.
+            let names = rcgen::CustomExtension::from_oid_content(
+                &[2, 5, 29, 17],
+                vec![0x30, 0x03, 0xFF, 0xFF, 0xFF],
+            );
+            params.custom_extensions.push(names);
+        });
+        let error = check(&der, "localhost").unwrap_err();
+        assert!(does_not_parse(&error), "{error}");
     }
 
     /// An error of the platform that rustls does not name, with `text`.
