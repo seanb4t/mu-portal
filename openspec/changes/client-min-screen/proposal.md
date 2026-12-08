@@ -9,8 +9,8 @@
 - `mu client` gets a minimum screen size of 40 columns and 8 rows. A phone held upright shows about 49 columns. A phone held sideways with the keyboard open shows about 6 to 9 rows, so 8 rows keeps most of those screens.
 - Below the minimum, the client keeps running. It draws only a notice of the size that it needs, and hides the terminal cursor.
 - When the screen goes below the minimum, any open modal closes, and arrange mode and a drag of a border end with no save. The client shows a line that says what ended the edit.
-- Below the minimum, every key, paste and mouse event does nothing, except a single key that runs the entry `quit`. Another key still cancels a quit that waits for its second press. A key sequence that waits for its next key ends.
-- Below the minimum, while a quit waits for its second press, the first row shows the warning of the quit in place of the size notice. So the user sees that a second quit drops the lines not sent yet.
+- Below the minimum, every key, paste and mouse event does nothing, except a single key that runs the entry `quit`. Another key still cancels a quit that waits for its second press, also a quit that `/quit` armed. A key sequence that waits for its next key ends.
+- Below the minimum, while a quit waits for its second press and lines wait to be sent, the first row shows a short warning, `<count> unsent; quit again drops them`, in place of the size notice. So the user sees that a second quit drops the lines not sent yet.
 - Below the minimum, the editor keeps its text, and world output keeps arriving. When the screen is big enough again, the client draws as before, with no modal open.
 - Some scenarios use a screen under 40 by 8, and their outcome is no longer true. Each moves to a screen at or over the minimum that reaches the same outcome. If no such screen reaches it, the scenario keeps its name and states what the client does below the minimum.
 

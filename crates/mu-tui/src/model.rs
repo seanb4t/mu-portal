@@ -308,7 +308,7 @@ pub(crate) enum QuitArm {
     /// A key. The next key or action that is not a quit cancels it.
     Key,
     /// The command `/quit`. A `/quit` or a quit key leaves. Any other submitted text or command
-    /// cancels it, and another key does not.
+    /// cancels it, and another key does not, except on a screen under the minimum.
     Command,
 }
 
@@ -679,19 +679,12 @@ impl Model {
         matches!(self.screen, Some((columns, rows)) if columns < MIN_COLUMNS || rows < MIN_ROWS)
     }
 
-    /// The count of the lines that wait to be sent, in each world.
+    /// The count of the lines that wait to be sent, in all the worlds.
     pub(crate) fn waiting_lines(&self) -> usize {
         self.sends
             .values()
             .map(std::collections::VecDeque::len)
             .sum()
-    }
-
-    /// The warning of a quit that waits for its second press: the count of the lines that wait
-    /// to be sent.
-    pub(crate) fn quit_warning(&self) -> String {
-        let count = crate::update::line_count(self.waiting_lines());
-        format!("{count} not sent yet, quit again to leave and drop them")
     }
 
     /// The screen of the last frame, as a rectangle at the origin.

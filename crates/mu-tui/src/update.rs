@@ -648,17 +648,16 @@ fn on_paste(model: &mut Model, text: &str) -> Vec<Effect> {
 const UNTRACKED: [&str; 3] = ["complete-next", "undo", "redo"];
 
 /// On a screen under the minimum, only a single key bound to `quit` acts, and any other key
-/// cancels a quit that waits for a second press. Else arrange mode takes a key first. Else the keymap of an open modal applies, or the keymap of the
-/// panes with no modal. A key that the keymap does not bind cancels a quit that waits for a second
+/// cancels a quit that waits, whether a key or `/quit` armed it. Else arrange mode takes a key
+/// first. Else the keymap of an open modal applies, or the keymap of the panes with no modal. A key that the keymap does not bind cancels a quit that waits for a second
 /// press. With no modal, the pose editor then takes that key. With a modal, a printable character
 /// with no modifier or with only Shift goes to the filter, and any other key does nothing.
 fn on_input_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
-    // A screen under the minimum shows no layout, so only a quit acts.
     if model.too_small() {
         return match model.keymap.get(&key) {
             Some(entry) if entry == EntryId::of("quit") => run_key_entry(model, entry, Some(key)),
             _ => {
-                disarm_quit_key(model);
+                model.quit_arm = None;
                 Vec::new()
             }
         };
@@ -1465,7 +1464,10 @@ fn act(model: &mut Model, action: &Action) -> Vec<Effect> {
             model.quit_arm = Some(QuitArm::Key);
             // The warning shows in the alert bar, which a modal covers.
             model.modal = None;
-            let text = model.quit_warning();
+            let text = format!(
+                "{} not sent yet, quit again to leave and drop them",
+                line_count(model.waiting_lines())
+            );
             model.hint(Level::Warning, &text);
             Vec::new()
         }
@@ -2010,7 +2012,7 @@ fn on_reply(model: &mut Model, reply: Reply) -> Vec<Effect> {
 }
 
 /// `1 line` or `<count> lines`.
-pub(crate) fn line_count(count: usize) -> String {
+fn line_count(count: usize) -> String {
     if count == 1 {
         "1 line".to_owned()
     } else {

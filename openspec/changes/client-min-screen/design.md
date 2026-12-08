@@ -30,15 +30,16 @@ The model shrinks once, at the start of the first `view` under the minimum. The 
 
 - It closes the modal.
 - It ends arrange mode and a drag through `take_edits(true)`, and says `the screen is too small` through `say_ended`.
+- It ends a selection under way, so a release after the screen grows back copies nothing.
 - It clears `Model::waiting`, the steps of a key sequence. A quit that waits for a second press stays armed, so a second Ctrl+C still quits.
 
-Then `view` draws the notice on row 1, cut at the right edge, and returns. While `Model::quit_arm` is set, row 1 shows the warning of the quit instead, so the user sees it before the second press. `view` sets no cursor position. Task 1.1 reads the ratatui documentation of `Frame::set_cursor_position` and makes sure that a frame with no position hides the cursor.
+Then `view` draws the notice on row 1, cut at the right edge, and returns. While `Model::quit_arm` is set and lines wait to be sent, row 1 shows the short warning `<count> unsent; quit again drops them` instead, so the user sees it before the second press. The full warning is 54 columns or more, and its end, which says what a second quit drops, would be cut. `view` sets no cursor position. Task 1.1 reads the ratatui documentation of `Frame::set_cursor_position` and makes sure that a frame with no position hides the cursor.
 
 This follows the close of a completion menu with no room in `view`. Alternative: act on the resize event in the update. The update gets the resize event of the terminal today and drops it. Refused, because the size of the frame is the only size that the client draws with, and the existing close of a menu with no room acts on it too.
 
 ### D3: One gate in each input path
 
-`on_input_key` starts with the gate: while `too_small()`, a key that `Model::keymap` maps to the entry `quit` runs through `run_key_entry`. Each other key cancels a quit that waits for a second press, as on a larger screen, and returns no effect. The gate is after the handling of the late answers of the probe, so a cut reply of the probe still parses. `on_paste` and `on_mouse` return no effect while `too_small()`.
+`on_input_key` starts with the gate: while `too_small()`, a key that `Model::keymap` maps to the entry `quit` runs through `run_key_entry`. Each other key cancels a quit that waits for a second press and returns no effect. On a larger screen a key does not cancel a quit that `/quit` armed, because the user can submit other text there. Below the minimum nothing can be submitted, so the key cancels that quit too. The gate is after the handling of the late answers of the probe, so a cut reply of the probe still parses. `on_paste` and `on_mouse` return no effect while `too_small()`.
 
 Alternative: the gate in the loop of `run.rs`. Refused, because the loop does not know the keymap, and tests of the update cannot reach a gate there.
 

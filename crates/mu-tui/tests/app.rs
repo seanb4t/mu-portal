@@ -181,8 +181,8 @@ fn the_first_view() {
 fn first_view_snapshot() {
     let mut app = two_worlds();
     type_text(&mut app, "look");
-    // The screen has the minimum size. 7 of its rows hold each block of `default` and the three
-    // rules between them.
+    // The screen has the minimum size: the tabs, a rule, 2 rows of output, a rule, the editor, a
+    // rule and the statusline.
     let mut terminal = Terminal::new(TestBackend::new(40, 8)).unwrap();
     terminal.draw(|frame| view(&mut app, frame)).unwrap();
     let rows = text_rows(terminal.backend().buffer());
@@ -799,7 +799,7 @@ fn back_to_a_scrolled_world() {
 }
 
 #[test]
-fn page_up_in_a_pane_of_one_row() {
+fn page_up_does_nothing_below_the_minimum() {
     let mut app = app(&["alpha/aria"]);
     for n in 1..=30 {
         on_event(&mut app, game("alpha/aria", &n.to_string()));
@@ -813,7 +813,7 @@ fn page_up_in_a_pane_of_one_row() {
 }
 
 #[test]
-fn page_keys_in_a_pane_of_no_rows() {
+fn page_keys_do_nothing_below_the_minimum() {
     let mut app = numbered(5);
     draw_sized(&mut app, 2);
     assert_eq!(
@@ -6815,7 +6815,10 @@ fn a_quit_warning_on_a_small_screen() {
     rows_sized(&mut app, 30, 24);
     assert_eq!(press(&mut app, ctrl('c')), []);
     let rows = rows_sized(&mut app, 30, 24);
-    assert!(rows[0].starts_with("1 line not sent yet"), "{rows:#?}");
+    assert!(
+        rows[0].starts_with("1 unsent; quit again drops"),
+        "{rows:#?}"
+    );
 }
 
 // A resize below the minimum closes a modal, and output still arrives.
@@ -6910,7 +6913,22 @@ fn another_key_cancels_a_quit() {
     assert_eq!(press(&mut app, key(KeyCode::Char('x'))), []);
     assert_eq!(press(&mut app, ctrl('c')), []);
     let rows = rows_sized(&mut app, 30, 24);
-    assert!(rows[0].starts_with("1 line not sent yet"), "{rows:#?}");
+    assert!(
+        rows[0].starts_with("1 unsent; quit again drops"),
+        "{rows:#?}"
+    );
+}
+
+#[test]
+fn another_key_cancels_a_quit_command() {
+    let mut app = two_worlds();
+    type_text(&mut app, "one");
+    press(&mut app, key(KeyCode::Enter));
+    type_text(&mut app, "/quit");
+    assert_eq!(press(&mut app, key(KeyCode::Enter)), []);
+    rows_sized(&mut app, 30, 24);
+    assert_eq!(press(&mut app, key(KeyCode::Char('x'))), []);
+    assert_eq!(press(&mut app, ctrl('c')), []);
 }
 
 #[test]

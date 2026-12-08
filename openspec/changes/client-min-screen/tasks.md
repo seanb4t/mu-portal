@@ -3,11 +3,11 @@
 ## 1. The minimum and the notice
 
 - [x] 1.1 Load the `rust-best-practices` skill. Add `MIN_COLUMNS`, `MIN_ROWS` and `Model::too_small()` in `crates/mu-tui/src/model.rs`, false before the first frame (D1). In `view`, draw only the notice `need 40x8, have <columns>x<rows>` on row 1 below the minimum, cut at the right edge, with no cursor position (D2). Read the ratatui documentation of `Frame::set_cursor_position` first, through Context7. Add a test in `crates/mu-tui/tests/app.rs` for each scenario of the requirement, the test of I1, and a test that a 0x0 frame after the first frame keeps the gate. Add a test in `crates/mu-cli/tests/client.rs` that starts the client with `PtyClient::start_sized` at 39 by 24 and checks that the cursor is hidden. Verify with `cargo nextest run -p mu-tui --test app --locked`. Covers: The client needs a screen of 40 columns and 8 rows
-- [x] 1.2 Name the minimum, the notice and the lost paste in `docs/src/content/docs/guides/client.md`. Verify with `mise run check`. Covers: none
+- [x] 1.2 Name the minimum, the notice and the lost paste in `docs/src/content/docs/guides/client.md`, and point to it from `docs/src/content/docs/guides/layouts.md`. Verify with `mise run check`. Covers: none
 
 ## 2. The shrink at the first small frame
 
-- [x] 2.1 Do the shrink of D2 in `view` at the first frame under the minimum. It closes the modal, ends arrange mode and a drag through `take_edits(true)` and `say_ended`, and clears `Model::waiting`. Add tests for "The help closes", "Output arrives on a small screen" and "A small screen ends arrange mode", and the test of I2. Add a test in `crates/mu-tui/tests/arrange.rs` that holds a moved drag at 80x24, draws 30x24 and 80x24, and releases: the client asks for no save. Verify with `cargo nextest run -p mu-tui --locked`. Covers: A resize below the minimum closes a modal; A new configuration ends an edit of the layout
+- [x] 2.1 Do the shrink of D2 in `view` at the first frame under the minimum. It closes the modal, ends arrange mode and a drag through `take_edits(true)` and `say_ended`, ends a selection under way, and clears `Model::waiting`. Add tests for "The help closes", "Output arrives on a small screen" and "A small screen ends arrange mode", and the test of I2. Add a test in `crates/mu-tui/tests/app.rs` that ends a selection, and one that holds a moved drag at 80x24, draws 30x24 and 80x24, and releases: the client asks for no save. Verify with `cargo nextest run -p mu-tui --locked`. Covers: A resize below the minimum closes a modal; A new configuration ends an edit of the layout
 
 ## 3. The gate of input
 

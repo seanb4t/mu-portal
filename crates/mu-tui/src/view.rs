@@ -117,7 +117,8 @@ pub fn solved(model: &Model, width: u16, height: u16) -> Solved {
 
 /// Draws `model` on `frame`. A pane render can store what it drew in its state. The terminal
 /// cursor goes to the insertion point of the editor with the input focus. On a screen under the
-/// minimum, the frame holds only one row and no cursor.
+/// minimum, the frame holds only one row and no cursor. The first frame under the minimum ends
+/// what that row cannot show, through `Model::shrink`.
 pub fn view(model: &mut Model, frame: &mut Frame) {
     let area = frame.area();
     let was_small = model.too_small();
@@ -158,13 +159,13 @@ pub fn view(model: &mut Model, frame: &mut Frame) {
     draw_modal(model, frame);
 }
 
-/// The one row of a screen under the minimum: the warning of a quit that waits for its second
-/// press while lines wait to be sent, or else the size that the client needs. The frame sets no
+/// The one row of a screen under the minimum: a short warning of a quit that waits for its
+/// second press while lines wait to be sent, or else the size that the client needs. The frame sets no
 /// cursor, so the cursor hides.
 fn draw_too_small(model: &Model, frame: &mut Frame) {
     let area = frame.area();
     let text = if model.quit_arm.is_some() && model.waiting_lines() > 0 {
-        model.quit_warning()
+        format!("{} unsent; quit again drops them", model.waiting_lines())
     } else {
         format!(
             "need {}x{}, have {}x{}",

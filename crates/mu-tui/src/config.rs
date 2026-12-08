@@ -176,8 +176,8 @@ impl Model {
     }
 
     /// Leaves what a screen under the minimum cannot show: the modal, arrange mode, a drag, a
-    /// selection under way and the steps of a key sequence. Arrange mode and a drag put back the
-    /// layout from before the edit, and a line says that they ended.
+    /// selection under way and the steps of a key sequence. Arrange mode and a drag that moved put
+    /// back the layout from before the edit, and a line says that they ended.
     pub(crate) fn shrink(&mut self) {
         self.modal = None;
         let ended = self.take_edits(true);
