@@ -74,13 +74,14 @@ Alternatives:
 - Shell scripts around `docker build` and `docker run`, called from a mise task. The owner chose testcontainers, and the rule to reuse open source points to it too.
 - Prebuilt images from a registry. No game publishes one with a pinned release and a known account.
 
-### D4: A test waits for its game with a log line
+### D4: A test waits for the banner of its game
 
-A game takes time to start. AresMUSH runs `rake init` first. The default start bound of testcontainers is 60 seconds, so each test sets `with_startup_timeout` to 5 minutes. Each test gives testcontainers a wait for a log line. The game writes that line after it opens its telnet port. Task 2.3 finds that line for each family in the logs of its container. If a family writes no such line, the test connects with a retry instead. It opens TCP and waits for the first byte of the banner, for at most 5 minutes. The port proxy of Docker can take a connect before the game listens and then close it. So a close with no byte is a retry, not a failure. The banner rule works for the three families, because each one sends bytes at the connect.
+A game takes time to start. AresMUSH runs `rake init` first. Task 2.3 read the logs of each container: no family writes a line when its telnet port opens. TinyMUX ends its log with the start of its mail system, AresMUSH with the load of its plugins, and Evennia writes its log to files inside the container. But each family sends a banner at the connect. So the test waits for the banner: it opens TCP and waits for the first byte, with a retry, for at most 5 minutes. The port proxy of Docker can take a connect before the game listens and then close it. So a close with no byte is a retry, not a failure. The banner rule works for the three families, because each one sends bytes at the connect.
 
 Alternatives:
 
 - A fixed wait. It is slow on a fast host and too short on a slow one.
+- A wait of testcontainers for a log line. No family writes one when its port opens.
 - The reconnect of the world. Then a failed first connect looks like a defect of the engine.
 
 ### D5: `#[ignore]` keeps the live tests off by default
@@ -113,7 +114,7 @@ Each test subscribes to the events of its world from the first sequence, connect
 The test checks four things, each with a bound of 60 seconds on the real clock:
 
 1. A login event comes. The event records the login line of the client. It does not prove that the game took the login.
-2. After `look`, a line names the start room of the game. A game shows that room only to a player who logged in, so this check proves the login. Task 2.3 records the name of each start room.
+2. After `look`, a line names the start room of the game. A game shows that room only to a player who logged in, so this check proves the login. Task 2.3 found these rooms by hand: `Auxiliary Room(#11RF)` on TinyMUX, `Welcome Room` on AresMUSH and `Limbo(#2)` on Evennia. Before a login, TinyMUX and Evennia answer `look` with the connect screen, and AresMUSH with `You must be logged in`.
 3. After the text line, a line holds the text of the table.
 4. After the quit, a disconnected event comes with the cause that the game closed the connection.
 
