@@ -209,7 +209,7 @@ Alternatives:
 - `.github/workflows/games.yml` (new) follows the `rust` job of `.github/workflows/ci.yml`.
 - The task `test:games` in `mise.toml` follows the task `test`. The profile in `.config/nextest.toml` follows its default profile.
 - The new checks in `crates/mu-cli/tests/repo_config.rs` follow `ci_steps_are_tasks` and `ruleset_requires_ci_ok` there.
-- The own `ignorePaths` of `renovate.json` follows the list of the Renovate preset `:ignoreModulesAndTests`, with `**/tests/**` left out. Its `description` follows the descriptions of the custom managers in `renovate.json`.
+- The own `ignorePaths` of `renovate.json` follows the list of the Renovate preset `:ignoreModulesAndTests`, with the pattern for test directories left out. Its `description` follows the descriptions of the custom managers in `renovate.json`.
 - The library testcontainers-rs starts and builds the containers. It enters through `Cargo.toml` and the allowlist in `crates/mu-cli/tests/workspace_boundary.rs`.
 
 No new trait and no new implementation of a trait. The tests use `TcpTransport`, which already runs the contract tests of `Transport`.
