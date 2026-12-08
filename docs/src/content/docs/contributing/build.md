@@ -55,7 +55,7 @@ mise run test:games
 
 Each test builds the image of its game from `crates/mu-server/tests/games/`. The first build of an image takes several minutes, and Docker keeps the layers for the next run. A test fails if Docker is not running.
 
-The workflow `.github/workflows/games.yml` runs the same task on Linux. It runs for a pull request that changes a game image, the telnet engine or the world types, every Monday, and when you start it by hand. The rules for `main` do not require it.
+The workflow `.github/workflows/games.yml` runs the same task on Linux. It runs for a pull request that changes a game image, the telnet engine or the world types. It also runs every Monday, and when you start it by hand. The rules for `main` do not require it.
 
 Renovate reads the `tests/` directories, so it updates the pins in the game images. If a test fixture holds a package manifest, add its path to `ignorePaths` in `renovate.json`.
 

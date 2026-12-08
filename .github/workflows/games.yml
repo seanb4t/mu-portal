@@ -1,7 +1,8 @@
 name: Games
 
-# The live tests run the engine against real games in containers. They take minutes, so they
-# run only for a change to a file that they depend on, once a week and when started by hand.
+# The live tests run the engine against real games in containers. They take minutes, so a pull
+# request runs them only when it changes a file whose change most likely breaks a live game.
+# The weekly run and a start by hand catch the rest.
 # The ruleset of main does not require this workflow.
 on:
   pull_request:
@@ -16,6 +17,9 @@ on:
       - crates/mu-core/src/world/builtin.rs
       - crates/mu-core/src/world/resolve.rs
       - crates/mu-core/src/session.rs
+      - crates/mu-core/src/connection.rs
+      - crates/mu-core/src/transport.rs
+      - crates/mu-core/src/portal.rs
       - Cargo.lock
       - mise.toml
       - .config/nextest.toml

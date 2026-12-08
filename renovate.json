@@ -6,7 +6,8 @@
   ],
   "description": [
     "ignorePaths replaces the list of the preset :ignoreModulesAndTests, with **/tests/** left out, so that Renovate reads the game images of the live tests in crates/mu-server/tests/games.",
-    "Renovate therefore reads each tests/ directory. If a test fixture holds a package file, add its path to ignorePaths."
+    "Renovate therefore reads each tests/ directory. If a test fixture holds a package file, add its path to ignorePaths.",
+    "When Renovate changes the list of that preset, copy the new list here, again with **/tests/** left out."
   ],
   "ignorePaths": [
     "**/node_modules/**",
@@ -17,7 +18,8 @@
     "**/test/**",
     "**/__fixtures__/**",
     "**/.mise/locks/**",
-    "**/.config/mise/locks/**"
+    "**/.config/mise/locks/**",
+    "crates/mu-cli/tests/fixtures/**"
   ],
   "customManagers": [
     {

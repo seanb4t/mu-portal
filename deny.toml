@@ -8,9 +8,10 @@ all-features = true
 unmaintained = "all"
 unsound = "all"
 ignore = [
-  # A dev-dependency of the live game tests only: testcontainers 0.28.0 needs it, and no
-  # release drops it yet. Remove this entry when one does (issue 369).
-  { id = "RUSTSEC-2026-0440", reason = "astral-tokio-tar reaches only the dev-dependency testcontainers; issue 369 removes it" },
+  # astral-tokio-tar is unmaintained, with no known vulnerability. Only testcontainers, a
+  # dev-dependency of the live game tests, uses it. Remove this entry when testcontainers
+  # no longer depends on it.
+  { id = "RUSTSEC-2026-0440", reason = "astral-tokio-tar is unmaintained and only the dev-dependency testcontainers uses it" },
 ]
 
 [licenses]
