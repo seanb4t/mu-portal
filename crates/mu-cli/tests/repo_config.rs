@@ -1188,3 +1188,58 @@ fn game_images_pin_their_releases() {
         assert_ne!(pin_gaps(&text), none, "{case} breaks the rule");
     }
 }
+
+/// The gaps of `renovate.json` for the game images: no own `ignorePaths`, so the list of the
+/// preset applies, a pattern that matches a game Dockerfile, and no `description` that names
+/// the choice.
+fn renovate_gaps(renovate: &str) -> Vec<String> {
+    let renovate: Json = serde_json::from_str(renovate).expect("the text is JSON");
+    let mut gaps = Vec::new();
+    let Some(patterns) = renovate["ignorePaths"].as_array() else {
+        return vec!["no ignorePaths".to_owned()];
+    };
+    for pattern in patterns.iter().filter_map(Json::as_str) {
+        let glob = wildmatch::WildMatch::new(pattern);
+        for family in GAME_FAMILIES {
+            let path = format!("{GAMES_DIR}/{family}/Dockerfile");
+            if glob.matches(&path) {
+                gaps.push(format!("{pattern} matches {path}"));
+            }
+        }
+    }
+    let description: Vec<&str> = match &renovate["description"] {
+        Json::String(text) => vec![text.as_str()],
+        Json::Array(lines) => lines.iter().filter_map(Json::as_str).collect(),
+        _ => Vec::new(),
+    };
+    if !description
+        .iter()
+        .any(|text| text.contains("ignorePaths") && text.contains(GAMES_DIR))
+    {
+        gaps.push("no description names ignorePaths and the game images".to_owned());
+    }
+    gaps
+}
+
+#[test]
+fn renovate_reads_game_images() {
+    let none: Vec<String> = Vec::new();
+    assert_eq!(renovate_gaps(&repo_file("renovate.json")), none);
+
+    let description = format!(r#""description": "ignorePaths lets Renovate read {GAMES_DIR}""#);
+    let good = format!(r#"{{{description}, "ignorePaths": ["**/vendor/**"]}}"#);
+    assert_eq!(renovate_gaps(&good), none);
+    for (case, text) in [
+        (
+            "the pattern for test directories",
+            format!(r#"{{{description}, "ignorePaths": ["**/tests/**"]}}"#),
+        ),
+        ("no ignorePaths", format!("{{{description}}}")),
+        (
+            "no description",
+            r#"{"ignorePaths": ["**/vendor/**"]}"#.to_owned(),
+        ),
+    ] {
+        assert_ne!(renovate_gaps(&text), none, "{case} breaks the rule");
+    }
+}

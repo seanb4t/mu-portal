@@ -196,6 +196,7 @@ const ALLOWED_CRATES: &[(&str, &[&str])] = &[
             "url",
             "vergen-gitcl",
             "vt100",
+            "wildmatch",
         ],
     ),
 ];

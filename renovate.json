@@ -4,6 +4,21 @@
     "config:best-practices",
     "customManagers:dockerfileVersions"
   ],
+  "description": [
+    "ignorePaths replaces the list of the preset :ignoreModulesAndTests, with **/tests/** left out, so that Renovate reads the game images of the live tests in crates/mu-server/tests/games.",
+    "Renovate therefore reads each tests/ directory. If a test fixture holds a package file, add its path to ignorePaths."
+  ],
+  "ignorePaths": [
+    "**/node_modules/**",
+    "**/bower_components/**",
+    "**/vendor/**",
+    "**/examples/**",
+    "**/__tests__/**",
+    "**/test/**",
+    "**/__fixtures__/**",
+    "**/.mise/locks/**",
+    "**/.config/mise/locks/**"
+  ],
   "customManagers": [
     {
       "customType": "regex",

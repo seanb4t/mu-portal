@@ -69,6 +69,7 @@ tonic = { workspace = true, features = ["router", "server"] }
 ulid = { workspace = true }
 unicode-width = { workspace = true }
 vt100 = { workspace = true }
+wildmatch = { workspace = true }
 
 [[bin]]
 name = "mu"

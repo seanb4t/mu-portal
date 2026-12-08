@@ -2442,6 +2442,7 @@ dependencies = [
  "url",
  "vergen-gitcl",
  "vt100",
+ "wildmatch",
 ]
 
 [[package]]
