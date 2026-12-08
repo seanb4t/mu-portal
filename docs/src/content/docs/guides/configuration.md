@@ -143,11 +143,17 @@ Many games show a certificate that signs itself, or one that expired. The roots 
 the connect failed: mux.example.org:4201: the roots of the system do not trust the certificate: its issuer is not known. Its SHA-256 fingerprint is 3F:9A:…:C2. Compare it with the fingerprint that the owner of the game gives. To trust only this certificate, add the line `pin = "3F:9A:…:C2"` to the table `tls` of the world
 ```
 
-Before you add the line, compare the fingerprint with the one that the owner of the game gives. `openssl x509 -fingerprint -sha256` prints the same form. Then run `mu config reload`.
+Before you add the line, compare the fingerprint with the one that the owner of the game gives. `openssl x509 -fingerprint -sha256` prints the same form, after the text `sha256 Fingerprint=`. Copy only the part after `=`. Then run `mu config reload`.
 
 A `pin` is 32 pairs of hex digits joined by `:`, in either case. With a `pin`, the server accepts only the certificate with that fingerprint, also when the roots trust another certificate. A pin in `games/<game>.toml` serves each character of the game. A renewed self-signed certificate has a new fingerprint, so change the `pin` after each renewal. If the game moves to a certificate that the roots accept, remove the `pin`.
 
 The server refuses a certificate for another name, and a certificate whose fingerprint is not the `pin`. It also refuses a certificate that the system reports as revoked. macOS checks revocation by its own rules. On Linux, the server checks no revocation list. The server also refuses a certificate of X.509 version 1, even with its pin, because rustls cannot read it. Ask the owner of the game for a certificate of version 3. A refused certificate ends the connect, and the world does not connect again by itself. The text of the disconnect event names the cause.
+
+The `host` of a TLS world must be a DNS name or an IP address. A host that TLS cannot name, such as a name with a space, ends the connect before the server opens a TCP connection, and the world does not connect again by itself.
+
+The name of the certificate must match the `host`. If the certificate has no subject alternative name of the kind of the host, its common name must match. A common name matches an IP address in any text form of that address, and a DNS name with no regard to case or to a final dot. A certificate that the server cannot read is refused, and the disconnect event says why.
+
+Many games end a TLS connection with no TLS `close_notify` message. The server treats that as a normal close, the same as for a plain TCP game. The disconnect event reads `the game closed the connection`.
 
 If the roots of the system do not load, the server logs a warning at the start. Each TLS world then refuses its connect, and the world does not connect again by itself. On Linux, this happens when the system has no root certificate.
 

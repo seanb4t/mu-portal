@@ -26,7 +26,7 @@
 
 ## 5. Documentation
 
-- [ ] 5.1 Edit `docs/src/content/docs/guides/configuration.md` and `docs/src/content/docs/decisions/tls.md`. State that a TLS host that is not a valid server name refuses the connect with no reconnect. State that a close with no `close_notify` is a normal close. State how a common name matches a host. Name no issue. Make sure that the docs build. Verify with `mise run docs:check`. Covers: none
+- [x] 5.1 Edit `docs/src/content/docs/guides/configuration.md` and `docs/src/content/docs/decisions/tls.md`. State that a TLS host that is not a valid server name refuses the connect with no reconnect. State that a close with no `close_notify` is a normal close. State how a common name matches a host. Name no issue. Make sure that the docs build. Verify with `mise run docs:check`. Covers: none
 
 ## 6. Reviews and the whole check
 
