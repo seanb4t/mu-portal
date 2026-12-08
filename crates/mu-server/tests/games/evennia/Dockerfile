@@ -22,7 +22,8 @@ RUN evennia --init game \
 
 WORKDIR /evennia/game
 
-# The SQLite schema is created in the image; start.sh creates the superuser at first start.
+# The SQLite schema is created in the image. At the first start the launcher creates the
+# superuser from the variables that start.sh sets.
 RUN evennia migrate
 
 COPY --chmod=0755 start.sh /evennia/start.sh

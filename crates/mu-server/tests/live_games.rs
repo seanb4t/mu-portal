@@ -44,17 +44,25 @@ const TEXT: &str = "Plain text, then UTF-8: café ✓ 日本 😀";
 /// The reason of a disconnect after the game closed the connection.
 const CLOSED: &str = "the game closed the connection";
 
-/// The script of one family: the log line that says that the game is ready, if the banner does
-/// not, its account, the commands between the login and `look`, the start room, the command
-/// that sends [`TEXT`] back, the part of the line that comes back, and the quit command.
+/// The script of one family.
 struct Game {
+    /// The built-in world type, and the directory of the image under `tests/games`.
     family: &'static str,
+    /// A log line to wait for, when the banner alone does not show that the game is ready.
     ready_log: Option<ReadyLog>,
+    /// The account that the image of the family creates.
     login: &'static str,
     password: &'static str,
-    before_look: &'static [&'static str],
+    /// A part of the line that the game shows when the login succeeds.
+    logged_in: &'static str,
+    /// The commands between the login and `look`, each with a part of the line that ends its
+    /// answer.
+    before_look: &'static [(&'static str, &'static str)],
+    /// A part of the line that names the start room.
     room: &'static str,
+    /// The command that sends [`TEXT`] back.
     echo: &'static str,
+    /// The part of the line that comes back.
     echoed: &'static str,
     quit: &'static str,
 }
@@ -70,9 +78,11 @@ const TINYMUX: Game = Game {
     ready_log: None,
     login: "wizard",
     password: "potrzebie",
+    logged_in: "Auxiliary Room(#11RF)",
     before_look: &[],
     room: "Auxiliary Room(#11RF)",
     echo: "think",
+    // TinyMUX gets each character outside ISO-8859-1 as `?`, and 日本 is two characters.
     echoed: "café ? ?? ?",
     quit: "QUIT",
 };
@@ -82,7 +92,9 @@ const ARESMUSH: Game = Game {
     ready_log: None,
     login: "Headwiz",
     password: "change_me!",
-    before_look: &["tos/agree"],
+    // AresMUSH shows its terms of service at the login, and the room after `tos/agree`.
+    logged_in: "tos/agree to agree to these terms of service",
+    before_look: &[("tos/agree", "Welcome Room")],
     room: "Welcome Room",
     echo: "emit",
     echoed: "café ✓ 日本 😀",
@@ -99,6 +111,7 @@ const EVENNIA: Game = Game {
     }),
     login: "admin",
     password: "mu-live-admin",
+    logged_in: "Limbo(#2)",
     before_look: &[],
     room: "Limbo(#2)",
     echo: "say",
@@ -125,17 +138,20 @@ async fn evennia() {
 }
 
 /// Starts the game of `game`, connects a world of its family, runs its script and checks the
-/// login, the start room, the text, the close after the quit and the absence of a telnet
-/// message.
+/// login, the answer to `look`, the text, the close after the quit, and that the telnet parser
+/// reported no protocol error.
 async fn play(game: &Game) {
     let (container, port) = start(game.family).await;
     if let Some(log) = &game.ready_log {
-        wait_until(game.family, "the ready line in its log", || {
-            logged(&container, log)
+        wait_until(&container, game.family, "the ready line in its log", || {
+            logged(&container, game.family, log)
         })
         .await;
     }
-    wait_until(game.family, "a line of its banner", || banner(port)).await;
+    wait_until(&container, game.family, "a line of its banner", || {
+        banner(port)
+    })
+    .await;
 
     let mut worlds = resolve(&[&Layers(layers(game, port))])
         .unwrap_or_else(|error| panic!("{}: the world does not resolve: {error}", game.family));
@@ -158,17 +174,27 @@ async fn play(game: &Game) {
         .await
         .unwrap_or_else(|error| panic!("{}: the world does not connect: {error}", game.family));
 
-    watch
-        .wait("the login", Seq(0), |event| event.kind == EventKind::Login)
+    let login = watch
+        .wait("the login line sent", Seq(0), |event| {
+            event.kind == EventKind::Login
+        })
         .await;
-    for command in game.before_look {
-        send(&portal, game.family, &id, command).await;
+    // A game can take a while to check the password, and it refuses commands until then. It can
+    // also show the start room by itself. So each step waits for the end of its answer, and the
+    // room line after `look` answers `look`.
+    let shows = |part: &'static str| {
+        move |event: &Event| event.kind == EventKind::Line && visible(&event.text).contains(part)
+    };
+    watch
+        .wait("the answer to the login", login.seq, shows(game.logged_in))
+        .await;
+    for (command, reply) in game.before_look {
+        let sent = send(&portal, game.family, &id, command).await;
+        watch.wait(command, sent, shows(reply)).await;
     }
     let look = send(&portal, game.family, &id, "look").await;
     watch
-        .wait("the start room after look", look, |event| {
-            event.kind == EventKind::Line && visible(&event.text).contains(game.room)
-        })
+        .wait("the start room after look", look, shows(game.room))
         .await;
     let echo = send(&portal, game.family, &id, &format!("{} {TEXT}", game.echo)).await;
     watch
@@ -191,7 +217,7 @@ async fn play(game: &Game) {
         .collect();
     assert!(
         telnet.is_empty(),
-        "{}: the session has telnet messages: {telnet:#?}",
+        "{}: the telnet parser reported protocol errors: {telnet:#?}",
         game.family
     );
     portal.stop().await;
@@ -258,7 +284,8 @@ async fn start(family: &str) -> (ContainerAsync<GenericImage>, u16) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/games")
         .join(family);
-    let mut image = GenericBuildableImage::new(format!("mu-live/{family}"), "test")
+    // The `.invalid` name cannot resolve, so a pull of the name after a failed start fails.
+    let mut image = GenericBuildableImage::new(format!("mu-live.invalid/{family}"), "test")
         .with_dockerfile(dir.join("Dockerfile"));
     let entries = fs::read_dir(&dir)
         .unwrap_or_else(|error| panic!("{family}: {} is not readable: {error}", dir.display()));
@@ -298,39 +325,79 @@ async fn start(family: &str) -> (ContainerAsync<GenericImage>, u16) {
     (container, port)
 }
 
-/// Asks `check` once a second until it gives true, for at most [`START_BOUND`].
-async fn wait_until<F: Future<Output = bool>>(family: &str, what: &str, check: impl Fn() -> F) {
+/// Asks `check` about once a second until it gives true, for at most [`START_BOUND`]. If the
+/// container stops or the bound ends, it panics with the output of the container.
+async fn wait_until<F: Future<Output = bool>>(
+    container: &ContainerAsync<GenericImage>,
+    family: &str,
+    what: &str,
+    check: impl Fn() -> F,
+) {
     let ready = tokio::time::timeout(START_BOUND, async {
         // The game is a separate process with no ready event, so the test polls it.
         let mut retry = tokio::time::interval(Duration::from_secs(1));
         loop {
             retry.tick().await;
             if check().await {
-                return;
+                return Ok(());
+            }
+            if !container.is_running().await.unwrap_or(false) {
+                return Err("the container stopped");
             }
         }
     })
     .await;
-    assert!(
-        ready.is_ok(),
-        "{family}: the game gave no {what} within {START_BOUND:?}"
+    let failure = match ready {
+        Ok(Ok(())) => return,
+        Ok(Err(failure)) => failure,
+        Err(_) => "the bound ended",
+    };
+    panic!(
+        "{family}: the game gave no {what}: {failure} after at most {START_BOUND:?}.\n{}",
+        output(container).await
     );
 }
 
-/// True if the file of `log` in the container holds its line.
-async fn logged(container: &ContainerAsync<GenericImage>, log: &ReadyLog) -> bool {
-    let command = ExecCommand::new(["grep", "-qF", log.line, log.path])
+/// The last lines of the standard output and the standard error of the container.
+async fn output(container: &ContainerAsync<GenericImage>) -> String {
+    let last = |bytes: Result<Vec<u8>, _>| {
+        let text = bytes.map_or_else(
+            |error| format!("not readable: {error}"),
+            |bytes| String::from_utf8_lossy(&bytes).into_owned(),
+        );
+        let lines: Vec<&str> = text.lines().collect();
+        lines[lines.len().saturating_sub(TAIL)..].join("\n")
+    };
+    format!(
+        "The standard output of the container:\n{}\nIts standard error:\n{}",
+        last(container.stdout_to_vec().await),
+        last(container.stderr_to_vec().await)
+    )
+}
+
+/// True if the file of `log` in the container holds its line, and false if it does not yet. The
+/// game creates the file when it starts, so a file that does not exist yet also gives false. An
+/// exec that fails, or another exit code of `grep`, panics.
+async fn logged(container: &ContainerAsync<GenericImage>, family: &str, log: &ReadyLog) -> bool {
+    let command = ExecCommand::new(["grep", "-qF", "-e", log.line, log.path])
         .with_cmd_ready_condition(CmdWaitFor::exit());
-    match container.exec(command).await {
-        Ok(result) => matches!(result.exit_code().await, Ok(Some(0))),
-        Err(_) => false,
+    let code = match container.exec(command).await {
+        Ok(result) => result.exit_code().await,
+        Err(error) => panic!("{family}: grep does not run in the container: {error}"),
+    };
+    match code {
+        Ok(Some(0)) => true,
+        // grep exits 1 when no line matches, and 2 when the file does not exist yet.
+        Ok(Some(1 | 2)) => false,
+        other => panic!("{family}: grep of {} fails: {other:?}", log.path),
     }
 }
 
 /// True if a connect to `port` reads a line of the banner. The port proxy of Docker can take a
 /// connect before the game listens and then close it, and the portal of Evennia sends its
-/// telnet offers before its server answers. So a connect with no line of text gives false. The line
-/// must come within 5 seconds, as the telnet framer of the engine reads it.
+/// telnet offers before its server answers. So a connect with no line of text gives false. The
+/// test reads the bytes with the telnet framer of the engine, and the line must come within 5
+/// seconds.
 async fn banner(port: u16) -> bool {
     let Ok(mut stream) = TcpStream::connect(("127.0.0.1", port)).await else {
         return false;
@@ -392,30 +459,36 @@ impl Watch {
     }
 
     /// Waits for an event of the world after `after` that passes `check`, for at most
-    /// [`BOUND`]. On a failure it prints the last [`TAIL`] events of the world.
+    /// [`BOUND`]. On a failure it panics with the cause and the last [`TAIL`] events of the
+    /// world.
     async fn wait(&mut self, what: &str, after: Seq, check: impl Fn(&Event) -> bool) -> Event {
         let found = tokio::time::timeout(BOUND, async {
             while let Some(item) = self.subscription.next().await {
-                let event = item.expect("the subscription keeps up");
+                let event = match item {
+                    Ok(event) => event,
+                    Err(error) => return Err(format!("the subscription fails: {error}")),
+                };
                 if event.world != self.world {
                     continue;
                 }
                 self.seen.push(event.clone());
                 if event.seq > after && check(&event) {
-                    return Some(event);
+                    return Ok(event);
                 }
             }
-            None
+            Err("the subscription ended".to_owned())
         })
         .await;
-        match found {
-            Ok(Some(event)) => event,
-            _ => panic!(
-                "{}: no event for {what} within {BOUND:?}. The last events:\n{}",
-                self.family,
-                self.tail()
-            ),
-        }
+        let failure = match found {
+            Ok(Ok(event)) => return event,
+            Ok(Err(failure)) => failure,
+            Err(_) => format!("no event within {BOUND:?}"),
+        };
+        panic!(
+            "{}: no event for {what}: {failure}. The last events:\n{}",
+            self.family,
+            self.tail()
+        );
     }
 
     /// Reads each event that the journal already holds.

@@ -1,7 +1,7 @@
 FROM ruby:3.3.13-slim-trixie@sha256:db3ad6dd68a886d51a187fb9bf486052f2976cdbe3b750169c25092aba1297fa
 
-# Build tools for the native gems (eventmachine, bcrypt, sassc, thin, redcarpet).
-# git is required at run time: rake configure shells out to `git config`.
+# Build tools for the native gems (eventmachine, bcrypt, sassc, thin, redcarpet), git for the
+# clone and for `rake configure` (it runs `git config`), and Redis, which the game needs.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends build-essential git redis-server ca-certificates \
  && rm -rf /var/lib/apt/lists/*

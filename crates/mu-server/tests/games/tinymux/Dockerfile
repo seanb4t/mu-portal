@@ -16,6 +16,7 @@ RUN git clone --depth 1 --branch "${TINYMUX_VERSION}" https://github.com/brazilo
 # The repository ships the generated autotools files, but a git checkout gives them
 # arbitrary mtimes and make would try to regenerate them. Giving them all one
 # timestamp later than the checkout keeps the shipped files in use.
+#
 # Default configure options. `make install` puts netmux in game/bin and symlinks
 # libmux.so and engine.so there from the build tree.
 WORKDIR /src/mux
