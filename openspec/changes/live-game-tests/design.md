@@ -76,7 +76,9 @@ Alternatives:
 
 ### D4: A test waits for the banner of its game
 
-A game takes time to start. AresMUSH runs `rake init` first. Task 2.3 read the logs of each container: no family writes a line when its telnet port opens. TinyMUX ends its log with the start of its mail system, AresMUSH with the load of its plugins, and Evennia writes its log to files inside the container. But each family sends a banner at the connect. So the test waits for the banner: it opens TCP and waits for the first byte, with a retry, for at most 5 minutes. The port proxy of Docker can take a connect before the game listens and then close it. So a close with no byte is a retry, not a failure. The banner rule works for the three families, because each one sends bytes at the connect.
+A game takes time to start. AresMUSH runs `rake init` first. Task 2.3 read the logs of each container: no family writes a line when its telnet port opens. TinyMUX ends its log with the start of its mail system, AresMUSH with the load of its plugins, and Evennia writes its log to files inside the container. But each family sends a banner at the connect. So the test waits for the banner: it opens TCP and waits for a line of text, with a retry, for at most 5 minutes. The telnet framer of the engine reads the bytes, so telnet offers alone do not count. The port proxy of Docker can take a connect before the game listens and then close it. So a close with no line is a retry, not a failure.
+
+The banner is not enough for Evennia. At its first start it runs its initial setup and then restarts its server once, and a session that connects before the restart loses its login. Its server writes `Evennia Server successfully restarted` to `server/logs/server.log` after the restart. So the Evennia test first runs `grep` on that file in the container, with a retry, then waits for the banner.
 
 Alternatives:
 
