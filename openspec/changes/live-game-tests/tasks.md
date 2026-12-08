@@ -27,7 +27,7 @@
 
 ## 5. Documentation
 
-- [ ] 5.1 Add the part "Test against real games" to `docs/src/content/docs/contributing/build.md`, as design D9 says. It covers the scenarios "The page names the task and its needs" and "The page states what Renovate reads". Name no issue and no version. Make sure that the page names `mise run test:games`, a Docker engine, the games workflow and the `ignorePaths` rule, and that the docs build. Verify with `mise run docs:check`. Covers: The Build and test page tells how to run the live tests
+- [x] 5.1 Add the part "Test against real games" to `docs/src/content/docs/contributing/build.md`, as design D9 says. It covers the scenarios "The page names the task and its needs" and "The page states what Renovate reads". Name no issue and no version. Make sure that the page names `mise run test:games`, a Docker engine, the games workflow and the `ignorePaths` rule, and that the docs build. Verify with `mise run docs:check`. Covers: The Build and test page tells how to run the live tests
 
 ## 6. Integration
 

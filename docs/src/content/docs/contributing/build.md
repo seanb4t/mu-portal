@@ -45,6 +45,20 @@ mise run docs:check
 
 This task installs the packages of the site, reports errors in the architecture model and builds the site into `docs/dist/`. To read the site while you edit, run `pnpm dev` in `docs/`.
 
+## Test against real games
+
+The live tests connect the telnet engine to real TinyMUX, AresMUSH and Evennia games in containers. They need a running Docker engine, so `mise run check` does not run them. To run them, start Docker and run this command:
+
+```sh
+mise run test:games
+```
+
+Each test builds the image of its game from `crates/mu-server/tests/games/`. The first build of an image takes several minutes, and Docker keeps the layers for the next run. A test fails if Docker is not running.
+
+The workflow `.github/workflows/games.yml` runs the same task on Linux. It runs for a pull request that changes a game image, the telnet engine or the world types, every Monday, and when you start it by hand. The rules for `main` do not require it.
+
+Renovate reads the `tests/` directories, so it updates the pins in the game images. If a test fixture holds a package manifest, add its path to `ignorePaths` in `renovate.json`.
+
 ## What the tests cover
 
 The project tests what it owns: its code, its configuration and its requirements. A test does not prove that a tool works. For example, a test makes sure that the `lint` task turns each warning into an error. No test proves that Clippy finds a defect.
