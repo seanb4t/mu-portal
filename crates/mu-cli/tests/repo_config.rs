@@ -1,13 +1,15 @@
-//! Rules of the repository configuration: the CI workflow, the `mise` tasks,
-//! the `hk` pins, the ruleset of `main` and the plan rules in `openspec/config.yaml`. Each rule is a function over the
-//! text of the files, so a test can also pass it a text that breaks the rule.
+//! Rules of the repository configuration: the workflows, the `mise` tasks, the `hk` pins, the
+//! ruleset of `main`, the plan rules in `openspec/config.yaml`, and the live game tests (their
+//! images, `renovate.json`, the nextest profile and the workflow). Each rule is a function over
+//! the text of the files, so a test can also pass it a text that breaks the rule.
 
 use serde_json::Value as Json;
 use std::collections::BTreeSet;
+use std::fs;
 
 mod support;
 
-use support::repo_file;
+use support::{repo_file, repo_root};
 
 const CHECK_TASKS: [&str; 5] = ["fmt", "lint", "test", "doc", "deny"];
 const AGGREGATE_JOB: &str = "ci-ok";
@@ -409,10 +411,9 @@ fn reported_name(workflow: &Json, id: &str) -> Option<String> {
     Some(job["name"].as_str().unwrap_or(id).to_owned())
 }
 
-/// True if the ruleset requires exactly one check, the reported name of the aggregate job.
-fn ruleset_requires_aggregate(ruleset: &str, workflow: &str) -> bool {
-    let ruleset: Json = serde_json::from_str(ruleset).expect("the ruleset is JSON");
-    let contexts: Vec<&str> = ruleset["rules"]
+/// The names of the checks that the ruleset requires.
+fn required_contexts(ruleset: &Json) -> Vec<&str> {
+    ruleset["rules"]
         .as_array()
         .into_iter()
         .flatten()
@@ -420,7 +421,13 @@ fn ruleset_requires_aggregate(ruleset: &str, workflow: &str) -> bool {
         .filter_map(|rule| rule["parameters"]["required_status_checks"].as_array())
         .flatten()
         .filter_map(|check| check["context"].as_str())
-        .collect();
+        .collect()
+}
+
+/// True if the ruleset requires exactly one check, the reported name of the aggregate job.
+fn ruleset_requires_aggregate(ruleset: &str, workflow: &str) -> bool {
+    let ruleset: Json = serde_json::from_str(ruleset).expect("the ruleset is JSON");
+    let contexts = required_contexts(&ruleset);
     // The title check guards the commit on main only if a squash is the one merge method.
     let squash_only = ruleset["rules"]
         .as_array()
@@ -497,6 +504,37 @@ depends = ["fmt", "lint", "test", "doc", "deny"]
 run = "cargo nextest run --locked"
 "#;
 
+/// Each workflow file in `.github/workflows/`, with its name and its text.
+fn workflow_files() -> Vec<(String, String)> {
+    let dir = repo_root().join(".github/workflows");
+    let mut files: Vec<(String, String)> = fs::read_dir(&dir)
+        .expect("the workflow directory is readable")
+        .map(|entry| {
+            entry
+                .expect("an entry of the workflow directory is readable")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .filter(|name| {
+            std::path::Path::new(name)
+                .extension()
+                .is_some_and(|extension| extension == "yml" || extension == "yaml")
+        })
+        .map(|name| {
+            let text = repo_file(&format!(".github/workflows/{name}"));
+            (name, text)
+        })
+        .collect();
+    files.sort();
+    let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
+    assert!(
+        names.contains(&"ci.yml") && names.contains(&"games.yml"),
+        "ci.yml and games.yml are workflows: {names:?}"
+    );
+    files
+}
+
 fn workflow_with_step(run: &str) -> String {
     format!("jobs:\n  rust:\n    steps:\n      - run: {run}\n")
 }
@@ -504,13 +542,10 @@ fn workflow_with_step(run: &str) -> String {
 #[test]
 fn ci_steps_are_tasks() {
     let none: Vec<String> = Vec::new();
-    assert_eq!(
-        steps_that_are_not_tasks(
-            &repo_file(".github/workflows/ci.yml"),
-            &repo_file("mise.toml")
-        ),
-        none
-    );
+    let mise = repo_file("mise.toml");
+    for (name, workflow) in workflow_files() {
+        assert_eq!(steps_that_are_not_tasks(&workflow, &mise), none, "{name}");
+    }
     assert_eq!(
         steps_that_are_not_tasks(&workflow_with_step("mise run check"), MISE),
         none
@@ -537,10 +572,9 @@ fn ci_steps_are_tasks() {
 fn ci_states_no_tool_release() {
     let none: Vec<String> = Vec::new();
     let releases = tool_releases(&repo_file("mise.toml"), &repo_file("rust-toolchain.toml"));
-    assert_eq!(
-        releases_in_workflow(&repo_file(".github/workflows/ci.yml"), &releases),
-        none
-    );
+    for (name, workflow) in workflow_files() {
+        assert_eq!(releases_in_workflow(&workflow, &releases), none, "{name}");
+    }
 
     // The string form and the table form of a tool are both found, and the Rust channel too.
     let toolchain = "[toolchain]\nchannel = \"1.90.0\"\n";
@@ -1009,4 +1043,512 @@ fn ratatui_crates_come_from_the_fork() {
         !comes_from(&core(other), "ratatui-core", RATATUI_FORK),
         "the textarea fork is not the ratatui fork"
     );
+}
+
+/// The directory of the game images of the live tests.
+const GAMES_DIR: &str = "crates/mu-server/tests/games";
+/// The families of the live tests: one directory for each under [`GAMES_DIR`].
+fn game_families() -> Vec<String> {
+    let dir = repo_root().join(GAMES_DIR);
+    let mut families: Vec<String> = fs::read_dir(&dir)
+        .unwrap_or_else(|error| panic!("{} is not readable: {error}", dir.display()))
+        .map(|entry| entry.expect("an entry of the games directory is readable"))
+        .filter(|entry| entry.path().is_dir())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    families.sort();
+    assert!(!families.is_empty(), "{GAMES_DIR} holds no family");
+    families
+}
+
+/// Whether `line` is a comment that the Renovate preset `customManagers:dockerfileVersions`
+/// reads: a datasource, then a dependency name (`depName`).
+fn is_renovate_comment(line: &str) -> bool {
+    let mut words = line.split_whitespace();
+    words.next() == Some("#")
+        && words.next() == Some("renovate:")
+        && words.next().is_some_and(|word| {
+            word.strip_prefix("datasource=")
+                .is_some_and(|value| !value.is_empty())
+        })
+        && words.next().is_some_and(|word| {
+            word.strip_prefix("depName=")
+                .is_some_and(|value| !value.is_empty())
+        })
+}
+
+/// Whether `line` is `ARG <NAME>_VERSION=<value>`, the form of that preset that the game images
+/// use.
+fn is_release_argument(line: &str) -> bool {
+    line.strip_prefix("ARG ")
+        .and_then(|rest| rest.split_once('='))
+        .is_some_and(|(name, value)| name.ends_with("_VERSION") && !value.is_empty())
+}
+
+/// The gaps of the pins of a game Dockerfile: a `FROM` image with no tag or no `sha256`
+/// digest, a release argument with no Renovate comment on the line before it, a Renovate
+/// comment with no release argument on the line after it, and no release argument at all. A
+/// `FROM` that names an earlier stage needs no digest.
+fn pin_gaps(dockerfile: &str) -> Vec<String> {
+    let lines: Vec<&str> = dockerfile.lines().map(str::trim_end).collect();
+    let mut gaps = Vec::new();
+    let mut stages = BTreeSet::new();
+    let mut releases = 0;
+    for (index, line) in lines.iter().enumerate() {
+        if let Some(rest) = line.strip_prefix("FROM ") {
+            let mut words = rest
+                .split_whitespace()
+                .filter(|word| !word.starts_with("--"));
+            let image = words.next().unwrap_or_default();
+            if let (Some(as_word), Some(stage)) = (words.next(), words.next())
+                && as_word.eq_ignore_ascii_case("as")
+            {
+                stages.insert(stage.to_owned());
+            }
+            let pinned = image.split_once("@sha256:").is_some_and(|(name, digest)| {
+                name.contains(':')
+                    && digest.len() == 64
+                    && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+            });
+            if !pinned && !stages.contains(image) {
+                gaps.push(format!("FROM {image} has no tag and digest"));
+            }
+        }
+        let before = index.checked_sub(1).map(|before| lines[before]);
+        let after = lines.get(index + 1).copied();
+        if is_release_argument(line) {
+            releases += 1;
+            if !before.is_some_and(is_renovate_comment) {
+                gaps.push(format!("{line} has no Renovate comment before it"));
+            }
+        }
+        if line.starts_with("# renovate:")
+            && !(is_renovate_comment(line) && after.is_some_and(is_release_argument))
+        {
+            gaps.push(format!("{line} names no release argument"));
+        }
+    }
+    if releases == 0 {
+        gaps.push("no release argument".to_owned());
+    }
+    gaps
+}
+
+#[test]
+fn game_images_pin_their_releases() {
+    let none: Vec<String> = Vec::new();
+    for family in game_families() {
+        let dockerfile = repo_file(&format!("{GAMES_DIR}/{family}/Dockerfile"));
+        assert_eq!(pin_gaps(&dockerfile), none, "{family}");
+    }
+
+    let digest = "a".repeat(64);
+    let from = format!("FROM debian:trixie-slim@sha256:{digest} AS build\nFROM build\n");
+    let comment = "# renovate: datasource=github-tags depName=brazilofmux/tinymux";
+    let good = format!("{from}{comment}\nARG TINYMUX_VERSION=Build-2.14.0.11\n");
+    assert_eq!(pin_gaps(&good), none);
+
+    for (case, text) in [
+        (
+            "no digest",
+            format!("FROM debian:trixie-slim\n{comment}\nARG TINYMUX_VERSION=1\n"),
+        ),
+        (
+            "no tag",
+            format!("FROM debian@sha256:{digest}\n{comment}\nARG TINYMUX_VERSION=1\n"),
+        ),
+        ("no comment", format!("{from}ARG TINYMUX_VERSION=1\n")),
+        (
+            "no depName",
+            format!("{from}# renovate: datasource=github-tags\nARG TINYMUX_VERSION=1\n"),
+        ),
+        (
+            "a blank line",
+            format!("{from}{comment}\n\nARG TINYMUX_VERSION=1\n"),
+        ),
+        (
+            "a name with no _VERSION",
+            format!("{from}{comment}\nARG TINYMUX_RELEASE=1\n"),
+        ),
+    ] {
+        assert_ne!(pin_gaps(&text), none, "{case} breaks the rule");
+    }
+}
+
+/// The gaps of `renovate.json` for the game images of `families`: no own `ignorePaths`, so the
+/// list of the preset applies, a pattern that matches a game Dockerfile, and no `description`
+/// that names the choice. Renovate drops a file when its path holds the pattern or the glob of
+/// the pattern matches it, so the rule checks both.
+fn renovate_gaps(renovate: &str, families: &[String]) -> Vec<String> {
+    let renovate: Json = serde_json::from_str(renovate).expect("the text is JSON");
+    let mut gaps = Vec::new();
+    let Some(patterns) = renovate["ignorePaths"].as_array() else {
+        return vec!["no ignorePaths".to_owned()];
+    };
+    for pattern in patterns.iter().filter_map(Json::as_str) {
+        let glob = wildmatch::WildMatch::new(pattern);
+        for family in families {
+            let path = format!("{GAMES_DIR}/{family}/Dockerfile");
+            if path.contains(pattern) || glob.matches(&path) {
+                gaps.push(format!("{pattern} matches {path}"));
+            }
+        }
+    }
+    let description: Vec<&str> = match &renovate["description"] {
+        Json::String(text) => vec![text.as_str()],
+        Json::Array(lines) => lines.iter().filter_map(Json::as_str).collect(),
+        _ => Vec::new(),
+    };
+    if !description
+        .iter()
+        .any(|text| text.contains("ignorePaths") && text.contains(GAMES_DIR))
+    {
+        gaps.push("no description names ignorePaths and the game images".to_owned());
+    }
+    gaps
+}
+
+#[test]
+fn renovate_reads_game_images() {
+    let none: Vec<String> = Vec::new();
+    let families = game_families();
+    assert_eq!(renovate_gaps(&repo_file("renovate.json"), &families), none);
+
+    let description = format!(r#""description": "ignorePaths lets Renovate read {GAMES_DIR}""#);
+    let good = format!(r#"{{{description}, "ignorePaths": ["**/vendor/**"]}}"#);
+    assert_eq!(renovate_gaps(&good, &families), none);
+    for (case, text) in [
+        (
+            "the pattern for test directories",
+            format!(r#"{{{description}, "ignorePaths": ["**/tests/**"]}}"#),
+        ),
+        (
+            "a part of the path",
+            format!(r#"{{{description}, "ignorePaths": ["tests/"]}}"#),
+        ),
+        ("no ignorePaths", format!("{{{description}}}")),
+        (
+            "no description",
+            r#"{"ignorePaths": ["**/vendor/**"]}"#.to_owned(),
+        ),
+    ] {
+        assert_ne!(
+            renovate_gaps(&text, &families),
+            none,
+            "{case} breaks the rule"
+        );
+    }
+}
+
+/// The one command of the task `test:games`: the ignored tests of the live test file of
+/// `mu-server`, with the profile `games`.
+const GAMES_COMMAND: &str =
+    "cargo nextest run -p mu-server --test live_games --locked --run-ignored only --profile games";
+
+/// True if the task `test:games` has one command, and its words are those of
+/// [`GAMES_COMMAND`]. An added word, such as `--retries` or `|| true`, can let a failed game
+/// pass, so the rule allows none.
+fn runs_the_live_tests(mise: &str) -> bool {
+    let commands = commands_of(mise, "test:games");
+    let [command] = commands.as_slice() else {
+        return false;
+    };
+    command
+        .split_whitespace()
+        .eq(GAMES_COMMAND.split_whitespace())
+}
+
+/// Seconds in a nextest duration such as `300s` or `5m`.
+fn duration_secs(text: &str) -> Option<u64> {
+    let (number, unit) = text.split_at(text.find(|c: char| !c.is_ascii_digit())?);
+    let number: u64 = number.parse().ok()?;
+    match unit {
+        "s" => Some(number),
+        "m" => Some(number * 60),
+        _ => None,
+    }
+}
+
+/// The time after which nextest ends a test of `profile`: the period of `slow-timeout` times
+/// its `terminate-after`. A profile with no `terminate-after` never ends a test, so it gives
+/// none. A period in a unit other than seconds or minutes also gives none.
+fn test_bound_secs(nextest: &str, profile: &str) -> Option<u64> {
+    let nextest = toml(nextest);
+    let slow = nextest.get("profile")?.get(profile)?.get("slow-timeout")?;
+    let period = duration_secs(slow.get("period")?.as_str()?)?;
+    let times = u64::try_from(slow.get("terminate-after")?.as_integer()?).ok()?;
+    Some(period * times)
+}
+
+#[test]
+fn games_task_runs_the_live_tests() {
+    assert!(runs_the_live_tests(&repo_file("mise.toml")));
+
+    let task = |run: &str| format!("[tasks.\"test:games\"]\nrun = \"{run}\"\n");
+    assert!(runs_the_live_tests(&task(GAMES_COMMAND)));
+    for (case, run) in [
+        (
+            "no live test file",
+            "cargo nextest run -p mu-server --locked --run-ignored only --profile games",
+        ),
+        (
+            "every test",
+            "cargo nextest run -p mu-server --test live_games --locked --run-ignored all --profile games",
+        ),
+        (
+            "no profile",
+            "cargo nextest run -p mu-server --test live_games --locked --run-ignored only",
+        ),
+        (
+            "retries",
+            "cargo nextest run -p mu-server --test live_games --locked --run-ignored only --profile games --retries 3",
+        ),
+        (
+            "an exit status that is always 0",
+            "cargo nextest run -p mu-server --test live_games --locked --run-ignored only --profile games || true",
+        ),
+    ] {
+        assert!(!runs_the_live_tests(&task(run)), "{case}");
+    }
+}
+
+#[test]
+fn games_profile_has_the_longer_bound() {
+    let nextest = repo_file(".config/nextest.toml");
+    assert_eq!(test_bound_secs(&nextest, "games"), Some(30 * 60));
+    assert_eq!(test_bound_secs(&nextest, "default"), Some(60));
+
+    let profile = |slow: &str| format!("[profile.games]\nslow-timeout = {slow}\n");
+    for (case, slow, bound) in [
+        ("a period alone", r#""30m""#, None),
+        ("no terminate-after", r#"{ period = "5m" }"#, None),
+        (
+            "25 minutes",
+            r#"{ period = "5m", terminate-after = 5 }"#,
+            Some(25 * 60),
+        ),
+    ] {
+        assert_eq!(test_bound_secs(&profile(slow), "games"), bound, "{case}");
+    }
+}
+
+/// The paths of the pull request filter of the games workflow: the files whose change most
+/// likely breaks a live game. The weekly run catches a change to another file.
+const GAMES_PATHS: [&str; 17] = [
+    "crates/mu-server/tests/games/**",
+    "crates/mu-server/tests/live_games.rs",
+    "crates/mu-server/src/host.rs",
+    "crates/mu-core/src/telnet/**",
+    "crates/mu-core/src/telnet.rs",
+    "crates/mu-core/src/framer.rs",
+    "crates/mu-core/src/world/types/**",
+    "crates/mu-core/src/world/builtin.rs",
+    "crates/mu-core/src/world/resolve.rs",
+    "crates/mu-core/src/session.rs",
+    "crates/mu-core/src/connection.rs",
+    "crates/mu-core/src/transport.rs",
+    "crates/mu-core/src/portal.rs",
+    "Cargo.lock",
+    "mise.toml",
+    ".config/nextest.toml",
+    ".github/workflows/games.yml",
+];
+
+/// The gaps of the triggers of the games workflow: a path of [`GAMES_PATHS`] that the pull
+/// request filter lacks, a `paths-ignore` filter, no weekly schedule and no start by hand.
+fn trigger_gaps(workflow: &str) -> Vec<String> {
+    let workflow = yaml(workflow);
+    let on = &workflow["on"];
+    let pull_request = &on["pull_request"];
+    let paths: Vec<&str> = pull_request["paths"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Json::as_str)
+        .collect();
+    let mut gaps: Vec<String> = GAMES_PATHS
+        .iter()
+        .filter(|path| !paths.contains(path))
+        .map(|path| format!("no pull request path {path}"))
+        .collect();
+    if !pull_request["paths-ignore"].is_null() {
+        gaps.push("paths-ignore".to_owned());
+    }
+    let weekly = on["schedule"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry["cron"].as_str())
+        .any(|cron| cron.split_whitespace().nth(4).is_some_and(|day| day != "*"));
+    if !weekly {
+        gaps.push("no weekly schedule".to_owned());
+    }
+    if on.get("workflow_dispatch").is_none() {
+        gaps.push("no start by hand".to_owned());
+    }
+    gaps
+}
+
+/// The gaps of the jobs of the games workflow: no job, a job that does not run on a fixed Linux
+/// runner, a job whose `run` steps are not exactly `mise run test:games`, and a job or a step
+/// with an `if` or a `continue-on-error`, which can let the workflow pass with no game run.
+fn linux_gaps(workflow: &str) -> Vec<String> {
+    let workflow = yaml(workflow);
+    let mut gaps = Vec::new();
+    let jobs = jobs(&workflow);
+    if jobs.is_empty() {
+        gaps.push("no job".to_owned());
+    }
+    for (id, job) in jobs {
+        let steps = job["steps"].as_array().into_iter().flatten();
+        for (place, value) in std::iter::once(job).chain(steps.clone()).enumerate() {
+            for key in ["if", "continue-on-error"] {
+                if !value[key].is_null() {
+                    gaps.push(format!("{id} has {key} at {place}"));
+                }
+            }
+        }
+        let runner = job["runs-on"].as_str().unwrap_or_default();
+        if !runner.starts_with("ubuntu-") {
+            gaps.push(format!("{id} runs on {runner:?}"));
+        }
+        let runs: Vec<&str> = job["steps"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|step| step["run"].as_str())
+            .collect();
+        if runs != ["mise run test:games"] {
+            gaps.push(format!("{id} runs {runs:?}"));
+        }
+    }
+    gaps
+}
+
+/// The required checks of the ruleset that are the reported name of a job of `workflow`.
+fn required_jobs(ruleset: &str, workflow: &str) -> Vec<String> {
+    let ruleset: Json = serde_json::from_str(ruleset).expect("the ruleset is JSON");
+    let contexts = required_contexts(&ruleset);
+    let workflow = yaml(workflow);
+    jobs(&workflow)
+        .into_iter()
+        .filter_map(|(id, _)| reported_name(&workflow, id))
+        .filter(|name| contexts.contains(&name.as_str()))
+        .collect()
+}
+
+const GAMES_WORKFLOW: &str = ".github/workflows/games.yml";
+
+#[test]
+fn games_workflow_triggers() {
+    let none: Vec<String> = Vec::new();
+    let workflow = repo_file(GAMES_WORKFLOW);
+    assert_eq!(trigger_gaps(&workflow), none);
+    // Each path names a file or a directory of the repository, so the filter can match.
+    for path in GAMES_PATHS {
+        let file = path.trim_end_matches("/**");
+        assert!(repo_root().join(file).exists(), "{path} names no file");
+    }
+
+    let paths = |skip: &str| -> String {
+        GAMES_PATHS
+            .iter()
+            .filter(|path| **path != skip)
+            .map(|path| format!("      - {path}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n"
+    };
+    let on = |filter: &str, paths: &str, schedule: &str, dispatch: &str| {
+        format!("on:\n  pull_request:\n    {filter}:\n{paths}{schedule}{dispatch}jobs: {{}}\n")
+    };
+    let schedule = "  schedule:\n    - cron: \"0 6 * * 1\"\n";
+    let dispatch = "  workflow_dispatch:\n";
+    assert_eq!(
+        trigger_gaps(&on("paths", &paths(""), schedule, dispatch)),
+        none
+    );
+    for (case, text) in [
+        (
+            "no host.rs",
+            on(
+                "paths",
+                &paths("crates/mu-server/src/host.rs"),
+                schedule,
+                dispatch,
+            ),
+        ),
+        (
+            "paths-ignore",
+            on("paths-ignore", &paths(""), schedule, dispatch),
+        ),
+        ("no schedule", on("paths", &paths(""), "", dispatch)),
+        ("no start by hand", on("paths", &paths(""), schedule, "")),
+    ] {
+        assert_ne!(trigger_gaps(&text), none, "{case} breaks the rule");
+    }
+}
+
+#[test]
+fn games_workflow_runs_on_linux() {
+    let none: Vec<String> = Vec::new();
+    assert_eq!(linux_gaps(&repo_file(GAMES_WORKFLOW)), none);
+
+    let job = |runner: &str, steps: &str| {
+        format!("jobs:\n  games:\n    runs-on: {runner}\n    steps:\n{steps}")
+    };
+    let task = "      - run: mise run test:games\n";
+    assert_eq!(linux_gaps(&job("ubuntu-latest", task)), none);
+    for (case, text) in [
+        ("macOS", job("macos-latest", task)),
+        ("a matrix", job("${{ matrix.os }}", task)),
+        (
+            "a second run step",
+            job(
+                "ubuntu-latest",
+                &format!("{task}      - run: mise run test\n"),
+            ),
+        ),
+        (
+            "no run step",
+            job("ubuntu-latest", "      - uses: actions/checkout@abc\n"),
+        ),
+        (
+            "a step that can fail",
+            job(
+                "ubuntu-latest",
+                &format!("{task}        continue-on-error: true\n"),
+            ),
+        ),
+        (
+            "a job with a condition",
+            job(
+                "ubuntu-latest\n    if: github.event_name == 'schedule'",
+                task,
+            ),
+        ),
+        ("no job", "jobs: {}\n".to_owned()),
+    ] {
+        assert_ne!(linux_gaps(&text), none, "{case} breaks the rule");
+    }
+}
+
+#[test]
+fn games_workflow_is_not_required() {
+    let none: Vec<String> = Vec::new();
+    let ruleset = repo_file(".github/rulesets/main.json");
+    assert_eq!(required_jobs(&ruleset, &repo_file(GAMES_WORKFLOW)), none);
+
+    for (case, workflow) in [
+        (
+            "a job with the id ci-ok",
+            "jobs:\n  ci-ok:\n    runs-on: ubuntu-latest\n",
+        ),
+        (
+            "a job named ci-ok",
+            "jobs:\n  games:\n    name: ci-ok\n    runs-on: ubuntu-latest\n",
+        ),
+    ] {
+        assert_eq!(required_jobs(&ruleset, workflow), ["ci-ok"], "{case}");
+    }
 }

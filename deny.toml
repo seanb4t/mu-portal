@@ -7,7 +7,12 @@ all-features = true
 [advisories]
 unmaintained = "all"
 unsound = "all"
-ignore = []
+ignore = [
+  # astral-tokio-tar is unmaintained, with no known vulnerability. Only testcontainers, a
+  # dev-dependency of the live game tests, uses it. Remove this entry when testcontainers
+  # no longer depends on it.
+  { id = "RUSTSEC-2026-0440", reason = "astral-tokio-tar is unmaintained and only the dev-dependency testcontainers uses it" },
+]
 
 [licenses]
 # A crate with a license outside this list fails, a crate with

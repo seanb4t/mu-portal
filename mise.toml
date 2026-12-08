@@ -45,6 +45,10 @@ run = [
   "cargo test --workspace --doc --locked",
 ]
 
+[tasks."test:games"]
+description = "Run the live tests against real games in containers. Needs a Docker engine"
+run = "cargo nextest run -p mu-server --test live_games --locked --run-ignored only --profile games"
+
 [tasks.doc]
 description = "Build the API documentation with warnings as errors"
 env = { RUSTDOCFLAGS = "-D warnings" }
