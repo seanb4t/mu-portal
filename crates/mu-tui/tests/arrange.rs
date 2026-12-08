@@ -741,7 +741,7 @@ fn the_leader_starts_arrange_mode() {
 }
 
 /// A layout that needs 43 columns, so on a screen of 40 columns its split of `y`, `z1` and
-/// `z2` gets 19 columns, too few for two panes of 10 columns and a divider.
+/// `z2` gets 19 columns, too few for its three panes of 10 columns and two dividers.
 const NESTED: &[&str] = &[
     "output",
     "editor below main",

@@ -1,6 +1,8 @@
 //! The model of the terminal client: one value that the loop owns. [`update`](crate::update)
 //! changes it for each message. [`view`](crate::view) records what each pane drew, and returns
-//! a scrolled pane to the bottom when the newest row shows.
+//! a scrolled pane to the bottom when the newest row shows. It also records the size of the
+//! screen: the first frame under the minimum ends what that frame cannot show, and the first
+//! frame that is big enough again says what ended.
 
 use mu_config::theme::{Part, Theme};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -350,6 +352,9 @@ pub struct Model {
     pub(crate) arrange_keymap: Keymap,
     /// The steps of the key sequence that waits for its next key, empty with no wait.
     pub(crate) waiting: Vec<mu_config::Step>,
+    /// The edit that a screen under the minimum ended, to say at the next frame that is big
+    /// enough.
+    pub(crate) ended_small: crate::config::Ended,
     /// The open modal.
     pub(crate) modal: Option<crate::modal::Modal>,
     /// The ghost text and the undo steps of completion.
@@ -511,6 +516,7 @@ impl Model {
             completion_keymap: Keymap::completion(),
             arrange_keymap: Keymap::arrange(),
             waiting: Vec::new(),
+            ended_small: crate::config::Ended::Nothing,
             modal: None,
             completion: crate::completion::Completion::default(),
             layout: default_layout(),

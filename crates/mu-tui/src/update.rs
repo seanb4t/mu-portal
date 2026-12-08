@@ -649,9 +649,10 @@ const UNTRACKED: [&str; 3] = ["complete-next", "undo", "redo"];
 
 /// On a screen under the minimum, only a single key bound to `quit` acts, and any other key
 /// cancels a quit that waits, whether a key or `/quit` armed it. Else arrange mode takes a key
-/// first. Else the keymap of an open modal applies, or the keymap of the panes with no modal. A key that the keymap does not bind cancels a quit that waits for a second
-/// press. With no modal, the pose editor then takes that key. With a modal, a printable character
-/// with no modifier or with only Shift goes to the filter, and any other key does nothing.
+/// first. Else the keymap of an open modal applies, or the keymap of the panes with no modal. A
+/// key that the keymap does not bind cancels a quit that waits for a second press. With no modal,
+/// the pose editor then takes that key. With a modal, a printable character with no modifier or
+/// with only Shift goes to the filter, and any other key does nothing.
 fn on_input_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
     if model.too_small() {
         return match model.keymap.get(&key) {

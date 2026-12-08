@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: A new configuration ends an edit of the layout
-Arrange mode and a drag of a border SHALL end with no save when the client takes a configuration with a new revision, when a save fails, when the focus moves to another world, and when the screen goes under 40 columns or under 8 rows, because their layouts belong to the configuration and the world of their start. After a move of the focus, the layout from before the edit SHALL be back under that world. The client SHALL show a line that names what ended the edit.
+Arrange mode and a drag of a border SHALL end with no save when the client takes a configuration with a new revision, when a save fails, when the focus moves to another world, and when the screen goes under 40 columns or under 8 rows. After a move of the focus, the layout from before the edit SHALL be back under that world. The client SHALL show a line that names what ended the edit, and after a small screen it SHALL show that line at the first frame that is big enough again.
 
 #### Scenario: A new configuration ends arrange mode
 - **GIVEN** the layout `mine` is in use, and arrange mode is on with a block picked
@@ -36,7 +36,7 @@ Arrange mode and a drag of a border SHALL end with no save when the client takes
 #### Scenario: A small screen ends arrange mode
 - **GIVEN** the layout `mine` is in use in a terminal of 80 columns and 24 rows, and arrange mode is on with a block picked
 - **WHEN** the terminal becomes 30 columns and 24 rows, and then 80 columns and 24 rows
-- **THEN** arrange mode is off, the layout `mine` holds the lines that it held before arrange mode, and a notice contains `the screen is too small`
+- **THEN** arrange mode is off, the layout `mine` holds the lines that it held before arrange mode, and a notice contains `the screen was too small`
 
 ### Requirement: A resize with no room is refused
 A resize of a block SHALL be refused if no percent from 10 to 90 leaves the block and the rest of its split at the smallest size of a pane. The client SHALL say why: in the last row in arrange mode, and as a line of the notices after a drag.

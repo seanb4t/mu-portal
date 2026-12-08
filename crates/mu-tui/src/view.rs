@@ -118,7 +118,8 @@ pub fn solved(model: &Model, width: u16, height: u16) -> Solved {
 /// Draws `model` on `frame`. A pane render can store what it drew in its state. The terminal
 /// cursor goes to the insertion point of the editor with the input focus. On a screen under the
 /// minimum, the frame holds only one row and no cursor. The first frame under the minimum ends
-/// what that row cannot show, through `Model::shrink`.
+/// what that row cannot show, through `Model::shrink`, and the first frame that is big enough
+/// again says what ended, through `Model::grow`.
 pub fn view(model: &mut Model, frame: &mut Frame) {
     let area = frame.area();
     let was_small = model.too_small();
@@ -129,6 +130,9 @@ pub fn view(model: &mut Model, frame: &mut Frame) {
         }
         draw_too_small(model, frame);
         return;
+    }
+    if was_small {
+        model.grow();
     }
     let solved = solved_now(model);
     draw_rules(model, &solved, frame);
@@ -160,12 +164,13 @@ pub fn view(model: &mut Model, frame: &mut Frame) {
 }
 
 /// The one row of a screen under the minimum: a short warning of a quit that waits for its
-/// second press while lines wait to be sent, or else the size that the client needs. The frame sets no
-/// cursor, so the cursor hides.
+/// second press while lines wait to be sent, or else the size that the client needs. The frame
+/// sets no cursor, so the cursor hides.
 fn draw_too_small(model: &Model, frame: &mut Frame) {
     let area = frame.area();
-    let text = if model.quit_arm.is_some() && model.waiting_lines() > 0 {
-        format!("{} unsent; quit again drops them", model.waiting_lines())
+    let waiting = model.waiting_lines();
+    let text = if model.quit_arm.is_some() && waiting > 0 {
+        format!("{waiting} unsent; quit again drops them")
     } else {
         format!(
             "need {}x{}, have {}x{}",

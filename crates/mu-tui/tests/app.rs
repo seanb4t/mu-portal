@@ -6963,13 +6963,18 @@ fn a_small_screen_ends_arrange_mode() {
     type_text(&mut app, "c>");
     assert_ne!(app.layout().lines(), sidebar_lines());
     rows_sized(&mut app, 30, 24);
-    rows_sized(&mut app, 80, 24);
     assert!(!app.arranges());
+    let rows = rows_sized(&mut app, 80, 24);
     assert_eq!(app.layout().lines(), sidebar_lines());
+    assert!(
+        rows.iter()
+            .any(|row| row.contains("small, so arrange mode")),
+        "{rows:#?}"
+    );
     assert!(
         app.notices()
             .iter()
-            .any(|notice| notice.contains("the screen is too small")),
+            .any(|notice| notice.contains("the screen was too small")),
         "{:?}",
         app.notices()
     );
@@ -6984,7 +6989,12 @@ fn a_small_screen_ends_a_drag() {
     draw(&mut app);
     assert_ne!(app.layout().lines(), sidebar_lines());
     rows_sized(&mut app, 30, 24);
-    rows_sized(&mut app, 80, 24);
+    let rows = rows_sized(&mut app, 80, 24);
+    assert!(
+        rows.iter()
+            .any(|row| row.contains("small, so the drag ended")),
+        "{rows:#?}"
+    );
     mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), 40, 5);
     let effects = mouse(&mut app, MouseEventKind::Up(MouseButton::Left), 40, 5);
     assert_eq!(effects, []);

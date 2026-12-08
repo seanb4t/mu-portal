@@ -29,7 +29,7 @@ Alternative: a configuration key. Refused, because the proposal fixes the size.
 The model shrinks once, at the start of the first `view` under the minimum. The size of the last frame tells the first small frame from the next ones. The shrink does these steps:
 
 - It closes the modal.
-- It ends arrange mode and a drag through `take_edits(true)`, and says `the screen is too small` through `say_ended`.
+- It ends arrange mode and a drag through `take_edits(true)`, and keeps what ended in `Model::ended_small`. The first frame that is big enough again says `the screen was too small` through `say_ended`, because a line said on the small screen can clear before the user sees it.
 - It ends a selection under way, so a release after the screen grows back copies nothing.
 - It clears `Model::waiting`, the steps of a key sequence. A quit that waits for a second press stays armed, so a second Ctrl+C still quits.
 
@@ -75,6 +75,7 @@ Alternative: remove the refusal and keep the percent from 10 to 90. Refused by t
 | The completion menu sits on the editor | D5 |
 | A whole name shows its argument and description | D5 |
 | A resize with no room is refused | D6 |
+| Quit by command | D3 |
 | The completion menu needs room above the editor | D5 |
 
 ## Reuse

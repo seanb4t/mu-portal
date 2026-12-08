@@ -39,12 +39,13 @@ None.
 ### Modified Capabilities
 
 - `client-layout`: three new requirements. The client needs a screen of 40 by 8, only quit acts below it, and a resize below it closes a modal.
-- `layout-editing`: if the screen goes below the minimum, arrange mode and a drag end. The scenarios of "A resize with no room is refused" move to 40 columns, with a layout that needs more than 40 columns.
+- `layout-editing`: if the screen goes below the minimum, arrange mode and a drag end, and the line that says so shows when the screen is big enough again. The scenarios of "A resize with no room is refused" move to 40 columns, with a layout that needs more than 40 columns.
 - `terminal-client`: the scenarios "A pane of one row" and "A pane of no rows" state what the client does below the minimum.
 - `input-editor`: the scenarios of 1 and 3 rows state what the client does below the minimum, and a scenario of 8 rows comes in. The scenarios of 20 columns move to 40 columns.
 - `client-statusline`: the scenario "A narrow terminal" moves from 12 columns to 40 columns.
 - `client-overlay`: the scenario "A narrow screen" moves from 10 columns to 40 columns, with a long world id. The two scenarios of the completion menu with no room type at 80 by 24 before the screen gets small, because no key acts below the minimum.
 - `command-completion`: the scenario "The hint stops at the edge" moves from 30 columns to 40 columns.
+- `client-commands`: on a screen under the minimum, another key cancels a quit that `/quit` armed.
 
 ## Impact
 
