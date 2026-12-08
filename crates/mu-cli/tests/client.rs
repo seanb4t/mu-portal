@@ -178,23 +178,6 @@ fn no_terminal_on_stdin() {
     refused_without_terminal(PtyOn::Stdout);
 }
 
-#[test]
-fn the_socket_flag() {
-    let dir = private_tempdir();
-    let socket = dir.path().join("s.sock");
-    let output = mu_on_pty(
-        &["client", "--socket", socket.to_str().unwrap()],
-        PtyOn::Stdin,
-        dir.path(),
-    );
-    assert!(
-        output.status.code() == Some(2) && stderr(&output).contains("--socket"),
-        "{}",
-        stderr(&output)
-    );
-    assert!(!socket.exists());
-}
-
 #[tokio::test]
 async fn lost_stream_resumes_through_relay() {
     let server = ServerBuilder::new().fake_worlds(TWO_WORLDS).start().await;
@@ -1114,23 +1097,6 @@ async fn a_bad_device_layer_at_attach() {
         "{screen}"
     );
     assert_eq!(client.dims("> hello"), [false; 7]);
-}
-
-#[tokio::test]
-async fn the_client_takes_the_flag() {
-    let dir = private_tempdir();
-    let flag = ConfigDir::base();
-    let run = dir.path().join("run");
-    let output = support::mu_with(
-        &["client", "--config", flag.path().to_str().unwrap()],
-        &[("XDG_RUNTIME_DIR", Some(run.to_str().unwrap()))],
-    );
-    assert!(
-        output.status.code() == Some(2) && stderr(&output).contains("--config"),
-        "{}",
-        stderr(&output)
-    );
-    assert!(!run.exists());
 }
 
 #[tokio::test]

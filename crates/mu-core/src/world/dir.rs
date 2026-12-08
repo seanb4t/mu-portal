@@ -102,9 +102,6 @@ const CHARACTERS_DIR: &str = "characters";
 /// The file of the server at the top of the directory. It holds no layer.
 pub const SERVER_FILE: &str = "server.toml";
 
-/// A top file that is an error: the client configuration is under `clients/`.
-const OLD_CLIENT_FILE: &str = "client.toml";
-
 /// The layer that the file at `path` holds.
 fn key_of(path: &str) -> Result<LayerKey, ConfigError> {
     let parts: Vec<&str> = path.split('/').collect();
@@ -118,11 +115,6 @@ fn key_of(path: &str) -> Result<LayerKey, ConfigError> {
     };
     match parts.as_slice() {
         [file] if *file == GLOBAL_FILE => Ok(LayerKey::Global),
-        [file] if file.eq_ignore_ascii_case(OLD_CLIENT_FILE) => Err(ConfigError::new(
-            path,
-            "the client configuration moved: move its content to clients/global.toml, \
-             without the table [server]",
-        )),
         [directory, file] if *directory == "types" => Ok(LayerKey::Type(stem(file)?)),
         [directory, file] if *directory == "games" => Ok(LayerKey::Game(stem(file)?)),
         [directory, game, file] if *directory == CHARACTERS_DIR => {
