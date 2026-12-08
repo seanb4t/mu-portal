@@ -3,6 +3,8 @@
 
 #[cfg(any(test, feature = "certificates"))]
 pub mod certificates;
+#[cfg(any(test, feature = "contract"))]
+pub mod contract;
 pub mod memory;
 pub mod scripted;
 

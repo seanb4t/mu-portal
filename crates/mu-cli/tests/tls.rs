@@ -98,6 +98,26 @@ async fn tls_world_connects() {
     session.line("alpha/aria", "You say, \"hello\"").await;
 }
 
+#[tokio::test]
+async fn a_game_that_drops_the_connection() {
+    let script = Script::new().send("hello\r\n").drop_connection();
+    let signed = for_localhost();
+    let (_game, listening) = serve(GameTls::new(&signed), script).await;
+    let conf = tls_world(
+        "127.0.0.1",
+        listening.addr().port(),
+        Some(&pin_of(&signed)),
+        "[reconnect]\nmode = \"off\"\n",
+    );
+    let mut session = Session::start(server(&conf)).await;
+    connected(&mut session, "alpha/aria").await;
+    session.line("alpha/aria", "hello").await;
+    let end = session
+        .kind("alpha/aria", EventKind::EVENT_KIND_DISCONNECTED, 0)
+        .await;
+    assert_eq!(end.text, "the game closed the connection");
+}
+
 /// Listens on `127.0.0.1` and gives each connection to `serve`.
 async fn raw_game<F, R>(serve: F) -> u16
 where

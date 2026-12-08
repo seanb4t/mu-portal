@@ -680,6 +680,59 @@ fn lost_connection_span_is_error() {
     );
 }
 
+#[test]
+fn tls_drop_span_is_closed() {
+    use mu_core::tls::{TlsTransport, provider};
+    use mu_fake_server::certificates::{Authority, GameTls, params};
+    use rustls::RootCertStore;
+    use rustls::client::WebPkiServerVerifier;
+    use rustls::client::danger::ServerCertVerifier;
+
+    let memory = Memory::new();
+    // A real TLS socket does not move with the paused clock, so this test runs on a real one.
+    run(memory.subscriber(), async {
+        let authority = Authority::new();
+        let signed = authority.sign(params(&["127.0.0.1"], None));
+        let game = ScriptedGame::new(Script::new().send(b"hello\r\n").drop_connection());
+        let listening = game
+            .listen_tls(GameTls::new(&signed).config())
+            .await
+            .unwrap();
+        let mut store = RootCertStore::empty();
+        store.add(authority.der.clone()).unwrap();
+        let roots = WebPkiServerVerifier::builder_with_provider(Arc::new(store), provider())
+            .build()
+            .unwrap();
+        let transport = TlsTransport::new(
+            "127.0.0.1",
+            listening.addr().port(),
+            Ok(roots as Arc<dyn ServerCertVerifier>),
+            None,
+        );
+        let mut world = ResolvedWorld::new(id("alpha/aria"));
+        world.reconnect = Reconnect::Off;
+        let portal = portal(
+            vec![WorldSetup::new(world, None, Arc::new(transport))],
+            Vec::new(),
+        );
+        portal.connect(&id("alpha/aria")).await.unwrap();
+        wait_state(&portal, &id("alpha/aria"), WorldState::Disconnected).await;
+    });
+    let spans: Vec<_> = memory
+        .finished_spans()
+        .into_iter()
+        .filter(|span| span.name == "world.connection")
+        .collect();
+    assert_eq!(spans.len(), 1, "{spans:?}");
+    let end = spans[0]
+        .attributes
+        .iter()
+        .find(|pair| pair.key.as_str() == "mu.connection.end")
+        .map(|pair| pair.value.to_string());
+    let is_error = matches!(spans[0].status, opentelemetry::trace::Status::Error { .. });
+    assert_eq!((end.as_deref(), is_error), (Some("closed"), false));
+}
+
 /// A connected world `alpha/aria` on a journal that fails on command, and the game of the world.
 async fn flaky_world() -> (Arc<engine::FlakyJournal>, Portal, mu_fake_server::FakeGame) {
     let journal = engine::FlakyJournal::new();

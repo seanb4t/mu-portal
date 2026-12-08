@@ -45,7 +45,7 @@ contract = ["dep:proptest"]
 [dev-dependencies]
 hex = { workspace = true }
 rcgen = { workspace = true }
-mu-fake-server = { path = "../mu-fake-server", features = ["certificates"] }
+mu-fake-server = { path = "../mu-fake-server", features = ["certificates", "contract"] }
 proptest = { workspace = true }
 rand_core = { workspace = true }
 strum = { workspace = true }

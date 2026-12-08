@@ -22,6 +22,8 @@ tokio-rustls = { workspace = true }
 [features]
 # The test certificates of the fake games over TLS.
 certificates = ["dep:rcgen"]
+# The contract tests of `Transport`, for a crate that implements the trait.
+contract = []
 
 [dev-dependencies]
 rcgen = { workspace = true }

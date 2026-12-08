@@ -509,6 +509,29 @@ mod tests {
         "alpha/aria".parse().unwrap()
     }
 
+    /// The in-memory games of the contract of `Transport`.
+    struct InMemory;
+
+    impl crate::contract::Setup for InMemory {
+        fn start(
+            &self,
+            script: Script,
+        ) -> BoxFuture<'static, (Box<dyn Transport>, crate::contract::Guard)> {
+            let game = ScriptedGame::new(script);
+            async move { (Box::new(game) as Box<dyn Transport>, Box::new(()) as _) }.boxed()
+        }
+
+        fn unreachable(&self) -> BoxFuture<'static, Box<dyn Transport>> {
+            let game = ScriptedGame::new(Script::new());
+            game.refuse(1);
+            async move { Box::new(game) as Box<dyn Transport> }.boxed()
+        }
+    }
+
+    mod contract {
+        crate::transport_contract!(super::InMemory);
+    }
+
     async fn connect(game: &ScriptedGame) -> Box<dyn ByteStream> {
         game.connect(&world()).await.unwrap()
     }
