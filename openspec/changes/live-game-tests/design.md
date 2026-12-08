@@ -63,11 +63,11 @@ Alternatives:
 
 ### D3: testcontainers builds each image from the Dockerfile in the repository
 
-Each test builds its image with the buildable image of testcontainers-rs. The image is the Dockerfile of the family, with its other files in the build context. The tag is `mu-live/<family>:test`. The test then starts the image with its telnet port 4201 published on a free host port, and reads the mapped port.
+Each test builds its image with the buildable image of testcontainers-rs. The image is the Dockerfile of the family, with its other files in the build context. The tag is `mu-live.invalid/<family>:test`. The `.invalid` name cannot resolve, so if Docker tries to pull the name after a failed start, the pull fails. The test then starts the image with its telnet port 4201 published on a free host port, and reads the mapped port.
 
 The copies change only in their comments and in the default password of Evennia in `start.sh`, which becomes `mu-live-admin`. The pins stay the same as in the spike. D10 makes Renovate read the copies. Renovate names its branch after the dependency, so it moves both copies of a pin in one pull request.
 
-The container stays up only while its test runs. The test publishes the port on `127.0.0.1` only, because the game has a known wizard password. testcontainers has no option of its own for the host address, so the test sets the port binding through `with_host_config_modifier`. The crate enters with `default-features = false` and the feature `aws-lc-rs`, the crypto provider that the workspace already uses for rustls.
+The container stays up only while its test runs. The test publishes the port on `127.0.0.1` only, because the game has a known wizard password. testcontainers has no option of its own for the host address, so the test sets the port binding through `with_host_config_modifier`. The crate enters with `default-features = false` and two features: `aws-lc-rs`, the crypto provider that the workspace already uses for rustls, and `watchdog`, which removes the containers when a signal ends the test run.
 
 Alternatives:
 
