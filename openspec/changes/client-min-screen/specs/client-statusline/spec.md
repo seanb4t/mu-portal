@@ -9,6 +9,6 @@ The block `statusline` SHALL show one row. The segments of `left` SHALL start at
 - **THEN** row 24 starts with `alpha/aria | connected`
 
 #### Scenario: A narrow terminal
-- **GIVEN** the layout `default` is in use, `[statusline]` with `left = ["world", "notice"]` and `right = ["state"]`, the connected fake world `alpha/aria`, and a notice of 40 letters `x`
+- **GIVEN** the layout `default` is in use, `[statusline]` with `left = ["world"]` and `right = ["state"]`, and a connected world whose id is `alpha/` and 34 letters `x`
 - **WHEN** the user starts `mu client` in a terminal of 40 columns
-- **THEN** the row of the statusline starts with `alpha/aria | x` and ends with `connected`
+- **THEN** the row of the statusline starts with `alpha/x` and ends with `connected`

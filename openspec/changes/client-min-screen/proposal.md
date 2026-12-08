@@ -39,7 +39,7 @@ None.
 ### Modified Capabilities
 
 - `client-layout`: three new requirements. The client needs a screen of 40 by 8, only quit acts below it, and a resize below it closes a modal.
-- `layout-editing`: if the screen goes below the minimum, arrange mode and a drag end. Two scenarios of "A resize with no room is refused" move from 20 columns to 40 columns.
+- `layout-editing`: if the screen goes below the minimum, arrange mode and a drag end. The requirement "A resize with no room is refused" goes away, because no layout reaches it at the minimum. A resize then keeps its percent from 10 to 90.
 - `terminal-client`: the scenarios "A pane of one row" and "A pane of no rows" state what the client does below the minimum.
 - `input-editor`: the scenarios of 1 and 3 rows state what the client does below the minimum, and a scenario of 8 rows comes in. The scenarios of 20 columns move to 40 columns.
 - `client-statusline`: the scenario "A narrow terminal" moves from 12 columns to 40 columns.
@@ -51,4 +51,5 @@ None.
 - `crates/mu-tui`: the view draws only the notice below the minimum, and the update drops every input except `quit` there. If a resize goes below the minimum, the modal, arrange mode and a key sequence end.
 - Tests in `crates/mu-tui/tests` that use a screen under 40 by 8 move to the new sizes.
 - The client guide in `docs/src/content/docs/guides/` names the minimum.
+- `crates/mu-config`: a resize of a block no longer fails for a split with no room. The percent stays from 10 to 90.
 - No change to the server, the API or the configuration.

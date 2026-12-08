@@ -14,7 +14,7 @@ use ratatui::widgets::{Block as Boxed, BorderType, Clear, Paragraph};
 
 use crate::completion::Anchor;
 use crate::editor::Editor;
-use crate::model::Model;
+use crate::model::{MIN_COLUMNS, MIN_ROWS, Model};
 use crate::pane::OutputPane;
 use crate::text::clean;
 
@@ -119,7 +119,15 @@ pub fn solved(model: &Model, width: u16, height: u16) -> Solved {
 /// cursor goes to the insertion point of the editor with the input focus.
 pub fn view(model: &mut Model, frame: &mut Frame) {
     let area = frame.area();
-    model.screen = (area.width, area.height);
+    let was_small = model.too_small();
+    model.screen = Some((area.width, area.height));
+    if model.too_small() {
+        if !was_small {
+            model.shrink();
+        }
+        draw_too_small(model, frame);
+        return;
+    }
     let solved = solved_now(model);
     draw_rules(model, &solved, frame);
     for pane in &solved.panes {
@@ -147,6 +155,25 @@ pub fn view(model: &mut Model, frame: &mut Frame) {
         model.modal = None;
     }
     draw_modal(model, frame);
+}
+
+/// The one row of a screen under the minimum: the warning of a quit that waits for its second
+/// press, or else the size that the client needs. The frame sets no cursor, so the cursor hides.
+fn draw_too_small(model: &Model, frame: &mut Frame) {
+    let area = frame.area();
+    let text = if model.quit_arm.is_some() {
+        model.quit_warning()
+    } else {
+        format!(
+            "need {}x{}, have {}x{}",
+            MIN_COLUMNS, MIN_ROWS, area.width, area.height
+        )
+    };
+    let row = Rect {
+        height: area.height.min(1),
+        ..area
+    };
+    frame.render_widget(Paragraph::new(text), row);
 }
 
 /// The area of the pane whose first block is `id` in `solved`.
@@ -484,7 +511,7 @@ fn draw_alert_bar(model: &Model, solved: &Solved, frame: &mut Frame) {
 /// arrange mode, the last row is for the keys of the mode.
 #[must_use]
 pub fn solved_now(model: &Model) -> Solved {
-    let (width, height) = model.screen;
+    let (width, height) = model.screen.unwrap_or_default();
     let rows = if model.arrange.is_some() {
         height.saturating_sub(1)
     } else {
@@ -516,7 +543,7 @@ fn draw_arrange(model: &Model, solved: &Solved, frame: &mut Frame) {
         let part = rect(crate::arrange::drop_area(pane.area, drop));
         frame.buffer_mut().set_style(part, reversed);
     }
-    let (width, height) = model.screen;
+    let (width, height) = model.screen.unwrap_or_default();
     if height > 0 {
         let last = Rect::new(0, height - 1, width, 1);
         frame.render_widget(Paragraph::new(model.arrange_row()), last);

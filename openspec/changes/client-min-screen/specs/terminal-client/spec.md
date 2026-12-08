@@ -26,7 +26,7 @@ PageUp SHALL scroll the pane back by its height less one row, and PageDown SHALL
 - **THEN** the pane shows the rows 3 rows older
 
 #### Scenario: A pane of one row
-- **GIVEN** a terminal of 80 columns and 3 rows, and the world `alpha/aria` has 5 lines
+- **GIVEN** a terminal of 80 columns and 3 rows, and the world `alpha/aria` has 30 lines
 - **WHEN** the user presses PageUp, and then the terminal becomes 80 columns and 24 rows
 - **THEN** the pane of `alpha/aria` shows the newest line on its last row
 

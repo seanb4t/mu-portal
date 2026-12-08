@@ -5,7 +5,7 @@ use mu_client::ClientEvent;
 use mu_proto::{Event, EventKind, Source, World};
 use mu_tui::convert::convert;
 use mu_tui::history::HISTORY_LIMIT;
-use mu_tui::{ControlError, Effect, Level, Model, Msg, Reply, update, view};
+use mu_tui::{ControlError, Effect, Level, MIN_COLUMNS, MIN_ROWS, Model, Msg, Reply, update, view};
 use proptest::prelude::*;
 use ratatui::Terminal;
 use ratatui::backend::{Backend, TestBackend};
@@ -181,8 +181,8 @@ fn the_first_view() {
 fn first_view_snapshot() {
     let mut app = two_worlds();
     type_text(&mut app, "look");
-    // 7 rows hold each block of `default` and the three rules between them.
-    let mut terminal = Terminal::new(TestBackend::new(40, 7)).unwrap();
+    // 8 rows, the minimum, hold each block of `default` and the three rules between them.
+    let mut terminal = Terminal::new(TestBackend::new(40, 8)).unwrap();
     terminal.draw(|frame| view(&mut app, frame)).unwrap();
     let rows = text_rows(terminal.backend().buffer());
     assert!(rows[0].starts_with("[alpha/aria] beta/bryn"), "{}", rows[0]);
@@ -800,14 +800,15 @@ fn back_to_a_scrolled_world() {
 #[test]
 fn page_up_in_a_pane_of_one_row() {
     let mut app = app(&["alpha/aria"]);
-    for n in 1..=5 {
+    for n in 1..=30 {
         on_event(&mut app, game("alpha/aria", &n.to_string()));
     }
-    // At 6 rows, the output takes row 2 only.
-    let first = |app: &mut Model| text_rows(&draw_sized(app, 6))[2].chars().next();
-    assert_eq!(first(&mut app), Some('5'));
+    // At 3 rows the screen is under the minimum, so PageUp does nothing. At 24 rows the output
+    // ends on row 19.
+    draw_sized(&mut app, 3);
     assert_eq!(press(&mut app, key(KeyCode::PageUp)), []);
-    assert_eq!(first(&mut app), Some('4'));
+    let rows = text_rows(&draw_sized(&mut app, 24));
+    assert!(rows[19].starts_with("30 "), "{rows:#?}");
 }
 
 #[test]
@@ -821,12 +822,8 @@ fn page_keys_in_a_pane_of_no_rows() {
         ),
         (vec![], vec![])
     );
-    type_text(&mut app, "hi");
     let rows = text_rows(&draw_sized(&mut app, 2));
-    assert_eq!(
-        (rows[0].starts_with("[alpha/aria]"), rows[1].as_str()),
-        (true, "hi")
-    );
+    assert_eq!(rows, ["need 40x8, have 80x2", ""]);
 }
 
 /// A mouse report of the left button at the cell `column`, `row`.
@@ -3030,12 +3027,18 @@ fn the_typed_count() {
 
 #[test]
 fn a_narrow_statusline() {
-    let mut app = status_app(&["world"], &["state"]);
+    let world = format!("alpha/{}", "x".repeat(34));
+    let mut app = app(&[world.as_str()]);
+    app.apply_config(config_with(STATUS, &[], "{world}", &["world"], &["state"]));
     on_event(
         &mut app,
-        kind_event("alpha/aria", EventKind::EVENT_KIND_CONNECTED, 0),
+        kind_event(&world, EventKind::EVENT_KIND_CONNECTED, 0),
     );
-    assert_eq!(mu_tui::statusline::row(&app, 12), "al connected");
+    let row = mu_tui::statusline::row(&app, 40);
+    assert!(
+        row.starts_with("alpha/x") && row.ends_with("connected"),
+        "{row}"
+    );
 }
 
 #[test]
@@ -5593,11 +5596,11 @@ fn a_typed_argument_hides_the_hint() {
 fn the_hint_stops_at_the_edge() {
     let mut app = app(&["alpha/aria"]);
     type_text(&mut app, "/connect");
-    let mut terminal = Terminal::new(TestBackend::new(30, 24)).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(40, 24)).unwrap();
     terminal.draw(|frame| view(&mut app, frame)).unwrap();
     let cursor = terminal.backend_mut().get_cursor_position().unwrap();
-    let row = support::row_of(terminal.backend().buffer(), cursor.y, 0..30);
-    assert_eq!(row, "/connect [world]  connect a wo");
+    let row = support::row_of(terminal.backend().buffer(), cursor.y, 0..40);
+    assert_eq!(row, "/connect [world]  connect a world, the w");
 }
 
 #[test]
@@ -5747,12 +5750,13 @@ fn the_menu_on_a_short_screen() {
 
 #[test]
 fn the_menu_on_a_narrow_screen() {
-    let mut app = app(&["alpha/aria"]);
-    let mut terminal = sized(&mut app, 10, 24);
-    type_text(&mut app, "/layout-i");
+    let world = format!("alpha/{}", "x".repeat(44));
+    let mut app = app(&[world.as_str()]);
+    let mut terminal = sized(&mut app, 40, 24);
+    type_text(&mut app, "/connect ");
     ctrl_space(&mut app);
     let (area, _) = menu_and_editor(&mut app, &mut terminal);
-    assert_eq!((area.x, area.right()), (0, 10));
+    assert_eq!((area.x, area.right()), (0, 40));
 }
 
 #[test]
@@ -5808,7 +5812,11 @@ proptest! {
         type_text(&mut app, "/la");
         ctrl_space(&mut app);
         let opened = app.modal().is_some();
-        prop_assert!(opened || first.0 < 10 || first.1 < 6, "no menu on {:?}", first);
+        prop_assert!(
+            opened || first.0 < MIN_COLUMNS || first.1 < MIN_ROWS,
+            "no menu on {:?}",
+            first
+        );
         for (width, height) in [first, second] {
             let Some((area, editor)) = menu_after_draw(&mut app, width, height) else {
                 continue;
@@ -6264,8 +6272,14 @@ fn the_menu_below_an_editor_at_the_top() {
 
 #[test]
 fn the_menu_above_with_3_rows_above() {
-    // On 5 rows, `main` takes rows 0 to 2, and the rule above the editor is row 3.
-    let (mut app, mut terminal) = menu_in(&["output", "editor below main"], 80, 5, "/disc");
+    // On 8 rows, `lower` takes rows 6 and 7 and the rule above it row 5. `main` takes rows 0 to
+    // 2, and the rule above the editor is row 3.
+    let lines = [
+        "output",
+        "editor below main",
+        "output as lower below editor, 2",
+    ];
+    let (mut app, mut terminal) = menu_in(&lines, 80, 8, "/disc");
     let (area, editor) = menu_and_editor(&mut app, &mut terminal);
     assert_eq!((area.y, area.bottom(), editor.y), (0, 3, 4));
 }
@@ -6705,4 +6719,206 @@ fn a_sequence_that_completes_nothing_types_nothing() {
     );
     press_all(&mut app, &[ctrl_g(), letter('x')]);
     assert_eq!(aria_input(&app), "");
+}
+
+// The client needs a screen of 40 columns and 8 rows.
+
+/// The rows of a screen of `width` by `height` after a draw, with no trailing spaces.
+fn rows_sized(app: &mut Model, width: u16, height: u16) -> Vec<String> {
+    text_rows(sized(app, width, height).backend().buffer())
+}
+
+#[test]
+fn a_screen_at_the_minimum() {
+    let mut app = two_worlds();
+    let rows = rows_sized(&mut app, MIN_COLUMNS, MIN_ROWS);
+    assert!(
+        rows[7].starts_with("alpha/aria") && rows.iter().all(|row| !row.contains("need 40x8")),
+        "{rows:#?}"
+    );
+}
+
+#[test]
+fn a_screen_one_column_too_narrow() {
+    let mut app = two_worlds();
+    let rows = rows_sized(&mut app, 39, 24);
+    assert_eq!(rows[0], "need 40x8, have 39x24");
+}
+
+#[test]
+fn a_screen_one_row_too_short() {
+    let mut app = two_worlds();
+    let rows = rows_sized(&mut app, 80, 7);
+    assert_eq!(rows[0], "need 40x8, have 80x7");
+}
+
+#[test]
+fn a_screen_of_one_cell() {
+    let mut app = two_worlds();
+    assert_eq!(rows_sized(&mut app, 1, 1), ["n"]);
+}
+
+#[test]
+fn the_screen_grows_back() {
+    let mut app = two_worlds();
+    rows_sized(&mut app, 30, 24);
+    let rows = rows_sized(&mut app, 80, 24);
+    assert!(
+        rows[23].starts_with("alpha/aria") && rows.iter().all(|row| !row.contains("need 40x8")),
+        "{rows:#?}"
+    );
+}
+
+#[test]
+fn only_the_notice_shows_below_the_minimum() {
+    for (width, height) in [(39, 24), (80, 7), (1, 1), (39, 7)] {
+        let mut app = two_worlds();
+        on_event(&mut app, game("alpha/aria", "hello"));
+        let rows = rows_sized(&mut app, width, height);
+        assert!(rows[1..].iter().all(String::is_empty), "{rows:#?}");
+    }
+}
+
+#[test]
+fn a_screen_of_no_cells_after_the_first_frame_keeps_the_gate() {
+    let mut app = two_worlds();
+    rows_sized(&mut app, 80, 24);
+    sized(&mut app, 0, 0);
+    type_text(&mut app, "x");
+    assert_eq!(app.input(), "");
+}
+
+#[test]
+fn keys_before_the_first_frame_act() {
+    let mut app = two_worlds();
+    type_text(&mut app, "x");
+    assert_eq!(app.input(), "x");
+}
+
+#[test]
+fn a_quit_warning_on_a_small_screen() {
+    let mut app = two_worlds();
+    type_text(&mut app, "one");
+    assert_eq!(
+        press(&mut app, key(KeyCode::Enter)),
+        [send("alpha/aria", "one")]
+    );
+    rows_sized(&mut app, 30, 24);
+    assert_eq!(press(&mut app, ctrl('c')), []);
+    let rows = rows_sized(&mut app, 30, 24);
+    assert!(rows[0].starts_with("1 line not sent yet"), "{rows:#?}");
+}
+
+// A resize below the minimum closes a modal.
+
+#[test]
+fn the_help_closes() {
+    let mut app = two_worlds();
+    rows_sized(&mut app, 80, 24);
+    type_text(&mut app, "draft");
+    press(&mut app, key(KeyCode::Function(1)));
+    assert!(app.modal().is_some());
+    rows_sized(&mut app, 30, 24);
+    rows_sized(&mut app, 80, 24);
+    assert_eq!(
+        (app.modal().is_none(), app.input().as_str()),
+        (true, "draft")
+    );
+}
+
+#[test]
+fn output_arrives_on_a_small_screen() {
+    let mut app = two_worlds();
+    rows_sized(&mut app, 30, 24);
+    on_event(&mut app, game("alpha/aria", "ping"));
+    let rows = rows_sized(&mut app, 80, 24);
+    assert!(rows.iter().any(|row| row == "ping"), "{rows:#?}");
+}
+
+// Below the minimum only quit acts.
+
+#[test]
+fn typing_does_nothing() {
+    let mut app = two_worlds();
+    rows_sized(&mut app, 80, 24);
+    type_text(&mut app, "draft");
+    rows_sized(&mut app, 30, 24);
+    let mut effects = Vec::new();
+    for c in "hi".chars() {
+        effects.extend(press(&mut app, key(KeyCode::Char(c))));
+    }
+    effects.extend(press(&mut app, key(KeyCode::Enter)));
+    rows_sized(&mut app, 80, 24);
+    assert_eq!((effects, app.input().as_str()), (vec![], "draft"));
+}
+
+#[test]
+fn a_paste_does_nothing() {
+    let mut app = two_worlds();
+    rows_sized(&mut app, 30, 24);
+    let effects = update(
+        &mut app,
+        Msg::Terminal(TermEvent::Paste("hello".to_owned())),
+    );
+    rows_sized(&mut app, 80, 24);
+    assert_eq!((effects, app.input().as_str()), (vec![], ""));
+}
+
+#[test]
+fn a_key_sequence_ends() {
+    let mut app = two_worlds();
+    rows_sized(&mut app, 80, 24);
+    press(&mut app, ctrl('g'));
+    assert_ne!(app.waiting(), []);
+    rows_sized(&mut app, 30, 24);
+    press(&mut app, key(KeyCode::Char('h')));
+    rows_sized(&mut app, 80, 24);
+    assert_eq!((app.waiting().is_empty(), app.input().as_str()), (true, ""));
+    type_text(&mut app, "h");
+    assert_eq!(app.input(), "h");
+}
+
+#[test]
+fn quit_acts_on_a_small_screen() {
+    let mut app = two_worlds();
+    rows_sized(&mut app, 30, 24);
+    assert_eq!(press(&mut app, ctrl('c')), [Effect::Quit]);
+}
+
+// A small screen ends an edit of the layout.
+
+#[test]
+fn a_small_screen_ends_arrange_mode() {
+    let mut app = laptop_with(sidebar_lines());
+    draw(&mut app);
+    press(&mut app, alt(KeyCode::Char('l')));
+    assert!(app.arranges());
+    press(&mut app, alt(KeyCode::Char('-')));
+    rows_sized(&mut app, 30, 24);
+    rows_sized(&mut app, 80, 24);
+    assert!(!app.arranges());
+    assert_eq!(app.layout().lines(), sidebar_lines());
+    assert!(
+        app.notices()
+            .iter()
+            .any(|notice| notice.contains("the screen is too small")),
+        "{:?}",
+        app.notices()
+    );
+}
+
+#[test]
+fn a_small_screen_ends_a_drag() {
+    let mut app = laptop_with(sidebar_lines());
+    draw(&mut app);
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 55, 5);
+    mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), 45, 5);
+    draw(&mut app);
+    assert_ne!(app.layout().lines(), sidebar_lines());
+    rows_sized(&mut app, 30, 24);
+    rows_sized(&mut app, 80, 24);
+    mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), 40, 5);
+    let effects = mouse(&mut app, MouseEventKind::Up(MouseButton::Left), 40, 5);
+    assert_eq!(effects, []);
+    assert_eq!(app.layout().lines(), sidebar_lines());
 }

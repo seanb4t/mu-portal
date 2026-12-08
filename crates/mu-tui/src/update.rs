@@ -612,6 +612,9 @@ fn on_cut_reply_key(model: &mut Model, mut bytes: Vec<u8>, key: KeyEvent) -> Vec
 /// entry view open, the first line of the paste goes to the filter, with no tab. The completion
 /// menu closes, and the paste goes to the editor.
 fn on_paste(model: &mut Model, text: &str) -> Vec<Effect> {
+    if model.too_small() {
+        return Vec::new();
+    }
     model.waiting.clear();
     let clean = clean_paste(text);
     if model
@@ -650,6 +653,13 @@ const UNTRACKED: [&str; 3] = ["complete-next", "undo", "redo"];
 /// press. With no modal, the pose editor then takes that key. With a modal, a printable character
 /// with no modifier or with only Shift goes to the filter, and any other key does nothing.
 fn on_input_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
+    // A screen under the minimum shows no layout, so only a quit acts.
+    if model.too_small() {
+        return match model.keymap.get(&key) {
+            Some(entry) if entry == EntryId::of("quit") => run_key_entry(model, entry, Some(key)),
+            _ => Vec::new(),
+        };
+    }
     if model.arrange.is_some() {
         return model.arrange_key(key);
     }
@@ -916,6 +926,9 @@ fn fit_modal(model: &mut Model) {
 /// pane takes a press. In arrange mode, a step of the wheel runs its entry in the arrange keymap
 /// and records no cell, and each other report goes to the mode.
 fn on_mouse(model: &mut Model, mouse: MouseEvent) -> Vec<Effect> {
+    if model.too_small() {
+        return Vec::new();
+    }
     let step = match mouse.kind {
         MouseEventKind::ScrollUp => Some(Wheel::Up),
         MouseEventKind::ScrollDown => Some(Wheel::Down),
@@ -1449,8 +1462,7 @@ fn act(model: &mut Model, action: &Action) -> Vec<Effect> {
             model.quit_arm = Some(QuitArm::Key);
             // The warning shows in the alert bar, which a modal covers.
             model.modal = None;
-            let count = line_count(waiting);
-            let text = format!("{count} not sent yet, quit again to leave and drop them");
+            let text = model.quit_warning();
             model.hint(Level::Warning, &text);
             Vec::new()
         }
@@ -1995,7 +2007,7 @@ fn on_reply(model: &mut Model, reply: Reply) -> Vec<Effect> {
 }
 
 /// `1 line` or `<count> lines`.
-fn line_count(count: usize) -> String {
+pub(crate) fn line_count(count: usize) -> String {
     if count == 1 {
         "1 line".to_owned()
     } else {

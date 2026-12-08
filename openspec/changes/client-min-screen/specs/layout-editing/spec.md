@@ -38,15 +38,8 @@ Arrange mode and a drag of a border SHALL end with no save when the client takes
 - **WHEN** the terminal becomes 30 columns and 24 rows, and then 80 columns and 24 rows
 - **THEN** arrange mode is off, the layout `mine` holds the lines that it held before arrange mode, and a notice contains `the screen is too small`
 
+## REMOVED Requirements
+
 ### Requirement: A resize with no room is refused
-A resize of a block SHALL be refused if no percent from 10 to 90 leaves the block and the rest of its split at the smallest size of a pane. The client SHALL say why: in the last row in arrange mode, and as a line of the notices after a drag.
-
-#### Scenario: A larger block in a small split
-- **GIVEN** a terminal of 40 columns, a layout with `output as notices right of main, 50%`, `output as log right of notices, 50%` and `output as extra right of log, 50%`, so that each of the four panes is 10 columns wide, and arrange mode with `extra` picked
-- **WHEN** the user presses `>`
-- **THEN** the line of `extra` still holds `50%`, and the last row contains `no room`
-
-#### Scenario: A border that cannot move
-- **GIVEN** a terminal of 40 columns, and a layout with `output as notices right of main, 50%`, `output as log right of notices, 50%` and `output as extra right of log, 50%`, so that each of the four panes is 10 columns wide
-- **WHEN** the user drags the divider between `log` and `extra` 3 columns to the left and releases
-- **THEN** the client asks the server for no save, and the screen shows a line that contains `has no room`
+**Reason**: The refusal needs a split under 21 columns or under 5 rows. The solver widens each split to the least size of its panes, so at the minimum screen of 40 columns and 8 rows no split is that small, and no layout reaches the refusal. A split smaller than that would mean a screen under the minimum, where no key, paste or mouse event acts.
+**Migration**: None. A resize step in arrange mode and a drag of a border keep the percent from 10 to 90, and the solver gives each side what fits.

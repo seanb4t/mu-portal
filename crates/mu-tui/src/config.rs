@@ -175,6 +175,15 @@ impl Model {
         }
     }
 
+    /// Leaves what a screen under the minimum cannot show: the modal, arrange mode, a drag and
+    /// the steps of a key sequence.
+    pub(crate) fn shrink(&mut self) {
+        self.modal = None;
+        let ended = self.take_edits(true);
+        self.say_ended("the screen is too small", ended);
+        self.waiting.clear();
+    }
+
     /// Says that `why` ended the edit `ended`.
     pub(crate) fn say_ended(&mut self, why: &str, ended: Ended) {
         match ended {

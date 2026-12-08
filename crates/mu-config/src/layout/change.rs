@@ -388,7 +388,8 @@ impl Layout {
     }
 
     /// Sets the size of `id` to `percent`, kept in the range that [`percent_range`] gives. With
-    /// no such range, the split has no room for another size, which is an error.
+    /// no such range, the split is smaller than a client draws, and the percent stays from 10 to
+    /// 90. The solver then gives each side what fits.
     fn resize_within(
         &self,
         id: &BlockId,
@@ -396,13 +397,8 @@ impl Layout {
         total: u16,
     ) -> Result<Changed, LayoutError> {
         let index = self.index_of(id)?;
-        let Some((low, high)) = percent_range(total, self.dir_of(index)?) else {
-            return Err(LayoutError::at(
-                index + 1,
-                id.as_str(),
-                "the split has no room for another size",
-            ));
-        };
+        let (low, high) = percent_range(total, self.dir_of(index)?)
+            .unwrap_or((u32::from(PERCENT_MIN), u32::from(PERCENT_MAX)));
         let percent = u8::try_from(percent.clamp(low, high)).unwrap_or(PERCENT_MAX);
         self.resize(id, Size::Percent(percent))
     }
@@ -413,8 +409,8 @@ impl Layout {
     ///
     /// # Errors
     ///
-    /// A [`LayoutError`] for an id that the layout does not have, for a block that takes no
-    /// size, and for a split with no room for another size.
+    /// A [`LayoutError`] for an id that the layout does not have, and for a block that takes no
+    /// size.
     pub fn resize_by(
         &self,
         id: &BlockId,
@@ -438,8 +434,8 @@ impl Layout {
     ///
     /// # Errors
     ///
-    /// A [`LayoutError`] for an id that the layout does not have, for a block that takes no
-    /// size, and for a split with no room for another size.
+    /// A [`LayoutError`] for an id that the layout does not have, and for a block that takes no
+    /// size.
     pub fn resize_border(
         &self,
         id: &BlockId,

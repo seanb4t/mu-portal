@@ -20,7 +20,7 @@ See proposal.md for the motivation. The client learns the size of the screen onl
 
 ### D1: The minimum is two constants of `mu-tui`
 
-`MIN_COLUMNS = 40` and `MIN_ROWS = 8` sit in `crates/mu-tui/src/model.rs`, with a method `Model::too_small()` that compares `Model::screen` with them. A flag `Model::drawn`, set by the first `view`, tells the time before the first frame. Before it, `too_small()` is false, so keys before the first frame act as they do today. After it, a screen of 0 columns or 0 rows is too small, like any other small screen.
+`MIN_COLUMNS = 40` and `MIN_ROWS = 8` sit in `crates/mu-tui/src/model.rs`, with a method `Model::too_small()` that compares `Model::screen` with them. `Model::screen` becomes an `Option`, `None` before the first `view`, so it tells the time before the first frame. Before it, `too_small()` is false, so keys before the first frame act as they do today. After it, a screen of 0 columns or 0 rows is too small, like any other small screen.
 
 Alternative: a configuration key. Refused, because the proposal fixes the size.
 
@@ -52,6 +52,12 @@ A scenario whose screen is under 40 columns or under 8 rows and whose outcome is
 
 Alternative: remove the requirements of such scenarios. Refused, because each requirement still holds at or over the minimum.
 
+### D6: The refusal of a resize with no room goes away
+
+The refusal needs a split under 21 columns or under 5 rows. The solver widens each split to the least size of its panes, so at 40 by 8 no split is that small. The implementation tried four panes side by side at 40 columns, three stacked panes at 8 rows, and a split beside the tabs, the editor and the statusline at 8 rows: each accepted a larger size. `Layout::resize_within` in `crates/mu-config/src/layout/change.rs` then keeps the percent from 10 to 90 when no range keeps both sides at the smallest size, and returns no error. The owner chose this over a scenario that states the behavior below the minimum.
+
+Alternative: keep the refusal as a guard with no reachable scenario. Refused by the owner.
+
 ## Requirement map
 
 | Requirement | Decision |
@@ -60,7 +66,6 @@ Alternative: remove the requirements of such scenarios. Refused, because each re
 | Below the minimum only quit acts | D1, D3 |
 | A resize below the minimum closes a modal | D2, D4 |
 | A new configuration ends an edit of the layout | D2 |
-| A resize with no room is refused | D5 |
 | Keys and the mouse scroll the pane | D3, D5 |
 | The editor wraps a long line | D5 |
 | The editor grows with its text | D3, D5 |
@@ -74,7 +79,7 @@ Alternative: remove the requirements of such scenarios. Refused, because each re
 - The shrink at the first small frame follows the close of a menu with no room in `view`, `crates/mu-tui/src/view.rs`.
 - The end of arrange mode and of a drag uses `take_edits` and `say_ended`, `crates/mu-tui/src/config.rs`.
 - The gate of keys uses `Model::keymap` and `run_key_entry`, `crates/mu-tui/src/update.rs`.
-- `MIN_COLUMNS`, `MIN_ROWS`, `drawn` and `too_small()` sit in `crates/mu-tui/src/model.rs`.
+- `MIN_COLUMNS`, `MIN_ROWS` and `too_small()` sit in `crates/mu-tui/src/model.rs`.
 - Tests of the view and the update follow `crates/mu-tui/tests/app.rs` and `crates/mu-tui/tests/update.rs`. The test of the exit status follows `crates/mu-cli/tests/client.rs`.
 
 ## Invariants
