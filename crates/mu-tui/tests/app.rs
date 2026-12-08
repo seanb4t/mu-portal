@@ -3035,11 +3035,9 @@ fn a_narrow_statusline() {
         &mut app,
         kind_event(&world, EventKind::EVENT_KIND_CONNECTED, 0),
     );
+    // The left side is cut to leave a space before `connected` in 40 columns.
     let row = mu_tui::statusline::row(&app, 40);
-    assert!(
-        row.starts_with("alpha/x") && row.ends_with("connected"),
-        "{row}"
-    );
+    assert_eq!(row, format!("alpha/{} connected", "x".repeat(24)));
 }
 
 #[test]
