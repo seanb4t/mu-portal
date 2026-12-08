@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve
 phase: implementation
-reviewed_at: 2026-12-08T18:08:36+00:00
-head: 2a73e12d69e2f51f190cdf9125794fe1fbe2a6a0
-round: 2
+reviewed_at: 2026-12-08T18:15:22+00:00
+head: f1494dd126fd41030eb63f7ad4108dd10338f66d
+round: 3
 next_id: 6
 lenses:
   spec-lint: not-applicable
@@ -19,8 +19,6 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-4 | verify | blocker | in-change | Task 2.2 is not done in apply.json: the suite review of the branch has not been run and ticked. | tasks.md > 2. Reviews and the whole check — "- [ ] 2.2 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding." | Run /sb:suite-review on the branch, fix or triage each blocker and major finding, then tick task 2.2. |  |  | unmet-requirement |
-| R-5 | verify | blocker | in-change | Task 2.3 is not done in apply.json, although the recorded run of mise run check exited 0. | tasks.md > 2. Reviews and the whole check — "- [ ] 2.3 Run `mise run check` on the branch. Make sure that it passes. Verify with `mise run check`." | Tick task 2.3 once mise run check passes on the final branch head. |  |  | unmet-requirement |
 
 ## Repeats
 
@@ -36,10 +34,11 @@ None.
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | 1 | plan | pass | ea17e7160e31f87a582d086498978f77df47edb4 | 75923e057d17c3f6a1a44a58f0b16cfa1fe3d489fe9bda4b2cd16a68097d4b3a | 0f7c750d965e | approve | 3 | 0 | 0 | 0 |  |
 | 2 | implementation | pass | 2a73e12d69e2f51f190cdf9125794fe1fbe2a6a0 | 9b5cd9c6561ab2f6beb2da6850398402c4634b4d8c5405fcaea894398e40c33a | 0f7c750d965e | changes-requested | 2 | 0 | 0 | 1 |  |
+| 3 | implementation | retry | f1494dd126fd41030eb63f7ad4108dd10338f66d | a4e449a4ff6f72df85d0e0b32fbec8f45346597cabe3f26036964c87afbd938d | 0f7c750d965e | approve | 0 | 0 | 0 | 2 |  |
 
 ## Judge
 
-judge: 4 questions, 0.000 USD
+judge: 0 questions, 0.000 USD
 
 ## Requirements
 
@@ -76,6 +75,7 @@ None.
 
 - exit 0: `gh issue view 216 --json milestone,projectItems`
 - exit 0: `cargo nextest run -p mu-cli --test world_config --locked`
+- exit 0: `d=$(mktemp -d) && mkdir -p $d/games $d/characters/alpha && printf 'extends = "tinymux"\nhost = "mux.example.org"\nport = 4201\n' > $d/games/alpha.toml && touch $d/characters/alpha/aria.toml $d/client.toml && ! ./target/debug/mu world list --config $d 2> $d/err && rg -q '^mu world: client.toml: not a file of the configuration' $d/err`
 - exit 0: `cargo nextest run -p mu-cli --test client --test world_config --locked`
 - exit 0: `mise run docs:check`
 - exit 0: `mise run check`
@@ -101,11 +101,10 @@ None.
 
 ## Lens notes
 
-- verify: The two ADDED requirements match the removed main-spec requirements word for word, less the scenarios The client takes the flag and A leftover client.toml, as D3 says.
-- verify: D1 holds: key_of in crates/mu-core/src/world/dir.rs has no client.toml arm, so a top client.toml reaches the generic error arm at line 127. A search of the repository outside openspec finds no OLD_CLIENT_FILE, no removed test name and no client.toml.
-- verify: I1 holds: the generic arm of key_of names the path, and stray_file asserts exit 1 and the path for worlds.toml.
-- verify: Prior row R-3 is gone: Not covered of design.md now lists the server start with a stray top file.
-- verify: The hand check of task 1.2 (a top client.toml exits 1) has no record in verification-runs.txt. No graded scenario depends on it, and Not covered of design.md lists it.
+- verify: R-4: apply.json lists task 2.2 as done, and tasks.md line 13 is ticked. The row's defect is gone. No suite-review report exists in the change directory apart from review.md, which this agent does not read.
+- verify: R-5: apply.json lists task 2.3 as done, and tasks.md line 14 is ticked. verification-runs.txt records mise run check with exit 0. The row's defect is gone.
+- verify: Task 2.1 is still open. Its only step is this implementation review, so it is not an open-task finding.
+- verify: The retry names no requirements, so this envelope grades none and writes no matrix rows.
 
 ## Ledger
 
@@ -114,8 +113,8 @@ None.
 | R-1 | 1 | 1 | should-fix | deviates-design | false-test | ["artifact",["tasks.md","1. The guards"],"Make sure that `mu world list --config <dir>` with a top `client.toml` exits 1 and names `client.toml`, and that the test `stray_file` still passes."] | refuted | After the change a top client.toml has no code path of its own. The generic arm takes it, and stray_file tests that arm. The owner asked for no client.toml special case, so a client.toml test would test the removed guard. Task 1.2 now checks it once by hand. |  |  |  | Task 1.2 says to make sure a top client.toml exits 1 and names the file, but its Verify command runs no test with client.toml or CLIENT.TOML once a_leftover_client_toml is deleted. The command passes even if a later arm accepts client.toml. |
 | R-2 | 1 | 1 | should-fix | deviates-design | next-change | ["artifact",["specs/world-config/spec.md","Requirement: The files of the configuration directory"],"A top `client.toml` is now a stray file, which the scenario \\"A stray file\\" covers."] | refuted | After the change a top client.toml has no code path of its own. The generic arm takes it, and stray_file tests that arm. The owner asked for no client.toml special case, so a client.toml test would test the removed guard. Task 1.2 now checks it once by hand. |  |  |  | The BREAKING world-config delta removes the only scenario about a top client.toml. The REMOVED reason says "A stray file" covers it, but that scenario's GIVEN is worlds.toml, so this is coverage by name only. After the archive, no scenario says what a top client.toml gives, although the goal asks to keep that behaviour. |
 | R-3 | 1 | 2 | suggestion | in-change |  | ["artifact",["proposal.md","What Changes"],"`mu server` and `mu world` still stop with exit status 1, and stderr still names the file."] | resolved | resolved in round 2 from fixed 72d561d517c97a18dfb07fbcd17752ccaf7617c1 | 1 |  |  | The proposal says mu server still stops with exit 1 on a top client.toml. No scenario or test covers a server start with any stray top file, only reloads, and Not covered does not list it. |
-| R-4 | 2 | 2 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","2. Reviews and the whole check"],"- [ ] 2.2 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding."] | fixed | 2bb4c2484afd8748a62f68f1c6cb7824c2cc9d4c | 2 |  |  | Task 2.2 is not done in apply.json: the suite review of the branch has not been run and ticked. |
-| R-5 | 2 | 2 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","2. Reviews and the whole check"],"- [ ] 2.3 Run `mise run check` on the branch. Make sure that it passes. Verify with `mise run check`."] | fixed | 2bb4c2484afd8748a62f68f1c6cb7824c2cc9d4c | 2 |  |  | Task 2.3 is not done in apply.json, although the recorded run of mise run check exited 0. |
+| R-4 | 2 | 3 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","2. Reviews and the whole check"],"- [ ] 2.2 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding."] | resolved | resolved in round 3 from fixed 2bb4c2484afd8748a62f68f1c6cb7824c2cc9d4c | 2 |  |  | Task 2.2 is not done in apply.json: the suite review of the branch has not been run and ticked. |
+| R-5 | 2 | 3 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","2. Reviews and the whole check"],"- [ ] 2.3 Run `mise run check` on the branch. Make sure that it passes. Verify with `mise run check`."] | resolved | resolved in round 3 from fixed 2bb4c2484afd8748a62f68f1c6cb7824c2cc9d4c | 2 |  |  | Task 2.3 is not done in apply.json, although the recorded run of mise run check exited 0. |
 
 ## Reviewed files
 
