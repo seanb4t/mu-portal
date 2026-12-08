@@ -35,6 +35,10 @@ Before the screen opens, the client lists the worlds and gets its configuration 
 
 If a server listens but the list fails for another reason, the client does not start a second server. It writes the error and exits with status 1.
 
+## A fault in the client
+
+The client does its work in separate tasks, such as each call to the server and each wait of its own. If one of these tasks panics, the client stops at once. It begins no new frame and acts on no other key. A frame that it began before the panic can still show on the main screen. A panic is a fault in the client. The client exits with status 1. The last line on stderr names the call, for example `mu client: the send call panicked`. For a task that is no call, the line is `mu client: a task of the client panicked`. The server keeps each session. When you start `mu client` again, it shows the output of your worlds.
+
 ## The device name
 
 The device name tells the server which machine the client runs on. The server uses it to pick the device layer of the client. The client takes the name in this order:
@@ -155,11 +159,13 @@ Each notice goes to the block `notices` of its world. If the layout has no block
 
 - An info notice shows in the segment `notice` of the statusline for 5 seconds. A reply to a command, such as the list of `/layout list`, does not show there.
 - A warning shows in the alert bar for 10 seconds.
-- An error shows in the alert bar until you dismiss it.
+- An error shows in the alert bar until you dismiss it, or until a newer warning or error of its world replaces it.
 
-The alert bar is one row over the top row of the lines of `main`. It shows the leader and the text in reverse, cut to the width of the pane. It moves no pane. A newer warning or error replaces it. The alert bar and the statusline notice show only while their world has the focus. A notice of no world shows with each focus.
+The alert bar is one row over the top row of the lines of `main`. It shows the leader and the text in reverse, cut to the width of the pane. It moves no pane. The alert bar and the statusline notice show only while their world has the focus. A notice of no world shows with each focus.
 
-Press Esc to dismiss the alert bar. The text stays in the block of the notices, and the editor keeps its text. With no alert bar, Esc does nothing. If a modal is open, the first Esc closes the modal, and a second Esc dismisses the alert bar. The entry is `alert-dismiss`, so a layer can bind it to another key. In arrange mode, Esc keeps its meaning of that mode.
+Each world keeps its own warning or error, and the client keeps one more for no world. A newer warning or error replaces only the one of its own world. With a world in focus, the alert bar shows the newer of the notice of that world and the notice of no world. A warning of one world never hides an error of another world.
+
+Press Esc to dismiss the notice in the alert bar. If that notice hid an older one, the older notice then shows, and a second Esc dismisses it. The text stays in the block of the notices, and the editor keeps its text. With no alert bar, Esc does nothing. If a modal is open, the first Esc closes the modal, and a second Esc dismisses the notice in the alert bar. The entry is `alert-dismiss`, so a layer can bind it to another key. In arrange mode, Esc keeps its meaning of that mode.
 
 If the server starts again, the client puts each kept notice back in its block once. The alert bar and the statusline notice do not come back.
 
@@ -229,7 +235,7 @@ Outside a command, and in a command with no name such as `/` alone, Tab does wha
 
 ### The completion menu
 
-Press Ctrl+Space to open the completion menu. It is a modal above the editor that lists at most 8 matches of the word, best first, with the first match selected. Its title is `command` for names, and the kind of the argument for values, such as `world`. With no match, it shows `no match`. The menu needs a name of at least 1 character, so Ctrl+Space on `/` alone does nothing. It also needs room for its frame and one row above the editor. If more matches exist than rows fit, the bottom row of the frame shows the rows in view. The panes outside the menu keep their look.
+Press Ctrl+Space to open the completion menu. It is a modal next to the editor that lists at most 8 matches of the word, best first, with the first match selected. Its title is `command` for names, and the kind of the argument for values, such as `world`. With no match, it shows `no match`. The menu needs a name of at least 1 character, so Ctrl+Space on `/` alone does nothing. The menu sits above the editor. If its frame and one row do not fit there, it sits below the editor. If they fit in neither place, Ctrl+Space does nothing. The frame and one row need 3 columns and 3 rows. If a resize leaves an open menu no room, the menu closes, and the editor keeps its text. If more matches exist than rows fit, the bottom row of the frame shows the rows in view. The panes outside the menu keep their look.
 
 While the menu is open, the table `[keys.completion]` binds its keys:
 
@@ -392,7 +398,7 @@ The modal entries do not run as commands, and `[keys]` cannot bind them. If a la
 
 ### The keys of the completion menu
 
-The completion menu is the list of matches that Ctrl+Space opens above the editor. While it is open, the table `[keys.completion]` binds its keys. It uses the same key names, and it merges key by key, as `[keys]` does. It binds only `modal-up`, `modal-down`, `modal-run`, `modal-close`, `modal-erase` and `quit`.
+The completion menu is the list of matches that Ctrl+Space opens next to the editor. While it is open, the table `[keys.completion]` binds its keys. It uses the same key names, and it merges key by key, as `[keys]` does. It binds only `modal-up`, `modal-down`, `modal-run`, `modal-close`, `modal-erase` and `quit`.
 
 ```toml
 # clients/global.toml
@@ -401,7 +407,7 @@ The completion menu is the list of matches that Ctrl+Space opens above the edito
 "up" = "modal-up"
 ```
 
-A key that `[keys.completion]` does not bind closes the menu and then acts as it does with no menu. A printable character is different: it goes to the editor, and the menu stays open. The value `none` removes the binding of a key, so the key closes the menu. A key that `[keys]` binds to `send` or `send-lines` only closes the menu, so no key in the menu sends a line.
+A key that `[keys.completion]` does not bind closes the menu and then acts as it does with no menu. A printable character is different: it goes to the editor, and the menu stays open. A key bound to `none` does nothing, and the menu stays open. A key that `[keys]` binds to `send` or `send-lines` only closes the menu, so no key in the menu sends a line.
 
 ### The keys of arrange mode
 

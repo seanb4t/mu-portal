@@ -23,7 +23,7 @@ const CHROME_Y: u16 = 2;
 pub enum ModalKind {
     /// The entry view: the help or the list of commands.
     Entries,
-    /// The completion menu above the editor.
+    /// The completion menu above or below the editor.
     Completion,
 }
 
@@ -164,11 +164,15 @@ impl Modal {
     }
 
     /// The box of the frame on a screen of `screen`. The entry view takes the size of its
-    /// content, inside the margin, in the center. The completion menu sits above its editor.
+    /// content, inside the margin, in the center. The completion menu sits above or below its
+    /// editor. An open menu always has room, because `view` closes a menu with none. In a
+    /// release build, a menu with no room has an empty box.
     #[must_use]
     pub fn area(&self, screen: Rect) -> Rect {
         if let Content::Completion(menu) = &self.content {
-            return menu_area(menu, screen);
+            let area = menu_area(menu, screen);
+            debug_assert!(area.is_some(), "an open completion menu has room");
+            return area.unwrap_or_default();
         }
         let wanted_width = u16::try_from(self.width)
             .unwrap_or(u16::MAX)
@@ -183,6 +187,17 @@ impl Modal {
             y: screen.y + (screen.height - height) / 2,
             width,
             height,
+        }
+    }
+
+    /// Whether the modal has room on a screen of `screen`. Only a completion menu can have none:
+    /// the screen has under 3 columns, or its frame and one row fit neither above nor below its
+    /// editor.
+    #[must_use]
+    pub fn has_room(&self, screen: Rect) -> bool {
+        match &self.content {
+            Content::Completion(menu) => menu_area(menu, screen).is_some(),
+            Content::Entries(_) => true,
         }
     }
 
@@ -243,27 +258,37 @@ impl Modal {
     }
 }
 
-/// The box of the completion menu on a screen of `screen`. The bottom row of the frame is the
-/// row above the anchor of the menu, and the left edge is its column. The box is at most the
-/// width of the screen, moves left to stay on it, and stops at the first row of the screen.
-fn menu_area(menu: &Menu, screen: Rect) -> Rect {
+/// The box of the completion menu on a screen of `screen`, or none with no room. The menu needs
+/// 3 columns and the rows of its frame and one row. Above the editor, the bottom row of the frame
+/// is the row above `anchor.above`, and the box stops at the first row of the screen. With no
+/// room there, the top row of the frame is `anchor.below`, and the box stops at the last row of
+/// the screen. The box is at most the width of the screen and moves left to stay on it.
+fn menu_area(menu: &Menu, screen: Rect) -> Option<Rect> {
+    const LEAST_WIDTH: u16 = 3;
+    const LEAST_HEIGHT: u16 = CHROME_Y + 1;
+    if screen.width < LEAST_WIDTH {
+        return None;
+    }
     let (columns, rows) = menu.size();
-    let (x, below) = menu.anchor();
+    let anchor = menu.anchor();
     let width = u16::try_from(columns)
         .unwrap_or(u16::MAX)
         .saturating_add(CHROME_X)
         .min(screen.width);
-    let below = below.clamp(screen.y, screen.bottom());
-    let height = u16::try_from(rows)
+    let wanted = u16::try_from(rows)
         .unwrap_or(u16::MAX)
-        .saturating_add(CHROME_Y)
-        .min(below - screen.y);
-    Rect {
-        x: x.min(screen.right() - width).max(screen.x),
-        y: below - height,
-        width,
-        height,
+        .saturating_add(CHROME_Y);
+    let x = anchor.x.min(screen.right() - width).max(screen.x);
+    let above = anchor.above.clamp(screen.y, screen.bottom());
+    if above - screen.y >= LEAST_HEIGHT {
+        let height = wanted.min(above - screen.y);
+        return Some(Rect::new(x, above - height, width, height));
     }
+    let below = anchor.below.clamp(screen.y, screen.bottom());
+    (screen.bottom() - below >= LEAST_HEIGHT).then(|| {
+        let height = wanted.min(screen.bottom() - below);
+        Rect::new(x, below, width, height)
+    })
 }
 
 /// Adds `style`, the style of `modal-backdrop`, to each cell of `buffer`. A kitty image

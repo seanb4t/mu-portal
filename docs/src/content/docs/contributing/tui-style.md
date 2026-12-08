@@ -44,7 +44,7 @@ The client shows at most one modal at a time. It draws the modal last, over ever
 
 The content of a modal gives its size, inside a margin of 2 columns and 1 row on each side of the screen. The client centers the entry view. If its lines do not fit, the modal scrolls, and the bottom row of its frame shows the rows in view.
 
-The client has two modals: the entry view and the completion menu. The completion menu sits above the editor with the input focus, with no backdrop. Its keys come from `[keys.completion]`. A typed character goes to the editor, a paste closes it, and each other key that it does not bind closes it and then acts as it does with no menu. The guide [The client configuration](/guides/client/) describes it.
+The client has two modals: the entry view and the completion menu. The completion menu sits above the editor with the input focus, with no backdrop. If it does not fit there, it sits below the editor. A resize that leaves it no room closes it. Its keys come from `[keys.completion]`. A typed character goes to the editor, and a paste closes the menu. Each other key that the menu does not bind closes it, and then acts as it does with no menu. The guide [The client configuration](/guides/client/) describes it.
 
 Arrange mode is not a modal, but it has its own key context too. While the mode is on, each key and each wheel step goes to the keymap of `[keys.arrange]`. No key reaches the editor.
 

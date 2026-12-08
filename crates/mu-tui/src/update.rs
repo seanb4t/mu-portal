@@ -19,6 +19,7 @@ use termina::event::{
 };
 
 use crate::command::{self, Parse};
+use crate::completion::Anchor;
 use crate::config::Echo;
 use crate::convert::convert;
 use crate::entry_view::{EntryView, Layout, Run};
@@ -780,15 +781,15 @@ fn menu_edited(model: &mut Model) -> Vec<Effect> {
         .modal
         .as_ref()
         .and_then(Modal::menu)
-        .map_or((0, 0), crate::completion::Menu::anchor);
+        .map_or_else(Anchor::default, crate::completion::Menu::anchor);
     model.modal = crate::completion::open_menu(model, anchor).map(Modal::completion);
     fit_modal(model);
     edited(model)
 }
 
-/// Opens the completion menu of the word under the cursor, above the editor with the input
-/// focus. With no command, an empty name, or no room for the frame and one row above the editor,
-/// it does nothing.
+/// Opens the completion menu of the word under the cursor, above or below the editor with the
+/// input focus. With no command, an empty name, or no room for the frame and one row next to the
+/// editor, it does nothing.
 fn open_menu(model: &mut Model) {
     if model.arrange.is_some() || model.modal.is_some() {
         return;
@@ -797,8 +798,7 @@ fn open_menu(model: &mut Model) {
     let Some(menu) = crate::completion::open_menu(model, anchor).map(Modal::completion) else {
         return;
     };
-    let area = menu.area(model.screen_rect());
-    if area.width < 3 || area.height < 3 {
+    if !menu.has_room(model.screen_rect()) {
         return;
     }
     forget_ghost(model);
@@ -2115,7 +2115,7 @@ fn input_key(key: KeyEvent) -> Input {
     }
 }
 
-/// Removes the alert bar. With no alert bar, nothing changes.
+/// Removes the notice that the alert bar shows. With no alert bar, nothing changes.
 fn dismissed(model: &mut Model) -> Vec<Effect> {
     model.dismiss_alert();
     Vec::new()

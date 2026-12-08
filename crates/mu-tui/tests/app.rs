@@ -4187,6 +4187,115 @@ fn a_notice_of_no_world() {
     );
 }
 
+#[test]
+fn a_warning_of_another_world_keeps_an_error() {
+    let mut app = two_worlds();
+    an_error(&mut app);
+    on_reply(&mut app, refused("beta/bryn", "hi", "down"));
+    let on_alpha = alert_row(&mut app);
+    run_command(&mut app, "/focus beta/bryn");
+    assert_eq!(
+        (on_alpha, alert_row(&mut app)),
+        (
+            Some(support::error("could not list the layouts: boom")),
+            Some(support::warning("down"))
+        )
+    );
+}
+
+/// The list of the worlds changes to `ids`.
+fn list_as(app: &mut Model, ids: &[&str]) {
+    update(
+        app,
+        Msg::Listed(Ok(ids.iter().map(|id| world_of(id)).collect())),
+    );
+}
+
+/// A warning of no world at the clock time `at`: a line sent while the list holds no world. The
+/// list then holds `alpha/aria`, which takes the focus.
+fn a_warning_of_no_world(app: &mut Model, at: i64) {
+    list_as(app, &[]);
+    update(app, Msg::Clock(at));
+    type_text(app, "hi");
+    press(app, key(KeyCode::Enter));
+    clear_input(app);
+    list_as(app, &["alpha/aria"]);
+}
+
+/// A warning of the world in focus at the clock time `at`: an unknown command.
+fn a_warning_of_the_world(app: &mut Model, at: i64) {
+    update(app, Msg::Clock(at));
+    run_command(app, "/nosuch");
+    clear_input(app);
+}
+
+#[test]
+fn a_newer_notice_of_no_world() {
+    let mut app = starting();
+    list_as(&mut app, &["alpha/aria"]);
+    a_warning_of_the_world(&mut app, 0);
+    a_warning_of_no_world(&mut app, 1000);
+    assert!(alert_row(&mut app).is_some_and(|text| text.contains("no world")));
+}
+
+#[test]
+fn a_newer_notice_of_the_world() {
+    let mut app = starting();
+    a_warning_of_no_world(&mut app, 0);
+    a_warning_of_the_world(&mut app, 1000);
+    assert!(alert_row(&mut app).is_some_and(|text| text.contains("unknown command")));
+}
+
+#[test]
+fn two_notices_at_the_same_time() {
+    let mut app = starting();
+    a_warning_of_no_world(&mut app, 0);
+    a_warning_of_the_world(&mut app, 0);
+    assert!(alert_row(&mut app).is_some_and(|text| text.contains("unknown command")));
+}
+
+/// An error of `alpha/aria` at the clock time 0, then a warning of no world at 1000.
+fn an_error_under_a_warning() -> Model {
+    let mut app = starting();
+    list_as(&mut app, &["alpha/aria"]);
+    an_error(&mut app);
+    a_warning_of_no_world(&mut app, 1000);
+    app
+}
+
+#[test]
+fn an_older_error_shows_again() {
+    let mut app = an_error_under_a_warning();
+    tick(&mut app, 10_999);
+    let before = alert_row(&mut app);
+    tick(&mut app, 11_000);
+    assert_eq!(
+        (
+            before.is_some_and(|text| text.contains("no world")),
+            alert_row(&mut app)
+        ),
+        (
+            true,
+            Some(support::error("could not list the layouts: boom"))
+        )
+    );
+}
+
+#[test]
+fn esc_shows_the_older_notice() {
+    let mut app = an_error_under_a_warning();
+    press(&mut app, key(KeyCode::Escape));
+    let first = alert_row(&mut app);
+    press(&mut app, key(KeyCode::Escape));
+    assert_eq!(
+        (first, alert_row(&mut app)),
+        (
+            Some(support::error("could not list the layouts: boom")),
+            None
+        )
+    );
+}
+
 /// The screen of `app` at 60 by 12, one row of text each. A row that starts in reverse, the
 /// alert bar, has `▐` in front, and each other row has a space.
 fn look(app: &mut Model) -> String {
@@ -5666,27 +5775,51 @@ fn the_completion_menu_has_no_backdrop() {
     assert!(!dim);
 }
 
+/// The box of the open menu and the area of the editor with the input focus after a draw of
+/// `app` on `width` by `height`, or none with no menu open after the draw.
+fn menu_after_draw(app: &mut Model, width: u16, height: u16) -> Option<(Rect, Option<Rect>)> {
+    sized(app, width, height);
+    let screen = Rect::new(0, 0, width, height);
+    let area = app.modal()?.area(screen);
+    let solved = mu_tui::solved(app, width, height);
+    let editor = solved
+        .pane_of(&app.input_id())
+        .map(|pane| Rect::new(pane.area.x, pane.area.y, pane.area.width, pane.area.height));
+    Some((area, editor))
+}
+
 proptest! {
     #[test]
     fn the_menu_never_covers_the_editor(
-        width in 10u16..120,
-        height in 6u16..40,
-        right in any::<bool>(),
+        first in (1u16..=120, 1u16..=40),
+        second in (1u16..=120, 1u16..=40),
+        layout in 0usize..3,
     ) {
         let mut app = app(&["alpha/aria"]);
-        if right {
-            app.apply_config(config_with(TWO_EDITORS, &[], "{world}", &[], &[]));
+        match layout {
+            1 => app.apply_config(config_with(TWO_EDITORS, &[], "{world}", &[], &[])),
+            2 => app.apply_config(config_with(EDITOR_FIRST, &[], "{world}", &[], &[])),
+            _ => {}
         }
-        let mut terminal = sized(&mut app, width, height);
-        if right {
+        sized(&mut app, first.0, first.1);
+        if layout == 1 {
             press(&mut app, alt(KeyCode::Char('e')));
         }
         type_text(&mut app, "/la");
         ctrl_space(&mut app);
-        let (area, editor) = menu_and_editor(&mut app, &mut terminal);
-        let screen = Rect::new(0, 0, width, height);
-        prop_assert!(area.intersection(editor).is_empty(), "{:?} {:?}", area, editor);
-        prop_assert_eq!(area.intersection(screen), area);
+        let opened = app.modal().is_some();
+        prop_assert!(opened || first.0 < 10 || first.1 < 6, "no menu on {:?}", first);
+        for (width, height) in [first, second] {
+            let Some((area, editor)) = menu_after_draw(&mut app, width, height) else {
+                continue;
+            };
+            let screen = Rect::new(0, 0, width, height);
+            prop_assert!(area.width >= 3 && area.height >= 3, "{:?}", area);
+            prop_assert_eq!(area.intersection(screen), area);
+            if let Some(editor) = editor {
+                prop_assert!(area.intersection(editor).is_empty(), "{:?} {:?}", area, editor);
+            }
+        }
     }
 }
 
@@ -5874,6 +6007,36 @@ fn the_completion_table_binds_the_wheel_of_the_menu() {
     // row.
     wheel(&mut app, MouseEventKind::ScrollDown);
     assert_eq!(menu_selected(&app), Some(0));
+}
+
+#[test]
+fn a_key_of_the_menu_bound_to_none() {
+    let mut app = app(&["alpha/aria"]);
+    support::bind_keys(
+        &mut app,
+        &[(mu_config::KeyContext::Completion, &[("tab", "none")])],
+    );
+    draw(&mut app);
+    type_text(&mut app, "/la");
+    ctrl_space(&mut app);
+    press(&mut app, key(KeyCode::Tab));
+    assert_eq!(
+        (menu_selected(&app), app.input()),
+        (Some(0), "/la".to_owned())
+    );
+}
+
+#[test]
+fn a_paste_closes_the_menu() {
+    let mut app = app(&["alpha/aria"]);
+    draw(&mut app);
+    type_text(&mut app, "/dis");
+    ctrl_space(&mut app);
+    update(&mut app, Msg::Terminal(TermEvent::Paste("c x".to_owned())));
+    assert_eq!(
+        (app.modal().is_none(), app.input()),
+        (true, "/disc x".to_owned())
+    );
 }
 
 #[test]
@@ -6066,6 +6229,102 @@ fn the_ghost_text_comes_back_after_an_undo() {
 fn no_menu_without_room_above_the_editor() {
     let mut app = app(&["alpha/aria"]);
     sized(&mut app, 80, 3);
+    type_text(&mut app, "/disc");
+    ctrl_space(&mut app);
+    assert!(app.modal().is_none());
+}
+
+/// A layout whose first block is the editor: a rule under it, then the output.
+const EDITOR_FIRST: &[&str] = &["output", "editor above main"];
+
+/// The model of `alpha/aria` with the layout `lines`, on a screen of `width` by `height`, after
+/// the user typed `text` and pressed Ctrl+Space.
+fn menu_in(lines: &[&str], width: u16, height: u16, text: &str) -> (Model, Terminal<TestBackend>) {
+    let mut app = app(&["alpha/aria"]);
+    app.apply_config(config_with(lines, &[], "{world}", &[], &[]));
+    let mut terminal = sized(&mut app, width, height);
+    type_text(&mut app, text);
+    ctrl_space(&mut app);
+    terminal.draw(|frame| view(&mut app, frame)).unwrap();
+    (app, terminal)
+}
+
+#[test]
+fn the_menu_below_an_editor_at_the_top() {
+    let (mut app, mut terminal) = menu_in(EDITOR_FIRST, 80, 24, "/disc");
+    let (area, editor) = menu_and_editor(&mut app, &mut terminal);
+    let rule = terminal.backend().buffer()[(editor.x, editor.bottom())]
+        .symbol()
+        .to_owned();
+    assert_eq!(
+        (rule.as_str(), area.y, editor_row(&mut app)),
+        ("─", editor.bottom() + 1, "/disc".to_owned())
+    );
+}
+
+#[test]
+fn the_menu_above_with_3_rows_above() {
+    // On 5 rows, `main` takes rows 0 to 2, and the rule above the editor is row 3.
+    let (mut app, mut terminal) = menu_in(&["output", "editor below main"], 80, 5, "/disc");
+    let (area, editor) = menu_and_editor(&mut app, &mut terminal);
+    assert_eq!((area.y, area.bottom(), editor.y), (0, 3, 4));
+}
+
+#[test]
+fn the_menu_below_with_2_rows_above() {
+    // The output `upper` takes rows 0 and 1, and the rule above the editor is row 2.
+    let lines = [
+        "output",
+        "editor above main",
+        "output as upper above editor, 2",
+    ];
+    let (mut app, mut terminal) = menu_in(&lines, 80, 24, "/disc");
+    let (area, editor) = menu_and_editor(&mut app, &mut terminal);
+    assert_eq!((editor.y, area.y), (3, editor.bottom() + 1));
+}
+
+#[test]
+fn the_menu_below_on_a_short_screen() {
+    let (mut app, mut terminal) = menu_in(EDITOR_FIRST, 80, 8, "/la");
+    let (area, editor) = menu_and_editor(&mut app, &mut terminal);
+    assert_eq!((area.y, area.bottom()), (editor.bottom() + 1, 8));
+}
+
+/// Whether a modal is open after a draw of `app` on a screen of `width` by `height`.
+fn open_after_draw(app: &mut Model, width: u16, height: u16) -> bool {
+    sized(app, width, height);
+    app.modal().is_some()
+}
+
+/// The model of the default layout on 80 by 24 with the menu of `/disc` open.
+fn open_disc_menu() -> Model {
+    let mut app = app(&["alpha/aria"]);
+    sized(&mut app, 80, 24);
+    type_text(&mut app, "/disc");
+    ctrl_space(&mut app);
+    assert!(app.modal().is_some());
+    app
+}
+
+#[test]
+fn a_resize_to_a_short_screen() {
+    let mut app = open_disc_menu();
+    let short = open_after_draw(&mut app, 80, 3);
+    let back = open_after_draw(&mut app, 80, 24);
+    assert_eq!((short, back, app.input().as_str()), (false, false, "/disc"));
+}
+
+#[test]
+fn a_resize_to_a_narrow_screen() {
+    let mut app = open_disc_menu();
+    let narrow = open_after_draw(&mut app, 2, 24);
+    assert_eq!((narrow, app.input().as_str()), (false, "/disc"));
+}
+
+#[test]
+fn no_menu_on_a_screen_of_2_columns() {
+    let mut app = app(&["alpha/aria"]);
+    sized(&mut app, 2, 24);
     type_text(&mut app, "/disc");
     ctrl_space(&mut app);
     assert!(app.modal().is_none());

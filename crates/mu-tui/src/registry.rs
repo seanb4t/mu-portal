@@ -325,7 +325,7 @@ pub static ENTRIES: &[Entry] = &[
     plain(
         Group::Editor,
         "complete-menu",
-        "in a command, open the menu of the matches above the editor",
+        "in a command, open the menu of the matches next to the editor",
         true,
         |_| Action::CompleteMenu,
     ),

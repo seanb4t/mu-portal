@@ -389,8 +389,9 @@ pub struct Model {
     pub(crate) tick: TickWait,
     /// The info notice of the segment `notice` of the statusline.
     pub(crate) status_notice: Option<Shown>,
-    /// The warning or the error of the alert bar over the top row of `main`.
-    pub(crate) alert: Option<Shown>,
+    /// The warnings and errors of the alert bar over the top row of `main`: the newest one of
+    /// each world, and of no world.
+    pub(crate) alerts: HashMap<Owner, Shown>,
     /// The columns and the rows of the last frame.
     pub(crate) screen: (u16, u16),
     /// The name of this device, which a save of the layout needs.
@@ -531,7 +532,7 @@ impl Model {
             now_ms: 0,
             tick: TickWait::Idle,
             status_notice: None,
-            alert: None,
+            alerts: HashMap::new(),
             screen: (0, 0),
             device: String::new(),
             layout_names: BUILT_IN.iter().map(|each| each.name.to_owned()).collect(),
@@ -755,12 +756,13 @@ impl Model {
     }
 
     /// Whether the screen changes with the clock: the layout on the screen shows a time, or a
-    /// notice shows that goes at a later time.
+    /// notice goes at a later time. A kept notice of a world without the focus counts too.
     pub(crate) fn needs_tick(&self) -> bool {
         self.shows_a_time()
-            || [&self.status_notice, &self.alert]
-                .into_iter()
-                .flatten()
+            || self
+                .status_notice
+                .iter()
+                .chain(self.alerts.values())
                 .any(|shown| shown.ends_after(self.now_ms))
     }
 
@@ -771,9 +773,15 @@ impl Model {
             .filter(|shown| self.shows(shown))
     }
 
-    /// The warning or the error that the alert bar shows now.
+    /// The warning or the error that the alert bar shows now: the newer of the notice of the
+    /// world in focus and the notice of no world, of the ones whose time did not end. Of two
+    /// notices of the same time, the notice of the world shows.
     pub(crate) fn alert(&self) -> Option<&Shown> {
-        self.alert.as_ref().filter(|shown| self.shows(shown))
+        [Owner::of(self.focused()), Owner::Client]
+            .iter()
+            .filter_map(|owner| self.alerts.get(owner))
+            .filter(|shown| self.shows(shown))
+            .max_by_key(|shown| (shown.since, shown.owner != Owner::Client))
     }
 
     /// Whether `shown` shows now: its time did not end, and its owner is the world in focus or
@@ -789,30 +797,36 @@ impl Model {
         self.alert().is_some()
     }
 
-    /// Removes the alert bar if it shows. An alert of a world without the focus stays until
+    /// Removes the notice that the alert bar shows, if one shows. An older notice that it hid
+    /// then shows, if its time did not end. An alert of a world without the focus stays until
     /// that world has the focus again.
     pub(crate) fn dismiss_alert(&mut self) {
-        if self.alert().is_some() {
-            self.alert = None;
+        if let Some(owner) = self.alert().map(|shown| shown.owner.clone()) {
+            self.alerts.remove(&owner);
         }
     }
 
     /// Shows the new notice `text` of `level` in its place: an info notice in the statusline,
-    /// and a warning or an error in the alert bar. A newer notice of a place replaces the one that
-    /// shows there.
+    /// and a warning or an error in the alert slot of `owner`. A newer info notice replaces the
+    /// one of the statusline. A newer warning or error replaces only the one of its owner.
     fn place_notice(&mut self, owner: &Owner, level: Level, text: &str) {
-        let (place, lasts) = match level {
-            Level::Info => (&mut self.status_notice, Some(STATUS_NOTICE_MS)),
-            Level::Warning => (&mut self.alert, Some(ALERT_WARNING_MS)),
-            Level::Error => (&mut self.alert, None),
+        let lasts = match level {
+            Level::Info => Some(STATUS_NOTICE_MS),
+            Level::Warning => Some(ALERT_WARNING_MS),
+            Level::Error => None,
         };
-        *place = Some(Shown {
+        let shown = Shown {
             level,
             text: text.to_owned(),
             owner: owner.clone(),
             since: self.now_ms,
             lasts,
-        });
+        };
+        if level == Level::Info {
+            self.status_notice = Some(shown);
+        } else {
+            self.alerts.insert(owner.clone(), shown);
+        }
     }
 
     /// Whether the layout on the screen shows a time, so that the screen changes with the

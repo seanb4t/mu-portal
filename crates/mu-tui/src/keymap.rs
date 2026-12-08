@@ -470,11 +470,6 @@ impl Keymap {
         Chord::ctrl(' ')
     }
 
-    /// Removes the binding of `chord`, so that the key acts as a key with no binding.
-    fn unbind(&mut self, chord: Chord) {
-        self.entries.retain(|(each, _)| *each != chord);
-    }
-
     /// The default keymap of the modal context. Esc leaves the argument step or closes the
     /// modal, F1 runs `help`, Ctrl+Shift+P runs `commands`, and Ctrl+C quits. Enter runs
     /// `modal-run`, and Backspace removes the last character of the filter. Up and Down move the
@@ -506,10 +501,9 @@ impl Keymap {
 
     /// The default keymap of `context` with each binding in place of the default of its key. Each
     /// key of `shadowed`, a key that a later layer replaced, first removes each default that
-    /// clashes with it. A binding then removes each default that clashes with it. In the panes, a
-    /// modal and arrange mode, a key bound to [`Binding::None`] runs `ignore`, so it does not fall
-    /// back to the key with no modifier. In the completion menu it removes the default binding. The
-    /// menu looks a key up with no fallback, so the key then acts as a key with no binding. A wheel
+    /// clashes with it. A binding then removes each default that clashes with it. In each context,
+    /// a key bound to [`Binding::None`] runs `ignore`, so it does nothing: it does not fall back to
+    /// the key with no modifier, and in the completion menu it does not close the menu. A wheel
     /// step or a key sequence bound to [`Binding::None`] loses its binding, so it does nothing.
     #[must_use]
     pub fn with_bindings(
@@ -543,7 +537,6 @@ impl Keymap {
                 continue;
             };
             match binding {
-                Binding::None if context == KeyContext::Completion => keymap.unbind(chord),
                 Binding::None => keymap.bind(chord, EntryId::of("ignore")),
                 Binding::Entry(entry) => keymap.bind(chord, EntryId::of(entry)),
             }

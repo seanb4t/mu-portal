@@ -66,7 +66,7 @@ If the server has no world, the top row shows `no worlds`, and the output shows 
 | Ctrl+P | Moves the focus to the world before |
 | Alt+1 to Alt+9 | Moves the focus to that world of the top row |
 | Up, Down | Walks through the texts that you sent to the world in focus |
-| Esc | Removes the alert bar of a warning or an error |
+| Esc | Dismisses the warning or the error in the alert bar |
 | Alt+Home, Alt+End | Scrolls the lines to the oldest line, or back to the bottom |
 | Ctrl+C | Quits the client. The server and its worlds keep running. If lines are not sent yet, the first Ctrl+C shows their count, and a second Ctrl+C quits and drops them. |
 
