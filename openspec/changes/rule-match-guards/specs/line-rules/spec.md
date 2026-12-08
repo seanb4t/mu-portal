@@ -129,3 +129,39 @@ IF the engine panics during a match of a rule, THEN the server SHALL catch the p
 - **WHEN** the rules of the world match the lines `Aria` and `WHO`
 - **THEN** the streams of the two lines are `who` and `main`
 - **AND** the line `Aria` gives one error whose text contains `who` and `panicked`
+
+## MODIFIED Requirements
+
+### Requirement: A pattern has the full syntax of fancy-regex
+A pattern SHALL accept named groups, lookahead, lookbehind, back-references and inline flags such as `(?i)`. Case SHALL count unless a flag says otherwise. A pattern SHALL match the text of the line without its color codes, cut as the requirement "A rule sees the start of a long line" says.
+
+#### Scenario: A lookbehind and a named group
+- **GIVEN** `global.toml` has the rule `chan` with `pattern = '(?<=^\[)(?<chan>\w+)(?=\] )'` and `stream = "chan-$chan"`
+- **WHEN** the user runs `mu world match alpha/aria --config <dir>` with the stdin line `[Ooc] hi`
+- **THEN** stdout is the line `chan-ooc` TAB `[Ooc] hi`
+
+#### Scenario: A back-reference
+- **GIVEN** `global.toml` has the rule `twice` with `pattern = '^(\w+) \1$'` and `stream = "echo"`
+- **WHEN** the user runs `mu world match alpha/aria --config <dir>` with the stdin lines `hey hey` and `hey you`
+- **THEN** stdout is the lines `echo` TAB `hey hey` and `main` TAB `hey you`
+
+#### Scenario: Case counts
+- **GIVEN** `global.toml` has the rule `pub` with `pattern = '^\[public\]'` and `stream = "public"`
+- **WHEN** the user runs `mu world match alpha/aria --config <dir>` with the stdin line `[Public] hi`
+- **THEN** stdout is the line `main` TAB `[Public] hi`
+
+#### Scenario: A colored line
+- **GIVEN** `global.toml` has the rule `pub` with `pattern = '^\[Public\] hi$'` and `stream = "public"`
+- **WHEN** the user runs `mu world match alpha/aria --config <dir>` with the stdin line ESC `[1m[Public]` ESC `[0m hi`
+- **THEN** the first field of the line on stdout is `public`
+- **AND** the second field holds the two color codes of the input
+
+### Requirement: A slow match counts as no match
+If a match passes the backtrack limit of the engine, the match SHALL stop and count as no match for that rule, and the server SHALL try the next rule. The server SHALL record one script error event that names the rule and the backtrack limit. It SHALL record no other such event for that rule until the world connects again. Bad-name and slow-rule events SHALL NOT count against this limit.
+
+#### Scenario: A pattern that backtracks too much
+- **GIVEN** `global.toml` has the rule `slow` with `pattern = '^You say, "(a|aa)+\1b'` and `stream = "slow"`, and then the rule `all` with `pattern = '^You say, "a'` and `stream = "rest"`
+- **AND** a server runs with `--config <dir>` and the fake world `alpha/aria`
+- **WHEN** a client sends a line of 40 `a` characters to `alpha/aria` and reads the stream
+- **THEN** the game event of that line has the one stream `rest`
+- **AND** the first script error event of that line has a text that contains `slow` and `backtrack limit`

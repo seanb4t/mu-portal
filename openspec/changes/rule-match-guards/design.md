@@ -58,7 +58,7 @@ struct Timed<T> {
 }
 ```
 
-Each outcome carries the time of the match, so a slow failure is slow too. `Watch`, the guard of production, reads `Instant::now()` before and after `f`, and runs `f` inside `catch_unwind(AssertUnwindSafe(f))`. On a panic, it keeps the payload text of a `&str` or a `String` payload. The public `route` uses `Watch`. A `route_with` that takes any `Guard` holds the logic. The unit tests give it a guard that reports a rule as slow, failed or panicked on purpose.
+Each outcome carries the time of the match, so a slow failure is slow too. `Watch`, the guard of production, reads `Instant::now()` before and after `f`, and runs `f` inside `catch_unwind(f)`. The trait asks that `f` be `UnwindSafe`. Each closure of `route` reads only a `fancy_regex::Regex`, which is `RefUnwindSafe`, and the text, so the compiler checks it and no `AssertUnwindSafe` is needed. On a panic, it keeps the payload text of a `&str` or a `String` payload. The public `route` uses `Watch`. A `route_with` that takes any `Guard` holds the logic. The unit tests give it a guard that reports a rule as slow, failed or panicked on purpose.
 
 The trait is private to `rules.rs`. It is not a seam between crates, so the part "Seams" of the Contributing page for the workspace does not apply. The tests of `Watch` stand in for contract tests: a closure that panics gives `Panicked`, a closure that returns an error gives `Failed`, and a closure that returns gives `Done`.
 
@@ -91,8 +91,9 @@ The comment of `BACKTRACK_LIMIT` in `rules.rs` says "backtracks" in place of "st
 
 - [The first slow match of a rule still holds the session until it ends] → The cut bounds its cost. The backtrack limit bounds the count of backtracks. The rule is then off, so the cost comes at most once for each connect.
 - [A busy machine makes a fast rule slow once] → The limit of 250 ms is far above the microseconds of a normal match. A connect turns the rule on again.
+- [A real match at the backtrack limit takes about 100 ms in a debug build, so a busy test runner can pass 250 ms] → The unit tests of the backtrack limit run the real engine through a test guard that reports no time. The journal test asserts only the first error of its line.
 - [A pattern with `$` misses on a line longer than `match_kib`] → The guide states it. The owner can set `match_kib` up to 32.
-- [The engine leaves its scratch space in a bad state after a panic] → The rule is off after a panic. So its regex does not run again until a connect. Each rule has its own regex.
+- [The engine leaves its scratch space in a bad state after a panic] → `fancy_regex::Regex` is `RefUnwindSafe`, so the library states that a panic leaves it sound. The rule is off after a panic, and its regex runs again after the next connect. The fake worlds of `mu server` share the compiled global rules, so another fake world can run the same regex before then.
 - [The default panic hook prints the panic on the stderr of the server] → The owner chose to keep it. The script error in the journal names the rule.
 
 ## Requirement map
@@ -124,10 +125,10 @@ The comment of `BACKTRACK_LIMIT` in `rules.rs` says "backtracks" in place of "st
 
 - I1: A `MatchKib` holds a value from 8 to 32. Enforced: `crates/mu-core/src/world/mod.rs`. Test: `match_kib_new_takes_8_to_32` in `crates/mu-core/src/world/mod.rs`, for 7, 8, 32 and 33.
 - I2: The text that a rule sees is the longest prefix of the plain text that is at most `match_kib` KiB and ends at a character boundary. Enforced: `crates/mu-core/src/rules.rs`. Test: the proptest `the_cut_is_a_prefix_on_a_boundary` in `crates/mu-core/src/rules.rs`.
-- I3: A panic of a match never leaves `route`. Enforced: `crates/mu-core/src/rules.rs`. Test: `watch_catches_a_panic` in `crates/mu-core/src/rules.rs`.
+- I3: A panic of a match never leaves `route`, and its error names the panic. Enforced: `crates/mu-core/src/rules.rs`. Test: `watch_catches_a_panic`, `watch_keeps_the_text_of_a_formatted_panic` and `watch_names_a_panic_with_no_text` in `crates/mu-core/src/rules.rs`.
 - I4: A rule that is off runs no match until `reset`. Enforced: `crates/mu-core/src/rules.rs`. Test: `a_rule_that_is_off_runs_no_match`, and the proptest `off_and_once_hold_for_any_sequence`, in `crates/mu-core/src/rules.rs`.
 - I5: Each rule reports each kind of error at most once until `reset`. Enforced: `crates/mu-core/src/rules.rs`. Test: `a_rule_reports_each_kind_once`, extended with the new kinds, and the proptest `off_and_once_hold_for_any_sequence`, in `crates/mu-core/src/rules.rs`.
-- I6: Each match of more than 250 ms turns its rule off, whatever its result, and a match of exactly 250 ms does not. Enforced: `crates/mu-core/src/rules.rs`. Test: `a_slow_backtrack_limit_turns_the_rule_off` and `the_slow_limit_is_above_250_ms` in `crates/mu-core/src/rules.rs`.
+- I6: Each match of more than 250 ms turns its rule off, whatever its result, and a match of exactly 250 ms does not. Enforced: `crates/mu-core/src/rules.rs`. A panic gets no `SlowRule`. Test: `a_slow_backtrack_limit_turns_the_rule_off`, `a_slow_engine_error_turns_the_rule_off`, `a_slow_panic_gets_no_slow_rule`, `the_slow_limit_is_above_250_ms` and `watch_measures_a_match` in `crates/mu-core/src/rules.rs`.
 - I7: The session routes with the `match_kib` of its world. Enforced: `crates/mu-core/src/session.rs`. Test: `a_wider_cut_in_the_session` in `crates/mu-core/tests/scripts.rs`.
 
 ## Not covered

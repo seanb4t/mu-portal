@@ -233,7 +233,7 @@ A pattern has the full syntax of fancy-regex: named groups, lookahead, lookbehin
 
 ### Long lines and slow rules
 
-A pattern and an `until` see only the first `match_kib` KiB of the text of a line. mu cuts the text at a character boundary, so no character is cut in two. On a longer line, `$` matches at the cut, not at the end of the line, and a word after the cut does not match. The line itself is not cut: the stream and the screen hold all of it. If a rule must see more of a line, set `match_kib` up to 32.
+A pattern and an `until` see only the first `match_kib` KiB of the text of a line without its color codes. A KiB is 1,024 bytes, and a character such as `é` takes 2 bytes. mu cuts the text at a character boundary, so no character is cut in two. On a longer line, `$` matches at the cut, not at the end of the line, and a word after the cut does not match. The line itself is not cut: the stream and the screen hold all of it. If a rule must see more of a line, set `match_kib` up to 32.
 
 ```toml
 # characters/alpha/aria.toml
@@ -242,14 +242,16 @@ match_kib = 16
 
 The server records one script error that names the rule in each of these cases:
 
-| Case | The line | The rule |
-|---|---|---|
-| A match passes the backtrack limit of 1,000,000 backtracks | Counts as no match for that rule, and the next rule runs | Stays on |
-| The regex engine fails in another way | Counts as no match for that rule, and the next rule runs | Stays on |
-| One match takes more than 250 ms | Keeps the result of the match | Off until the world connects again |
-| The regex engine panics | Counts as no match for that rule, and the next rule runs | Off until the world connects again |
+| Case | A `pattern` | An `until` | The rule |
+|---|---|---|---|
+| A match passes the backtrack limit of 1,000,000 backtracks | Counts as no match, and the next rule runs | Counts as no match, and the capture goes on | Stays on |
+| The regex engine fails in another way | Counts as no match, and the next rule runs | Counts as no match, and the capture goes on | Stays on |
+| One match takes more than 250 ms | Keeps the result of the match, and starts no capture | Keeps the result of the match, and the capture ends | Off until the world connects again |
+| The regex engine panics | Counts as no match, and the next rule runs | The capture ends | Off until the world connects again |
 
-Each kind of error is recorded once for each rule, until the world connects again. A rule that is off does not run, and a reload of the configuration does not turn it on. A capture whose rule goes off ends at that line, and that line keeps the streams of the capture. `mu world match` applies the same rules, and prints each error on stderr.
+A match that passes the backtrack limit or fails, and also takes more than 250 ms, records both errors, and its rule goes off. The server records each kind of error once for each rule, until the world connects again. A rule that is off does not run, and a reload of the configuration does not turn it on. A capture whose rule goes off ends at that line, and that line keeps the streams of the capture. `mu world match` applies the same rules, and prints each error on stderr.
+
+mu does not stop a match in the middle. It measures the time of each match after the match ends. So the first slow match of a rule still holds up the world until it ends, and only then does the rule go off.
 
 ### Names from the match
 
