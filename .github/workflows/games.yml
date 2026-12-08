@@ -1,0 +1,43 @@
+name: Games
+
+# The live tests run the engine against real games in containers. They take minutes, so they
+# run only for a change to a file that they depend on, once a week and when started by hand.
+# The ruleset of main does not require this workflow.
+on:
+  pull_request:
+    paths:
+      - crates/mu-server/tests/games/**
+      - crates/mu-server/tests/live_games.rs
+      - crates/mu-server/src/host.rs
+      - crates/mu-core/src/telnet/**
+      - crates/mu-core/src/telnet.rs
+      - crates/mu-core/src/framer.rs
+      - crates/mu-core/src/world/types/**
+      - crates/mu-core/src/world/builtin.rs
+      - crates/mu-core/src/world/resolve.rs
+      - crates/mu-core/src/session.rs
+      - Cargo.lock
+      - mise.toml
+      - .config/nextest.toml
+      - .github/workflows/games.yml
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: games-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The macOS runners have no Docker engine, so the live tests run on Linux only.
+  games:
+    name: games
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: mise run test:games

@@ -499,6 +499,30 @@ depends = ["fmt", "lint", "test", "doc", "deny"]
 run = "cargo nextest run --locked"
 "#;
 
+/// Each workflow file in `.github/workflows/`, with its name and its text.
+fn workflow_files() -> Vec<(String, String)> {
+    let dir = repo_root().join(".github/workflows");
+    let mut files: Vec<(String, String)> = fs::read_dir(&dir)
+        .expect("the workflow directory is readable")
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| {
+            std::path::Path::new(name)
+                .extension()
+                .is_some_and(|extension| extension == "yml" || extension == "yaml")
+        })
+        .map(|name| {
+            let text = repo_file(&format!(".github/workflows/{name}"));
+            (name, text)
+        })
+        .collect();
+    files.sort();
+    assert!(
+        files.len() >= 2,
+        "ci.yml and games.yml are workflows: {files:?}"
+    );
+    files
+}
+
 fn workflow_with_step(run: &str) -> String {
     format!("jobs:\n  rust:\n    steps:\n      - run: {run}\n")
 }
@@ -506,13 +530,10 @@ fn workflow_with_step(run: &str) -> String {
 #[test]
 fn ci_steps_are_tasks() {
     let none: Vec<String> = Vec::new();
-    assert_eq!(
-        steps_that_are_not_tasks(
-            &repo_file(".github/workflows/ci.yml"),
-            &repo_file("mise.toml")
-        ),
-        none
-    );
+    let mise = repo_file("mise.toml");
+    for (name, workflow) in workflow_files() {
+        assert_eq!(steps_that_are_not_tasks(&workflow, &mise), none, "{name}");
+    }
     assert_eq!(
         steps_that_are_not_tasks(&workflow_with_step("mise run check"), MISE),
         none
@@ -539,10 +560,9 @@ fn ci_steps_are_tasks() {
 fn ci_states_no_tool_release() {
     let none: Vec<String> = Vec::new();
     let releases = tool_releases(&repo_file("mise.toml"), &repo_file("rust-toolchain.toml"));
-    assert_eq!(
-        releases_in_workflow(&repo_file(".github/workflows/ci.yml"), &releases),
-        none
-    );
+    for (name, workflow) in workflow_files() {
+        assert_eq!(releases_in_workflow(&workflow, &releases), none, "{name}");
+    }
 
     // The string form and the table form of a tool are both found, and the Rust channel too.
     let toolchain = "[toolchain]\nchannel = \"1.90.0\"\n";
@@ -1241,5 +1261,368 @@ fn renovate_reads_game_images() {
         ),
     ] {
         assert_ne!(renovate_gaps(&text), none, "{case} breaks the rule");
+    }
+}
+
+/// True if the task `test:games` has one command, which runs only the ignored tests of the
+/// live test file of `mu-server` with the profile `games`.
+fn runs_the_live_tests(mise: &str) -> bool {
+    let commands = commands_of(mise, "test:games");
+    let [command] = commands.as_slice() else {
+        return false;
+    };
+    let words: Vec<&str> = command.split_whitespace().collect();
+    let has = |pair: [&str; 2]| words.windows(2).any(|window| window == pair);
+    command.starts_with("cargo nextest run ")
+        && has(["-p", "mu-server"])
+        && has(["--test", "live_games"])
+        && has(["--run-ignored", "only"])
+        && has(["--profile", "games"])
+}
+
+/// Seconds in a nextest duration such as `300s` or `5m`.
+fn duration_secs(text: &str) -> Option<u64> {
+    let (number, unit) = text.split_at(text.find(|c: char| !c.is_ascii_digit())?);
+    let number: u64 = number.parse().ok()?;
+    match unit {
+        "s" => Some(number),
+        "m" => Some(number * 60),
+        _ => None,
+    }
+}
+
+/// The time after which nextest ends a test of `profile`: the period of `slow-timeout` times
+/// its `terminate-after`. A profile with no `terminate-after` never ends a test, so it gives
+/// none.
+fn test_bound_secs(nextest: &str, profile: &str) -> Option<u64> {
+    let nextest = toml(nextest);
+    let slow = nextest.get("profile")?.get(profile)?.get("slow-timeout")?;
+    let period = duration_secs(slow.get("period")?.as_str()?)?;
+    let times = u64::try_from(slow.get("terminate-after")?.as_integer()?).ok()?;
+    Some(period * times)
+}
+
+#[test]
+fn games_task_runs_the_live_tests() {
+    assert!(runs_the_live_tests(&repo_file("mise.toml")));
+
+    let task = |run: &str| format!("[tasks.\"test:games\"]\nrun = \"{run}\"\n");
+    let good = "cargo nextest run -p mu-server --test live_games --locked --run-ignored only --profile games";
+    assert!(runs_the_live_tests(&task(good)));
+    for (case, run) in [
+        (
+            "no live test file",
+            "cargo nextest run -p mu-server --locked --run-ignored only --profile games",
+        ),
+        (
+            "every test",
+            "cargo nextest run -p mu-server --test live_games --locked --run-ignored all --profile games",
+        ),
+        (
+            "no profile",
+            "cargo nextest run -p mu-server --test live_games --locked --run-ignored only",
+        ),
+    ] {
+        assert!(!runs_the_live_tests(&task(run)), "{case}");
+    }
+}
+
+#[test]
+fn games_profile_has_the_longer_bound() {
+    let nextest = repo_file(".config/nextest.toml");
+    assert_eq!(test_bound_secs(&nextest, "games"), Some(30 * 60));
+    assert_eq!(test_bound_secs(&nextest, "default"), Some(60));
+
+    let profile = |slow: &str| format!("[profile.games]\nslow-timeout = {slow}\n");
+    for (case, slow, bound) in [
+        ("a period alone", r#""30m""#, None),
+        ("no terminate-after", r#"{ period = "5m" }"#, None),
+        (
+            "25 minutes",
+            r#"{ period = "5m", terminate-after = 5 }"#,
+            Some(25 * 60),
+        ),
+    ] {
+        assert_eq!(test_bound_secs(&profile(slow), "games"), bound, "{case}");
+    }
+}
+
+/// The paths of the pull request filter of the games workflow, one for each kind of file that
+/// the live tests depend on.
+const GAMES_PATHS: [&str; 14] = [
+    "crates/mu-server/tests/games/**",
+    "crates/mu-server/tests/live_games.rs",
+    "crates/mu-server/src/host.rs",
+    "crates/mu-core/src/telnet/**",
+    "crates/mu-core/src/telnet.rs",
+    "crates/mu-core/src/framer.rs",
+    "crates/mu-core/src/world/types/**",
+    "crates/mu-core/src/world/builtin.rs",
+    "crates/mu-core/src/world/resolve.rs",
+    "crates/mu-core/src/session.rs",
+    "Cargo.lock",
+    "mise.toml",
+    ".config/nextest.toml",
+    ".github/workflows/games.yml",
+];
+
+/// The gaps of the triggers of the games workflow: a path of [`GAMES_PATHS`] that the pull
+/// request filter lacks, a `paths-ignore` filter, no weekly schedule and no start by hand.
+fn trigger_gaps(workflow: &str) -> Vec<String> {
+    let workflow = yaml(workflow);
+    let on = &workflow["on"];
+    let pull_request = &on["pull_request"];
+    let paths: Vec<&str> = pull_request["paths"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Json::as_str)
+        .collect();
+    let mut gaps: Vec<String> = GAMES_PATHS
+        .iter()
+        .filter(|path| !paths.contains(path))
+        .map(|path| format!("no pull request path {path}"))
+        .collect();
+    if !pull_request["paths-ignore"].is_null() {
+        gaps.push("paths-ignore".to_owned());
+    }
+    let weekly = on["schedule"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry["cron"].as_str())
+        .any(|cron| cron.split_whitespace().nth(4).is_some_and(|day| day != "*"));
+    if !weekly {
+        gaps.push("no weekly schedule".to_owned());
+    }
+    if on.get("workflow_dispatch").is_none() {
+        gaps.push("no start by hand".to_owned());
+    }
+    gaps
+}
+
+/// The gaps of the jobs of the games workflow: a job that does not run on a fixed Linux
+/// runner, and a job whose `run` steps are not exactly `mise run test:games`.
+fn linux_gaps(workflow: &str) -> Vec<String> {
+    let workflow = yaml(workflow);
+    let mut gaps = Vec::new();
+    for (id, job) in jobs(&workflow) {
+        let runner = job["runs-on"].as_str().unwrap_or_default();
+        if !runner.starts_with("ubuntu-") {
+            gaps.push(format!("{id} runs on {runner:?}"));
+        }
+        let runs: Vec<&str> = job["steps"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|step| step["run"].as_str())
+            .collect();
+        if runs != ["mise run test:games"] {
+            gaps.push(format!("{id} runs {runs:?}"));
+        }
+    }
+    gaps
+}
+
+/// The required checks of the ruleset that are the reported name of a job of `workflow`.
+fn required_jobs(ruleset: &str, workflow: &str) -> Vec<String> {
+    let ruleset: Json = serde_json::from_str(ruleset).expect("the ruleset is JSON");
+    let contexts: Vec<&str> = ruleset["rules"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|rule| rule["type"] == "required_status_checks")
+        .filter_map(|rule| rule["parameters"]["required_status_checks"].as_array())
+        .flatten()
+        .filter_map(|check| check["context"].as_str())
+        .collect();
+    let workflow = yaml(workflow);
+    jobs(&workflow)
+        .into_iter()
+        .filter_map(|(id, _)| reported_name(&workflow, id))
+        .filter(|name| contexts.contains(&name.as_str()))
+        .collect()
+}
+
+const GAMES_WORKFLOW: &str = ".github/workflows/games.yml";
+
+#[test]
+fn games_workflow_triggers() {
+    let none: Vec<String> = Vec::new();
+    let workflow = repo_file(GAMES_WORKFLOW);
+    assert_eq!(trigger_gaps(&workflow), none);
+    // Each path names a file or a directory of the repository, so the filter can match.
+    for path in GAMES_PATHS {
+        let file = path.trim_end_matches("/**");
+        assert!(repo_root().join(file).exists(), "{path} names no file");
+    }
+
+    let paths = |skip: &str| -> String {
+        GAMES_PATHS
+            .iter()
+            .filter(|path| **path != skip)
+            .map(|path| format!("      - {path}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n"
+    };
+    let on = |filter: &str, paths: &str, schedule: &str, dispatch: &str| {
+        format!("on:\n  pull_request:\n    {filter}:\n{paths}{schedule}{dispatch}jobs: {{}}\n")
+    };
+    let schedule = "  schedule:\n    - cron: \"0 6 * * 1\"\n";
+    let dispatch = "  workflow_dispatch:\n";
+    assert_eq!(
+        trigger_gaps(&on("paths", &paths(""), schedule, dispatch)),
+        none
+    );
+    for (case, text) in [
+        (
+            "no host.rs",
+            on(
+                "paths",
+                &paths("crates/mu-server/src/host.rs"),
+                schedule,
+                dispatch,
+            ),
+        ),
+        (
+            "paths-ignore",
+            on("paths-ignore", &paths(""), schedule, dispatch),
+        ),
+        ("no schedule", on("paths", &paths(""), "", dispatch)),
+        ("no start by hand", on("paths", &paths(""), schedule, "")),
+    ] {
+        assert_ne!(trigger_gaps(&text), none, "{case} breaks the rule");
+    }
+}
+
+#[test]
+fn games_workflow_runs_on_linux() {
+    let none: Vec<String> = Vec::new();
+    assert_eq!(linux_gaps(&repo_file(GAMES_WORKFLOW)), none);
+
+    let job = |runner: &str, steps: &str| {
+        format!("jobs:\n  games:\n    runs-on: {runner}\n    steps:\n{steps}")
+    };
+    let task = "      - run: mise run test:games\n";
+    assert_eq!(linux_gaps(&job("ubuntu-latest", task)), none);
+    for (case, text) in [
+        ("macOS", job("macos-latest", task)),
+        ("a matrix", job("${{ matrix.os }}", task)),
+        (
+            "a second run step",
+            job(
+                "ubuntu-latest",
+                &format!("{task}      - run: mise run test\n"),
+            ),
+        ),
+        (
+            "no run step",
+            job("ubuntu-latest", "      - uses: actions/checkout@abc\n"),
+        ),
+    ] {
+        assert_ne!(linux_gaps(&text), none, "{case} breaks the rule");
+    }
+}
+
+#[test]
+fn games_workflow_is_not_required() {
+    let none: Vec<String> = Vec::new();
+    let ruleset = repo_file(".github/rulesets/main.json");
+    assert_eq!(required_jobs(&ruleset, &repo_file(GAMES_WORKFLOW)), none);
+
+    for (case, workflow) in [
+        (
+            "a job with the id ci-ok",
+            "jobs:\n  ci-ok:\n    runs-on: ubuntu-latest\n",
+        ),
+        (
+            "a job named ci-ok",
+            "jobs:\n  games:\n    name: ci-ok\n    runs-on: ubuntu-latest\n",
+        ),
+    ] {
+        assert_eq!(required_jobs(&ruleset, workflow), ["ci-ok"], "{case}");
+    }
+}
+
+/// The live test file of `mu-server`.
+const LIVE_TESTS: &str = "crates/mu-server/tests/live_games.rs";
+
+/// The test functions of a Rust file, read with a parser, and the gaps of the rule that each one
+/// is ignored with a reason that names Docker. A file with no test function is a gap too.
+fn live_test_gaps(text: &str) -> (BTreeSet<String>, Vec<String>) {
+    let file = syn::parse_file(text).expect("the text is Rust");
+    let mut tests = BTreeSet::new();
+    let mut gaps = Vec::new();
+    for item in &file.items {
+        let syn::Item::Fn(function) = item else {
+            continue;
+        };
+        let name = function.sig.ident.to_string();
+        let is_test = function.attrs.iter().any(|attribute| {
+            let path = attribute.path();
+            path.is_ident("test")
+                || path
+                    .segments
+                    .last()
+                    .is_some_and(|segment| segment.ident == "test")
+        });
+        if !is_test {
+            continue;
+        }
+        let reason = function
+            .attrs
+            .iter()
+            .filter(|attribute| attribute.path().is_ident("ignore"))
+            .find_map(|attribute| match &attribute.meta {
+                syn::Meta::NameValue(pair) => match &pair.value {
+                    syn::Expr::Lit(syn::ExprLit {
+                        lit: syn::Lit::Str(reason),
+                        ..
+                    }) => Some(reason.value()),
+                    _ => None,
+                },
+                _ => None,
+            });
+        if !reason.is_some_and(|reason| reason.contains("Docker")) {
+            gaps.push(format!(
+                "{name} is not ignored with a reason that names Docker"
+            ));
+        }
+        tests.insert(name);
+    }
+    if tests.is_empty() {
+        gaps.push("no test function".to_owned());
+    }
+    (tests, gaps)
+}
+
+#[test]
+fn live_tests_are_ignored() {
+    let none: Vec<String> = Vec::new();
+    let (tests, gaps) = live_test_gaps(&repo_file(LIVE_TESTS));
+    assert_eq!(gaps, none);
+    assert_eq!(
+        tests,
+        BTreeSet::from(["aresmush", "evennia", "tinymux"].map(str::to_owned))
+    );
+
+    let test = |attributes: &str| format!("{attributes}\nasync fn tinymux() {{}}\n");
+    let tokio = "#[tokio::test(flavor = \"multi_thread\")]";
+    let good = test(&format!(
+        "{tokio}\n#[ignore = \"needs Docker: run mise run test:games\"]"
+    ));
+    assert_eq!(live_test_gaps(&good).1, none);
+    for (case, text) in [
+        ("no test function", "fn helper() {}\n".to_owned()),
+        ("no ignore", test(tokio)),
+        ("a bare ignore", test(&format!("{tokio}\n#[ignore]"))),
+        (
+            "a reason with no Docker",
+            test(&format!("{tokio}\n#[ignore = \"slow\"]")),
+        ),
+        ("a plain test with no ignore", test("#[test]")),
+    ] {
+        assert_ne!(live_test_gaps(&text).1, none, "{case} breaks the rule");
     }
 }

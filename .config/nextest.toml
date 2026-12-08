@@ -4,3 +4,8 @@
 # A test that hangs, for example a loop that never lets the paused clock move, fails after
 # 60 seconds instead of holding the run.
 slow-timeout = { period = "20s", terminate-after = 3 }
+
+[profile.games]
+# A live game test builds its game image before it plays, and a first build takes minutes.
+# A test of this profile ends after 30 minutes: 6 periods of 5 minutes.
+slow-timeout = { period = "300s", terminate-after = 6 }
