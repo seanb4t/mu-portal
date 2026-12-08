@@ -4,7 +4,7 @@
 //! text of the files, so a test can also pass it a text that breaks the rule.
 
 use serde_json::Value as Json;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs;
 
 mod support;
@@ -1038,44 +1038,6 @@ const GAMES_DIR: &str = "crates/mu-server/tests/games";
 /// The Phase 1 families, each with one game image.
 const GAME_FAMILIES: [&str; 3] = ["aresmush", "evennia", "tinymux"];
 
-/// The gaps of the game directories, given each directory name with its file names: a
-/// directory that is not a family, a family with no directory, and a family with no Dockerfile.
-fn game_image_gaps(entries: &BTreeMap<String, BTreeSet<String>>) -> Vec<String> {
-    let mut gaps: Vec<String> = entries
-        .keys()
-        .filter(|name| !GAME_FAMILIES.contains(&name.as_str()))
-        .map(|name| format!("{name} is not a family"))
-        .collect();
-    for family in GAME_FAMILIES {
-        match entries.get(family) {
-            None => gaps.push(format!("{family} has no directory")),
-            Some(files) if !files.contains("Dockerfile") => {
-                gaps.push(format!("{family} has no Dockerfile"));
-            }
-            Some(_) => {}
-        }
-    }
-    gaps
-}
-
-/// Each directory of the game images, with its file names.
-fn game_entries() -> BTreeMap<String, BTreeSet<String>> {
-    let names = |path: &std::path::Path| -> BTreeSet<String> {
-        fs::read_dir(path)
-            .unwrap_or_else(|error| panic!("{} is readable: {error}", path.display()))
-            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-            .collect()
-    };
-    let root = repo_root().join(GAMES_DIR);
-    names(&root)
-        .into_iter()
-        .map(|name| {
-            let files = names(&root.join(&name));
-            (name, files)
-        })
-        .collect()
-}
-
 /// Whether `line` is a comment that the Renovate preset `customManagers:dockerfileVersions`
 /// reads: a datasource, then a package name.
 fn is_renovate_comment(line: &str) -> bool {
@@ -1145,27 +1107,6 @@ fn pin_gaps(dockerfile: &str) -> Vec<String> {
         gaps.push("no release argument".to_owned());
     }
     gaps
-}
-
-#[test]
-fn game_images_are_present() {
-    let none: Vec<String> = Vec::new();
-    let entries = game_entries();
-    assert_eq!(game_image_gaps(&entries), none);
-
-    let mut extra = entries.clone();
-    extra.insert(
-        "pennmush".to_owned(),
-        BTreeSet::from(["Dockerfile".to_owned()]),
-    );
-    assert_eq!(game_image_gaps(&extra), ["pennmush is not a family"]);
-
-    let mut missing = entries;
-    missing.insert(
-        "evennia".to_owned(),
-        BTreeSet::from(["start.sh".to_owned()]),
-    );
-    assert_eq!(game_image_gaps(&missing), ["evennia has no Dockerfile"]);
 }
 
 #[test]
@@ -1542,87 +1483,5 @@ fn games_workflow_is_not_required() {
         ),
     ] {
         assert_eq!(required_jobs(&ruleset, workflow), ["ci-ok"], "{case}");
-    }
-}
-
-/// The live test file of `mu-server`.
-const LIVE_TESTS: &str = "crates/mu-server/tests/live_games.rs";
-
-/// The test functions of a Rust file, read with a parser, and the gaps of the rule that each one
-/// is ignored with a reason that names Docker. A file with no test function is a gap too.
-fn live_test_gaps(text: &str) -> (BTreeSet<String>, Vec<String>) {
-    let file = syn::parse_file(text).expect("the text is Rust");
-    let mut tests = BTreeSet::new();
-    let mut gaps = Vec::new();
-    for item in &file.items {
-        let syn::Item::Fn(function) = item else {
-            continue;
-        };
-        let name = function.sig.ident.to_string();
-        let is_test = function.attrs.iter().any(|attribute| {
-            let path = attribute.path();
-            path.is_ident("test")
-                || path
-                    .segments
-                    .last()
-                    .is_some_and(|segment| segment.ident == "test")
-        });
-        if !is_test {
-            continue;
-        }
-        let reason = function
-            .attrs
-            .iter()
-            .filter(|attribute| attribute.path().is_ident("ignore"))
-            .find_map(|attribute| match &attribute.meta {
-                syn::Meta::NameValue(pair) => match &pair.value {
-                    syn::Expr::Lit(syn::ExprLit {
-                        lit: syn::Lit::Str(reason),
-                        ..
-                    }) => Some(reason.value()),
-                    _ => None,
-                },
-                _ => None,
-            });
-        if !reason.is_some_and(|reason| reason.contains("Docker")) {
-            gaps.push(format!(
-                "{name} is not ignored with a reason that names Docker"
-            ));
-        }
-        tests.insert(name);
-    }
-    if tests.is_empty() {
-        gaps.push("no test function".to_owned());
-    }
-    (tests, gaps)
-}
-
-#[test]
-fn live_tests_are_ignored() {
-    let none: Vec<String> = Vec::new();
-    let (tests, gaps) = live_test_gaps(&repo_file(LIVE_TESTS));
-    assert_eq!(gaps, none);
-    assert_eq!(
-        tests,
-        BTreeSet::from(["aresmush", "evennia", "tinymux"].map(str::to_owned))
-    );
-
-    let test = |attributes: &str| format!("{attributes}\nasync fn tinymux() {{}}\n");
-    let tokio = "#[tokio::test(flavor = \"multi_thread\")]";
-    let good = test(&format!(
-        "{tokio}\n#[ignore = \"needs Docker: run mise run test:games\"]"
-    ));
-    assert_eq!(live_test_gaps(&good).1, none);
-    for (case, text) in [
-        ("no test function", "fn helper() {}\n".to_owned()),
-        ("no ignore", test(tokio)),
-        ("a bare ignore", test(&format!("{tokio}\n#[ignore]"))),
-        (
-            "a reason with no Docker",
-            test(&format!("{tokio}\n#[ignore = \"slow\"]")),
-        ),
-        ("a plain test with no ignore", test("#[test]")),
-    ] {
-        assert_ne!(live_test_gaps(&text).1, none, "{case} breaks the rule");
     }
 }

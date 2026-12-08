@@ -161,7 +161,8 @@ Alternatives:
 `crates/mu-cli/tests/repo_config.rs` holds the tests of the files of the repository. This change extends it:
 
 - `ci_steps_are_tasks` and `ci_states_no_tool_release` read each file in `.github/workflows/`, not only `ci.yml`.
-- New tests check the Dockerfiles, the ignore patterns of Renovate, the ignore attributes, the task, the profile and the triggers of the games workflow. The tasks name each test.
+- New tests check the pins of the Dockerfiles, the ignore patterns of Renovate, the task, the profile and the triggers of the games workflow. The tasks name each test.
+- No test checks the tests themselves: that the game images exist, that each live test is ignored, or that a live test fails with no Docker engine. The owner's rule is no tests for tests. A reader checks these in review, and task 4.3 runs them by hand.
 - Each new check is a function over the text of its file, so a test can give it failing inputs. Each task names the failing inputs of its check.
 
 ### D9: The Build and test page tells how to run the live tests
@@ -221,7 +222,7 @@ No new trait and no new implementation of a trait. The tests use `TcpTransport`,
 ## Invariants
 
 - I1: No file in `crates/` includes or links a file of `spikes/`. The game files are copies. Enforced: `crates/mu-cli/tests/workspace_boundary.rs`. Test: the boundary test of that file.
-- I2: `mise run test` and `mise run check` run no live test. Enforced: `crates/mu-server/tests/live_games.rs`. Test: `live_tests_are_ignored` in `crates/mu-cli/tests/repo_config.rs`, and the macOS job of `ci.yml`, which has no Docker.
+- I2: `mise run test` and `mise run check` run no live test. Enforced: `crates/mu-server/tests/live_games.rs`. Test: none, because no test checks the tests. The macOS job of `ci.yml` has no Docker, so a live test that is not ignored fails it.
 - I3: If its game did not run, a live test does not pass. Enforced: `crates/mu-server/tests/live_games.rs`. Test: none: a test of it needs a host with no Docker. Task 4.3 runs the task by hand with Docker stopped.
 - I4: Each `run` step of each workflow is one `mise` task. Enforced: `crates/mu-cli/tests/repo_config.rs`. Test: `ci_steps_are_tasks`.
 - I5: The ruleset of `main` requires no job of the games workflow. Enforced: `.github/rulesets/main.json`. Test: `games_workflow_is_not_required` in `crates/mu-cli/tests/repo_config.rs`.
