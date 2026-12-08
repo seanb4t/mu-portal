@@ -17,14 +17,16 @@ A world with a `tls.pin` trusts only the certificate whose SHA-256 fingerprint i
 
 The roots can reject the pinned certificate. Some causes do not stop the pin: an unknown issuer, a certificate that signs itself, a wrong key purpose, and the dates. A certificate that signs itself and says that it is an authority counts too. On macOS, the platform gives most errors of the system as an error that rustls does not name, such as an untrusted root or an expired certificate. On macOS, each such error does not stop the pin, whatever its cause. On Linux, such an error stops the pin, unless it is a wrong key purpose. For a date error or such an error of the platform, the server asks the roots again at a time inside the dates of the certificate. So a revoked certificate that also expired is still refused, where the platform checks revocation. Each other error of the roots, such as a revocation, refuses the certificate, also with a pin.
 
-- The name of the certificate must match the host, with a pin too. A DNS name or an IP address in the subject alternative names must match. If the certificate has no subject alternative name of that kind, its common name must equal the host.
+- The name of the certificate must match the host, with a pin too. A DNS name or an IP address in the subject alternative names must match. If the certificate has no subject alternative name of that kind, its common name must match the host. An IP address matches in any text form of the same address. A DNS name matches with no regard to ASCII case or to one final dot. The server refuses a certificate that the name check cannot read, with the error of the parser.
 - The check of the handshake signature never stops for a pin. rustls makes that check through `webpki`, which cannot read a certificate of X.509 version 1. So the server refuses such a certificate, also with its pin, and the refusal says so.
 
 A pin also turns TLS on when no layer sets `tls.enabled`, and the server logs a warning. A pin with `tls.enabled = false` from a layer is an error of the configuration. A pin with plain TCP would send the password in clear text.
 
 For a world with no pin, the roots can reject the certificate for one of the causes above, with a name that matches. The disconnect event then shows the cause in words, the fingerprint, a request to compare it with the fingerprint of the owner, and the line `pin = "<fingerprint>"` for the table `tls`. The server never writes the pin.
 
-A refused certificate ends the connect, and the world does not connect again by itself. A Linux system with no root certificate gives no roots. The server then logs a warning at the start. Each TLS world refuses its connect with the reason, and it does not connect again by itself, because only the user can fix the system. The other worlds connect.
+A refused certificate ends the connect, and the world does not connect again by itself. A `host` that is not a valid server name for TLS ends the connect in the same way, because a reconnect gives the same answer. A Linux system with no root certificate gives no roots. The server then logs a warning at the start. Each TLS world refuses its connect with the reason, and it does not connect again by itself, because only the user can fix the system. The other worlds connect.
+
+A game can close the TCP connection with no TLS `close_notify`. The server reads that as the end of the stream, as on plain TCP, so the world ends with a normal close. A cut at the close of TCP then has the same risk as on plain TCP, and no more. The last lines can be lost, and a cut line shows as a prompt.
 
 ### Crypto provider
 

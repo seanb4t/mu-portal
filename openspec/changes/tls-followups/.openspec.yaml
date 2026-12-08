@@ -1,0 +1,7 @@
+schema: spec-driven-reviewed
+created: 2026-12-08
+goal: |
+  1: closed
+  2: yes
+
+  proceed with the propose, review, and move right to PR unless a blocking question you need my input on is required. make sure to highlight any other changes to design

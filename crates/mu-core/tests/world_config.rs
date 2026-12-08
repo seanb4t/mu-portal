@@ -5,7 +5,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
-use mu_core::Tls;
+use mu_core::TlsSettings;
 use mu_core::id::WorldId;
 use mu_core::secret::SecretRef;
 use mu_core::world::{
@@ -118,7 +118,7 @@ fn tls_fields_have_their_own_sources() {
     assert_eq!(
         (world.tls, source("tls.enabled"), source("tls.pin")),
         (
-            Tls {
+            TlsSettings {
                 enabled: true,
                 pin: Some(PIN.parse().unwrap()),
             },

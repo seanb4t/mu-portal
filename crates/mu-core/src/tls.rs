@@ -4,8 +4,10 @@
 
 use std::fmt;
 use std::io;
+use std::pin::Pin;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use futures::future::BoxFuture;
@@ -14,11 +16,12 @@ use rustls::crypto::{CryptoProvider, WebPkiSupportedAlgorithms};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{CertificateError, ClientConfig, DigitallySignedStruct, SignatureScheme};
 use sha2::{Digest as _, Sha256};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio_rustls::TlsConnector;
 use x509_parser::prelude::{FromDer as _, GeneralName, X509Certificate};
 
 use crate::id::WorldId;
-use crate::transport::{ByteStream, Transport, open_tcp};
+use crate::transport::{ByteStream, Refused, Transport, open_tcp};
 
 /// The SHA-256 fingerprint of a whole certificate. Its text is the form of
 /// `openssl x509 -fingerprint -sha256`: upper-case hex pairs joined by `:`.
@@ -58,46 +61,54 @@ impl fmt::Display for Fingerprint {
     }
 }
 
-/// Text that is not 32 hex pairs joined by `:`.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("is not a SHA-256 fingerprint: 32 hex pairs joined by `:`")]
-pub struct FingerprintError;
+/// Text that is not 32 hex pairs joined by `:`. It holds the text of the pin, so that the error
+/// can show it. A pin is a public hash, not a secret.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FingerprintError(pub String);
+
+impl fmt::Display for FingerprintError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{:?} is not a SHA-256 fingerprint: 32 hex pairs joined by `:`",
+            self.0
+        )?;
+        // `openssl x509 -fingerprint` prints a name and `=` before the fingerprint.
+        if self
+            .0
+            .rsplit_once('=')
+            .is_some_and(|(_, after)| after.trim().parse::<Fingerprint>().is_ok())
+        {
+            f.write_str(". Keep only the text after the last `=`")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for FingerprintError {}
 
 impl FromStr for Fingerprint {
     type Err = FingerprintError;
 
     /// Reads 32 hex pairs joined by `:`, in either case.
     fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let error = || FingerprintError(text.to_owned());
         let mut bytes = [0; 32];
         let mut pairs = text.split(':');
         for byte in &mut bytes {
-            let pair = pairs.next().ok_or(FingerprintError)?;
+            let pair = pairs.next().ok_or_else(error)?;
             // `from_str_radix` also takes a sign, which a pair must not have.
             if pair.len() != 2 || !pair.bytes().all(|digit| digit.is_ascii_hexdigit()) {
-                return Err(FingerprintError);
+                return Err(error());
             }
-            *byte = u8::from_str_radix(pair, 16).map_err(|_| FingerprintError)?;
+            *byte = u8::from_str_radix(pair, 16).map_err(|_| error())?;
         }
         if pairs.next().is_some() {
-            return Err(FingerprintError);
+            return Err(error());
         }
         Ok(Self(bytes))
     }
 }
-
-/// A certificate that the server refused. A connect that fails with it does not start a
-/// reconnect wait, because only the user can change the answer. The text names the `host:port`
-/// and the cause.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CertificateRefused(pub String);
-
-impl fmt::Display for CertificateRefused {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for CertificateRefused {}
 
 /// The crypto provider of each TLS connection to a game.
 #[must_use]
@@ -176,12 +187,15 @@ impl Transport for TlsTransport {
 impl TlsTransport {
     async fn open(self) -> io::Result<Box<dyn ByteStream>> {
         let key = host_port(&self.host, self.port);
+        // Each error before the TCP connect is `Refused`, because a reconnect fails the same way.
         let base = self
             .base
             .clone()
-            .map_err(|error| io::Error::other(CertificateRefused(format!("{key}: {error}"))))?;
+            .map_err(|error| io::Error::other(Refused(format!("{key}: {error}"))))?;
         let server_name = ServerName::try_from(self.host.clone()).map_err(|error| {
-            io::Error::new(io::ErrorKind::InvalidInput, format!("{key}: {error}"))
+            io::Error::other(Refused(format!(
+                "{key}: the host is not a valid server name for TLS: {error}"
+            )))
         })?;
         let provider = provider();
         let verifier = Arc::new(PinningVerifier::new(
@@ -195,7 +209,11 @@ impl TlsTransport {
         ));
         let config = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
-            .map_err(|error| io::Error::other(format!("{key}: {error}")))?
+            .map_err(|error| {
+                io::Error::other(Refused(format!(
+                    "{key}: the TLS setup of the server is broken: {error}"
+                )))
+            })?
             .dangerous()
             .with_custom_certificate_verifier(Arc::clone(&verifier) as Arc<dyn ServerCertVerifier>)
             .with_no_client_auth();
@@ -204,12 +222,70 @@ impl TlsTransport {
             .connect(server_name, tcp)
             .await
         {
-            Ok(stream) => Ok(Box::new(stream)),
+            Ok(stream) => Ok(Box::new(CloseNotifyOptional::new(stream))),
             Err(error) => Err(match verifier.refusal() {
                 Some(refused) => io::Error::other(refused),
                 None => io::Error::new(error.kind(), format!("{key}: {error}")),
             }),
         }
+    }
+}
+
+/// The rustls stream of a game, where a close with no `close_notify` reads as the end of the
+/// stream, as on TCP. Many games close TLS with no `close_notify`. A cut at the close of TCP
+/// then has the risk that it has on plain TCP, and no more: the last lines can be lost, and a
+/// cut line shows as a prompt. rustls gives a cut record the same error, so it also reads as
+/// the end. Each other error of a read stays an error.
+struct CloseNotifyOptional<S> {
+    inner: S,
+    /// Whether the stream ended with no `close_notify`. Each later read gives the end again.
+    ended: bool,
+}
+
+impl<S> CloseNotifyOptional<S> {
+    fn new(inner: S) -> Self {
+        Self {
+            inner,
+            ended: false,
+        }
+    }
+}
+
+impl<S: AsyncRead + Unpin> AsyncRead for CloseNotifyOptional<S> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        if self.ended {
+            return Poll::Ready(Ok(()));
+        }
+        match Pin::new(&mut self.inner).poll_read(cx, buf) {
+            Poll::Ready(Err(error)) if error.kind() == io::ErrorKind::UnexpectedEof => {
+                tracing::debug!(%error, "the game closed TLS with no close_notify");
+                self.ended = true;
+                Poll::Ready(Ok(()))
+            }
+            other => other,
+        }
+    }
+}
+
+impl<S: AsyncWrite + Unpin> AsyncWrite for CloseNotifyOptional<S> {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.inner).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.inner).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.inner).poll_shutdown(cx)
     }
 }
 
@@ -231,7 +307,7 @@ struct PinningVerifier {
     target: Target,
     pin: Option<Fingerprint>,
     algorithms: WebPkiSupportedAlgorithms,
-    refusal: Mutex<Option<CertificateRefused>>,
+    refusal: Mutex<Option<Refused>>,
 }
 
 impl PinningVerifier {
@@ -253,7 +329,7 @@ impl PinningVerifier {
     }
 
     /// The reason of a refused certificate, after a handshake.
-    fn refusal(&self) -> Option<CertificateRefused> {
+    fn refusal(&self) -> Option<Refused> {
         self.refusal
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -261,7 +337,7 @@ impl PinningVerifier {
     }
 
     fn refuse<T>(&self, cause: impl fmt::Display) -> Result<T, rustls::Error> {
-        let refused = CertificateRefused(format!("{}: {cause}", self.target.host_port));
+        let refused = Refused(format!("{}: {cause}", self.target.host_port));
         let error = rustls::Error::General(refused.0.clone());
         *self.refusal.lock().unwrap_or_else(PoisonError::into_inner) = Some(refused);
         Err(error)
@@ -527,23 +603,24 @@ impl ServerCertVerifier for PinningVerifier {
 
 /// Checks that `end_entity` is for `host`, the host of the world, which `server_name` holds
 /// as a DNS name or an IP address. A subject alternative name of the kind of the host decides.
-/// With none of that kind, a common name must equal the host, with no regard to ASCII case.
+/// With none of that kind, a common name must match the host, as [`common_name_matches`] says.
 ///
 /// # Errors
 ///
-/// The cause of a refusal. It names the names of the certificate when they parse.
+/// The cause of a refusal. A certificate that does not parse gives the error of its parser.
+/// Otherwise the cause lists the names of the certificate, and says if a common name cannot be
+/// read as text.
 fn check_name(
     end_entity: &CertificateDer<'_>,
     server_name: &ServerName<'_>,
     host: &str,
 ) -> Result<(), String> {
-    let Ok((_, certificate)) = X509Certificate::from_der(end_entity) else {
-        return Err("the certificate does not parse".to_owned());
-    };
+    let (_, certificate) =
+        X509Certificate::from_der(end_entity).map_err(|error| format!("{NOT_PARSED}: {error}"))?;
     let alternative: Vec<&GeneralName<'_>> = match certificate.subject_alternative_name() {
         Ok(Some(extension)) => extension.value.general_names.iter().collect(),
         Ok(None) => Vec::new(),
-        Err(_) => return Err("the names of the certificate do not parse".to_owned()),
+        Err(error) => return Err(format!("{NOT_PARSED}: {error}")),
     };
     let ip_host = matches!(server_name, ServerName::IpAddress(_));
     let has_kind = alternative.iter().any(|name| {
@@ -552,16 +629,29 @@ fn check_name(
             (false, GeneralName::DNSName(_)) | (true, GeneralName::IPAddress(_))
         )
     });
+    let mut unreadable = false;
     let common: Vec<String> = certificate
         .subject()
         .iter_common_name()
-        .filter_map(|name| name.as_str().ok().map(str::to_owned))
+        .filter_map(|name| {
+            let text = name.as_str().ok().map(str::to_owned);
+            unreadable |= text.is_none();
+            text
+        })
         .collect();
     let valid = if has_kind {
-        webpki::EndEntityCert::try_from(end_entity)
-            .is_ok_and(|cert| cert.verify_is_valid_for_subject_name(server_name).is_ok())
+        match webpki::EndEntityCert::try_from(end_entity)
+            .map_err(|error| format!("{NOT_PARSED}: {error}"))?
+            .verify_is_valid_for_subject_name(server_name)
+        {
+            Ok(()) => true,
+            Err(webpki::Error::CertNotValidForName(_)) => false,
+            Err(error) => return Err(format!("{NOT_PARSED}: {error}")),
+        }
     } else {
-        common.iter().any(|name| name.eq_ignore_ascii_case(host))
+        common
+            .iter()
+            .any(|name| common_name_matches(name, server_name))
     };
     if valid {
         return Ok(());
@@ -580,12 +670,37 @@ fn check_name(
             names.push(name);
         }
     }
+    if unreadable {
+        names.push("a common name that the server cannot read".to_owned());
+    }
     let names = if names.is_empty() {
         "no name".to_owned()
     } else {
         names.join(", ")
     };
     Err(format!("the certificate is for {names}, not for {host}"))
+}
+
+/// The start of the refusal of a certificate that does not parse.
+const NOT_PARSED: &str = "the certificate does not parse";
+
+/// Whether the common name `name` matches the host in `server_name`. An IP address matches the
+/// same address in any form that [`std::net::IpAddr`] parses, such as the short or the long
+/// form of an IPv6 address. A DNS name matches with no regard to ASCII case or to one
+/// final dot on either name.
+fn common_name_matches(name: &str, server_name: &ServerName<'_>) -> bool {
+    match server_name {
+        ServerName::IpAddress(address) => name
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|parsed| parsed == std::net::IpAddr::from(*address)),
+        ServerName::DnsName(dns) => bare(name).eq_ignore_ascii_case(bare(dns.as_ref())),
+        _ => false,
+    }
+}
+
+/// `name` with no final dot.
+fn bare(name: &str) -> &str {
+    name.strip_suffix('.').unwrap_or(name)
 }
 
 /// The text of an IP address in a subject alternative name.
@@ -641,6 +756,24 @@ mod tests {
     }
 
     #[test]
+    fn pin_error_shows_the_value() {
+        let error = "AB:CD".parse::<Fingerprint>().unwrap_err().to_string();
+        let prefixed = format!("sha256 Fingerprint={}", ["AB"; 32].join(":"))
+            .parse::<Fingerprint>()
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.starts_with("\"AB:CD\" is not") && !error.contains("Keep only"),
+            "{error}"
+        );
+        assert!(
+            prefixed.starts_with("\"sha256 Fingerprint=AB:")
+                && prefixed.ends_with("Keep only the text after the last `=`"),
+            "{prefixed}"
+        );
+    }
+
+    #[test]
     fn host_port_keeps_an_ipv6_address_apart() {
         assert_eq!(
             [host_port("game.example.org", 4201), host_port("::1", 4201)],
@@ -654,6 +787,186 @@ mod tests {
             let fingerprint = Fingerprint::from_bytes(bytes);
             prop_assert_eq!(fingerprint.to_string().parse::<Fingerprint>(), Ok(fingerprint));
         }
+    }
+
+    /// A self-signed certificate with the subject alternative names `names`, the common name
+    /// `common_name` and the changes of `change`.
+    fn certificate(
+        names: &[&str],
+        common_name: Option<rcgen::DnValue>,
+        change: impl FnOnce(&mut rcgen::CertificateParams),
+    ) -> CertificateDer<'static> {
+        let names: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+        let mut params = rcgen::CertificateParams::new(names).unwrap();
+        params.distinguished_name = rcgen::DistinguishedName::new();
+        if let Some(common_name) = common_name {
+            params
+                .distinguished_name
+                .push(rcgen::DnType::CommonName, common_name);
+        }
+        change(&mut params);
+        let key = rcgen::KeyPair::generate().unwrap();
+        params.self_signed(&key).unwrap().der().clone()
+    }
+
+    /// A certificate with only the common name `name`.
+    fn common_name_only(name: &str) -> CertificateDer<'static> {
+        certificate(
+            &[],
+            Some(rcgen::DnValue::Utf8String(name.to_owned())),
+            |_| {},
+        )
+    }
+
+    /// The name check of `der` for the host `host`.
+    fn check(der: &CertificateDer<'_>, host: &str) -> Result<(), String> {
+        let server_name = ServerName::try_from(host.to_owned()).unwrap();
+        check_name(der, &server_name, host)
+    }
+
+    /// Whether `error` is the refusal of a certificate that does not parse, with a cause.
+    fn does_not_parse(error: &str) -> bool {
+        error
+            .strip_prefix("the certificate does not parse: ")
+            .is_some_and(|cause| !cause.is_empty())
+            && !error.contains("the certificate is for")
+    }
+
+    #[test]
+    fn ipv6_common_name_in_long_form() {
+        assert_eq!(check(&common_name_only("0:0:0:0:0:0:0:1"), "::1"), Ok(()));
+    }
+
+    #[test]
+    fn host_with_a_final_dot() {
+        assert_eq!(check(&common_name_only("localhost"), "localhost."), Ok(()));
+    }
+
+    #[test]
+    fn common_name_with_a_final_dot_matches() {
+        assert_eq!(check(&common_name_only("localhost."), "localhost"), Ok(()));
+    }
+
+    #[test]
+    fn another_address_is_refused() {
+        assert!(check(&common_name_only("::2"), "::1").is_err());
+    }
+
+    /// The long form of `address`: eight groups of hex with no `::`.
+    fn long_form(address: std::net::Ipv6Addr) -> String {
+        address
+            .segments()
+            .iter()
+            .map(|segment| format!("{segment:x}"))
+            .collect::<Vec<_>>()
+            .join(":")
+    }
+
+    proptest! {
+        #[test]
+        fn any_address_form_matches(
+            v6 in any::<[u8; 16]>(),
+            v4 in any::<[u8; 4]>(),
+            other in any::<[u8; 16]>(),
+        ) {
+            let v6 = std::net::Ipv6Addr::from(v6);
+            let v4 = std::net::Ipv4Addr::from(v4);
+            let host = ServerName::IpAddress(std::net::IpAddr::V6(v6).into());
+            for form in [v6.to_string(), long_form(v6), v6.to_string().to_ascii_uppercase()] {
+                prop_assert!(common_name_matches(&form, &host), "{form}");
+            }
+            let host_v4 = ServerName::IpAddress(std::net::IpAddr::V4(v4).into());
+            prop_assert!(common_name_matches(&v4.to_string(), &host_v4));
+            let other = std::net::Ipv6Addr::from(other);
+            prop_assert_eq!(common_name_matches(&other.to_string(), &host), other == v6);
+        }
+    }
+
+    #[test]
+    fn unreadable_certificate_does_not_parse() {
+        let der = certificate(&["localhost"], None, |params| {
+            // An extension that the server does not know, marked critical.
+            let mut unknown = rcgen::CustomExtension::from_oid_content(
+                &[1, 3, 6, 1, 4, 1, 55555, 1],
+                vec![0x05, 0x00],
+            );
+            unknown.set_criticality(true);
+            params.custom_extensions.push(unknown);
+        });
+        let error = check(&der, "localhost").unwrap_err();
+        assert!(does_not_parse(&error), "{error}");
+    }
+
+    #[test]
+    fn truncated_certificate_does_not_parse() {
+        let der = common_name_only("localhost");
+        let truncated = CertificateDer::from(der[..der.len() / 2].to_vec());
+        let error = check(&truncated, "localhost").unwrap_err();
+        assert!(does_not_parse(&error), "{error}");
+    }
+
+    #[test]
+    fn malformed_names_do_not_parse() {
+        let der = certificate(&[], None, |params| {
+            // The subject alternative names, as a list that is shorter than its length.
+            let names =
+                rcgen::CustomExtension::from_oid_content(&[2, 5, 29, 17], vec![0x30, 0x05, 0x01]);
+            params.custom_extensions.push(names);
+        });
+        let error = check(&der, "localhost").unwrap_err();
+        assert!(does_not_parse(&error), "{error}");
+    }
+
+    #[test]
+    fn name_that_webpki_cannot_read_does_not_parse() {
+        let der = certificate(&[], None, |params| {
+            // A DNS name with the constructed bit, which webpki refuses, then `localhost`.
+            let mut names = vec![0x30, 0x0E, 0xA2, 0x01, b'x', 0x82, 0x09];
+            names.extend_from_slice(b"localhost");
+            let names = rcgen::CustomExtension::from_oid_content(&[2, 5, 29, 17], names);
+            params.custom_extensions.push(names);
+        });
+        let error = check(&der, "localhost").unwrap_err();
+        assert!(does_not_parse(&error), "{error}");
+    }
+
+    /// A stream whose reads give the error `kind`.
+    struct Failing(io::ErrorKind);
+
+    impl AsyncRead for Failing {
+        fn poll_read(
+            self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+            _: &mut ReadBuf<'_>,
+        ) -> Poll<io::Result<()>> {
+            Poll::Ready(Err(self.0.into()))
+        }
+    }
+
+    #[tokio::test]
+    async fn other_read_errors_stay_errors() {
+        use tokio::io::AsyncReadExt as _;
+        for kind in [io::ErrorKind::ConnectionReset, io::ErrorKind::InvalidData] {
+            let mut stream = CloseNotifyOptional::new(Failing(kind));
+            let mut bytes = [0; 1];
+            let reads = [
+                stream.read(&mut bytes).await.map_err(|e| e.kind()),
+                stream.read(&mut bytes).await.map_err(|e| e.kind()),
+            ];
+            assert_eq!(reads, [Err(kind), Err(kind)]);
+        }
+    }
+
+    #[tokio::test]
+    async fn unexpected_eof_reads_as_the_end() {
+        use tokio::io::AsyncReadExt as _;
+        let mut stream = CloseNotifyOptional::new(Failing(io::ErrorKind::UnexpectedEof));
+        let mut bytes = [0; 1];
+        let reads = [
+            stream.read(&mut bytes).await.map_err(|e| e.kind()),
+            stream.read(&mut bytes).await.map_err(|e| e.kind()),
+        ];
+        assert_eq!(reads, [Ok(0), Ok(0)]);
     }
 
     /// An error of the platform that rustls does not name, with `text`.

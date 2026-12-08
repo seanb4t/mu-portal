@@ -4,7 +4,8 @@
 use std::io;
 use std::sync::Arc;
 
-use mu_core::tls::{CertificateRefused, Fingerprint, TlsTransport, host_port, provider};
+use mu_core::tls::{Fingerprint, TlsTransport, host_port, provider};
+use mu_core::transport::Refused;
 use mu_core::{EventKind, Transport, WorldState};
 use mu_fake_server::certificates::{
     Authority, GameTls, Signed, params, self_signed, valid_between,
@@ -197,7 +198,7 @@ async fn pinned_then_signed_by_another_key(
         .unwrap_err()
 }
 
-fn refusal(error: &io::Error) -> Option<&CertificateRefused> {
+fn refusal(error: &io::Error) -> Option<&Refused> {
     error.get_ref()?.downcast_ref()
 }
 
@@ -314,7 +315,7 @@ async fn no_roots_is_refused() {
     let error = transport.connect(&id("alpha/aria")).await.err().unwrap();
     let refused = error
         .get_ref()
-        .and_then(|inner| inner.downcast_ref::<CertificateRefused>())
+        .and_then(|inner| inner.downcast_ref::<Refused>())
         .map(ToString::to_string);
     assert_eq!(
         refused.as_deref(),
@@ -325,5 +326,19 @@ async fn no_roots_is_refused() {
             )
             .as_str()
         )
+    );
+}
+
+#[tokio::test]
+async fn bad_host_is_refused() {
+    let base = roots(&Authority::new(), Vec::new());
+    let transport = TlsTransport::new("bad host", 4201, Ok(base), None);
+    let error = transport.connect(&id("alpha/aria")).await.err().unwrap();
+    let text = refusal(&error).map(|refused| refused.0.clone());
+    assert!(
+        text.as_deref()
+            .is_some_and(|text| text.starts_with("bad host:4201: ")
+                && text.contains("not a valid server name")),
+        "{error}"
     );
 }

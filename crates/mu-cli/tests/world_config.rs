@@ -442,6 +442,28 @@ fn a_short_pin() {
 }
 
 #[test]
+fn pin_error_shows_the_bad_value() {
+    let config = Config::base().file("games/alpha.toml", &game(&[], "\n[tls]\npin = \"AB:CD\"\n"));
+    fails_naming(&config.list(), &["\"AB:CD\""]);
+}
+
+#[test]
+fn pin_with_the_openssl_prefix() {
+    let pin = format!("sha256 Fingerprint={}", ["AB"; 32].join(":"));
+    let config = Config::base().file(
+        "games/alpha.toml",
+        &game(&[], &format!("\n[tls]\npin = \"{pin}\"\n")),
+    );
+    fails_naming(
+        &config.list(),
+        &[
+            "sha256 Fingerprint=",
+            "Keep only the text after the last `=`",
+        ],
+    );
+}
+
+#[test]
 fn pin_from_the_game_and_tls_from_the_global_layer() {
     let pin = ["AB"; 32].join(":");
     let config = Config::base()

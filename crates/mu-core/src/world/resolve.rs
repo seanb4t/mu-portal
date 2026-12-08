@@ -19,7 +19,7 @@ use super::layer::{
 use super::merge::merge_layers;
 use super::{
     Backoff, Entry, EntryKind, Keepalive, KeepaliveMode, LineBreak, Login, MatchKib, Reconnect,
-    ReconnectMode, ResolvedWorld, Tls, WorldDefaults,
+    ReconnectMode, ResolvedWorld, TlsSettings, WorldDefaults,
 };
 
 /// The paths of the fields that a resolved world can have, in the order of `mu world show`. A
@@ -196,7 +196,7 @@ fn tls(
     id: &WorldId,
     fields: TlsFields,
     sources: &mut BTreeMap<String, LayerOrigin>,
-) -> Result<Tls, ConfigError> {
+) -> Result<TlsSettings, ConfigError> {
     let pin = fields
         .pin
         .map(|pin| pin.parse())
@@ -220,7 +220,7 @@ fn tls(
             sources.insert("tls.enabled".to_owned(), origin);
         }
     }
-    Ok(Tls { enabled, pin })
+    Ok(TlsSettings { enabled, pin })
 }
 
 /// The layer of the defaults.

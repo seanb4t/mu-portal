@@ -33,6 +33,10 @@ pub enum Step {
     Silent,
     /// Closes the connection.
     Close,
+    /// Ends the connection with no shutdown, so a TLS game sends no `close_notify`. Over TCP
+    /// and over the in-memory stream, it acts like [`Step::Close`]. Over TCP, bytes of the client
+    /// that the game did not read make the close a reset, so a script reads them first.
+    Drop,
 }
 
 /// The steps that the game runs on each connection. After the last step, the game sends
@@ -82,6 +86,12 @@ impl Script {
     #[must_use]
     pub fn close(self) -> Self {
         self.step(Step::Close)
+    }
+
+    /// Adds a [`Step::Drop`].
+    #[must_use]
+    pub fn drop_connection(self) -> Self {
+        self.step(Step::Drop)
     }
 
     /// Adds a step.
@@ -289,6 +299,18 @@ impl ScriptedGame {
         *self.shared.accepted.borrow()
     }
 
+    /// Waits until the game finished `count` TLS handshakes in all. In TLS 1.3 the client can
+    /// count as connected before the game ends its accept, so a test waits here before it reads
+    /// [`ScriptedGame::handshakes`]. It waits with no limit, so a test puts its own timeout
+    /// around it.
+    pub async fn wait_for_handshakes(&self, count: usize) {
+        let mut receiver = self.shared.handshakes.subscribe();
+        // The sender lives in `self`, so the channel stays open.
+        let _ = receiver
+            .wait_for(|handshakes| handshakes.len() >= count)
+            .await;
+    }
+
     /// Each TLS handshake that the game finished, in order.
     #[must_use]
     pub fn handshakes(&self) -> Vec<Handshake> {
@@ -407,6 +429,21 @@ where
                     .send_modify(|connections| connections[index].open = false);
                 return;
             }
+            Step::Drop => {
+                let _ = write.flush().await;
+                reader.abort();
+                // `split` keeps the stream while one half lives, so the reader must end first.
+                if let Err(error) = reader.await
+                    && error.is_panic()
+                {
+                    std::panic::resume_unwind(error.into_panic());
+                }
+                drop(write);
+                shared
+                    .connections
+                    .send_modify(|connections| connections[index].open = false);
+                return;
+            }
         }
     }
     // The connection stays open, with no more bytes from the game, until the client closes it.
@@ -476,6 +513,29 @@ mod tests {
 
     fn world() -> WorldId {
         "alpha/aria".parse().unwrap()
+    }
+
+    /// The in-memory games of the contract of `Transport`.
+    struct InMemory;
+
+    impl crate::contract::Setup for InMemory {
+        fn start(
+            &self,
+            script: Script,
+        ) -> BoxFuture<'static, (Box<dyn Transport>, crate::contract::Guard)> {
+            let game = ScriptedGame::new(script);
+            async move { (Box::new(game) as Box<dyn Transport>, Box::new(()) as _) }.boxed()
+        }
+
+        fn unreachable(&self) -> BoxFuture<'static, (Box<dyn Transport>, crate::contract::Guard)> {
+            let game = ScriptedGame::new(Script::new());
+            game.refuse(1);
+            async move { (Box::new(game) as Box<dyn Transport>, Box::new(()) as _) }.boxed()
+        }
+    }
+
+    mod contract {
+        crate::transport_contract!(super::InMemory);
     }
 
     async fn connect(game: &ScriptedGame) -> Box<dyn ByteStream> {
@@ -653,6 +713,38 @@ mod tests {
                 group: Some(NamedGroup::X25519MLKEM768),
             }]
         );
+    }
+
+    #[tokio::test]
+    async fn drop_over_tls_sends_no_close_notify() {
+        use crate::certificates::{GameTls, params, self_signed};
+        let signed = self_signed(params(&["localhost"], None));
+        let game = ScriptedGame::new(Script::new().send(b"hello").drop_connection());
+        let listening = game
+            .listen_tls(GameTls::new(&signed).config())
+            .await
+            .unwrap();
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(signed.der.clone()).unwrap();
+        let client = rustls::ClientConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+        let tcp = TcpStream::connect(listening.addr()).await.unwrap();
+        let mut stream = tokio_rustls::TlsConnector::from(Arc::new(client))
+            .connect("localhost".try_into().unwrap(), tcp)
+            .await
+            .unwrap();
+        assert_eq!(read_exact(&mut stream, 5).await, b"hello");
+        let mut rest = Vec::new();
+        let end = stream
+            .read_to_end(&mut rest)
+            .await
+            .map_err(|error| error.kind());
+        assert_eq!(end, Err(io::ErrorKind::UnexpectedEof));
     }
 
     #[tokio::test]

@@ -368,7 +368,7 @@ fn render_entry(array: &str, entry: &Entry) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use mu_core::{Keepalive, LineBreak, Login, Tls};
+    use mu_core::{Keepalive, LineBreak, Login, TlsSettings};
 
     use super::*;
 
@@ -385,7 +385,7 @@ mod tests {
             ),
             keepalive: Some(Keepalive::new("idle", 60).unwrap()),
             line_break: Some(LineBreak::new("%r").unwrap()),
-            tls: Tls {
+            tls: TlsSettings {
                 enabled: true,
                 pin: Some(vec!["AB"; 32].join(":").parse().unwrap()),
             },

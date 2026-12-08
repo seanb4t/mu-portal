@@ -9,7 +9,7 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 use mu_core::connection::Quiet;
 use mu_core::telnet::{IAC, MARK, WILL, opt};
-use mu_core::tls::CertificateRefused;
+use mu_core::transport::Refused;
 use mu_core::{
     Backoff, ByteStream, Command, EnvSecretStore, Envelope, EventKind, Keepalive, KeepaliveMode,
     Portal, PortalError, Reconnect, ResolvedWorld, Secret, SecretRef, SecretSource, Transport,
@@ -613,7 +613,7 @@ const REFUSAL: &str = "game.example.org:4201: the certificate is revoked";
 impl Transport for Refusing {
     fn connect(&self, _: &WorldId) -> BoxFuture<'static, io::Result<Box<dyn ByteStream>>> {
         self.0.fetch_add(1, Ordering::SeqCst);
-        Box::pin(async { Err(io::Error::other(CertificateRefused(REFUSAL.to_owned()))) })
+        Box::pin(async { Err(io::Error::other(Refused(REFUSAL.to_owned()))) })
     }
 }
 
