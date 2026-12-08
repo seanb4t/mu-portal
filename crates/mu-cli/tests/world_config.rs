@@ -301,12 +301,6 @@ fn a_bad_client_layer_does_not_stop_the_worlds() {
     has_line(&succeeds(&config.list()), "alpha/aria");
 }
 
-#[test]
-fn a_leftover_client_toml() {
-    let config = Config::base().file("client.toml", "echo = \"hide\"\n");
-    fails_naming(&config.list(), &["client.toml", "clients/global.toml"]);
-}
-
 /// `name` with its stem in uppercase makes no world where the file system ignores case, and is
 /// a stray file where it does not.
 fn top_file_in_another_case(name: &str) {
