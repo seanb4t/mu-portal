@@ -1,12 +1,12 @@
 ---
-verdict: changes-requested
+verdict: approve
 phase: plan
-reviewed_at: 2026-12-08T20:36:09+00:00
-head: 0ae6d6e0d77826ead5f41832d6a59c242130fbcd
-round: 2
+reviewed_at: 2026-12-08T20:36:15+00:00
+head: 63e6cfce25efbbd0c0227c155a14bccaf9c7008d
+round: 3
 next_id: 22
 lenses:
-  spec-lint: blocked
+  spec-lint: ok
   plan-approach: ok
   plan-fit: ok
   plan-edges: ok
@@ -37,7 +37,6 @@ None.
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-21 | spec-lint | blocker | in-change | spec_check.py: citation design.md `**/tests/**` ## Reuse names a glob; name each path | review > spec-check — "citation design.md `**/tests/**` ## Reuse names a glob; name each path" | fix the artifact so that the rule citation passes |  |  | unmet-requirement |
 
 ## Repeats
 
@@ -53,6 +52,7 @@ None.
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | 1 | plan | pass | 8bd8c9d75bf1eec86fd42729bedd26b14e9ed3ee | c805367256c64d27c3cdaf1182d17ed71072e1c59e76cd3648a4f80ecb013ee6 | a2dabd46fbbe | changes-requested | 20 | 0 | 0 | 0 |  |
 | 2 | plan | check | 0ae6d6e0d77826ead5f41832d6a59c242130fbcd | e9c49f666785b9e273782b48c1bffa74308db9b245d84e821469c9bfd4e288d7 | 51f24708fa1b | changes-requested | 1 | 0 | 0 | 0 |  |
+| 3 | plan | check | 63e6cfce25efbbd0c0227c155a14bccaf9c7008d | 85a722db01b47d46be5ea467a7aa1296e068cf289c35dfdb121b515c7f17512d | 51f24708fa1b | approve | 0 | 0 | 0 | 1 |  |
 
 ## Judge
 
@@ -99,4 +99,4 @@ None.
 | R-18 | 1 | 1 | suggestion | in-change |  | ["artifact",["design.md","D3: testcontainers builds each image from the Dockerfile in the repository"],"Task 1.2 reads the documentation for this."] | fixed | 0ae6d6e0d77826ead5f41832d6a59c242130fbcd | 1 |  |  | D3 says task 1.2 reads the documentation on a port on 127.0.0.1. Task 1.1 reads it, and task 1.2 adds the dependency. |
 | R-19 | 1 | 1 | suggestion | in-change |  | ["artifact",["design.md","D4: A test waits for its game with a log line"],"Task 1.3 finds that line for each family in the logs of its container."] | fixed | 0ae6d6e0d77826ead5f41832d6a59c242130fbcd | 1 |  | severity? should-fix 0.80 | D4 names a task 1.3 to find the log line, but tasks.md has no task 1.3. Task 2.2 does that work. |
 | R-20 | 1 | 1 | suggestion | in-change |  | ["artifact",["design.md","Reuse"],"Its waits for events follow `wait_event` in `crates/mu-core/tests/support/mod.rs`, with the real clock."] | refuted | The mu-core test support imports mu_fake_server, so a #[path] include in mu-server needs a new dev edge to mu-fake-server for one helper. The live test keeps its own short wait on the real clock. |  |  |  | Reuse says the live test waits 'follow wait_event' with the real clock, which writes a second copy of that helper. The repository already includes the mu-core support module with #[path] in another crate. |
-| R-21 | 2 | 2 | blocker | in-change | unmet-requirement | ["artifact",["review","spec-check"],"citation design.md `**/tests/**` ## Reuse names a glob; name each path"] |  |  |  |  |  | spec_check.py: citation design.md `**/tests/**` ## Reuse names a glob; name each path |
+| R-21 | 2 | 3 | blocker | in-change | unmet-requirement | ["artifact",["review","spec-check"],"citation design.md `**/tests/**` ## Reuse names a glob; name each path"] | resolved | resolved in round 3 from fixed 63e6cfce25efbbd0c0227c155a14bccaf9c7008d | 2 |  |  | spec_check.py: citation design.md `**/tests/**` ## Reuse names a glob; name each path |
