@@ -115,6 +115,9 @@ pub struct LayerFields {
     /// The text that the game reads as a line break inside one command, such as `%r`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line_break: Option<String>,
+    /// The count of KiB of a line that a line rule sees.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub match_kib: Option<u16>,
     /// The table `login`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub login: Option<LoginFields>,
@@ -209,6 +212,7 @@ pub(crate) struct LayerFile {
     columns: Option<u16>,
     rows: Option<u16>,
     line_break: Option<String>,
+    match_kib: Option<u16>,
     #[serde(default, deserialize_with = "table")]
     login: Option<LoginFields>,
     #[serde(default, deserialize_with = "table")]
@@ -235,6 +239,7 @@ impl LayerFile {
             columns: self.columns,
             rows: self.rows,
             line_break: self.line_break,
+            match_kib: self.match_kib,
             login: self.login,
             keepalive: self.keepalive,
             reconnect: self.reconnect,

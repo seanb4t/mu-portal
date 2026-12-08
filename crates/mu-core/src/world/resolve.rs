@@ -18,7 +18,7 @@ use super::layer::{
 };
 use super::merge::merge_layers;
 use super::{
-    Backoff, Entry, EntryKind, Keepalive, KeepaliveMode, LineBreak, Login, Reconnect,
+    Backoff, Entry, EntryKind, Keepalive, KeepaliveMode, LineBreak, Login, MatchKib, Reconnect,
     ReconnectMode, ResolvedWorld, Tls, WorldDefaults,
 };
 
@@ -32,6 +32,7 @@ pub const FIELD_PATHS: &[&str] = &[
     "columns",
     "rows",
     "line_break",
+    "match_kib",
     "tls.enabled",
     "tls.pin",
     "login.template",
@@ -233,6 +234,7 @@ fn defaults() -> LayerFields {
         charset: Some(defaults.charset.name().to_owned()),
         columns: Some(defaults.columns),
         rows: Some(defaults.rows),
+        match_kib: Some(defaults.match_kib.kib()),
         login: Some(LoginFields {
             template: Some(defaults.login_template.to_owned()),
             ..LoginFields::default()
@@ -348,6 +350,12 @@ fn finish(
         .map(LineBreak::new)
         .transpose()
         .map_err(|error| ConfigError::of_field(&id, &error))?;
+    let match_kib = merged
+        .match_kib
+        .map(MatchKib::new)
+        .transpose()
+        .map_err(|error| ConfigError::of_field(&id, &error))?
+        .unwrap_or_default();
     let login = merged.login.unwrap_or_default();
     let login = match (login.name, login.secret) {
         (Some(name), Some(secret)) => {
@@ -384,6 +392,7 @@ fn finish(
         charset,
         columns: merged.columns.unwrap_or(defaults.columns),
         rows: merged.rows.unwrap_or(defaults.rows),
+        match_kib,
         line_break,
         login,
         keepalive_mode,

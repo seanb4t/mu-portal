@@ -30,7 +30,7 @@ use crate::script::{DEPTH_LIMIT, Handler, Hook, RATE_PER_SECOND, run_hooks};
 use crate::secret::{MASK, Secret, SecretSource};
 use crate::tls::CertificateRefused;
 use crate::transport::{ByteStream, Transport};
-use crate::world::{Keepalive, LineBreak, Login, Reconnect};
+use crate::world::{Keepalive, LineBreak, Login, MatchKib, Reconnect};
 
 /// The state of a world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -255,6 +255,8 @@ pub(crate) struct Settings {
     /// The line rules, which decide the streams of each line from the game that no hook gave
     /// streams.
     pub(crate) rules: Rules,
+    /// The count of KiB of a line that the rules see.
+    pub(crate) match_kib: MatchKib,
     pub(crate) handlers: Vec<Arc<dyn Handler>>,
 }
 
@@ -1226,7 +1228,9 @@ impl Session {
                     // password.
                     let masked = self.masked(&hooked.text);
                     // A capture counts each line from the game, a gagged one too.
-                    let mut route = self.route.route(&self.settings.rules, &masked);
+                    let mut route =
+                        self.route
+                            .route(&self.settings.rules, &masked, self.settings.match_kib);
                     if let Some(streams) = hooked.streams {
                         let checked = self.route.hooked(streams);
                         route.errors.extend(checked.errors);

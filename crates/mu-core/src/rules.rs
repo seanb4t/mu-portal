@@ -12,7 +12,7 @@ use fancy_regex::{Captures, Regex, RegexBuilder};
 use mu_config::ansi::{SCREEN, Sink, walk};
 use mu_config::stream::{NOTICES, STREAMS_MAX, StreamName, Streams};
 
-use crate::world::{ConfigError, Entry, FieldError};
+use crate::world::{ConfigError, Entry, FieldError, MatchKib};
 
 /// The name in the errors of the streams that a hook set.
 const HOOK: &str = "hook";
@@ -332,18 +332,16 @@ pub struct RuleState {
 }
 
 impl RuleState {
-    /// The streams of the line `text` from the game, by `rules`.
-    pub fn route(&mut self, rules: &Rules, text: &str) -> Route {
+    /// The streams of the line `text` from the game, by `rules`. The rules see the first
+    /// `match_kib` of the text of the line without its colors.
+    pub fn route(&mut self, rules: &Rules, text: &str, match_kib: MatchKib) -> Route {
         let plain = plain(text);
+        let plain = cut(&plain, match_kib);
         let mut errors = Vec::new();
         if let Some(capture) = &mut self.capture {
             capture.count += 1;
             let streams = capture.streams.clone();
-            let ended = match capture
-                .until
-                .as_ref()
-                .map(|until| until.is_match(plain.as_ref()))
-            {
+            let ended = match capture.until.as_ref().map(|until| until.is_match(plain)) {
                 Some(Ok(found)) => found,
                 Some(Err(_)) => {
                     let rule = capture.rule.clone();
@@ -358,7 +356,7 @@ impl RuleState {
             return Route { streams, errors };
         }
         for rule in rules.compiled() {
-            let captures = match rule.matcher.pattern.captures(plain.as_ref()) {
+            let captures = match rule.matcher.pattern.captures(plain) {
                 Ok(Some(captures)) => captures,
                 Ok(None) => continue,
                 Err(_) => {
@@ -439,6 +437,11 @@ impl RuleState {
     }
 }
 
+/// The longest prefix of `text` that holds at most `match_kib` and ends at a character boundary.
+fn cut(text: &str, match_kib: MatchKib) -> &str {
+    &text[..text.floor_char_boundary(match_kib.bytes())]
+}
+
 fn slow(rule: &str) -> String {
     format!("rule {rule}: the match passed the backtrack limit, so it counts as no match")
 }
@@ -500,7 +503,7 @@ mod tests {
         let mut state = RuleState::default();
         lines
             .iter()
-            .map(|line| names(&state.route(rules, line)))
+            .map(|line| names(&state.route(rules, line, MatchKib::DEFAULT)))
             .collect()
     }
 
@@ -604,7 +607,7 @@ mod tests {
             "chan",
             &format!("pattern = '{pattern}'\nstream = '{stream}'"),
         )]);
-        RuleState::default().route(&rules, line)
+        RuleState::default().route(&rules, line, MatchKib::DEFAULT)
     }
 
     #[test]
@@ -681,7 +684,8 @@ mod tests {
 
     #[test]
     fn one_bad_name_gives_main() {
-        let route = RuleState::default().route(&bad_name_rules(), "[Role Play] hi");
+        let route =
+            RuleState::default().route(&bad_name_rules(), "[Role Play] hi", MatchKib::DEFAULT);
         assert_eq!((names(&route), route.errors.len()), ("main".to_owned(), 1));
     }
 
@@ -689,8 +693,8 @@ mod tests {
     fn a_bad_name_is_reported_once() {
         let rules = bad_name_rules();
         let mut state = RuleState::default();
-        let first = state.route(&rules, "[Role Play] one");
-        let second = state.route(&rules, "[Role Play] two");
+        let first = state.route(&rules, "[Role Play] one", MatchKib::DEFAULT);
+        let second = state.route(&rules, "[Role Play] two", MatchKib::DEFAULT);
         assert_eq!(
             (
                 first.errors.len(),
@@ -710,7 +714,7 @@ mod tests {
     #[test]
     fn a_capture_cannot_name_the_notices() {
         let rules = rules(&[("chan", "pattern = '^\\[(\\w+)\\] '\nstream = '$1'")]);
-        let route = RuleState::default().route(&rules, "[notices] hi");
+        let route = RuleState::default().route(&rules, "[notices] hi", MatchKib::DEFAULT);
         assert_eq!((names(&route), route.errors.len()), ("main".to_owned(), 1));
     }
 
@@ -718,9 +722,15 @@ mod tests {
     fn reset_reports_a_bad_name_again() {
         let rules = bad_name_rules();
         let mut state = RuleState::default();
-        state.route(&rules, "[Role Play] one");
+        state.route(&rules, "[Role Play] one", MatchKib::DEFAULT);
         state.reset();
-        assert_eq!(state.route(&rules, "[Role Play] two").errors.len(), 1);
+        assert_eq!(
+            state
+                .route(&rules, "[Role Play] two", MatchKib::DEFAULT)
+                .errors
+                .len(),
+            1
+        );
     }
 
     #[test]
@@ -739,7 +749,7 @@ mod tests {
         let rules = rules(&[("hook", "pattern = '^\\[([^\\]]+)\\] '\nstream = 'chan-$1'")]);
         let mut state = RuleState::default();
         let hooked = state.hooked(Streams::new(vec![StreamName::notices()]).unwrap());
-        let routed = state.route(&rules, "[Role Play] one");
+        let routed = state.route(&rules, "[Role Play] one", MatchKib::DEFAULT);
         assert_eq!((hooked.errors.len(), routed.errors.len()), (1, 1));
     }
 
@@ -753,9 +763,9 @@ mod tests {
             &format!("pattern = \"{SLOW}|^\\\\[([^\\\\]]+)\\\\] \"\nstream = 'chan-$2'"),
         )]);
         let mut state = RuleState::default();
-        let slow = state.route(&rules, &"a".repeat(40));
-        let bad = state.route(&rules, "[Role Play] hi");
-        let again = state.route(&rules, &"a".repeat(40));
+        let slow = state.route(&rules, &"a".repeat(40), MatchKib::DEFAULT);
+        let bad = state.route(&rules, "[Role Play] hi", MatchKib::DEFAULT);
+        let again = state.route(&rules, &"a".repeat(40), MatchKib::DEFAULT);
         assert_eq!(
             (
                 slow.errors
@@ -778,7 +788,7 @@ mod tests {
             ("slow", &format!("pattern = \"{SLOW}\"\nstream = 'slow'")),
             ("chan", "pattern = '^(a+)'\nstream = 'chan-$1 x'"),
         ]);
-        let route = RuleState::default().route(&rules, &"a".repeat(40));
+        let route = RuleState::default().route(&rules, &"a".repeat(40), MatchKib::DEFAULT);
         assert_eq!(
             route
                 .errors
@@ -795,7 +805,7 @@ mod tests {
             ("slow", &format!("pattern = \"{SLOW}\"\nstream = 'slow'")),
             ("all", "pattern = '^a'\nstream = 'rest'"),
         ]);
-        let route = RuleState::default().route(&rules, &"a".repeat(40));
+        let route = RuleState::default().route(&rules, &"a".repeat(40), MatchKib::DEFAULT);
         assert_eq!((names(&route), route.errors.len()), ("rest".to_owned(), 1));
     }
 
@@ -860,9 +870,9 @@ mod tests {
             &format!("pattern = '^WHO'\nuntil = \"{SLOW}\"\nstream = 'who'"),
         )]);
         let mut state = RuleState::default();
-        state.route(&rules, "WHO");
-        let slow = state.route(&rules, &"a".repeat(40));
-        let next = state.route(&rules, "Aria");
+        state.route(&rules, "WHO", MatchKib::DEFAULT);
+        let slow = state.route(&rules, &"a".repeat(40), MatchKib::DEFAULT);
+        let next = state.route(&rules, "Aria", MatchKib::DEFAULT);
         assert_eq!(
             (names(&slow), slow.errors.len(), names(&next)),
             ("who".to_owned(), 1, "who".to_owned())
@@ -873,12 +883,31 @@ mod tests {
     fn reset_ends_a_capture() {
         let rules = who("");
         let mut state = RuleState::default();
-        state.route(&rules, "WHO");
+        state.route(&rules, "WHO", MatchKib::DEFAULT);
         state.reset();
-        assert_eq!(names(&state.route(&rules, "Aria")), "main");
+        assert_eq!(
+            names(&state.route(&rules, "Aria", MatchKib::DEFAULT)),
+            "main"
+        );
     }
 
     proptest! {
+        #[test]
+        fn the_cut_is_a_prefix_on_a_boundary(
+            lead in 8180_usize..8200,
+            tail in proptest::collection::vec(prop_oneof![Just('a'), Just('é'), Just('€'), Just('😀')], 0..12),
+        ) {
+            let text: String = "a".repeat(lead).chars().chain(tail).collect();
+            let limit = MatchKib::DEFAULT.bytes();
+            let seen = cut(&text, MatchKib::DEFAULT);
+            prop_assert!(text.starts_with(seen));
+            prop_assert!(seen.len() <= limit);
+            prop_assert!(text.is_char_boundary(seen.len()));
+            if let Some(next) = text[seen.len()..].chars().next() {
+                prop_assert!(seen.len() + next.len_utf8() > limit);
+            }
+        }
+
         #[test]
         fn a_capture_never_holds_more_than_its_lines(lines in 1_u16..=1000, more in 0_usize..1100) {
             let rules = rules(&[(
@@ -888,7 +917,7 @@ mod tests {
             let mut state = RuleState::default();
             let caught = std::iter::once("start")
                 .chain(std::iter::repeat_n("x", more))
-                .filter(|line| names(&state.route(&rules, line)) == "who")
+                .filter(|line| names(&state.route(&rules, line, MatchKib::DEFAULT)) == "who")
                 .count();
             prop_assert_eq!(caught, usize::from(lines).min(more + 1));
         }

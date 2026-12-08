@@ -272,7 +272,7 @@ fn run_match(world: &ResolvedWorld) -> ExitCode {
         let Inbound::Line(line) = inbound else {
             continue;
         };
-        let route = state.route(&world.rules, &line);
+        let route = state.route(&world.rules, &line, world.match_kib);
         for error in &route.errors {
             crate::warn("world", error);
         }
@@ -334,6 +334,7 @@ fn value_of(world: &ResolvedWorld, path: &str) -> Option<toml::Value> {
         "charset" => world.charset.name().to_ascii_lowercase().into(),
         "columns" => i64::from(world.columns).into(),
         "rows" => i64::from(world.rows).into(),
+        "match_kib" => i64::from(world.match_kib.kib()).into(),
         "line_break" => world.line_break.as_ref()?.as_str().into(),
         "login.template" => login?.template().into(),
         "login.name" => login?.name().into(),

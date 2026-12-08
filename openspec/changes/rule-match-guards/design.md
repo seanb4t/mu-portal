@@ -117,7 +117,7 @@ The comment of `BACKTRACK_LIMIT` in `rules.rs` says "backtracks" in place of "st
 - `Watch` follows the `catch_unwind(AssertUnwindSafe(..))` of `helper` in `crates/mu-cli/src/telemetry/pipeline.rs`.
 - The errors reported once follow `RuleState::report` in `crates/mu-core/src/rules.rs`.
 - The tests of `mu world match` follow `crates/mu-cli/tests/world_config.rs`.
-- The session test of the cut follows `a_pattern_that_backtracks_too_much` in `crates/mu-cli/tests/journal.rs`.
+- The session test of the cut follows `a_hook_sets_the_streams` in `crates/mu-core/tests/scripts.rs`, and `world_with_rules` in `crates/mu-core/tests/support/mod.rs` reads its `match_kib`.
 - The proptest of the guard follows `a_capture_never_holds_more_than_its_lines` in `crates/mu-core/src/rules.rs`.
 
 ## Invariants
@@ -128,7 +128,7 @@ The comment of `BACKTRACK_LIMIT` in `rules.rs` says "backtracks" in place of "st
 - I4: A rule that is off runs no match until `reset`. Enforced: `crates/mu-core/src/rules.rs`. Test: `a_rule_that_is_off_runs_no_match`, and the proptest `off_and_once_hold_for_any_sequence`, in `crates/mu-core/src/rules.rs`.
 - I5: Each rule reports each kind of error at most once until `reset`. Enforced: `crates/mu-core/src/rules.rs`. Test: `a_rule_reports_each_kind_once`, extended with the new kinds, and the proptest `off_and_once_hold_for_any_sequence`, in `crates/mu-core/src/rules.rs`.
 - I6: Each match of more than 250 ms turns its rule off, whatever its result, and a match of exactly 250 ms does not. Enforced: `crates/mu-core/src/rules.rs`. Test: `a_slow_backtrack_limit_turns_the_rule_off` and `the_slow_limit_is_above_250_ms` in `crates/mu-core/src/rules.rs`.
-- I7: The session routes with the `match_kib` of its world. Enforced: `crates/mu-core/src/session.rs`. Test: `a_wider_cut_in_the_session` in `crates/mu-cli/tests/journal.rs`.
+- I7: The session routes with the `match_kib` of its world. Enforced: `crates/mu-core/src/session.rs`. Test: `a_wider_cut_in_the_session` in `crates/mu-core/tests/scripts.rs`.
 
 ## Not covered
 

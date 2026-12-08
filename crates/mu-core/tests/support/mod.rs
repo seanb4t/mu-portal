@@ -11,6 +11,7 @@ use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use futures::future::BoxFuture;
+use mu_core::world::MatchKib;
 use mu_core::{
     ByteStream, Command, Event, EventKind, Handler, Journal, JournalError, LineBreak,
     MemoryJournal, NewEvent, Opened, Page, Portal, PortalError, Reconnect, ResolvedWorld, Secret,
@@ -38,14 +39,21 @@ pub fn world(text: &str, password: &str) -> (WorldSetup, FakeGame) {
 }
 
 pub fn world_on(text: &str, password: &str, transport: FakeTransport) -> (WorldSetup, FakeGame) {
-    resolved_on(text, password, transport, None, None)
+    resolved_on(text, password, transport, None, None, MatchKib::DEFAULT)
 }
 
 /// A world as [`world`] gives it, with the line break `line_break`.
 pub fn world_joining(text: &str, password: &str, line_break: &str) -> (WorldSetup, FakeGame) {
     let transport = FakeTransport::new(id(text).character(), password);
     let line_break = LineBreak::new(line_break).unwrap();
-    resolved_on(text, password, transport, Some(line_break), None)
+    resolved_on(
+        text,
+        password,
+        transport,
+        Some(line_break),
+        None,
+        MatchKib::DEFAULT,
+    )
 }
 
 fn resolved_on(
@@ -54,12 +62,14 @@ fn resolved_on(
     transport: FakeTransport,
     line_break: Option<LineBreak>,
     rules: Option<mu_core::rules::Rules>,
+    match_kib: MatchKib,
 ) -> (WorldSetup, FakeGame) {
     let game = transport.game();
     let mut resolved = ResolvedWorld {
         autoconnect: true,
         reconnect: Reconnect::Off,
         line_break,
+        match_kib,
         ..ResolvedWorld::with_default_login(id(text), "env:PW".parse().unwrap())
     };
     if let Some(rules) = rules {
@@ -73,7 +83,8 @@ fn resolved_on(
     (setup, game)
 }
 
-/// A world as [`world`] gives it, with the line rules of `rules`, a TOML text of `[[rules]]`.
+/// A world as [`world`] gives it, with the line rules of `rules`, a TOML text of `[[rules]]`
+/// and an optional `match_kib`.
 pub fn world_with_rules(text: &str, password: &str, rules: &str) -> (WorldSetup, FakeGame) {
     let transport = FakeTransport::new(id(text).character(), password);
     let table: toml::Table = rules.parse().unwrap();
@@ -94,7 +105,10 @@ pub fn world_with_rules(text: &str, password: &str, rules: &str) -> (WorldSetup,
                 .collect()
         });
     let rules = mu_core::rules::Rules::new(entries).unwrap();
-    resolved_on(text, password, transport, None, Some(rules))
+    let match_kib = table.get("match_kib").map_or(MatchKib::DEFAULT, |kib| {
+        MatchKib::new(u16::try_from(kib.as_integer().unwrap()).unwrap()).unwrap()
+    });
+    resolved_on(text, password, transport, None, Some(rules), match_kib)
 }
 
 pub fn portal(worlds: Vec<WorldSetup>, server_handlers: Vec<Arc<dyn Handler>>) -> Portal {

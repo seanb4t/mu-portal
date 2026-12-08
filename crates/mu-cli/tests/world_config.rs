@@ -1000,6 +1000,39 @@ fn connection_defaults() {
 }
 
 #[test]
+fn the_default_of_match_kib() {
+    let text = succeeds(&Config::base().show("alpha/aria"));
+    assert!(
+        lines_under(&text, "").contains(&"match_kib = 8 # default"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_character_sets_match_kib() {
+    let config = Config::base()
+        .file("global.toml", "match_kib = 16\n")
+        .file("characters/alpha/aria.toml", "match_kib = 24\n");
+    let text = succeeds(&config.show("alpha/aria"));
+    assert!(
+        lines_under(&text, "").contains(&"match_kib = 24 # characters/alpha/aria.toml"),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_edges_of_match_kib() {
+    for value in [8, 32] {
+        let config = Config::base().file("games/alpha.toml", &game_with("match_kib", value));
+        assert_eq!(config.list().status.code(), Some(0), "match_kib = {value}");
+    }
+    for value in [7, 33] {
+        let config = Config::base().file("games/alpha.toml", &game_with("match_kib", value));
+        fails_naming(&config.list(), &["games/alpha.toml", "match_kib"]);
+    }
+}
+
+#[test]
 fn unknown_world() {
     for id in ["alpha/nobody", "Alpha/x"] {
         fails_naming(&Config::base().show(id), &[id]);
@@ -1639,6 +1672,70 @@ fn match_an_unknown_world() {
         "{}",
         stderr(&output)
     );
+}
+
+// The cut of a long line.
+
+/// The rule `end`: `pattern` sends a line to the stream `x`.
+fn end_rule(pattern: &str) -> Config {
+    with_rules(&rule(
+        "end",
+        &format!("pattern = '{pattern}'\nstream = \"x\""),
+    ))
+}
+
+#[test]
+fn a_word_after_the_cut() {
+    let line = format!("{}b", "a".repeat(8192));
+    let out = match_lines(&end_rule("b"), &[&line]);
+    assert_eq!(out, format!("main\t{line}\n"));
+}
+
+#[test]
+fn a_word_before_the_cut() {
+    let line = format!("{}b", "a".repeat(8191));
+    assert_eq!(first_fields(&match_lines(&end_rule("b"), &[&line])), ["x"]);
+}
+
+#[test]
+fn a_character_across_the_cut() {
+    let line = format!("{}é", "a".repeat(8191));
+    assert_eq!(
+        first_fields(&match_lines(&end_rule("é"), &[&line])),
+        ["main"]
+    );
+}
+
+#[test]
+fn a_character_that_ends_at_the_cut() {
+    let line = format!("{}é", "a".repeat(8190));
+    assert_eq!(first_fields(&match_lines(&end_rule("é"), &[&line])), ["x"]);
+}
+
+#[test]
+fn a_world_that_sets_a_wider_cut() {
+    let config = end_rule("b").file("characters/alpha/aria.toml", "match_kib = 32\n");
+    let inside = format!("{}b", "a".repeat(32_767));
+    let outside = format!("{}b", "a".repeat(32_768));
+    let out = match_lines(&config, &[&inside, &outside]);
+    assert_eq!(first_fields(&out), ["x", "main"]);
+}
+
+#[test]
+fn color_codes_do_not_count_in_the_cut() {
+    let line = format!("\u{1b}[1m{}b", "a".repeat(8191));
+    assert_eq!(first_fields(&match_lines(&end_rule("b"), &[&line])), ["x"]);
+}
+
+#[test]
+fn the_cut_applies_to_until() {
+    let config = with_rules(&rule(
+        "who",
+        "pattern = '^WHO'\nuntil = 'End'\nstream = \"who\"",
+    ));
+    let long = format!("{}End", "a".repeat(8192));
+    let out = match_lines(&config, &["WHO", &long, "x"]);
+    assert_eq!(first_fields(&out), ["who", "who", "who"]);
 }
 
 #[test]

@@ -31,11 +31,10 @@ The server SHALL give `pattern` and `until` only the first `match_kib` KiB of th
 - **THEN** the first field of the line on stdout is `x`
 
 #### Scenario: A wider cut in the session
-- **GIVEN** `global.toml` has the rule `end` with `pattern = 'b"$'` and `stream = "x"`, and the character `alpha/aria` sets `match_kib = 32`
-- **AND** a server runs with `--config <dir>` and the fake world `alpha/aria`
-- **WHEN** a client sends a line of 9000 `a` characters and then `b` to `alpha/aria`, and reads the stream
-- **THEN** the game event of that line has the one stream `x`
-- **AND** its text holds all 9001 characters that the client sent
+- **GIVEN** the world `alpha/aria` on the fake game has `match_kib = 32` and the rule `end` with `pattern = 'b"$'` and `stream = "x"`
+- **WHEN** the session of the world sends a line of 9000 `a` characters and then `b`, and the game echoes it
+- **THEN** the game event of the echo has the one stream `x`
+- **AND** its text holds all 9001 characters that the session sent
 
 #### Scenario: Color codes do not count
 - **GIVEN** `global.toml` has the rule `end` with `pattern = 'b'` and `stream = "x"`, and no layer sets `match_kib`
