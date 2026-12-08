@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: The client needs a screen of 40 columns and 8 rows
-`mu client` SHALL draw its layout only on a screen of at least 40 columns and 8 rows. On a smaller screen it SHALL keep running and SHALL draw only the notice `need 40x8, have <columns>x<rows>` on the first row, cut at the right edge of the screen. WHILE a quit waits for its second press, the first row SHALL show the warning of the quit in place of the notice. It SHALL hide the terminal cursor there. When the screen is big enough again, the client SHALL draw its layout at the next draw.
+`mu client` SHALL draw its layout only on a screen of at least 40 columns and 8 rows. On a smaller screen it SHALL keep running, hide the cursor, and draw only the notice `need 40x8, have <columns>x<rows>` on the first row, cut at the right edge. WHILE a quit waits for its second press and lines wait to be sent, that row SHALL show the warning of the quit instead. The next draw on a big enough screen SHALL show the layout.
 
 #### Scenario: A screen at the minimum
 - **GIVEN** the layout `default` is in use, and a server has the fake world `alpha/aria`
@@ -28,13 +28,18 @@
 - **WHEN** the user presses Ctrl+C
 - **THEN** the client is still running, and row 1 starts with `1 line not sent yet`
 
+#### Scenario: The line is sent while a quit waits
+- **GIVEN** the client runs in a terminal of 30 columns and 24 rows, one line of `alpha/aria` waits to be sent, and the user pressed Ctrl+C
+- **WHEN** the server takes the line
+- **THEN** row 1 shows `need 40x8, have 30x24`
+
 #### Scenario: The screen grows back
 - **GIVEN** the client runs in a terminal of 30 columns and 24 rows, and shows the notice
 - **WHEN** the terminal becomes 80 columns and 24 rows
 - **THEN** the bottom row is the statusline, and no row shows `need 40x8`
 
 ### Requirement: Below the minimum only quit acts
-On a screen under 40 columns or under 8 rows, a key that runs the entry `quit` SHALL run it as on a larger screen. Each other key, each paste and each mouse event SHALL do nothing. A key sequence that waits for its next key SHALL end with no entry run.
+On a screen under 40 columns or under 8 rows, a key that runs the entry `quit` SHALL run it as on a larger screen. Each other key, each paste and each mouse event SHALL do nothing, except that another key SHALL cancel a quit that waits for its second press. A key sequence that waits for its next key SHALL end with no entry run.
 
 #### Scenario: Typing does nothing
 - **GIVEN** the client runs in a terminal of 30 columns and 24 rows with the fake world `alpha/aria`, and the editor holds `draft`
@@ -50,6 +55,11 @@ On a screen under 40 columns or under 8 rows, a key that runs the entry `quit` S
 - **GIVEN** the client runs in a terminal of 30 columns and 24 rows, and no line waits to be sent
 - **WHEN** the user presses Ctrl+C
 - **THEN** the client exits with status 0
+
+#### Scenario: Another key cancels a quit
+- **GIVEN** the client runs in a terminal of 30 columns and 24 rows, one line of `alpha/aria` waits to be sent, and the user pressed Ctrl+C
+- **WHEN** the user presses `x` and then Ctrl+C
+- **THEN** the client is still running, and the line still waits to be sent
 
 #### Scenario: A key sequence ends
 - **GIVEN** the client runs in a terminal of 80 columns and 24 rows with the built-in keys, and the user pressed Ctrl+G

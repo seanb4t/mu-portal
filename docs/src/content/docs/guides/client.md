@@ -41,7 +41,7 @@ The client draws its layout on a screen of at least 40 columns and 8 rows. On a 
 
 When the screen gets smaller than 40 by 8, the client closes an open modal. Arrange mode and a drag of a border end with no save, and a notice says that the screen is too small. A key sequence that waits for its next key ends.
 
-While the screen is too small, only Ctrl+C, or another key of the entry `quit`, acts. Every other key, paste and mouse event does nothing. A paste is lost, so paste again after the screen is big enough. If lines wait to be sent, the first quit shows its warning on the first row. The editor keeps its text, and the output of your worlds keeps arriving. When the screen is big enough again, the client draws its layout with no modal open.
+While the screen is too small, only Ctrl+C, or another single key of the entry `quit`, acts. A key sequence bound to `quit` does not run there. Every other key, paste and mouse event does nothing, but a key still cancels a quit that waits for its second press. A paste is lost, so paste again after the screen is big enough. If lines wait to be sent, the first quit shows its warning on the first row until they are sent. The editor keeps its text, and the output of your worlds keeps arriving. When the screen is big enough again, the client draws its layout with no modal open.
 
 ## A fault in the client
 

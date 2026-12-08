@@ -9,7 +9,7 @@
 - `mu client` gets a minimum screen size of 40 columns and 8 rows. A phone held upright shows about 49 columns. A phone held sideways with the keyboard open shows about 6 to 9 rows, so 8 rows keeps most of those screens.
 - Below the minimum, the client keeps running. It draws only a notice of the size that it needs, and hides the terminal cursor.
 - When the screen goes below the minimum, any open modal closes, and arrange mode and a drag of a border end with no save. The client shows a line that says what ended the edit.
-- Below the minimum, every key, paste and mouse event does nothing, except a key that runs the entry `quit`. A key sequence that waits for its next key ends.
+- Below the minimum, every key, paste and mouse event does nothing, except a single key that runs the entry `quit`. Another key still cancels a quit that waits for its second press. A key sequence that waits for its next key ends.
 - Below the minimum, while a quit waits for its second press, the first row shows the warning of the quit in place of the size notice. So the user sees that a second quit drops the lines not sent yet.
 - Below the minimum, the editor keeps its text, and world output keeps arriving. When the screen is big enough again, the client draws as before, with no modal open.
 - Some scenarios use a screen under 40 by 8, and their outcome is no longer true. Each moves to a screen at or over the minimum that reaches the same outcome. If no such screen reaches it, the scenario keeps its name and states what the client does below the minimum.
@@ -39,11 +39,11 @@ None.
 ### Modified Capabilities
 
 - `client-layout`: three new requirements. The client needs a screen of 40 by 8, only quit acts below it, and a resize below it closes a modal.
-- `layout-editing`: if the screen goes below the minimum, arrange mode and a drag end. The requirement "A resize with no room is refused" goes away, because no layout reaches it at the minimum. A resize then keeps its percent from 10 to 90.
+- `layout-editing`: if the screen goes below the minimum, arrange mode and a drag end. The scenarios of "A resize with no room is refused" move to 40 columns, with a layout that needs more than 40 columns.
 - `terminal-client`: the scenarios "A pane of one row" and "A pane of no rows" state what the client does below the minimum.
 - `input-editor`: the scenarios of 1 and 3 rows state what the client does below the minimum, and a scenario of 8 rows comes in. The scenarios of 20 columns move to 40 columns.
 - `client-statusline`: the scenario "A narrow terminal" moves from 12 columns to 40 columns.
-- `client-overlay`: the scenario "A narrow screen" moves from 10 columns to 40 columns, with a long world id. The scenarios on a screen of 2 or 3 cells stay true as written, because no key acts there.
+- `client-overlay`: the scenario "A narrow screen" moves from 10 columns to 40 columns, with a long world id. The two scenarios of the completion menu with no room type at 80 by 24 before the screen gets small, because no key acts below the minimum.
 - `command-completion`: the scenario "The hint stops at the edge" moves from 30 columns to 40 columns.
 
 ## Impact
@@ -51,5 +51,4 @@ None.
 - `crates/mu-tui`: the view draws only the notice below the minimum, and the update drops every input except `quit` there. If a resize goes below the minimum, the modal, arrange mode and a key sequence end.
 - Tests in `crates/mu-tui/tests` that use a screen under 40 by 8 move to the new sizes.
 - The client guide in `docs/src/content/docs/guides/` names the minimum.
-- `crates/mu-config`: a resize of a block no longer fails for a split with no room. The percent stays from 10 to 90.
 - No change to the server, the API or the configuration.

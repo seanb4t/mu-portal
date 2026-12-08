@@ -679,15 +679,18 @@ impl Model {
         matches!(self.screen, Some((columns, rows)) if columns < MIN_COLUMNS || rows < MIN_ROWS)
     }
 
+    /// The count of the lines that wait to be sent, in each world.
+    pub(crate) fn waiting_lines(&self) -> usize {
+        self.sends
+            .values()
+            .map(std::collections::VecDeque::len)
+            .sum()
+    }
+
     /// The warning of a quit that waits for its second press: the count of the lines that wait
     /// to be sent.
     pub(crate) fn quit_warning(&self) -> String {
-        let waiting: usize = self
-            .sends
-            .values()
-            .map(std::collections::VecDeque::len)
-            .sum();
-        let count = crate::update::line_count(waiting);
+        let count = crate::update::line_count(self.waiting_lines());
         format!("{count} not sent yet, quit again to leave and drop them")
     }
 

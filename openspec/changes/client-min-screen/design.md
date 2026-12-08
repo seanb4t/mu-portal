@@ -38,7 +38,7 @@ This follows the close of a completion menu with no room in `view`. Alternative:
 
 ### D3: One gate in each input path
 
-`on_input_key` starts with the gate: while `too_small()`, a key that `Model::keymap` maps to the entry `quit` runs through `run_key_entry`. Each other key returns no effect. The gate is after the handling of the late answers of the probe, so a cut reply of the probe still parses. `on_paste` and `on_mouse` return no effect while `too_small()`.
+`on_input_key` starts with the gate: while `too_small()`, a key that `Model::keymap` maps to the entry `quit` runs through `run_key_entry`. Each other key cancels a quit that waits for a second press, as on a larger screen, and returns no effect. The gate is after the handling of the late answers of the probe, so a cut reply of the probe still parses. `on_paste` and `on_mouse` return no effect while `too_small()`.
 
 Alternative: the gate in the loop of `run.rs`. Refused, because the loop does not know the keymap, and tests of the update cannot reach a gate there.
 
@@ -52,11 +52,11 @@ A scenario whose screen is under 40 columns or under 8 rows and whose outcome is
 
 Alternative: remove the requirements of such scenarios. Refused, because each requirement still holds at or over the minimum.
 
-### D6: The refusal of a resize with no room goes away
+### D6: The refusal of a resize with no room stays
 
-The refusal needs a split under 21 columns or under 5 rows. The solver widens each split to the least size of its panes, so at 40 by 8 no split is that small. The implementation tried four panes side by side at 40 columns, three stacked panes at 8 rows, and a split beside the tabs, the editor and the statusline at 8 rows: each accepted a larger size. `Layout::resize_within` in `crates/mu-config/src/layout/change.rs` then keeps the percent from 10 to 90 when no range keeps both sides at the smallest size, and returns no error. The owner chose this over a scenario that states the behavior below the minimum.
+The refusal needs a split under 21 columns or under 5 rows. A layout whose least size is wider than the screen still gets such a split at 40 columns: the solver gives its parts less than their least size. The layout `output`, `x right of main`, `y below x`, `z1 right of y` and `z2 right of z1` needs 43 columns, and at 40 columns the split of `y`, `z1` and `z2` gets 19. The scenarios of the refusal move to that layout at 40 columns, and `Layout::resize_within` keeps its error.
 
-Alternative: keep the refusal as a guard with no reachable scenario. Refused by the owner.
+Alternative: remove the refusal and keep the percent from 10 to 90. Refused by the owner after the suite review found the layout above, because a resize there would save a percent that changes nothing on screen.
 
 ## Requirement map
 
@@ -73,6 +73,8 @@ Alternative: keep the refusal as a guard with no reachable scenario. Refused by 
 | The statusline shows two lists of segments | D5 |
 | The completion menu sits on the editor | D5 |
 | A whole name shows its argument and description | D5 |
+| A resize with no room is refused | D6 |
+| The completion menu needs room above the editor | D5 |
 
 ## Reuse
 
@@ -98,6 +100,7 @@ Alternative: keep the refusal as a guard with no reachable scenario. Refused by 
 
 - A terminal that reports a size of 0 columns or 0 rows after the first frame draws nothing, because no cell exists. The gate still holds there, and task 1.1 tests it, but no notice can show.
 - A quit bound only to a key sequence cannot run below the minimum, because the gate ends every key sequence. The built-in Ctrl+C always quits there.
+- The room check of the completion menu found no case at or over 40 by 8: the menu needs 3 columns, and the editor takes at most half of the rows. Its scenarios type at 80 by 24 and then shrink the screen.
 - Measurement on a real phone. The row count of 8 is an estimate.
 
 ## Migration Plan

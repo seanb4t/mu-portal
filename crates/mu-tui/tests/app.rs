@@ -181,7 +181,8 @@ fn the_first_view() {
 fn first_view_snapshot() {
     let mut app = two_worlds();
     type_text(&mut app, "look");
-    // 8 rows, the minimum, hold each block of `default` and the three rules between them.
+    // The screen has the minimum size. 7 of its rows hold each block of `default` and the three
+    // rules between them.
     let mut terminal = Terminal::new(TestBackend::new(40, 8)).unwrap();
     terminal.draw(|frame| view(&mut app, frame)).unwrap();
     let rows = text_rows(terminal.backend().buffer());
@@ -6236,10 +6237,15 @@ fn the_ghost_text_comes_back_after_an_undo() {
 #[test]
 fn no_menu_without_room_above_the_editor() {
     let mut app = app(&["alpha/aria"]);
-    sized(&mut app, 80, 3);
+    sized(&mut app, 80, 24);
     type_text(&mut app, "/disc");
+    sized(&mut app, 80, 3);
     ctrl_space(&mut app);
-    assert!(app.modal().is_none());
+    sized(&mut app, 80, 24);
+    assert_eq!(
+        (app.modal().is_none(), app.input().as_str()),
+        (true, "/disc")
+    );
 }
 
 /// A layout whose first block is the editor: a rule under it, then the output.
@@ -6338,10 +6344,15 @@ fn a_resize_to_a_narrow_screen() {
 #[test]
 fn no_menu_on_a_screen_of_2_columns() {
     let mut app = app(&["alpha/aria"]);
-    sized(&mut app, 2, 24);
+    sized(&mut app, 80, 24);
     type_text(&mut app, "/disc");
+    sized(&mut app, 2, 24);
     ctrl_space(&mut app);
-    assert!(app.modal().is_none());
+    sized(&mut app, 80, 24);
+    assert_eq!(
+        (app.modal().is_none(), app.input().as_str()),
+        (true, "/disc")
+    );
 }
 
 #[test]
@@ -6721,7 +6732,7 @@ fn a_sequence_that_completes_nothing_types_nothing() {
     assert_eq!(aria_input(&app), "");
 }
 
-// The client needs a screen of 40 columns and 8 rows.
+// The client needs a screen of MIN_COLUMNS and MIN_ROWS.
 
 /// The rows of a screen of `width` by `height` after a draw, with no trailing spaces.
 fn rows_sized(app: &mut Model, width: u16, height: u16) -> Vec<String> {
@@ -6809,7 +6820,7 @@ fn a_quit_warning_on_a_small_screen() {
     assert!(rows[0].starts_with("1 line not sent yet"), "{rows:#?}");
 }
 
-// A resize below the minimum closes a modal.
+// A resize below the minimum closes a modal, and output still arrives.
 
 #[test]
 fn the_help_closes() {
@@ -6878,6 +6889,43 @@ fn a_key_sequence_ends() {
     assert_eq!((app.waiting().is_empty(), app.input().as_str()), (true, ""));
     type_text(&mut app, "h");
     assert_eq!(app.input(), "h");
+}
+
+#[test]
+fn the_line_is_sent_while_a_quit_waits() {
+    let mut app = two_worlds();
+    type_text(&mut app, "one");
+    press(&mut app, key(KeyCode::Enter));
+    rows_sized(&mut app, 30, 24);
+    assert_eq!(press(&mut app, ctrl('c')), []);
+    sent(&mut app, "alpha/aria", "one");
+    assert_eq!(rows_sized(&mut app, 30, 24)[0], "need 40x8, have 30x24");
+}
+
+#[test]
+fn another_key_cancels_a_quit() {
+    let mut app = two_worlds();
+    type_text(&mut app, "one");
+    press(&mut app, key(KeyCode::Enter));
+    rows_sized(&mut app, 30, 24);
+    assert_eq!(press(&mut app, ctrl('c')), []);
+    assert_eq!(press(&mut app, key(KeyCode::Char('x'))), []);
+    assert_eq!(press(&mut app, ctrl('c')), []);
+    let rows = rows_sized(&mut app, 30, 24);
+    assert!(rows[0].starts_with("1 line not sent yet"), "{rows:#?}");
+}
+
+#[test]
+fn a_small_screen_ends_a_selection() {
+    let mut app = two_worlds();
+    on_event(&mut app, game("alpha/aria", "hello there"));
+    rows_sized(&mut app, 80, 24);
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 0, 2);
+    mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), 5, 2);
+    rows_sized(&mut app, 30, 24);
+    rows_sized(&mut app, 80, 24);
+    let effects = mouse(&mut app, MouseEventKind::Up(MouseButton::Left), 5, 2);
+    assert_eq!(effects, []);
 }
 
 #[test]

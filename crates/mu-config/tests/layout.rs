@@ -899,12 +899,14 @@ fn a_border_stops_at_ten_percent() {
 #[test]
 fn a_border_in_a_split_of_20_columns() {
     let plan = layout(sidebar_lines());
-    // No percent gives both panes 10 columns beside the divider, so the percent stays from 10
-    // to 90.
-    let changed = plan.resize_border(&id_of("notices"), 12, 20).unwrap();
-    assert_eq!(
-        changed.layout.lines()[4],
-        "output as notices right of main, 60%"
+    // No percent gives both panes 10 columns beside the divider.
+    let text = plan
+        .resize_border(&id_of("notices"), 12, 20)
+        .expect_err("no room")
+        .to_string();
+    assert!(
+        text.contains("notices") && text.contains("no room"),
+        "{text}"
     );
 }
 
@@ -915,10 +917,13 @@ fn a_border_in_a_split_of_3_rows() {
         "editor below main",
         "output as notices below main, 50%",
     ]);
-    let changed = plan.resize_border(&id_of("notices"), 1, 3).unwrap();
-    assert_eq!(
-        changed.layout.lines()[2],
-        "output as notices below main, 34%"
+    let text = plan
+        .resize_border(&id_of("notices"), 1, 3)
+        .expect_err("no room")
+        .to_string();
+    assert!(
+        text.contains("notices") && text.contains("no room"),
+        "{text}"
     );
 }
 
@@ -1496,20 +1501,18 @@ proptest! {
         let good: Vec<u8> = (10..=90)
             .filter(|percent| a_good_percent(&plan, *percent, area, dir, total))
             .collect();
-        let changed = plan
-            .resize_border(&id_of("notices"), cells, total)
-            .expect("a border always takes a percent");
-        let line = changed.layout.lines()[2].clone();
-        let percent: u8 = line
-            .rsplit_once(", ")
-            .and_then(|(_, size)| size.strip_suffix('%'))
-            .and_then(|text| text.parse().ok())
-            .expect("a percent");
+        let changed = plan.resize_border(&id_of("notices"), cells, total);
         if good.is_empty() {
-            // No percent keeps both panes, a split smaller than a client draws. The percent
-            // stays from 10 to 90.
-            prop_assert!((10..=90).contains(&percent), "{}", percent);
+            // No percent keeps both panes, so the change is refused.
+            prop_assert!(changed.is_err(), "{:?}", changed);
         } else {
+            let changed = changed.expect("a good percent exists");
+            let line = changed.layout.lines()[2].clone();
+            let percent: u8 = line
+                .rsplit_once(", ")
+                .and_then(|(_, size)| size.strip_suffix('%'))
+                .and_then(|text| text.parse().ok())
+                .expect("a percent");
             prop_assert!(good.contains(&percent), "{} of {:?}", percent, good);
             // The percent is the good one that is nearest to the cells of the drag.
             let asked = (u32::from(cells) * 100).div_ceil(u32::from(total.max(1)));

@@ -175,12 +175,20 @@ impl Model {
         }
     }
 
-    /// Leaves what a screen under the minimum cannot show: the modal, arrange mode, a drag and
-    /// the steps of a key sequence.
+    /// Leaves what a screen under the minimum cannot show: the modal, arrange mode, a drag, a
+    /// selection under way and the steps of a key sequence. Arrange mode and a drag put back the
+    /// layout from before the edit, and a line says that they ended.
     pub(crate) fn shrink(&mut self) {
         self.modal = None;
         let ended = self.take_edits(true);
         self.say_ended("the screen is too small", ended);
+        if let Some(state) = self
+            .pressed_pane
+            .take()
+            .and_then(|pane| self.panes.get_mut(pane))
+        {
+            state.clear_selection();
+        }
         self.waiting.clear();
     }
 
