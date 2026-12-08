@@ -67,7 +67,7 @@ Each test builds its image with the buildable image of testcontainers-rs. The im
 
 The copies change only in their comments and in the default password of Evennia in `start.sh`, which becomes `mu-live-admin`. The pins stay the same as in the spike. D10 makes Renovate read the copies. Renovate names its branch after the dependency, so it moves both copies of a pin in one pull request.
 
-The container stays up only while its test runs. If testcontainers can publish the port on `127.0.0.1` only, the test does so, because the game has a known wizard password. Task 1.1 reads the documentation for this.
+The container stays up only while its test runs. The test publishes the port on `127.0.0.1` only, because the game has a known wizard password. testcontainers has no option of its own for the host address, so the test sets the port binding through `with_host_config_modifier`. The crate enters with `default-features = false` and the feature `aws-lc-rs`, the crypto provider that the workspace already uses for rustls.
 
 Alternatives:
 
@@ -76,7 +76,7 @@ Alternatives:
 
 ### D4: A test waits for its game with a log line
 
-A game takes time to start. AresMUSH runs `rake init` first. Each test gives testcontainers a wait for a log line. The game writes that line after it opens its telnet port. Task 2.3 finds that line for each family in the logs of its container. If a family writes no such line, the test connects with a retry instead. It opens TCP and waits for the first byte of the banner, for at most 5 minutes. The port proxy of Docker can take a connect before the game listens and then close it. So a close with no byte is a retry, not a failure. The banner rule works for the three families, because each one sends bytes at the connect.
+A game takes time to start. AresMUSH runs `rake init` first. The default start bound of testcontainers is 60 seconds, so each test sets `with_startup_timeout` to 5 minutes. Each test gives testcontainers a wait for a log line. The game writes that line after it opens its telnet port. Task 2.3 finds that line for each family in the logs of its container. If a family writes no such line, the test connects with a retry instead. It opens TCP and waits for the first byte of the banner, for at most 5 minutes. The port proxy of Docker can take a connect before the game listens and then close it. So a close with no byte is a retry, not a failure. The banner rule works for the three families, because each one sends bytes at the connect.
 
 Alternatives:
 
@@ -181,7 +181,8 @@ Alternatives:
 - [Renovate moves the two copies of a pin apart] → The dependency names are the same in both copies, so Renovate moves both in one pull request. At the deletion of the spike crate, review checks this.
 - [Renovate proposes updates for a fixture manifest under a `tests/` directory] → No such file exists today. The description in `renovate.json` and the Build and test page say to add an entry to `ignorePaths` for one.
 - [The weekly run fails, and no one reads it] → GitHub sends a mail to the owner for a failed scheduled run. This change adds no other alert.
-- [A known password opens a game on the host] → The port is published only while the test runs. If testcontainers allows it, the port is on `127.0.0.1` only.
+- [testcontainers needs an unmaintained tar crate] → `deny.toml` ignores only that advisory, RUSTSEC-2026-0440, with a reason. The crate is a dev-dependency only. Follow-up issue #369 removes the exception after an upstream release.
+- [A known password opens a game on the host] → The port is published only while the test runs, and on `127.0.0.1` only.
 
 ## Requirement map
 

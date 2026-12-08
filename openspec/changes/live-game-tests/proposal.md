@@ -28,7 +28,8 @@ No test connects the engine to a real game. Each claim of the telnet engine rest
 - The task name is `test:games`. It needs a running Docker engine. On macOS that is Docker Desktop, OrbStack or colima. With no engine, each live test fails with an error that says so. It does not pass in silence.
 - The tests build each image from source on the first run. The AresMUSH image takes several minutes. Docker keeps the layers, so later runs are fast.
 - Each live test has a bound of 30 minutes, which covers the image build. Each wait for a reply from the game has a bound of 60 seconds.
-- The tests log in with the default accounts of each game: `wizard` on TinyMUX, `Headwiz` on AresMUSH and `admin` on Evennia. These passwords are in the repository, as they are in the spike. The container port is published on a random host port for the time of the test only.
+- The tests log in with the default accounts of each game: `wizard` on TinyMUX, `Headwiz` on AresMUSH and `admin` on Evennia. These passwords are in the repository, as they are in the spike. The container port is published on a random port of `127.0.0.1`, for the time of the test only.
+- `deny.toml` ignores one advisory, RUSTSEC-2026-0440. testcontainers needs `astral-tokio-tar`, which is unmaintained, and no release drops it yet. The crate reaches only a dev-dependency. Issue #369 removes the exception after an upstream release.
 - The games workflow is not a required check. The `ci-ok` job does not need it, so a failure of a live test does not block a merge. A failure shows on the pull request and in the weekly run.
 - The workflow runs on Linux only. The macOS runners of GitHub have no Docker engine.
 - Renovate reads each `tests/` directory of the repository. Today no such directory holds a package file other than the game images. If a test fixture holds a manifest later, Renovate proposes updates for it, and the fix is one more entry in `ignorePaths`. The Build and test page says so.
@@ -50,7 +51,7 @@ No test connects the engine to a real game. Each claim of the telnet engine rest
 ## Impact
 
 - New files: `crates/mu-server/tests/live_games.rs`, and `crates/mu-server/tests/games/<family>/` for each of the three families.
-- `Cargo.toml`: `testcontainers` in `[workspace.dependencies]`, and a dev-dependency of `mu-server`. `ALLOWED_CRATES` in `crates/mu-cli/tests/workspace_boundary.rs` names it for `mu-server`.
+- `Cargo.toml`: `testcontainers` in `[workspace.dependencies]`, and a dev-dependency of `mu-server`. `deny.toml`: one advisory exception for its tar crate. `ALLOWED_CRATES` in `crates/mu-cli/tests/workspace_boundary.rs` names it for `mu-server`.
 - `mise.toml`: the task `test:games`. `.config/nextest.toml`: a profile with the longer bound of the live tests.
 - `.github/workflows/games.yml`: the new workflow. `crates/mu-cli/tests/repo_config.rs`: the workflow checks read each workflow file.
 - `renovate.json`: its own `ignorePaths`, with a description of the choice.

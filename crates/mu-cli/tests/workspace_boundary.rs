@@ -109,6 +109,7 @@ const ALLOWED_CRATES: &[(&str, &[&str])] = &[
             "proptest",
             "sha2",
             "tempfile",
+            "testcontainers",
             "thiserror",
             "tokio",
             "toml_edit",
