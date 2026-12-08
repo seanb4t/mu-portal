@@ -1,13 +1,15 @@
 //! Rules of the repository configuration: the CI workflow, the `mise` tasks,
-//! the `hk` pins, the ruleset of `main` and the plan rules in `openspec/config.yaml`. Each rule is a function over the
+//! the `hk` pins, the ruleset of `main`, the plan rules in `openspec/config.yaml` and the game
+//! images of the live tests. Each rule is a function over the
 //! text of the files, so a test can also pass it a text that breaks the rule.
 
 use serde_json::Value as Json;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
 
 mod support;
 
-use support::repo_file;
+use support::{repo_file, repo_root};
 
 const CHECK_TASKS: [&str; 5] = ["fmt", "lint", "test", "doc", "deny"];
 const AGGREGATE_JOB: &str = "ci-ok";
@@ -1009,4 +1011,180 @@ fn ratatui_crates_come_from_the_fork() {
         !comes_from(&core(other), "ratatui-core", RATATUI_FORK),
         "the textarea fork is not the ratatui fork"
     );
+}
+
+/// The directory of the game images of the live tests.
+const GAMES_DIR: &str = "crates/mu-server/tests/games";
+/// The Phase 1 families, each with one game image.
+const GAME_FAMILIES: [&str; 3] = ["aresmush", "evennia", "tinymux"];
+
+/// The gaps of the game directories, given each directory name with its file names: a
+/// directory that is not a family, a family with no directory, and a family with no Dockerfile.
+fn game_image_gaps(entries: &BTreeMap<String, BTreeSet<String>>) -> Vec<String> {
+    let mut gaps: Vec<String> = entries
+        .keys()
+        .filter(|name| !GAME_FAMILIES.contains(&name.as_str()))
+        .map(|name| format!("{name} is not a family"))
+        .collect();
+    for family in GAME_FAMILIES {
+        match entries.get(family) {
+            None => gaps.push(format!("{family} has no directory")),
+            Some(files) if !files.contains("Dockerfile") => {
+                gaps.push(format!("{family} has no Dockerfile"));
+            }
+            Some(_) => {}
+        }
+    }
+    gaps
+}
+
+/// Each directory of the game images, with its file names.
+fn game_entries() -> BTreeMap<String, BTreeSet<String>> {
+    let names = |path: &std::path::Path| -> BTreeSet<String> {
+        fs::read_dir(path)
+            .unwrap_or_else(|error| panic!("{} is readable: {error}", path.display()))
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect()
+    };
+    let root = repo_root().join(GAMES_DIR);
+    names(&root)
+        .into_iter()
+        .map(|name| {
+            let files = names(&root.join(&name));
+            (name, files)
+        })
+        .collect()
+}
+
+/// Whether `line` is a comment that the Renovate preset `customManagers:dockerfileVersions`
+/// reads: a datasource, then a package name.
+fn is_renovate_comment(line: &str) -> bool {
+    let mut words = line.split_whitespace();
+    words.next() == Some("#")
+        && words.next() == Some("renovate:")
+        && words.next().is_some_and(|word| {
+            word.strip_prefix("datasource=")
+                .is_some_and(|value| !value.is_empty())
+        })
+        && words.next().is_some_and(|word| {
+            word.strip_prefix("depName=")
+                .is_some_and(|value| !value.is_empty())
+        })
+}
+
+/// Whether `line` is an argument that holds a release, as that preset reads it.
+fn is_release_argument(line: &str) -> bool {
+    line.strip_prefix("ARG ")
+        .and_then(|rest| rest.split_once('='))
+        .is_some_and(|(name, value)| name.ends_with("_VERSION") && !value.is_empty())
+}
+
+/// The gaps of the pins of a game Dockerfile: a `FROM` image with no tag or no `sha256`
+/// digest, a release argument with no Renovate comment on the line before it, a Renovate
+/// comment with no release argument on the line after it, and no release argument at all.
+fn pin_gaps(dockerfile: &str) -> Vec<String> {
+    let lines: Vec<&str> = dockerfile.lines().map(str::trim_end).collect();
+    let mut gaps = Vec::new();
+    let mut stages = BTreeSet::new();
+    let mut releases = 0;
+    for (index, line) in lines.iter().enumerate() {
+        if let Some(rest) = line.strip_prefix("FROM ") {
+            let mut words = rest
+                .split_whitespace()
+                .filter(|word| !word.starts_with("--"));
+            let image = words.next().unwrap_or_default();
+            if let (Some(as_word), Some(stage)) = (words.next(), words.next())
+                && as_word.eq_ignore_ascii_case("as")
+            {
+                stages.insert(stage.to_owned());
+            }
+            let pinned = image.split_once("@sha256:").is_some_and(|(name, digest)| {
+                name.contains(':')
+                    && digest.len() == 64
+                    && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+            });
+            if !pinned && !stages.contains(image) {
+                gaps.push(format!("FROM {image} has no tag and digest"));
+            }
+        }
+        let before = index.checked_sub(1).map(|before| lines[before]);
+        let after = lines.get(index + 1).copied();
+        if is_release_argument(line) {
+            releases += 1;
+            if !before.is_some_and(is_renovate_comment) {
+                gaps.push(format!("{line} has no Renovate comment before it"));
+            }
+        }
+        if line.starts_with("# renovate:")
+            && !(is_renovate_comment(line) && after.is_some_and(is_release_argument))
+        {
+            gaps.push(format!("{line} names no release argument"));
+        }
+    }
+    if releases == 0 {
+        gaps.push("no release argument".to_owned());
+    }
+    gaps
+}
+
+#[test]
+fn game_images_are_present() {
+    let none: Vec<String> = Vec::new();
+    let entries = game_entries();
+    assert_eq!(game_image_gaps(&entries), none);
+
+    let mut extra = entries.clone();
+    extra.insert(
+        "pennmush".to_owned(),
+        BTreeSet::from(["Dockerfile".to_owned()]),
+    );
+    assert_eq!(game_image_gaps(&extra), ["pennmush is not a family"]);
+
+    let mut missing = entries;
+    missing.insert(
+        "evennia".to_owned(),
+        BTreeSet::from(["start.sh".to_owned()]),
+    );
+    assert_eq!(game_image_gaps(&missing), ["evennia has no Dockerfile"]);
+}
+
+#[test]
+fn game_images_pin_their_releases() {
+    let none: Vec<String> = Vec::new();
+    for family in GAME_FAMILIES {
+        let dockerfile = repo_file(&format!("{GAMES_DIR}/{family}/Dockerfile"));
+        assert_eq!(pin_gaps(&dockerfile), none, "{family}");
+    }
+
+    let digest = "a".repeat(64);
+    let from = format!("FROM debian:trixie-slim@sha256:{digest} AS build\nFROM build\n");
+    let comment = "# renovate: datasource=github-tags depName=brazilofmux/tinymux";
+    let good = format!("{from}{comment}\nARG TINYMUX_VERSION=Build-2.14.0.11\n");
+    assert_eq!(pin_gaps(&good), none);
+
+    for (case, text) in [
+        (
+            "no digest",
+            format!("FROM debian:trixie-slim\n{comment}\nARG TINYMUX_VERSION=1\n"),
+        ),
+        (
+            "no tag",
+            format!("FROM debian@sha256:{digest}\n{comment}\nARG TINYMUX_VERSION=1\n"),
+        ),
+        ("no comment", format!("{from}ARG TINYMUX_VERSION=1\n")),
+        (
+            "no depName",
+            format!("{from}# renovate: datasource=github-tags\nARG TINYMUX_VERSION=1\n"),
+        ),
+        (
+            "a blank line",
+            format!("{from}{comment}\n\nARG TINYMUX_VERSION=1\n"),
+        ),
+        (
+            "a name with no _VERSION",
+            format!("{from}{comment}\nARG TINYMUX_RELEASE=1\n"),
+        ),
+    ] {
+        assert_ne!(pin_gaps(&text), none, "{case} breaks the rule");
+    }
 }
