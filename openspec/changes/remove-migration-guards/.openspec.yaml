@@ -1,0 +1,8 @@
+schema: spec-driven-reviewed
+created: 2026-12-08
+goal: |
+  Work on GitHub issue #216 in mu-portal: "Remove the migration guards for client.toml and the old client flags".
+
+  Without it, a top-level `client.toml` falls to the generic "any other .toml is an error" arm, so it still fails with the generic message. Keep that behavior. Do not add a new special case.
+
+  Clap still refuses `--socket` and `--config` on `mu client`. Drop only the tests and scenarios that exist for the migration. Check whether a `--config` refusal test exists too.
