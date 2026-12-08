@@ -8,8 +8,8 @@
 
 ## 2. The fake game
 
-- [ ] 2.1 Add `Step::Drop` and `Script::drop_connection` to `crates/mu-fake-server/src/scripted.rs`, as design D7 says. Add the unit test `drop_over_tls_sends_no_close_notify`, which reads the TLS stream of a dropped game with tokio-rustls and gets `UnexpectedEof`. If `Step::Drop` calls `shutdown`, make sure that the test fails. Verify with `cargo nextest run -p mu-fake-server --lib --locked -E 'test(=scripted::tests::drop_over_tls_sends_no_close_notify)'`. Covers: A TLS close without close_notify is a close
-- [ ] 2.2 Add `ScriptedGame::wait_for_handshakes`, as design D9 says. Make the helper `handshakes` of `crates/mu-cli/tests/tls.rs` wait for one handshake before it reads the list. Make sure that `ip_address_sends_no_name` and `dns_name_is_sent` pass 30 times in a row. Verify with `for i in $(seq 30); do cargo nextest run -p mu-cli --test tls --locked -E 'test(=ip_address_sends_no_name) | test(=dns_name_is_sent)' || exit 1; done`. Covers: none
+- [x] 2.1 Add `Step::Drop` and `Script::drop_connection` to `crates/mu-fake-server/src/scripted.rs`, as design D7 says. Add the unit test `drop_over_tls_sends_no_close_notify`, which reads the TLS stream of a dropped game with tokio-rustls and gets `UnexpectedEof`. If `Step::Drop` calls `shutdown`, make sure that the test fails. Verify with `cargo nextest run -p mu-fake-server --lib --locked -E 'test(=scripted::tests::drop_over_tls_sends_no_close_notify)'`. Covers: A TLS close without close_notify is a close
+- [x] 2.2 Add `ScriptedGame::wait_for_handshakes`, as design D9 says. Make the helper `handshakes` of `crates/mu-cli/tests/tls.rs` wait for one handshake before it reads the list. Make sure that `ip_address_sends_no_name` and `dns_name_is_sent` pass 30 times in a row. Verify with `for i in $(seq 30); do cargo nextest run -p mu-cli --test tls --locked -E 'test(=ip_address_sends_no_name) | test(=dns_name_is_sent)' || exit 1; done`. Covers: none
 
 ## 3. The contract of Transport
 

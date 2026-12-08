@@ -165,6 +165,7 @@ async fn handshakes(host: &str, signed: &Signed, tls: GameTls) -> Vec<mu_fake_se
     let conf = tls_world(host, listening.addr().port(), Some(&pin_of(signed)), "");
     let mut session = Session::start(server(&conf)).await;
     connected(&mut session, "alpha/aria").await;
+    game.wait_for_handshakes(1).await;
     game.handshakes()
 }
 
