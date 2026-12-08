@@ -29,7 +29,7 @@ These facts come from the current code and from the source of the locked crates:
 
 ### D1: The TLS stream turns a missing close_notify into the end of the stream
 
-`TlsTransport::open` wraps the `TlsStream` in a small private type of `tls.rs`. Its `poll_read` turns an error of kind `UnexpectedEof` into the end of the stream: it gives `Ok` with no byte, and each later read does the same. Its writes go through unchanged. The session then reads 0 bytes and ends the connection with `Cause::Closed`, as for TCP. The rustls manual, in its part on an unexpected EOF, says that an application can treat this error as a normal EOF when the close of TCP never ends one of its messages. A MUSH stream ends its messages with line breaks, so this holds.
+`TlsTransport::open` wraps the `TlsStream` in a small private type of `tls.rs`. Its `poll_read` turns an error of kind `UnexpectedEof` into the end of the stream: it gives `Ok` with no byte, and each later read does the same. Its writes go through unchanged. The session then reads 0 bytes and ends the connection with `Cause::Closed`, as for TCP. The rustls manual, in its part on an unexpected EOF, says that an application can treat this error as a normal EOF when the close of TCP never ends one of its messages. A MUSH stream does not fully meet that rule: the framer shows a cut line as a prompt, and lost lines leave no sign. The risk is the same as on plain TCP, and no more, so the change accepts it. A debug log line records each such close. A cut in the middle of a TLS record gives the same error, so it also reads as the end. Each other error of a read stays an error.
 
 Alternatives:
 

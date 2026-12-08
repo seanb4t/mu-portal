@@ -149,9 +149,9 @@ A `pin` is 32 pairs of hex digits joined by `:`, in either case. With a `pin`, t
 
 The server refuses a certificate for another name, and a certificate whose fingerprint is not the `pin`. It also refuses a certificate that the system reports as revoked. macOS checks revocation by its own rules. On Linux, the server checks no revocation list. The server also refuses a certificate of X.509 version 1, even with its pin, because rustls cannot read it. Ask the owner of the game for a certificate of version 3. A refused certificate ends the connect, and the world does not connect again by itself. The text of the disconnect event names the cause.
 
-The `host` of a TLS world must be a DNS name or an IP address. A host that TLS cannot name, such as a name with a space, ends the connect before the server opens a TCP connection, and the world does not connect again by itself.
+The `host` of a TLS world must be a DNS name or an IP address. If TLS cannot name the host, the connect ends before the server opens a TCP connection. A name with a space is an example. The world then does not connect again by itself.
 
-The name of the certificate must match the `host`. If the certificate has no subject alternative name of the kind of the host, its common name must match. A common name matches an IP address in any text form of that address, and a DNS name with no regard to case or to a final dot. A certificate that the server cannot read is refused, and the disconnect event says why.
+The name of the certificate must match the `host`. If the certificate has no subject alternative name of the kind of the host, its common name must match. A common name matches an IP address in any text form of that address. It matches a DNS name with no regard to case or to a final dot. The server refuses a certificate that it cannot read, and the disconnect event says why.
 
 Many games end a TLS connection with no TLS `close_notify` message. The server treats that as a normal close, the same as for a plain TCP game. The disconnect event reads `the game closed the connection`.
 
