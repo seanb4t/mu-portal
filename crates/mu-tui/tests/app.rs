@@ -6831,8 +6831,10 @@ fn output_arrives_on_a_small_screen() {
     let mut app = two_worlds();
     rows_sized(&mut app, 30, 24);
     on_event(&mut app, game("alpha/aria", "ping"));
-    let rows = rows_sized(&mut app, 80, 24);
-    assert!(rows.iter().any(|row| row == "ping"), "{rows:#?}");
+    rows_sized(&mut app, 80, 24);
+    let rows = pane_rows(&mut app);
+    let newest = rows.iter().rev().find(|row| !row.is_empty());
+    assert_eq!(newest.map(String::as_str), Some("ping"), "{rows:#?}");
 }
 
 // Below the minimum only quit acts.
@@ -6893,7 +6895,9 @@ fn a_small_screen_ends_arrange_mode() {
     draw(&mut app);
     press(&mut app, alt(KeyCode::Char('l')));
     assert!(app.arranges());
-    press(&mut app, alt(KeyCode::Char('-')));
+    // The letter c picks the notices, and > makes the block larger.
+    type_text(&mut app, "c>");
+    assert_ne!(app.layout().lines(), sidebar_lines());
     rows_sized(&mut app, 30, 24);
     rows_sized(&mut app, 80, 24);
     assert!(!app.arranges());

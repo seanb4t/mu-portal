@@ -67,4 +67,4 @@ When the screen goes under 40 columns or under 8 rows, the client SHALL close an
 #### Scenario: Output arrives on a small screen
 - **GIVEN** the client shows the fake world `alpha/aria` in a terminal of 30 columns and 24 rows
 - **WHEN** a test sends `ping` to `alpha/aria` through the API, and then the terminal becomes 80 columns and 24 rows
-- **THEN** the pane of `alpha/aria` shows `ping` on its last row
+- **THEN** the pane of `alpha/aria` shows `ping` as its newest line
