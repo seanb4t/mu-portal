@@ -30,7 +30,7 @@
 
 ## 6. Integration
 
-- [ ] 6.1 Run `mise run check` and `mise run test:games` on macOS with Docker running. Push the branch, and make sure that the games workflow runs on the pull request and passes on Linux, and that the macOS job of `ci.yml` passes with no Docker. Verify with `gh pr checks`. Covers: CI runs the live tests for the changes that can break them; The live tests are off by default
+- [x] 6.1 Run `mise run check` and `mise run test:games` on macOS with Docker running. Push the branch, and make sure that the games workflow runs on the pull request and passes on Linux, and that the macOS job of `ci.yml` passes with no Docker. Verify with `gh pr checks`. Covers: CI runs the live tests for the changes that can break them; The live tests are off by default
 
 ## Workflow follow-up
 
