@@ -74,11 +74,7 @@ impl fmt::Display for FingerprintError {
             self.0
         )?;
         // `openssl x509 -fingerprint` prints a name and `=` before the fingerprint.
-        if self
-            .0
-            .rsplit_once('=')
-            .is_some_and(|(_, after)| after.trim().parse::<Fingerprint>().is_ok())
-        {
+        if self.0.contains('=') {
             f.write_str(". Keep only the text after the last `=`")?;
         }
         Ok(())
@@ -770,6 +766,15 @@ mod tests {
             prefixed.starts_with("\"sha256 Fingerprint=AB:")
                 && prefixed.ends_with("Keep only the text after the last `=`"),
             "{prefixed}"
+        );
+    }
+
+    #[test]
+    fn pin_hint_shows_for_each_value_with_an_equals_sign() {
+        let error = "x=AB:CD".parse::<Fingerprint>().unwrap_err().to_string();
+        assert!(
+            error.ends_with("Keep only the text after the last `=`"),
+            "{error}"
         );
     }
 
