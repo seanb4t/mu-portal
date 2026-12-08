@@ -1,10 +1,10 @@
 ---
-verdict: changes-requested
+verdict: approve-with-notes
 phase: implementation
-reviewed_at: 2026-12-08T21:31:30+00:00
-head: 8ae17c6dd080ed96cdcdc7c1c0f6bf1428719fa4
-round: 4
-next_id: 29
+reviewed_at: 2026-12-08T22:55:48+00:00
+head: 8a23e35dbf1ddb732448c5d2432ff0b635f9bee2
+round: 5
+next_id: 38
 lenses:
   spec-lint: not-applicable
   plan-approach: not-applicable
@@ -19,17 +19,21 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-22 | verify | blocker | in-change | Task 6.1 is not done. Nobody has run the integration on macOS with Docker, and gh pr checks has not shown that the games workflow passes on Linux or that the macOS job of ci.yml passes with no Docker. | tasks.md > 6. Integration — "- [ ] 6.1 Run `mise run check` and `mise run test:games` on macOS with Docker running." | Run mise run check and mise run test:games on macOS. Push the branch, confirm with gh pr checks that the games workflow passes on Linux and the macOS ci.yml job passes, then tick task 6.1. |  | severity? should-fix 0.66 | unmet-requirement |
-| R-23 | verify | blocker | in-change | Task 6.1 is not done. It is the integration task that pushes the branch and shows the games workflow passing on Linux and the macOS job of ci.yml passing with no Docker; it is more than this review or the archive. | tasks.md > 6. Integration — "- [ ] 6.1 Run `mise run check` and `mise run test:games` on macOS with Docker running. Push the branch, and make sure th" | Run task 6.1: push the branch, confirm with gh pr checks that the games workflow passes on Linux and the macOS ci.yml job passes, then tick the box. |  | severity? should-fix 0.60 | unmet-requirement |
-| R-27 | verify | blocker | in-change | the requirement 'A live test fails when Docker is missing' is PARTIAL: The code panics with the family and the step when the build or the start fails (build_image returns the Docker client error as a Result), but no test or recorded verification run shows the No Docker engine scenario. Design I3 accepts Test: none and relies on task 4.3 by hand; that run is not among the verification runs. | review > requirement — "A live test fails when Docker is missing" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
-| R-28 | verify | blocker | in-change | the requirement 'The Build and test page tells how to run the live tests' is PARTIAL: The page holds each named item (mise run test:games, a Docker engine, games.yml, tests/ directories and ignorePaths), but no test reads it; mise run docs:check only builds the site. The repository tests page content elsewhere, e.g. design_rules_cover_spikes in crates/mu-cli/tests/repo_config.rs reads spikes.md. | review > requirement — "The Build and test page tells how to run the live tests" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
-| R-24 | verify | should-fix | in-change | covered row 'A refused login fails the test' has no verification run | review > not-run — "A refused login fails the test" | run the covering test and record it in verification-runs.txt |  |  | unmet-requirement |
-| R-25 | verify | should-fix | in-change | covered row 'No telnet message in a session' has no verification run | review > not-run — "No telnet message in a session" | run the covering test and record it in verification-runs.txt |  |  | unmet-requirement |
-| R-26 | verify | should-fix | in-change | covered row 'The game closes after the quit' has no verification run | review > not-run — "The game closes after the quit" | run the covering test and record it in verification-runs.txt |  |  | unmet-requirement |
+| R-33 | verify | blocker | in-change | a verification run failed and matches no matrix row: exit 100 | review > unmatched-failure — "DOCKER_HOST=unix:///nonexistent/docker.sock mise run test:games" | map the run to a scenario or fix it |  |  | unmet-requirement |
+| R-34 | verify | blocker | in-change | a verification run failed and matches no matrix row: exit 1 | review > unmatched-failure — "cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=game_images_are_present)'" | map the run to a scenario or fix it |  |  | unmet-requirement |
+| R-35 | verify | blocker | in-change | a verification run failed and matches no matrix row: exit 1 | review > unmatched-failure — "cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=live_tests_are_ignored)'" | map the run to a scenario or fix it |  |  | unmet-requirement |
+| R-36 | verify | blocker | in-change | the requirement 'The repository holds an image of each Phase 1 game' is PARTIAL: Each pin is one that Renovate reads is met and tested. For Each family has its Dockerfile, the directories at head are exactly aresmush, evennia and tinymux, each with a Dockerfile, but no test asserts the exact list: game_families lists what is there, and the project rule forbids a fixture-existence test. | review > requirement — "The repository holds an image of each Phase 1 game" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
+| R-37 | verify | blocker | in-change | the requirement 'The live tests are off by default' is PARTIAL: The check task needs no Docker holds: the macOS job runs mise run check with no Docker and gh pr checks 371 passed. Each live test is ignored holds on a read of lines 123, 129 and 135, but no test asserts that each ignore reason names Docker; the project rule forbids that test. | review > requirement — "The live tests are off by default" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
+| R-29 | verify | should-fix | in-change | D3 fixes the image tag as mu-live/<family>:test, but the test builds the image as mu-live.invalid/<family>:test, and design.md records no deviation. | design.md > D3: testcontainers builds each image from the Dockerfile in the repository — "The tag is `mu-live/<family>:test`." | Write the mu-live.invalid/<family>:test tag and its reason (a pull of the name after a failed start cannot resolve) into D3, or build the image with the tag that D3 names. |  |  | drift |
+| R-30 | verify | should-fix | in-change | D3 lets testcontainers enter with default-features = false and the one feature aws-lc-rs, but Cargo.toml also turns on the feature watchdog, and design.md records no deviation. | design.md > D3: testcontainers builds each image from the Dockerfile in the repository — "The crate enters with `default-features = false` and the feature `aws-lc-rs`, the crypto provider that the workspace alr" | Name the feature watchdog and its reason in D3, or remove it from the testcontainers entry in Cargo.toml. |  |  | drift |
+| R-31 | verify | should-fix | in-change | covered row 'The check task needs no Docker' has no verification run | review > not-run — "The check task needs no Docker" | run the covering test and record it in verification-runs.txt |  |  | unmet-requirement |
+| R-32 | verify | should-fix | in-change | covered row 'No Docker engine' has no verification run | review > not-run — "No Docker engine" | run the covering test and record it in verification-runs.txt |  |  | unmet-requirement |
 
 ## Repeats
 
-None.
+| id | lens | severity | claim | evidence |
+|---|---|---|---|---|
+| R-28 | verify | blocker | the requirement 'The Build and test page tells how to run the live tests' is PARTIAL: The page at head holds each item of both scenarios, but no test reads it: mise run docs:check only builds the site, and the project rule forbids a test of documentation prose. | review > requirement — "The Build and test page tells how to run the live tests" |
 
 ## Accepted
 
@@ -37,6 +41,13 @@ None.
 |---|---|---|---|---|
 | R-27 | blocker | accepted | Owner rule: no tests for tests and no tests of docs. Review and the run by hand of task 4.3 cover these requirements. |  |
 | R-28 | blocker | accepted | Owner rule: no tests for tests and no tests of docs. Review and the run by hand of task 4.3 cover these requirements. |  |
+| R-31 | should-fix | accepted | Owner rule: no test checks the tests, their fixtures, their ignore marks, a run with no Docker engine, or the prose of a docs page (openspec/config.yaml context). The two failed runs name tests that this rule removed, and the run with no Docker fails on purpose; review alone covers these scenarios. |  |
+| R-32 | should-fix | accepted | Owner rule: no test checks the tests, their fixtures, their ignore marks, a run with no Docker engine, or the prose of a docs page (openspec/config.yaml context). The two failed runs name tests that this rule removed, and the run with no Docker fails on purpose; review alone covers these scenarios. |  |
+| R-33 | blocker | accepted | Owner rule: no test checks the tests, their fixtures, their ignore marks, a run with no Docker engine, or the prose of a docs page (openspec/config.yaml context). The two failed runs name tests that this rule removed, and the run with no Docker fails on purpose; review alone covers these scenarios. |  |
+| R-34 | blocker | accepted | Owner rule: no test checks the tests, their fixtures, their ignore marks, a run with no Docker engine, or the prose of a docs page (openspec/config.yaml context). The two failed runs name tests that this rule removed, and the run with no Docker fails on purpose; review alone covers these scenarios. |  |
+| R-35 | blocker | accepted | Owner rule: no test checks the tests, their fixtures, their ignore marks, a run with no Docker engine, or the prose of a docs page (openspec/config.yaml context). The two failed runs name tests that this rule removed, and the run with no Docker fails on purpose; review alone covers these scenarios. |  |
+| R-36 | blocker | accepted | Owner rule: no test checks the tests, their fixtures, their ignore marks, a run with no Docker engine, or the prose of a docs page (openspec/config.yaml context). The two failed runs name tests that this rule removed, and the run with no Docker fails on purpose; review alone covers these scenarios. |  |
+| R-37 | blocker | accepted | Owner rule: no test checks the tests, their fixtures, their ignore marks, a run with no Docker engine, or the prose of a docs page (openspec/config.yaml context). The two failed runs name tests that this rule removed, and the run with no Docker fails on purpose; review alone covers these scenarios. |  |
 
 ## Rounds
 
@@ -46,6 +57,7 @@ None.
 | 2 | plan | check | 0ae6d6e0d77826ead5f41832d6a59c242130fbcd | e9c49f666785b9e273782b48c1bffa74308db9b245d84e821469c9bfd4e288d7 | 51f24708fa1b | changes-requested | 1 | 0 | 0 | 0 |  |
 | 3 | plan | check | 63e6cfce25efbbd0c0227c155a14bccaf9c7008d | 85a722db01b47d46be5ea467a7aa1296e068cf289c35dfdb121b515c7f17512d | 51f24708fa1b | approve | 0 | 0 | 0 | 1 |  |
 | 4 | implementation | pass | 8ae17c6dd080ed96cdcdc7c1c0f6bf1428719fa4 | f3271b1ae733aa5c6f2b98c56bbe2195164b51b22ea6e71f12feb7dabf3c1e42 | 51f24708fa1b | changes-requested | 7 | 0 | 0 | 19 |  |
+| 5 | implementation | pass | 8a23e35dbf1ddb732448c5d2432ff0b635f9bee2 | ac8362f07a467493fdd9d596f2a194c7de7b5820365044712314344b604be6ff | 6ba2895432a3 | changes-requested | 9 | 1 | 0 | 1 |  |
 
 ## Judge
 
@@ -55,85 +67,85 @@ judge: 4 questions, 0.000 USD
 
 | requirement | grade | evidence | reason | round |
 |---|---|---|---|---|
-| CI runs the tasks | MET | .github/workflows/games.yml:43 — "- run: mise run test:games"; mise.toml:48 — "[tasks."test:games"]"; crates/mu-cli/tests/repo_config.rs:534 — "for (name, workflow) in workflow_files() {"; crates/mu-cli/tests/repo_config.rs:535 — "assert_eq!(steps_that_are_not_tasks(&workflow, &mise), none, "{name}");"; crates/mu-cli/tests/repo_config.rs:564 — "assert_eq!(releases_in_workflow(&workflow, &releases), none, "{name}");"; crates/mu-cli/tests/repo_config.rs:520 — "files.len() >= 2," |  | 4 |
-| The repository holds an image of each Phase 1 game | MET | crates/mu-server/tests/games/tinymux/Dockerfile:4 — "# renovate: datasource=github-tags depName=brazilofmux/tinymux"; crates/mu-cli/tests/repo_config.rs:1154 — "assert_eq!(game_image_gaps(&entries), none);"; crates/mu-cli/tests/repo_config.rs:1176 — "assert_eq!(pin_gaps(&dockerfile), none, "{family}");" |  | 4 |
-| Renovate reads the game images | MET | renovate.json:8 — "ignorePaths replaces the list of the preset :ignoreModulesAndTests, with **/tests/** left out"; crates/mu-cli/tests/repo_config.rs:1247 — "assert_eq!(renovate_gaps(&repo_file("renovate.json")), none);" |  | 4 |
-| The live tests are off by default | MET | crates/mu-server/tests/live_games.rs:110 — "#[ignore = "needs Docker: run mise run test:games"]"; crates/mu-cli/tests/repo_config.rs:1604 — "assert_eq!(gaps, none);" |  | 4 |
-| One task runs the live tests | MET | mise.toml:50 — "run = "cargo nextest run -p mu-server --test live_games --locked --run-ignored only --profile games""; .config/nextest.toml:11 — "slow-timeout = { period = "300s", terminate-after = 6 }"; crates/mu-cli/tests/repo_config.rs:1333 — "assert_eq!(test_bound_secs(&nextest, "games"), Some(30 * 60));"; crates/mu-cli/tests/repo_config.rs:1307 — "assert!(runs_the_live_tests(&repo_file("mise.toml")));" |  | 4 |
-| A live test fails when Docker is missing | PARTIAL | crates/mu-server/tests/live_games.rs:278 — ".unwrap_or_else(\|error\| panic!("{family}: the image does not build: {error}"));"; crates/mu-server/tests/live_games.rs:293 — ".unwrap_or_else(\|error\| panic!("{family}: the container does not start: {error}"));" | The code panics with the family and the step when the build or the start fails (build_image returns the Docker client error as a Result), but no test or recorded verification run shows the No Docker engine scenario. Design I3 accepts Test: none and relies on task 4.3 by hand; that run is not among the verification runs. | 4 |
-| A world of each family logs in to its game | MET | crates/mu-server/tests/live_games.rs:152 — "vec![WorldRecipe::new(secrets).setup(world)],"; crates/mu-server/tests/live_games.rs:170 — "event.kind == EventKind::Line && visible(&event.text).contains(game.room)"; crates/mu-server/tests/live_games.rs:162 — ".wait("the login", Seq(0), \|event\| event.kind == EventKind::Login)" |  | 4 |
-| Text reaches the game in the character set of its type | MET | crates/mu-core/src/world/types/tinymux.toml:1 — "charset = "iso-8859-1""; crates/mu-server/tests/live_games.rs:176 — "event.kind == EventKind::Line && visible(&event.text).contains(game.echoed)"; crates/mu-server/tests/live_games.rs:76 — "echoed: "café ? ?? ?"," |  | 4 |
-| A live session has no protocol error | MET | crates/mu-core/src/session.rs:1276 — "let text = format!("{name} {}", String::from_utf8_lossy(&body));"; crates/mu-server/tests/live_games.rs:190 — ".filter(\|event\| event.kind == EventKind::Message && event.text.starts_with("telnet "))" |  | 4 |
-| The quit command ends the session | MET | crates/mu-core/src/session.rs:526 — "session.down(Cause::Closed, "the game closed the connection", 0);"; crates/mu-server/tests/live_games.rs:182 — "event.kind == EventKind::Disconnected && event.text.starts_with(CLOSED)" |  | 4 |
-| CI runs the live tests for the changes that can break them | MET | .github/workflows/games.yml:43 — "- run: mise run test:games"; crates/mu-cli/tests/repo_config.rs:1453 — "assert_eq!(trigger_gaps(&workflow), none);"; crates/mu-cli/tests/repo_config.rs:1502 — "assert_eq!(linux_gaps(&repo_file(GAMES_WORKFLOW)), none);"; crates/mu-cli/tests/repo_config.rs:1532 — "assert_eq!(required_jobs(&ruleset, &repo_file(GAMES_WORKFLOW)), none);" |  | 4 |
-| The Build and test page tells how to run the live tests | PARTIAL | docs/src/content/docs/contributing/build.md:58 — "The workflow `.github/workflows/games.yml` runs the same task on Linux."; docs/src/content/docs/contributing/build.md:60 — "If a test fixture holds a package manifest, add its path to `ignorePaths` in `renovate.json`." | The page holds each named item (mise run test:games, a Docker engine, games.yml, tests/ directories and ignorePaths), but no test reads it; mise run docs:check only builds the site. The repository tests page content elsewhere, e.g. design_rules_cover_spikes in crates/mu-cli/tests/repo_config.rs reads spikes.md. | 4 |
+| CI runs the tasks | MET | crates/mu-cli/tests/repo_config.rs:56 — "let task = run.strip_prefix("mise run ");"; crates/mu-cli/tests/repo_config.rs:57 — "if !task.is_some_and(\|task\| tasks.contains(task)) {"; crates/mu-cli/tests/repo_config.rs:95 — "let before = start > 0 && (digit_at(start - 1) \|\| bytes[start - 1] == b'.');"; crates/mu-cli/tests/repo_config.rs:107 — "let short = (parts.len() == 3).then(\|\| parts[..2].join("."));"; crates/mu-cli/tests/repo_config.rs:546 — "for (name, workflow) in workflow_files() {"; crates/mu-cli/tests/repo_config.rs:547 — "assert_eq!(steps_that_are_not_tasks(&workflow, &mise), none, "{name}");"; crates/mu-cli/tests/repo_config.rs:576 — "assert_eq!(releases_in_workflow(&workflow, &releases), none, "{name}");"; crates/mu-cli/tests/repo_config.rs:594 — "assert_eq!(releases_in_workflow("uses: x@abc # v12.12.0", &found), none);"; .github/workflows/games.yml:47 — "- run: mise run test:games" |  | 5 |
+| The repository holds an image of each Phase 1 game | PARTIAL | crates/mu-server/tests/games/tinymux/Dockerfile:5 — "ARG TINYMUX_VERSION=Build-2.14.0.11"; crates/mu-server/tests/games/evennia/Dockerfile:4 — "# renovate: datasource=pypi depName=evennia"; crates/mu-cli/tests/repo_config.rs:1142 — "assert_eq!(pin_gaps(&dockerfile), none, "{family}");" | Each pin is one that Renovate reads is met and tested. For Each family has its Dockerfile, the directories at head are exactly aresmush, evennia and tinymux, each with a Dockerfile, but no test asserts the exact list: game_families lists what is there, and the project rule forbids a fixture-existence test. | 5 |
+| Renovate reads the game images | MET | renovate.json:8 — "ignorePaths replaces the list of the preset :ignoreModulesAndTests, with **/tests/** left out"; crates/mu-cli/tests/repo_config.rs:1192 — "if path.contains(pattern) \|\| glob.matches(&path) {"; crates/mu-cli/tests/repo_config.rs:1215 — "assert_eq!(renovate_gaps(&repo_file("renovate.json"), &families), none);" |  | 5 |
+| The live tests are off by default | PARTIAL | crates/mu-server/tests/live_games.rs:123 — "#[ignore = "needs Docker: run mise run test:games"]"; .github/workflows/ci.yml:24 — "os: [ubuntu-latest, macos-latest]" | The check task needs no Docker holds: the macOS job runs mise run check with no Docker and gh pr checks 371 passed. Each live test is ignored holds on a read of lines 123, 129 and 135, but no test asserts that each ignore reason names Docker; the project rule forbids that test. | 5 |
+| One task runs the live tests | MET | mise.toml:50 — "run = "cargo nextest run -p mu-server --test live_games --locked --run-ignored only --profile games""; .config/nextest.toml:11 — "slow-timeout = { period = "300s", terminate-after = 6 }"; crates/mu-cli/tests/repo_config.rs:1285 — "assert!(runs_the_live_tests(&repo_file("mise.toml")));"; crates/mu-cli/tests/repo_config.rs:1318 — "assert_eq!(test_bound_secs(&nextest, "games"), Some(30 * 60));" |  | 5 |
+| A live test fails when Docker is missing | MET | crates/mu-server/tests/live_games.rs:305 — ".unwrap_or_else(\|error\| panic!("{family}: the image does not build: {error}"));"; crates/mu-server/tests/live_games.rs:320 — ".unwrap_or_else(\|error\| panic!("{family}: the container does not start: {error}"));"; crates/mu-server/tests/live_games.rs:125 — "play(&TINYMUX).await;" |  | 5 |
+| A world of each family logs in to its game | MET | crates/mu-server/tests/live_games.rs:156 — "let mut worlds = resolve(&[&Layers(layers(game, port))])"; crates/mu-server/tests/live_games.rs:168 — "vec![WorldRecipe::new(secrets).setup(world)],"; crates/mu-server/tests/live_games.rs:189 — ".wait("the answer to the login", login.seq, shows(game.logged_in))"; crates/mu-server/tests/live_games.rs:197 — ".wait("the start room after look", look, shows(game.room))" |  | 5 |
+| Text reaches the game in the character set of its type | MET | crates/mu-server/tests/live_games.rs:86 — "echoed: "café ? ?? ?","; crates/mu-server/tests/live_games.rs:202 — "event.kind == EventKind::Line && visible(&event.text).contains(game.echoed)" |  | 5 |
+| A live session has no protocol error | MET | crates/mu-core/src/framer.rs:416 — "name: "telnet".to_owned(),"; crates/mu-server/tests/live_games.rs:216 — ".filter(\|event\| event.kind == EventKind::Message && event.text.starts_with("telnet "))"; crates/mu-server/tests/live_games.rs:219 — "telnet.is_empty()," |  | 5 |
+| The quit command ends the session | MET | crates/mu-core/src/session.rs:526 — "session.down(Cause::Closed, "the game closed the connection", 0);"; crates/mu-server/tests/live_games.rs:208 — "event.kind == EventKind::Disconnected && event.text.starts_with(CLOSED)" |  | 5 |
+| CI runs the live tests for the changes that can break them | MET | .github/workflows/games.yml:47 — "- run: mise run test:games"; .github/workflows/games.yml:28 — "- cron: "0 6 * * 1""; crates/mu-cli/tests/repo_config.rs:1446 — "assert_eq!(trigger_gaps(&workflow), none);"; crates/mu-cli/tests/repo_config.rs:1495 — "assert_eq!(linux_gaps(&repo_file(GAMES_WORKFLOW)), none);"; crates/mu-cli/tests/repo_config.rs:1540 — "assert_eq!(required_jobs(&ruleset, &repo_file(GAMES_WORKFLOW)), none);" |  | 5 |
+| The Build and test page tells how to run the live tests | PARTIAL | docs/src/content/docs/contributing/build.md:53 — "mise run test:games"; docs/src/content/docs/contributing/build.md:60 — "If a test fixture holds a package manifest, add its path to `ignorePaths` in `renovate.json`." | The page at head holds each item of both scenarios, but no test reads it: mise run docs:check only builds the site, and the project rule forbids a test of documentation prose. | 5 |
 
 ## Coverage matrix
 
 | scenario | covered by | status | verified | added |
 |---|---|---|---|---|
-| Workflow steps | crates/mu-cli/tests/repo_config.rs: ci_steps_are_tasks | covered | pass | 4 |
-| No tool release in the workflow | crates/mu-cli/tests/repo_config.rs: ci_states_no_tool_release | covered | pass | 4 |
-| Each family has its Dockerfile | crates/mu-cli/tests/repo_config.rs: game_images_are_present | covered | pass | 4 |
-| Each pin is one that Renovate reads | crates/mu-cli/tests/repo_config.rs: game_images_pin_their_releases | covered | pass | 4 |
-| No ignore pattern matches a game image | crates/mu-cli/tests/repo_config.rs: renovate_reads_game_images | covered | pass | 4 |
-| The choice is stated next to the key | crates/mu-cli/tests/repo_config.rs: renovate_reads_game_images | covered | pass | 4 |
-| Each live test is ignored | crates/mu-cli/tests/repo_config.rs: live_tests_are_ignored | covered | pass | 4 |
-| The check task needs no Docker | crates/mu-cli/tests/repo_config.rs: live_tests_are_ignored | covered | pass | 4 |
-| The task runs the ignored live tests | crates/mu-cli/tests/repo_config.rs: games_task_runs_the_live_tests | covered | pass | 4 |
-| The live profile has the longer bound | crates/mu-cli/tests/repo_config.rs: games_profile_has_the_longer_bound | covered | pass | 4 |
-| No Docker engine | none | missing | not-run | 4 |
-| TinyMUX login | crates/mu-server/tests/live_games.rs: tinymux | covered | pass | 4 |
-| AresMUSH login | crates/mu-server/tests/live_games.rs: aresmush | covered | pass | 4 |
-| Evennia login | crates/mu-server/tests/live_games.rs: evennia | covered | pass | 4 |
-| A refused login fails the test | crates/mu-server/tests/live_games.rs: play (the start room after look) | covered | not-run | 4 |
-| UTF-8 on AresMUSH and Evennia | crates/mu-server/tests/live_games.rs: aresmush, evennia | covered | pass | 4 |
-| ISO-8859-1 on TinyMUX | crates/mu-server/tests/live_games.rs: tinymux | covered | pass | 4 |
-| No telnet message in a session | crates/mu-server/tests/live_games.rs: play (telnet messages assertion) | covered | not-run | 4 |
-| The game closes after the quit | crates/mu-server/tests/live_games.rs: play (the close after the quit) | covered | not-run | 4 |
-| The triggers of the games workflow | crates/mu-cli/tests/repo_config.rs: games_workflow_triggers | covered | pass | 4 |
-| The games workflow runs one task on Linux | crates/mu-cli/tests/repo_config.rs: games_workflow_runs_on_linux | covered | pass | 4 |
-| The games workflow blocks no merge | crates/mu-cli/tests/repo_config.rs: games_workflow_is_not_required | covered | pass | 4 |
-| The page names the task and its needs | none | missing | not-run | 4 |
-| The page states what Renovate reads | none | missing | not-run | 4 |
+| Workflow steps | crates/mu-cli/tests/repo_config.rs: ci_steps_are_tasks | covered | pass | 5 |
+| No tool release in the workflow | crates/mu-cli/tests/repo_config.rs: ci_states_no_tool_release | covered | pass | 5 |
+| Each family has its Dockerfile | crates/mu-cli/tests/repo_config.rs: game_images_pin_their_releases | partial | pass | 5 |
+| Each pin is one that Renovate reads | crates/mu-cli/tests/repo_config.rs: game_images_pin_their_releases | covered | pass | 5 |
+| No ignore pattern matches a game image | crates/mu-cli/tests/repo_config.rs: renovate_reads_game_images | covered | pass | 5 |
+| The choice is stated next to the key | crates/mu-cli/tests/repo_config.rs: renovate_reads_game_images | covered | pass | 5 |
+| Each live test is ignored | .github/workflows/ci.yml: rust (macos-latest) mise run check, recorded by gh pr checks 371 | partial | not-run | 5 |
+| The check task needs no Docker | .github/workflows/ci.yml: rust (macos-latest) mise run check, recorded by gh pr checks 371 | covered | not-run | 5 |
+| The task runs the ignored live tests | crates/mu-cli/tests/repo_config.rs: games_task_runs_the_live_tests | covered | pass | 5 |
+| The live profile has the longer bound | crates/mu-cli/tests/repo_config.rs: games_profile_has_the_longer_bound | covered | pass | 5 |
+| No Docker engine | crates/mu-server/tests/live_games.rs: tinymux, aresmush, evennia, run with DOCKER_HOST=unix:///nonexistent/docker.sock (exit 100) | covered | not-run | 5 |
+| TinyMUX login | crates/mu-server/tests/live_games.rs: tinymux | covered | pass | 5 |
+| AresMUSH login | crates/mu-server/tests/live_games.rs: aresmush | covered | pass | 5 |
+| Evennia login | crates/mu-server/tests/live_games.rs: evennia | covered | pass | 5 |
+| A refused login fails the test | crates/mu-server/tests/live_games.rs: evennia (wait for the start room after the login) | covered | pass | 5 |
+| UTF-8 on AresMUSH and Evennia | crates/mu-server/tests/live_games.rs: aresmush, evennia | covered | pass | 5 |
+| ISO-8859-1 on TinyMUX | crates/mu-server/tests/live_games.rs: tinymux | covered | pass | 5 |
+| No telnet message in a session | crates/mu-server/tests/live_games.rs: tinymux, aresmush, evennia (play) | covered | pass | 5 |
+| The game closes after the quit | crates/mu-server/tests/live_games.rs: tinymux, aresmush, evennia (play) | covered | pass | 5 |
+| The triggers of the games workflow | crates/mu-cli/tests/repo_config.rs: games_workflow_triggers | covered | pass | 5 |
+| The games workflow runs one task on Linux | crates/mu-cli/tests/repo_config.rs: games_workflow_runs_on_linux | covered | pass | 5 |
+| The games workflow blocks no merge | crates/mu-cli/tests/repo_config.rs: games_workflow_is_not_required | covered | pass | 5 |
+| The page names the task and its needs | none: mise run docs:check builds the site only | missing | not-run | 5 |
+| The page states what Renovate reads | none: mise run docs:check builds the site only | missing | not-run | 5 |
 
 ### Not run
 
-- No Docker engine: No test runs the no-Docker path (I3 says Test: none), and no verification run records task 4.3 with Docker stopped. The code panics with the family and the step at each failure point.
-- A refused login fails the test: The wait for a Line event holding the start room, bounded by 60 seconds, panics when no such line comes; the wrong-password mutation of task 3.4 has no recorded run.
-- No telnet message in a session: no verification run names this row
-- The game closes after the quit: no verification run names this row
-- The page names the task and its needs: build.md holds the text, but no test reads the page; mise run docs:check only builds the site.
-- The page states what Renovate reads: build.md holds the text, but no test reads the page; mise run docs:check only builds the site.
+- Each live test is ignored: A macOS run with no Docker passes, so no live test runs there, but no test asserts that each ignore reason names Docker. The project rule forbids a test of the tests; the run of live_tests_are_ignored names a test that no longer exists.
+- The check task needs no Docker: no verification run names rust mise run check
+- No Docker engine: no verification run names run with DOCKER_HOST=unix:///nonexistent/docker.sock
+- The page names the task and its needs: No test reads the page. The project rule forbids a test of documentation prose; review read that build.md names mise run test:games, a Docker engine and .github/workflows/games.yml.
+- The page states what Renovate reads: No test reads the page. The project rule forbids a test of documentation prose; review read that build.md states that Renovate reads tests/ directories and that a fixture manifest gets an ignorePaths entry.
 
 ## Verification runs
 
-- exit 0: `openspec validate live-game-tests --strict`
-- exit 0: `mise run deny`
-- exit 0: `cargo nextest run -p mu-cli --test workspace_boundary --locked`
 - exit 0: `cargo nextest run -p mu-cli --test repo_config --locked -E 'test(/game_images/)'`
+- exit 0: `cargo nextest run -p mu-cli --test workspace_boundary --locked`
 - exit 0: `cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=renovate_reads_game_images)'`
-- exit 0: `mise run lint`
-- exit 0: `cargo nextest run -p mu-server --test live_games --locked --run-ignored only --profile games -E 'test(=tinymux)'`
 - exit 0: `cargo nextest run -p mu-server --test live_games --locked --run-ignored only --profile games -E 'test(=aresmush)'`
 - exit 0: `cargo nextest run -p mu-server --test live_games --locked --run-ignored only --profile games -E 'test(=evennia)'`
-- exit 0: `cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=live_tests_are_ignored)'`
-- exit 0: `mise run test:games`
-- exit 0: `cargo nextest run -p mu-cli --test repo_config --locked`
-- exit 0: `mise run lint:actions`
-- exit 0: `mise run test`
+- exit 0: `cargo nextest run -p mu-server --test live_games --locked --run-ignored only --profile games -E 'test(=tinymux)'`
+- exit 0: `gh pr checks 371`
+- exit 0: `mise run deny`
 - exit 0: `mise run docs:check`
-- exit 0: `cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=ci_states_no_tool_release)'`
+- exit 0: `mise run lint:actions`
+- exit 0: `cargo nextest run -p mu-cli --test repo_config --locked`
+- exit 0: `mise run lint`
+- exit 0: `mise run test:games`
+- exit 0: `mise run test`
+- exit 0: `openspec validate live-game-tests --strict`
+- exit 100: `DOCKER_HOST=unix:///nonexistent/docker.sock mise run test:games`
 - exit 0: `cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=ci_steps_are_tasks)'`
-- exit 0: `cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=game_images_are_present)'`
+- exit 0: `cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=ci_states_no_tool_release)'`
+- exit 1: `cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=game_images_are_present)'`
 - exit 0: `cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=game_images_pin_their_releases)'`
-- exit 0: `cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=games_profile_has_the_longer_bound)'`
-- exit 0: `cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=games_task_runs_the_live_tests)'`
-- exit 0: `cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=games_workflow_is_not_required)'`
-- exit 0: `cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=games_workflow_runs_on_linux)'`
-- exit 0: `cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=games_workflow_triggers)'`
-- exit 0: `cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=live_tests_are_ignored)'`
 - exit 0: `cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=renovate_reads_game_images)'`
+- exit 1: `cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=live_tests_are_ignored)'`
+- exit 0: `cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=games_task_runs_the_live_tests)'`
+- exit 0: `cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=games_profile_has_the_longer_bound)'`
+- exit 0: `cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=games_workflow_triggers)'`
+- exit 0: `cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=games_workflow_runs_on_linux)'`
+- exit 0: `cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=games_workflow_is_not_required)'`
 
 ## Dropped
 
@@ -141,10 +153,15 @@ None.
 
 ## Lens notes
 
-- verify: CI runs the tasks: workflow_files() reads every .yml or .yaml file in .github/workflows/ (now ci.yml and games.yml) and asserts that there are at least two. ci_steps_are_tasks and ci_states_no_tool_release loop over each file. Each checks its rule on failing inputs (a joined command, a semicolon, a non-mise command, an undefined task, mise exec, a two-line step, and the full, short and embedded release forms). The verification run of repo_config passed.
-- verify: games.yml matches D7: one ubuntu-latest job; checkout, mise-action and rust-cache at the same SHAs as ci.yml; one run step, mise run test:games; the paths of the D7 list; cron 0 6 * * 1; and workflow_dispatch. mise.toml defines the task test:games. I4 is enforced in repo_config.rs by ci_steps_are_tasks.
-- verify: unlisted-edge: renovate_gaps matches ignorePaths with wildmatch, which has no brace expansion. A pattern such as **/{test,tests}/** would match the game Dockerfiles in Renovate (minimatch) and pass the test. The current list has no brace pattern, so no requirement gives a wrong result today.
-- verify: Task 4.3 asks to record the no-Docker runs in the pull request. No record is readable from the inputs of this review, so the No Docker engine scenario rests on the code alone.
+- verify: All 14 tasks of apply.json are done. Task 6.1, the subject of R-22, is now ticked, and the run of gh pr checks 371 passed, so R-22 is not raised again.
+- verify: Failed runs 19 and 22 name game_images_are_present and live_tests_are_ignored. Neither test exists at head: D8 removed them under the rule of no tests for tests, so nextest matched nothing. They do not bear on this batch.
+- verify: Failed run 16 (DOCKER_HOST at a missing socket) is the expected failure of task 4.3 and of scenario No Docker engine, which another batch grades.
+- verify: Invariant I4 holds: ci_steps_are_tasks exists in crates/mu-cli/tests/repo_config.rs and applies steps_that_are_not_tasks to every workflow file.
+- verify: workflow_files asserts that ci.yml and games.yml are both read, so the per-file loops of ci_steps_are_tasks and ci_states_no_tool_release cannot pass vacuously on an empty directory.
+- verify: The failed runs of game_images_are_present and live_tests_are_ignored name tests that are not in crates/mu-cli/tests/repo_config.rs at head. Task 2.1 and D8 drop such tests by the project rule that no test checks the tests, so the failures come from the stale run list, not from the change.
+- verify: The failed run DOCKER_HOST=unix:///nonexistent/docker.sock mise run test:games (exit 100, a test failure in nextest) is the expected outcome of the scenario No Docker engine. Its output is not in the record; the message text comes from live_games.rs line 305 and line 320, which name the family and the step.
+- verify: The three grades below MET rest on scenarios that the project context of openspec/config.yaml puts out of reach of a test: fixture existence, ignore attributes and documentation prose. The code at head meets each of them on a read; the operator decides whether the rule or the spec governs.
+- verify: renovate_reads_game_images asserts only that a list with **/tests/** gives some gap, where the scenario says it matches each game Dockerfile. renovate_gaps loops over each family, so the loss is small.
 
 ## Ledger
 
@@ -171,46 +188,56 @@ None.
 | R-19 | 1 | 4 | suggestion | in-change |  | ["artifact",["design.md","D4: A test waits for its game with a log line"],"Task 1.3 finds that line for each family in the logs of its container."] | resolved | resolved in round 4 from fixed 0ae6d6e0d77826ead5f41832d6a59c242130fbcd | 1 |  | severity? should-fix 0.80 | D4 names a task 1.3 to find the log line, but tasks.md has no task 1.3. Task 2.2 does that work. |
 | R-20 | 1 | 1 | suggestion | in-change |  | ["artifact",["design.md","Reuse"],"Its waits for events follow `wait_event` in `crates/mu-core/tests/support/mod.rs`, with the real clock."] | refuted | The mu-core test support imports mu_fake_server, so a #[path] include in mu-server needs a new dev edge to mu-fake-server for one helper. The live test keeps its own short wait on the real clock. |  |  |  | Reuse says the live test waits 'follow wait_event' with the real clock, which writes a second copy of that helper. The repository already includes the mu-core support module with #[path] in another crate. |
 | R-21 | 2 | 3 | blocker | in-change | unmet-requirement | ["artifact",["review","spec-check"],"citation design.md `**/tests/**` ## Reuse names a glob; name each path"] | resolved | resolved in round 3 from fixed 63e6cfce25efbbd0c0227c155a14bccaf9c7008d | 2 |  |  | spec_check.py: citation design.md `**/tests/**` ## Reuse names a glob; name each path |
-| R-22 | 4 | 4 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","6. Integration"],"- [ ] 6.1 Run `mise run check` and `mise run test:games` on macOS with Docker running."] | fixed | fcdac016fe913d79180dfde4091b2d2c03152667 | 4 |  | severity? should-fix 0.66 | Task 6.1 is not done. Nobody has run the integration on macOS with Docker, and gh pr checks has not shown that the games workflow passes on Linux or that the macOS job of ci.yml passes with no Docker. |
+| R-22 | 4 | 5 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","6. Integration"],"- [ ] 6.1 Run `mise run check` and `mise run test:games` on macOS with Docker running."] | resolved | resolved in round 5 from fixed fcdac016fe913d79180dfde4091b2d2c03152667 | 4 |  | severity? should-fix 0.66 | Task 6.1 is not done. Nobody has run the integration on macOS with Docker, and gh pr checks has not shown that the games workflow passes on Linux or that the macOS job of ci.yml passes with no Docker. |
 | R-23 | 4 | 4 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","6. Integration"],"- [ ] 6.1 Run `mise run check` and `mise run test:games` on macOS with Docker running. Push the branch, and make sure that the games workflow runs on the pull request"] | duplicate | R-22 |  | operator override | severity? should-fix 0.60 | Task 6.1 is not done. It is the integration task that pushes the branch and shows the games workflow passing on Linux and the macOS job of ci.yml passing with no Docker; it is more than this review or the archive. |
 | R-24 | 4 | 4 | should-fix | in-change | unmet-requirement | ["artifact",["review","not-run"],"A refused login fails the test"] | refuted | The rows cite play, the function that the tests tinymux, aresmush and evennia each call. Each of those tests ran alone at head and passed. |  |  |  | covered row 'A refused login fails the test' has no verification run |
 | R-25 | 4 | 4 | should-fix | in-change | unmet-requirement | ["artifact",["review","not-run"],"No telnet message in a session"] | refuted | The rows cite play, the function that the tests tinymux, aresmush and evennia each call. Each of those tests ran alone at head and passed. |  |  |  | covered row 'No telnet message in a session' has no verification run |
 | R-26 | 4 | 4 | should-fix | in-change | unmet-requirement | ["artifact",["review","not-run"],"The game closes after the quit"] | refuted | The rows cite play, the function that the tests tinymux, aresmush and evennia each call. Each of those tests ran alone at head and passed. |  |  |  | covered row 'The game closes after the quit' has no verification run |
 | R-27 | 4 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A live test fails when Docker is missing"] | accepted | ticket: none; reason: Owner rule: no tests for tests and no tests of docs. Review and the run by hand of task 4.3 cover these requirements. |  | operator override |  | the requirement 'A live test fails when Docker is missing' is PARTIAL: The code panics with the family and the step when the build or the start fails (build_image returns the Docker client error as a Result), but no test or recorded verification run shows the No Docker engine scenario. Design I3 accepts Test: none and relies on task 4.3 by hand; that run is not among the verification runs. |
-| R-28 | 4 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The Build and test page tells how to run the live tests"] | accepted | ticket: none; reason: Owner rule: no tests for tests and no tests of docs. Review and the run by hand of task 4.3 cover these requirements. |  | operator override |  | the requirement 'The Build and test page tells how to run the live tests' is PARTIAL: The page holds each named item (mise run test:games, a Docker engine, games.yml, tests/ directories and ignorePaths), but no test reads it; mise run docs:check only builds the site. The repository tests page content elsewhere, e.g. design_rules_cover_spikes in crates/mu-cli/tests/repo_config.rs reads spikes.md. |
+| R-28 | 4 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The Build and test page tells how to run the live tests"] | accepted | ticket: none; reason: Owner rule: no tests for tests and no tests of docs. Review and the run by hand of task 4.3 cover these requirements. |  | operator override |  | the requirement 'The Build and test page tells how to run the live tests' is PARTIAL: The page holds each named item (mise run test:games, a Docker engine, games.yml, tests/ directories and ignorePaths), but no test reads it; mise run docs:check only builds the site. The repository tests page content elsewhere, e.g. design_rules_cover_spikes in crates/mu-cli/tests/repo_config.rs reads spikes.md. |
+| R-29 | 5 | 5 | should-fix | in-change | drift | ["artifact",["design.md","D3: testcontainers builds each image from the Dockerfile in the repository"],"The tag is `mu-live/<family>:test`."] | fixed | 49137eeb22217106ed059a6cc4e79e8fb65c5527 | 5 |  |  | D3 fixes the image tag as mu-live/<family>:test, but the test builds the image as mu-live.invalid/<family>:test, and design.md records no deviation. |
+| R-30 | 5 | 5 | should-fix | in-change | drift | ["artifact",["design.md","D3: testcontainers builds each image from the Dockerfile in the repository"],"The crate enters with `default-features = false` and the feature `aws-lc-rs`, the crypto provider that the workspace already uses for rustls."] | fixed | 49137eeb22217106ed059a6cc4e79e8fb65c5527 | 5 |  |  | D3 lets testcontainers enter with default-features = false and the one feature aws-lc-rs, but Cargo.toml also turns on the feature watchdog, and design.md records no deviation. |
+| R-31 | 5 | 5 | should-fix | in-change | unmet-requirement | ["artifact",["review","not-run"],"The check task needs no Docker"] | accepted | ticket: none; reason: Owner rule: no test checks the tests, their fixtures, their ignore marks, a run with no Docker engine, or the prose of a docs page (openspec/config.yaml context). The two failed runs name tests that this rule removed, and the run with no Docker fails on purpose; review alone covers these scenarios. |  |  |  | covered row 'The check task needs no Docker' has no verification run |
+| R-32 | 5 | 5 | should-fix | in-change | unmet-requirement | ["artifact",["review","not-run"],"No Docker engine"] | accepted | ticket: none; reason: Owner rule: no test checks the tests, their fixtures, their ignore marks, a run with no Docker engine, or the prose of a docs page (openspec/config.yaml context). The two failed runs name tests that this rule removed, and the run with no Docker fails on purpose; review alone covers these scenarios. |  |  |  | covered row 'No Docker engine' has no verification run |
+| R-33 | 5 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","unmatched-failure"],"DOCKER_HOST=unix:///nonexistent/docker.sock mise run test:games"] | accepted | ticket: none; reason: Owner rule: no test checks the tests, their fixtures, their ignore marks, a run with no Docker engine, or the prose of a docs page (openspec/config.yaml context). The two failed runs name tests that this rule removed, and the run with no Docker fails on purpose; review alone covers these scenarios. |  | operator override |  | a verification run failed and matches no matrix row: exit 100 |
+| R-34 | 5 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","unmatched-failure"],"cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=game_images_are_present)'"] | accepted | ticket: none; reason: Owner rule: no test checks the tests, their fixtures, their ignore marks, a run with no Docker engine, or the prose of a docs page (openspec/config.yaml context). The two failed runs name tests that this rule removed, and the run with no Docker fails on purpose; review alone covers these scenarios. |  | operator override |  | a verification run failed and matches no matrix row: exit 1 |
+| R-35 | 5 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","unmatched-failure"],"cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=live_tests_are_ignored)'"] | accepted | ticket: none; reason: Owner rule: no test checks the tests, their fixtures, their ignore marks, a run with no Docker engine, or the prose of a docs page (openspec/config.yaml context). The two failed runs name tests that this rule removed, and the run with no Docker fails on purpose; review alone covers these scenarios. |  | operator override |  | a verification run failed and matches no matrix row: exit 1 |
+| R-36 | 5 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The repository holds an image of each Phase 1 game"] | accepted | ticket: none; reason: Owner rule: no test checks the tests, their fixtures, their ignore marks, a run with no Docker engine, or the prose of a docs page (openspec/config.yaml context). The two failed runs name tests that this rule removed, and the run with no Docker fails on purpose; review alone covers these scenarios. |  | operator override |  | the requirement 'The repository holds an image of each Phase 1 game' is PARTIAL: Each pin is one that Renovate reads is met and tested. For Each family has its Dockerfile, the directories at head are exactly aresmush, evennia and tinymux, each with a Dockerfile, but no test asserts the exact list: game_families lists what is there, and the project rule forbids a fixture-existence test. |
+| R-37 | 5 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The live tests are off by default"] | accepted | ticket: none; reason: Owner rule: no test checks the tests, their fixtures, their ignore marks, a run with no Docker engine, or the prose of a docs page (openspec/config.yaml context). The two failed runs name tests that this rule removed, and the run with no Docker fails on purpose; review alone covers these scenarios. |  | operator override |  | the requirement 'The live tests are off by default' is PARTIAL: The check task needs no Docker holds: the macOS job runs mise run check with no Docker and gh pr checks 371 passed. Each live test is ignored holds on a read of lines 123, 129 and 135, but no test asserts that each ignore reason names Docker; the project rule forbids that test. |
 
 ## Reviewed files
 
 | path | content |
 |---|---|
 | .config/nextest.toml | c47358f652863a2db2ee6546f09065a106fd4565 |
-| .github/workflows/games.yml | 0934b3c66d0b5977b5f1122f5972cb03c4b7b5ea |
-| Cargo.lock | bd7c7a10017260b7bfff08f37e1efd1886496f20 |
-| Cargo.toml | 6e5cdaeaf5477fbdec79d2a7d43b2897583748b5 |
-| crates/mu-cli/Cargo.toml | ae092812d531bfbb38bbf5b2a35cc1662d3be63d |
-| crates/mu-cli/tests/repo_config.rs | 03edb6bb2c8166bf4d9160ce65549273cb50978f |
+| .github/workflows/games.yml | 814e807582e770d71d550affbbf174497525ed3f |
+| Cargo.lock | b8ae63ca90a880e7ec7c8ed0d120932c13c8040d |
+| Cargo.toml | a15c7d2b3f1bbb58b501525fa0e19e5e8f0a3945 |
+| crates/mu-cli/Cargo.toml | 7f80a64b6a8bd4fff7a756561f646bb31c4a6dae |
+| crates/mu-cli/tests/repo_config.rs | a662e7a0ec6ed900b3662b145356e4bdedd07655 |
 | crates/mu-cli/tests/workspace_boundary.rs | 0eae415b4f5a98a4ee3806b09c468e70fe8b1b2b |
 | crates/mu-server/Cargo.toml | 10b9f81fe9ffd93fac97dc47ebd1ac4000cbb63f |
-| crates/mu-server/tests/games/aresmush/Dockerfile | 85cc98b1d43a415296a5a39a8ffa836ae1b7b662 |
+| crates/mu-server/tests/games/aresmush/Dockerfile | f3bfcac57aece54163c0103088e267224d45e463 |
 | crates/mu-server/tests/games/aresmush/redis.conf | 5d6ca63ec167ce9f6c647c3fbb5331ffe14af590 |
-| crates/mu-server/tests/games/aresmush/start.sh | 96386f823f5fb58c67a7c6702d681c1e8e9fc06f |
-| crates/mu-server/tests/games/evennia/Dockerfile | c199ead3bd8ad00385e0281dab87ace690116b40 |
+| crates/mu-server/tests/games/aresmush/start.sh | d4d970e9218d1aad52e634a9ac1723a35716d10c |
+| crates/mu-server/tests/games/evennia/Dockerfile | 7f1e233de50258fa107fab59984ff44a72625e8a |
 | crates/mu-server/tests/games/evennia/start.sh | 2636c7d8e67963137fada2f18697d5dc11b25b35 |
-| crates/mu-server/tests/games/tinymux/Dockerfile | a44a13a2673ff90342528ee50b4a55ab3523d4a7 |
+| crates/mu-server/tests/games/tinymux/Dockerfile | b93045db4fe8ce8aee409275098086eb5dd89f70 |
 | crates/mu-server/tests/games/tinymux/start.sh | d2b093321857b4a18b115725f3b2575995c9b6cf |
-| crates/mu-server/tests/live_games.rs | 694f34ee48c3c3b3e1bf6d3c506409964f53fbb5 |
-| deny.toml | 87f77d02d16f02b3423593cfd9d023e419847c03 |
-| docs/src/content/docs/contributing/build.md | c878280392545b7da240d5c4db93734553105e5a |
+| crates/mu-server/tests/live_games.rs | 233700a4822570af64194b1e3cd2d0a2dbada58d |
+| deny.toml | 19b2f08b8b3abc67f971418db2fc91efeb5d7c5c |
+| docs/src/content/docs/contributing/build.md | 7f9e6650dc8c73200d7de2c072255a7505aacfe6 |
 | mise.toml | 410ff13dd20e746c8fac9b63df75e9f7ab49d7fe |
 | openspec/changes/live-game-tests/.openspec.yaml | 2c274af319950063867f63d8f4d2dd097379c424 |
 | openspec/changes/live-game-tests/clarify.md | 0fdbd82939f9553ea999ac5205d0808e755f33e6 |
-| openspec/changes/live-game-tests/design.md | f26f5f8d4c366fcb655c9fc047a1d10192100cb8 |
+| openspec/changes/live-game-tests/design.md | cdbfbd8f3a134301226da3b70fed3ed66ca89f33 |
 | openspec/changes/live-game-tests/proposal.md | 704dc6db3a589d9f7e73fd45c385fdf694a733c6 |
 | openspec/changes/live-game-tests/specs/developer-workflow/spec.md | d79c351d1b3902cc717da50098837e2708646ef4 |
-| openspec/changes/live-game-tests/specs/live-games/spec.md | 64312a4b2edee5cb8cfe81ff1e3d39e64795c57b |
-| openspec/changes/live-game-tests/tasks.md | sha256:d0e1a8ffbd5e1c8ada36cbe91a9909a8673b07f9f67e2505e45df7473db62756 |
+| openspec/changes/live-game-tests/specs/live-games/spec.md | e0488e051ac561e2282f689cff5257a73bc66bcc |
+| openspec/changes/live-game-tests/tasks.md | sha256:58d205cb878681754816f1bdc4edc6b9c8bd0b8f0e3289bc9f64163c8271b3b7 |
+| openspec/config.yaml | 5e90159d09aece0fd131f0a5c5e183e0d808bdc9 |
 | openspec/review.json | absent |
-| renovate.json | 7b7c29df85bc272be3383f7d040aaf39d2b9eab5 |
+| renovate.json | 3551a29918d34900544d0b44074c8892201ed4c6 |
 
 ## Plan review (2026-12-08)
 
