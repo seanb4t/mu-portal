@@ -262,14 +262,14 @@ PageUp SHALL scroll the pane back by its height less one row, and PageDown SHALL
 - **THEN** the pane shows the rows 3 rows older
 
 #### Scenario: A pane of one row
-- **GIVEN** a terminal of 3 rows, so the pane of `alpha/aria` is 1 row high, and the world has 5 lines
-- **WHEN** the user presses PageUp
-- **THEN** the pane shows the line before the newest line
+- **GIVEN** a terminal of 80 columns and 3 rows, and the world `alpha/aria` has 30 lines
+- **WHEN** the user presses PageUp, and then the terminal becomes 80 columns and 24 rows
+- **THEN** the pane of `alpha/aria` shows the newest line on its last row
 
 #### Scenario: A pane of no rows
-- **GIVEN** a terminal of 2 rows, so the pane of `alpha/aria` has no row
+- **GIVEN** a terminal of 80 columns and 2 rows
 - **WHEN** the user presses PageUp and then PageDown
-- **THEN** the client shows the top row and the editor, and does not stop
+- **THEN** row 1 shows `need 40x8, have 80x2`, and the client is still running
 
 ### Requirement: Each world keeps its own scroll position
 Each world SHALL have its own pane, with its own scroll position and selection. A change of focus SHALL keep the position of each pane.

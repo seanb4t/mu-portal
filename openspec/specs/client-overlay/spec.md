@@ -197,22 +197,28 @@ A modal of the kind `completion` SHALL put the bottom row of its frame on the ro
 - **AND** the editor row still shows `/la`
 
 #### Scenario: A narrow screen
-- **GIVEN** the client runs on a screen of 10 columns and 24 rows, and the user typed `/layout-i`
+- **GIVEN** the client runs on a screen of 40 columns and 24 rows with a world whose id is 50 characters long, and the user typed `/connect `
 - **WHEN** the user presses Ctrl+Space
-- **THEN** the frame of the modal starts in column 1 and ends in column 10
+- **THEN** the frame of the modal starts in column 1 and ends in column 40
 
 ### Requirement: The completion menu needs room above the editor
 The frame and one row of the completion menu need 3 columns and 3 rows. IF they fit neither above nor below the editor, THEN `complete-menu` SHALL do nothing.
 
 #### Scenario: No room above the editor
-- **GIVEN** the client runs on a screen of 80 columns and 3 rows, and the user typed `/disc`
-- **WHEN** the user presses Ctrl+Space
-- **THEN** no modal shows
+- **GIVEN** the client runs on a screen of 80 columns and 24 rows, the user typed `/disc`, and the screen changes to 80 columns and 3 rows
+- **WHEN** the user presses Ctrl+Space, and the screen changes back to 80 columns and 24 rows
+- **THEN** no modal shows, and the editor holds `/disc`
 
 #### Scenario: No room on a screen of 2 columns
-- **GIVEN** the client runs on a screen of 2 columns and 24 rows, and the user typed `/disc`
+- **GIVEN** the client runs on a screen of 80 columns and 24 rows, the user typed `/disc`, and the screen changes to 2 columns and 24 rows
+- **WHEN** the user presses Ctrl+Space, and the screen changes back to 80 columns and 24 rows
+- **THEN** no modal shows, and the editor holds `/disc`
+
+#### Scenario: An editor at the top of the screen
+- **GIVEN** a layout whose first block on a screen of 80 columns and 24 rows is the editor, and the user typed `/disc`
 - **WHEN** the user presses Ctrl+Space
-- **THEN** no modal shows
+- **THEN** the top row of the frame of the modal is the first row below the editor and the rule under it
+- **AND** the editor row still shows `/disc`
 
 ### Requirement: The completion menu has its own key context
 WHILE a modal of the kind `completion` is open, each key SHALL go to the completion context and not to the modal context. A key that the completion context binds SHALL run its entry. A printable character that it does not bind SHALL go to the editor. A paste SHALL close the menu and go to the editor. Each other key SHALL close the menu and then go to the keymap of the panes. A key that the panes bind to `send` or `send-lines` SHALL only close the menu.

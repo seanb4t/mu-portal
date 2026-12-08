@@ -243,7 +243,7 @@ The client SHALL save the layout after each of these: a command that changed it,
 - **THEN** the second client shows no tabs
 
 ### Requirement: A new configuration ends an edit of the layout
-Arrange mode and a drag of a border SHALL end with no save when the client takes a configuration with a new revision, when a save fails, and when the focus moves to another world, because their layouts belong to the configuration and the world of their start. After a move of the focus, the layout from before the edit SHALL be back under that world. The client SHALL show a line that names what ended the edit.
+Arrange mode and a drag of a border SHALL end with no save when the client takes a configuration with a new revision, when a save fails, when the focus moves to another world, and when the screen goes under 40 columns or under 8 rows. After a move of the focus, the layout from before the edit SHALL be back under that world. The client SHALL show a line that names what ended the edit, and after a small screen it SHALL show that line at the first frame that is big enough again.
 
 #### Scenario: A new configuration ends arrange mode
 - **GIVEN** the layout `mine` is in use, and arrange mode is on with a block picked
@@ -275,17 +275,22 @@ Arrange mode and a drag of a border SHALL end with no save when the client takes
 - **WHEN** the user runs the command `/focus beta/bryn`, and then moves and releases the mouse
 - **THEN** the plan holds the same five lines, the client asks the server for no save, and the pane of `notices` shows a line that contains `the drag ended`
 
+#### Scenario: A small screen ends arrange mode
+- **GIVEN** the layout `mine` is in use in a terminal of 80 columns and 24 rows, and arrange mode is on with a block picked
+- **WHEN** the terminal becomes 30 columns and 24 rows, and then 80 columns and 24 rows
+- **THEN** arrange mode is off, the layout `mine` holds the lines that it held before arrange mode, and a notice contains `the screen was too small`
+
 ### Requirement: A resize with no room is refused
 A resize of a block SHALL be refused if no percent from 10 to 90 leaves the block and the rest of its split at the smallest size of a pane. The client SHALL say why: in the last row in arrange mode, and as a line of the notices after a drag.
 
 #### Scenario: A larger block in a small split
-- **GIVEN** a terminal of 20 columns, a layout with `output as notices right of main, 30%`, and arrange mode with `notices` picked
+- **GIVEN** a terminal of 40 columns and 24 rows, the layout `output`, `editor below main`, `output as x right of main`, `output as y below x`, `output as z1 right of y` and `output as z2 right of z1`, and arrange mode with `z1` picked
 - **WHEN** the user presses `>`
-- **THEN** the line still holds `30%`, and the last row contains `no room`
+- **THEN** the layout does not change, and the last row contains `no room`
 
 #### Scenario: A border that cannot move
-- **GIVEN** a terminal of 20 columns, and a layout with `output as notices right of main, 50%`
-- **WHEN** the user drags the divider 3 columns to the left and releases
+- **GIVEN** a terminal of 40 columns and 24 rows, and the layout `output`, `editor below main`, `output as x right of main`, `output as y below x`, `output as z1 right of y` and `output as z2 right of z1`
+- **WHEN** the user drags the divider left of `z1` 3 columns to the left and releases
 - **THEN** the client asks the server for no save, and the screen shows a line that contains `has no room`
 
 ### Requirement: A failed save puts the layout of the server back
