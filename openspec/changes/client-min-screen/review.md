@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve
 phase: implementation
-reviewed_at: 2026-12-08T18:58:32+00:00
-head: 54b8d91e2f79f8d6ef25ff07ce0c22425481cfa3
-round: 5
+reviewed_at: 2026-12-08T19:02:42+00:00
+head: 7eca795a230476c2b3f947d859a3657624f2debf
+round: 6
 next_id: 19
 lenses:
   spec-lint: not-applicable
@@ -19,8 +19,6 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-18 | verify | blocker | in-change | the requirement 'The statusline shows two lists of segments' is PARTIAL: The code at head gives both scenarios: it shows the right side in full and cuts the left side at 40 columns to `alpha/` and 24 x, a space and `connected`. 'The default segments' is tested. The only test of 'A narrow terminal' cannot fail if the left side is not cut, because it bounds no width (ver-1). | review > requirement — "The statusline shows two lists of segments" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
-| R-17 | verify | should-fix | in-change | The test of 'A narrow terminal' calls statusline::row(&app, 40) and draws no 40-column frame, so the row has no width bound. It checks only a prefix and a suffix. If row() skipped the cut of the left side and returned the 40-character id, a space and `connected` (50 columns), the test would still pass. A 40-column terminal would then clip `connected`. This test is the only one of the branch that cuts the left side next to a right side. | crates/mu-tui/tests/app.rs:3038 — "let row = mu_tui::statusline::row(&app, 40);" | Assert the exact row: assert_eq!(row, format!("alpha/{} connected", "x".repeat(24))). As an alternative, draw a 40-column frame and assert that its statusline row starts with alpha/x and ends with connected. |  |  | false-test |
 
 ## Repeats
 
@@ -39,10 +37,11 @@ None.
 | 3 | implementation | pass | 0f902cd6bfdb8ebc4f5ad9182f5cf116f8f13d21 | 906de11ff828e3fc6a6f5226736140ae8c4b23cbafcc3142c309a78394ba1d1e | 7dc51e07b4a5 | changes-requested | 5 | 0 | 0 | 11 |  |
 | 4 | implementation | pass | 9ce5e425f6a7543be9cd4384782040a25ddf6a95 | 6965d281bcf4d84e281cd2aec7aa1bd6d97e126961e18d400edf61515ab4d43b | 5af81e6feb91 | approve | 0 | 0 | 0 | 5 |  |
 | 5 | implementation | pass | 54b8d91e2f79f8d6ef25ff07ce0c22425481cfa3 | cdce5138217b235ce183541de16f514c7bc381da1f3b0370e2d7e61d328f015b | 60ba937b3c3f | changes-requested | 2 | 0 | 0 | 0 |  |
+| 6 | implementation | retry | 7eca795a230476c2b3f947d859a3657624f2debf | cdce5138217b235ce183541de16f514c7bc381da1f3b0370e2d7e61d328f015b | 60ba937b3c3f | approve | 0 | 0 | 0 | 2 |  |
 
 ## Judge
 
-judge: 2 questions, 0.000 USD
+judge: 0 questions, 0.000 USD
 
 ## Requirements
 
@@ -53,7 +52,7 @@ judge: 2 questions, 0.000 USD
 | A resize below the minimum closes a modal | MET | crates/mu-tui/src/view.rs:127 — "model.shrink();"; crates/mu-tui/src/config.rs:182 — "self.modal = None;"; crates/mu-tui/tests/app.rs:6834 — "assert_eq!("; crates/mu-tui/tests/app.rs:6836 — "(true, "draft")"; crates/mu-tui/tests/app.rs:6848 — "assert_eq!(newest.map(String::as_str), Some("ping"), "{rows:#?}");" |  | 5 |
 | The completion menu sits on the editor | MET | crates/mu-tui/src/modal.rs:277 — ".min(screen.width);"; crates/mu-tui/src/modal.rs:281 — "let x = anchor.x.min(screen.right() - width).max(screen.x);"; crates/mu-tui/src/modal.rs:285 — "return Some(Rect::new(x, above - height, width, height));"; crates/mu-tui/tests/app.rs:5734 — "(0, editor.y - 1, "─", "/disc".to_owned())"; crates/mu-tui/tests/app.rs:5748 — "(0, editor.y - 1, "/la")"; crates/mu-tui/tests/app.rs:6381 — "assert!(bottom.contains(&format!("1-{rows}/{count}")), "{bottom}");"; crates/mu-tui/tests/app.rs:5754 — "let world = format!("alpha/{}", "x".repeat(44));"; crates/mu-tui/tests/app.rs:5760 — "assert_eq!((area.x, area.right()), (0, 40));" |  | 5 |
 | The completion menu needs room above the editor | MET | crates/mu-tui/src/update.rs:657 — "if model.too_small() {"; crates/mu-tui/src/modal.rs:269 — "if screen.width < LEAST_WIDTH {"; crates/mu-tui/src/modal.rs:288 — "(screen.bottom() - below >= LEAST_HEIGHT).then(\|\| {"; crates/mu-tui/tests/app.rs:6242 — "sized(&mut app, 80, 3);"; crates/mu-tui/tests/app.rs:6247 — "(true, "/disc")"; crates/mu-tui/tests/app.rs:6349 — "sized(&mut app, 2, 24);"; crates/mu-tui/tests/app.rs:6275 — "("─", editor.bottom() + 1, "/disc".to_owned())" |  | 5 |
-| The statusline shows two lists of segments | PARTIAL | crates/mu-tui/src/statusline.rs:105 — "let (right_cut, right_width) = profile.cut(&right, width, true);"; crates/mu-tui/src/statusline.rs:113 — "let (left_cut, left_width) = profile.cut(&left, (width - right_width).saturating_sub(1), false);"; crates/mu-cli/tests/client.rs:2014 — "row.starts_with("alpha/aria \| connected")"; crates/mu-tui/tests/app.rs:3040 — "row.starts_with("alpha/x") && row.ends_with("connected")," | The code at head gives both scenarios: it shows the right side in full and cuts the left side at 40 columns to `alpha/` and 24 x, a space and `connected`. 'The default segments' is tested. The only test of 'A narrow terminal' cannot fail if the left side is not cut, because it bounds no width (ver-1). | 5 |
+| The statusline shows two lists of segments | MET | crates/mu-tui/src/statusline.rs:105 — "let (right_cut, right_width) = profile.cut(&right, width, true);"; crates/mu-tui/src/statusline.rs:113 — "let (left_cut, left_width) = profile.cut(&left, (width - right_width).saturating_sub(1), false);"; crates/mu-tui/src/view.rs:734 — "let (text, notices) = crate::statusline::cells(model, row.width);"; crates/mu-tui/tests/app.rs:3040 — "assert_eq!(row, format!("alpha/{} connected", "x".repeat(24)));"; crates/mu-cli/tests/client.rs:2014 — "row.starts_with("alpha/aria \| connected")" |  | 6 |
 | A whole name shows its argument and description | MET | crates/mu-tui/src/completion.rs:435 — "format!("{}  {}", crate::entry_view::arg_text(id), entry.description),"; crates/mu-tui/src/editor.rs:100 — "let room = usize::from(self.area.right().saturating_sub(x));"; crates/mu-tui/src/view.rs:716 — "let (after_name, hint) = crate::completion::hint(&text, cursor)?;"; crates/mu-tui/tests/app.rs:5600 — "let mut terminal = Terminal::new(TestBackend::new(40, 24)).unwrap();"; crates/mu-tui/tests/app.rs:5604 — "assert_eq!(row, "/connect [world]  connect a world, the w");"; crates/mu-tui/tests/app.rs:5558 — "let ghost = cells[7..].iter().all(\|cell\| cell.fg == ghost_fg());" |  | 5 |
 | The editor wraps a long line | MET | crates/mu-tui/src/editor.rs:71 — "self.textarea.wrapped_row_count(width)"; crates/mu-tui/tests/editor.rs:94 — "let rows = bottom(&mut app, 40, 24, 2);"; crates/mu-tui/tests/editor.rs:98 — ""aaaaa bbbbb ccccc ddddd eeeee fffff","; crates/mu-tui/tests/editor.rs:105 — "[Effect::Send {"; crates/mu-tui/tests/editor.rs:118 — "["x".repeat(40), "x".repeat(10)]" |  | 5 |
 | The editor grows with its text | MET | crates/mu-tui/src/view.rs:115 — "solve(model.layout(), Area::new(width, height), &rows_of)"; crates/mu-tui/src/update.rs:657 — "if model.too_small() {"; crates/mu-tui/src/view.rs:170 — ""need {}x{}, have {}x{}","; crates/mu-tui/tests/editor.rs:145 — "assert_eq!(rows[17..22], ["", RULE, "one", "two", "three"]);"; crates/mu-tui/tests/editor.rs:162 — "assert_eq!(rows[4..8], [RULE, "10", "11", "12"]);"; crates/mu-tui/tests/editor.rs:187 — "assert_eq!(app.input(), "");"; crates/mu-tui/tests/editor.rs:195 — "assert_eq!(screen(&mut app, 80, 1), ["need 40x8, have 80x1"]);"; crates/mu-tui/tests/editor.rs:207 — "assert_eq!(rows[1..6], [RULE, "", "", RULE, "12"], "{rows:#?}");"; crates/mu-tui/tests/editor.rs:217 — "assert_eq!(screen(&mut app, 80, 24)[19..22], ["", RULE, ""]);" |  | 5 |
@@ -86,8 +85,8 @@ judge: 2 questions, 0.000 USD
 | No room above the editor | crates/mu-tui/tests/app.rs: no_menu_without_room_above_the_editor | covered | pass | 5 |
 | No room on a screen of 2 columns | crates/mu-tui/tests/app.rs: no_menu_on_a_screen_of_2_columns | covered | pass | 5 |
 | An editor at the top of the screen | crates/mu-tui/tests/app.rs: the_menu_below_an_editor_at_the_top | covered | pass | 5 |
-| The default segments | crates/mu-cli/tests/client.rs: the_default_segments | covered | pass | 5 |
-| A narrow terminal | crates/mu-tui/tests/app.rs: a_narrow_statusline | partial | pass | 5 |
+| The default segments | crates/mu-cli/tests/client.rs: the_default_segments | covered | pass | 6 |
+| A narrow terminal | crates/mu-tui/tests/app.rs: a_narrow_statusline | covered | pass | 6 |
 | A required argument | crates/mu-tui/tests/app.rs: the_hint_of_a_required_argument | covered | pass | 5 |
 | An optional argument with no space yet | crates/mu-tui/tests/app.rs: the_hint_of_an_optional_argument | covered | pass | 5 |
 | No argument | crates/mu-tui/tests/app.rs: the_hint_of_an_entry_with_no_argument | covered | pass | 5 |
@@ -203,22 +202,8 @@ None.
 
 ## Lens notes
 
-- verify: Every task of apply.json is done, and the 7 verification runs exited 0.
-- verify: I1, I2 and I3 of design.md are enforced at their Enforced paths (view.rs view/draw_too_small, config.rs shrink called from view.rs, update.rs gates in on_input_key, on_paste and on_mouse), and their tests exist: only_the_notice_shows_below_the_minimum, the_help_closes with a_small_screen_ends_arrange_mode, and the proptests no_input_acts_below_the_minimum and a_letter_acts_at_or_over_the_minimum in crates/mu-tui/tests/update.rs.
-- verify: Prior rows R-13 and R-15 (the test of Output arrives on a small screen) stay closed: the test now asserts that the newest non-empty row of the output pane is ping.
-- verify: The `/8` of 'A short screen' is asserted in two tests: a_short_menu_shows_the_rows_in_view checks `1-{rows}/{count}` with count read from the model, and the_menu_shows_at_most_8_rows asserts that the menu of `/la` has 8 rows. Neither test is in the diff.
-- verify: Below 40x8 the gate of on_input_key drops Ctrl+Space before the room check of menu_area runs, so the two no-room scenarios pass through the gate. design.md lists this under Not covered, and the tests would fail if a menu opened at 80x3 or 2x24 and survived the redraw at 80x24.
-- verify: The test the_default_segments writes an empty clients/global.toml, while the GIVEN of 'The default segments' says that the configuration directory holds no clients directory. The test is not in the diff, and an empty layer gives the default segments.
-- verify: Model::too_small is false at 40 columns (columns < MIN_COLUMNS), so a 40-column screen draws the statusline as the scenario 'A narrow terminal' needs. The verification runs of mu-tui app and of mu-cli client exited 0.
-- verify: The only scenario this change modifies, 'The hint stops at the edge', moves from 30 to 40 columns as D5 and task 4.4 say; the test draws a 40x24 TestBackend and asserts the exact 40-character row.
-- verify: At 40 columns the default editor spans the whole screen width, so the cut in EditorState::draw_ghost and the clip of the buffer fall on the same column; the test pins the THEN value but cannot tell the two apart. The scenario names the last column of the editor, which is the last column here, so this is no finding.
-- verify: Batch 5 grades only the three input-editor requirements; the decisions D1 to D3 were read at the code that these scenarios go through (view.rs gate and notice, update.rs key gate), and no drift from them was found there.
-- verify: The 40-column pty tests run the client at 40 columns while vt100 parses an 80-column screen, as start_sized documents; the client writes only the first 40 columns, so the asserted rows and cursor cells hold.
-- verify: The test a_small_screen_ends_a_drag (crates/mu-tui/tests/app.rs:6963) checks that the drag ends with no save and that the layout is back, but not the line that names what ended it. The requirement prose asks for that line, and no scenario names the drag case. say_ended gives the line as a hint in config.rs:202.
-- verify: Task 2.1 places the drag test in crates/mu-tui/tests/arrange.rs, but it is in crates/mu-tui/tests/app.rs as a_small_screen_ends_a_drag. The behaviour that the task names is tested.
-- verify: prior R-14 and R-16 stay closed: a_small_screen_ends_arrange_mode now picks the notices block with c, presses >, and asserts that the layout changed (app.rs:6947-6948) before it checks that the lines from before arrange mode are back.
-- verify: Tasks 1.1 to 5.1 are all done in apply.json, so no open-task finding.
-- verify: 'A pane of one row' draws its first frame at 80x3 with no earlier 80x24 frame, so the gate is set by the first frame, as in the scenario; a PageUp that acted would leave the pane scrolled back at 24 rows and fail the row-19 check.
+- verify: R-17 is gone at head: a_narrow_statusline now compares the whole 40-column row with alpha/, 24 x, a space and connected, so a row with no cut of the left side fails it.
+- verify: a_narrow_statusline calls statusline::row at 40 columns and draws no frame; view.rs passes the width of the statusline pane to statusline::cells, which is the full screen width in the layout default.
 
 ## Ledger
 
@@ -240,8 +225,8 @@ None.
 | R-14 | 3 | 4 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/app.rs",6896] | resolved | resolved in round 4 from fixed d5af471b0debc9d19befdf8237a2f749da0278ca | 3 |  |  | The test of 'A small screen ends arrange mode' never picks a block and never changes the layout: Alt+- falls back to the plain '-' of arrange-hide, which does nothing with no pick. So the check that the layout holds its lines from before arrange mode cannot fail; a shrink through take_edits(false) would pass it too. |
 | R-15 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A resize below the minimum closes a modal"] | resolved | resolved in round 4 from fixed d5af471b0debc9d19befdf8237a2f749da0278ca | 3 |  |  | the requirement 'A resize below the minimum closes a modal' is PARTIAL: The code holds both scenarios, and 'The help closes' is tested, but the only test of 'Output arrives on a small screen' asserts ping on any row of the screen, not on the last row of the pane of alpha/aria (ver-2). |
 | R-16 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"A new configuration ends an edit of the layout"] | resolved | resolved in round 4 from fixed d5af471b0debc9d19befdf8237a2f749da0278ca | 3 |  |  | the requirement 'A new configuration ends an edit of the layout' is PARTIAL: Six scenarios hold and their tests assert the THEN. 'A small screen ends arrange mode' holds in the code (view.rs shrink, take_edits(true)), but its only test picks no block and changes no layout, so its check that the layout from before arrange mode is back cannot fail (ver-1). |
-| R-17 | 5 | 5 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/app.rs",3038] | fixed | fc5d9c286d64bd99c7d8adb87aa9b6741bb512b5 | 5 |  |  | The test of 'A narrow terminal' calls statusline::row(&app, 40) and draws no 40-column frame, so the row has no width bound. It checks only a prefix and a suffix. If row() skipped the cut of the left side and returned the 40-character id, a space and `connected` (50 columns), the test would still pass. A 40-column terminal would then clip `connected`. This test is the only one of the branch that cuts the left side next to a right side. |
-| R-18 | 5 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The statusline shows two lists of segments"] | fixed | fc5d9c286d64bd99c7d8adb87aa9b6741bb512b5 | 5 |  |  | the requirement 'The statusline shows two lists of segments' is PARTIAL: The code at head gives both scenarios: it shows the right side in full and cuts the left side at 40 columns to `alpha/` and 24 x, a space and `connected`. 'The default segments' is tested. The only test of 'A narrow terminal' cannot fail if the left side is not cut, because it bounds no width (ver-1). |
+| R-17 | 5 | 6 | should-fix | in-change | false-test | ["path","crates/mu-tui/tests/app.rs",3038] | resolved | resolved in round 6 from fixed fc5d9c286d64bd99c7d8adb87aa9b6741bb512b5 | 5 |  |  | The test of 'A narrow terminal' calls statusline::row(&app, 40) and draws no 40-column frame, so the row has no width bound. It checks only a prefix and a suffix. If row() skipped the cut of the left side and returned the 40-character id, a space and `connected` (50 columns), the test would still pass. A 40-column terminal would then clip `connected`. This test is the only one of the branch that cuts the left side next to a right side. |
+| R-18 | 5 | 6 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The statusline shows two lists of segments"] | resolved | resolved in round 6 from fixed fc5d9c286d64bd99c7d8adb87aa9b6741bb512b5 | 5 |  |  | the requirement 'The statusline shows two lists of segments' is PARTIAL: The code at head gives both scenarios: it shows the right side in full and cuts the left side at 40 columns to `alpha/` and 24 x, a space and `connected`. 'The default segments' is tested. The only test of 'A narrow terminal' cannot fail if the left side is not cut, because it bounds no width (ver-1). |
 
 ## Reviewed files
 
@@ -253,7 +238,7 @@ None.
 | crates/mu-tui/src/model.rs | 8517ee841bdcdeed9aa6364f12ea8f7f0721eaec |
 | crates/mu-tui/src/update.rs | 3451ee02369f5b6ae6664a908220f1b8f08f3e84 |
 | crates/mu-tui/src/view.rs | ee770cfdf14ad5d8db23d93d929a24da9721b82f |
-| crates/mu-tui/tests/app.rs | 0b08b9fd492cf47ed2a5bceb2c81bea58b30bb3a |
+| crates/mu-tui/tests/app.rs | 1b58154782f2b4ab161b9b2195d6e4081410fcd7 |
 | crates/mu-tui/tests/arrange.rs | 6c499b5db0f975c0d291fe1f7b3e444bbe9e24c0 |
 | crates/mu-tui/tests/editor.rs | 6e98058e6e9746216d5f99626658ba0c5168a3b7 |
 | crates/mu-tui/tests/snapshots/app__first_view_snapshot.snap | 8bff824dce616d63da9cc2458ec314ede1f0272e |
