@@ -9,7 +9,7 @@ use std::sync::Arc;
 use mu_core::connection::Quiet;
 use mu_core::rules::Rules;
 use mu_core::tls::{Roots, TlsTransport, platform_verifier};
-use mu_core::world::{ConfigError, DirSnapshot};
+use mu_core::world::{ConfigError, DirSnapshot, Script};
 use mu_core::{
     EnvSecretStore, Handler, Journal, ResolvedWorld, Secret, SecretSource, SecretStore,
     TcpTransport, TelnetFramer, TelnetSettings, Transport, WorldId, WorldSetup,
@@ -19,7 +19,7 @@ use thiserror::Error;
 use crate::control::{Control, Ending};
 use crate::serve::{self, Parts, ServeError, server_journal};
 use crate::service::Shown;
-use crate::store::{NoticeSink, Opened, ServerCheck, Store};
+use crate::store::{NoticeSink, Opened, ServerCheck, Store, load_scripts, with_hooks};
 
 /// The text that `GetServerStatus` reports for a journal in memory.
 pub const MEMORY: &str = "memory";
@@ -210,6 +210,7 @@ impl HostBuilder {
             mut store,
             worlds,
             global_rules,
+            global_scripts,
             ..
         } = Store::open(
             self.dir.as_deref(),
@@ -235,6 +236,7 @@ impl HostBuilder {
             declared,
             fakes: Vec::new(),
             global_rules,
+            global_scripts,
             recipe: Arc::new(WorldRecipe::new(Arc::clone(&secrets))),
             secrets,
             journal: self.journal,
@@ -277,6 +279,7 @@ pub struct Host {
     declared: BTreeSet<WorldId>,
     fakes: Vec<Fake>,
     global_rules: Rules,
+    global_scripts: Vec<Script>,
     recipe: Arc<WorldRecipe>,
     secrets: Secrets,
     journal: Option<Arc<dyn Journal>>,
@@ -290,6 +293,12 @@ impl Host {
     #[must_use]
     pub fn global_rules(&self) -> &Rules {
         &self.global_rules
+    }
+
+    /// The scripts of `scripts/global` alone, which a fake world takes.
+    #[must_use]
+    pub fn global_scripts(&self) -> &[Script] {
+        &self.global_scripts
     }
 
     /// The secret store of the host.
@@ -360,12 +369,15 @@ impl Host {
             .into_iter()
             .map(|mut world| {
                 as_before(&mut world);
-                self.recipe.setup(world)
+                // The session records each script that does not load.
+                self.store.setup_new(&self.recipe, world).0
             })
             .collect();
         worlds.extend(self.fakes.into_iter().map(|mut fake| {
             as_before(&mut fake.world);
-            WorldSetup::new(fake.world, fake.password, fake.transport)
+            let load = load_scripts(&fake.world);
+            let setup = WorldSetup::new(fake.world, fake.password, fake.transport);
+            with_hooks(setup, load.hooks, load.notes)
         }));
         let journal = self.journal.unwrap_or_else(|| Arc::new(server_journal()));
         let shown_journal = journal

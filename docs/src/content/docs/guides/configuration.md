@@ -358,7 +358,7 @@ Each script has the same limits, also a script that you wrote:
 - The scripts of one world together use 16 MiB of memory at most.
 - One call takes 250 ms at most.
 
-If a function ends with an error, the server holds the line: the game does not get it. The server records one script error that names the script, the place of the error and the held line, and the script stays on. If a call passes the instruction limit or the memory limit, the server also holds the line, and turns the script off. If a call takes too long, its result stands for that line, and the server turns the script off. A script that is off does not run, and the other scripts do. It is on again when the world connects again.
+If a function ends with an error, the server holds the line: the game does not get it. The server records one script error that names the script, the place of the error and the held line, and the script stays on. If a call passes the instruction limit or the memory limit, the server also holds the line, and turns the script off. If a call takes too long, its result stands for that line, and the server turns the script off. A script that is off does not run, and the other scripts do. It is on again when the world connects again, or when a reload loads the scripts of the world again.
 
 If a function returns text with a line break, the server drops the line and records a script error.
 
@@ -430,10 +430,13 @@ The command applies the client layers and the worlds. It prints one line on stdo
 |---|---|
 | `<id>: added` | The world is new. With `autoconnect = true`, it connects. Otherwise it waits for a client to ask it to connect |
 | `<id>: changed, applies at the next connect` | The world keeps its open session. The new values apply at its next connect, which you ask for or which the reconnect makes |
+| `<id>: scripts changed, applied` | The scripts of the world changed, and each one loaded. The open session runs them from its next line on |
 | `<id>: removed` | The character file is gone, and the world left the list. A connect or a wait of it stopped |
 | `<id>: removed, stays until it disconnects` | The character file is gone, and the world is connected. It does not reconnect, and it leaves the list when it disconnects |
 
-A world with the same values gets no line. A value that moves to another file of the same world is no change.
+A world with the same values and the same scripts gets no line. A value that moves to another file of the same world is no change.
+
+A changed script does not wait for a connect. The server loads the scripts of the world again, and each script starts new, so a value that a script kept is gone. If one script does not load, the world keeps each script as it was. The command writes one line to stderr that names the world, the file and the line of the error, and exits with status 1. The world also records a script error, and the other changes of the reload apply. A new world with a script that does not load starts without that script, and the command reports it in the same way.
 
 A reload never closes a session. It connects a disconnected world only when a new world sets `autoconnect = true`, or when a change turns `autoconnect` from off to on. So a world that you disconnected by hand stays disconnected.
 

@@ -241,9 +241,11 @@ impl Store {
             let mut failures = Vec::new();
             let change = match applied.remove(&id) {
                 Some(world) => {
-                    let (_, change, failure) =
-                        WorldEdit::Remove(id.clone()).apply(&portal, &recipe).await;
-                    failures.extend(failure.map(|notice| {
+                    let done = WorldEdit::Remove(id.clone())
+                        .apply(&portal, &recipe, &store)
+                        .await;
+                    let change = done.change;
+                    failures.extend(done.failure.map(|notice| {
                         Notice::new(
                             &notice.path,
                             &format!(
@@ -270,7 +272,7 @@ impl Store {
                     change.map(|change| match change {
                         WorldChange::Removed => RemoveChange::Removed,
                         WorldChange::RemovedAfterDisconnect => RemoveChange::RemovedAfterDisconnect,
-                        WorldChange::Added | WorldChange::Changed => {
+                        WorldChange::Added | WorldChange::Changed | WorldChange::ScriptsApplied => {
                             unreachable!("a remove of {id} gave {change:?}")
                         }
                     })
@@ -370,15 +372,18 @@ impl Store {
             .as_ref()
             .or(leaving.as_ref())
             .is_none_or(|old| !old.same_values(world));
-        let (_, change, failure) = edit.apply(portal, recipe).await;
-        let change = change.map(|_| {
+        let done = edit.apply(portal, recipe, self).await;
+        let change = done.change.map(|_| {
             if connected && differs {
                 AddChange::Changed
             } else {
                 AddChange::Added
             }
         });
-        (change, failure.into_iter().collect())
+        (
+            change,
+            done.failure.into_iter().chain(done.scripts).collect(),
+        )
     }
 }
 

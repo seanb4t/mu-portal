@@ -69,7 +69,7 @@ Each entry of `BUILT_IN_TYPES` in `crates/mu-core/src/world/builtin.rs` gets a l
 
 ### D5: One Lua state for a world, and one environment for each script
 
-`LuaHost::load(world)` makes one state with `Lua::new_with` and the libraries `string`, `table`, `math` and `utf8`. It takes `dump` out of `string`. It then makes a base table from an allow list. The list holds the four libraries and these base names:
+`LuaHost::load(world)` makes one state with `Lua::new_with` and the libraries `string`, `table`, `math` and `utf8`. It takes `dump` out of `string`. It then makes a base table from an allow list. The list holds these base names:
 
 - `assert`, `error`, `pcall` and `xpcall`
 - `ipairs`, `next`, `pairs` and `select`
@@ -77,7 +77,7 @@ Each entry of `BUILT_IN_TYPES` in `crates/mu-core/src/world/builtin.rs` gets a l
 - `tonumber`, `tostring`, `type` and `_VERSION`
  A name that is not in the list is not in a script. So `dofile`, `loadfile`, `load`, `collectgarbage` and `warn` are gone with no code that removes each one.
 
-Each script gets its own environment table. Its metatable reads from the base table, and `_G` is the environment. The metatable has `__metatable = false`, so `getmetatable` gives a script no way to the base table. The environment holds `print` and the table `mu` of that script, so each log line and each registration knows its script. The host loads the text with the mode `ChunkMode::Text`, which refuses bytecode, and with the path of the file as the chunk name.
+Each script gets its own environment table. Its metatable reads from the base table, and `_G` is the environment. The environment holds its own copy of each of the four library tables, so a name that one script adds to `string` is not in another script. The metatable of the strings has `__metatable = false`, so no script reaches the one table that the string methods read. The metatable has `__metatable = false`, so `getmetatable` gives a script no way to the base table. The environment holds `print` and the table `mu` of that script, so each log line and each registration knows its script. The host loads the text with the mode `ChunkMode::Text`, which refuses bytecode, and with the path of the file as the chunk name.
 
 `mu.on_input` stores the function of its script, and fails on a second call. `mu.refuse(text)` returns a userdata value that the host knows. Its metatable has `__metatable` too. `mu.world` is a table that the host builds from `ResolvedWorld`: `id`, `game`, `character`, `types` and `login`. `ResolvedWorld` holds the source of a secret, such as `env:NAME`, and not its value. `mu.time()` reads `SystemTime::now()`.
 
@@ -87,7 +87,7 @@ Rejected: one Lua state for each script. The memory limit is for a world, and a 
 
 The instruction limit uses `Lua::set_hook` with `HookTriggers::every_nth_instruction(1000)`. The host sets a counter to zero before each call and before each load. The hook adds 1000. When the counter passes 1,000,000, the hook returns an error. So a call can run up to 999 instructions more than the limit.
 
-A script can catch that error with `pcall`. So the `pcall` and `xpcall` of the base table are wrappers in Lua around the real functions. After the real function returns an error, the wrapper asks the host for the state of the counter. If the counter is over the limit, the wrapper raises the error again. The hook keeps its error on each trigger after the limit, so a handler of `xpcall` or a `__close` method stops too. A script has no coroutine, so no coroutine can hold a second stack.
+A script can catch that error with `pcall`. So the `pcall` of the base table is a wrapper in Lua around the real function. After the real function returns an error, the wrapper asks the host for the state of the counter. If the counter is over the limit, the wrapper raises the error again. Lua calls the handler of a real `xpcall` at the place of the error, inside the hook, where the hook cannot stop it. So the `xpcall` of the base table is written over the wrapper of `pcall`, and calls the handler after the error left the function. The handler then gets no traceback of the failed function. The hook keeps its error on each trigger after the limit, so a handler of `xpcall` or a `__close` method stops too. A script has no coroutine, so no coroutine can hold a second stack.
 
 Lua 5.4 turns the count hook off while a `__gc` method runs, so the hook cannot stop a loop there. Lua marks an object for a finalizer only at `setmetatable`. The metatable must hold `__gc` at that time. So the `setmetatable` of the base table is a wrapper that fails for a metatable with a `__gc` field. No script can then give an object a finalizer.
 
@@ -139,7 +139,7 @@ A log call at the load of a script adds its note to the notes of the load.
 
 `LuaHost::load` returns the host and one `lua-load` note for each script that fails. The text of that note starts with the path of the script file, whatever the message of Lua holds. For a script of a built-in type, it starts with `built-in <type>` and the id. A script that fails is not in the host. The caller decides what a failure means:
 
-- At the start of a session, `crates/mu-server/src/host.rs` builds the host and gives it to `WorldSetup` with the notes. At its start, the session records the notes.
+- At the start of a session, `crates/mu-server/src/host.rs` asks the store for the setup of each world. The store builds the host, gives it to `WorldSetup` with the notes, and keeps it as the scripts that it serves. At its start, the session records the notes. A world with no script gets no host.
 - At a reload, `crates/mu-server/src/store.rs` loads a new host for each world whose scripts differ from the scripts that it serves. With no failure, it sends `Request::Hooks` with the new hooks. The session puts them in its `Settings`, and in its pending `Settings` too. With a failure, it sends only the notes, and it keeps the old scripts as the served scripts. So the next reload loads again and reports again.
 - `Request::Replace` of the same reload carries the hooks that are good at that time. The store builds the new `WorldSetup` with the host that it serves for that world: the new one after a good load, and the old one after a failed load.
 - A world that a reload adds loads as at a start: a script that fails is left out. The store also reports each failed script of that world, as it does for a world that it serves.
@@ -243,7 +243,7 @@ It does not apply the `line_break` of the world, and it has no rate limit. Both 
 - I7: A reload with a script that does not load leaves the hooks of the session as they were. Enforced: `crates/mu-server/src/store.rs`. Test: `a_syntax_error_in_a_changed_script` and `a_good_change_beside_a_bad_one` in `crates/mu-cli/tests/world_reload.rs`.
 - I8: The login line and the keepalive line reach no hook. Enforced: `crates/mu-core/src/session.rs`. Test: `a_script_does_not_see_the_login_line` and `a_script_does_not_see_a_keepalive_line` in `crates/mu-core/tests/scripts.rs`.
 - I9: No object of a script has a finalizer. Enforced: `crates/mu-core/src/lua.rs`. Test: `setmetatable_refuses_a_finalizer` in `crates/mu-core/src/lua.rs`.
-- I10: A script reaches no table that holds the names of another script. Enforced: `crates/mu-core/src/lua.rs`. Test: `a_script_cannot_reach_the_base_table` in `crates/mu-core/src/lua.rs`.
+- I10: A script reaches no table that holds the names of another script. Enforced: `crates/mu-core/src/lua.rs`. Test: `a_script_cannot_reach_the_base_table` and `a_script_cannot_change_a_library_of_another_script` in `crates/mu-core/src/lua.rs`.
 - I11: The dry run and the session refuse the same results of the hooks. Enforced: `crates/mu-core/src/script.rs`. Test: `a_function_that_returns_a_line_break` in `crates/mu-core/tests/scripts.rs`, and `a_line_break_in_the_dry_run` in `crates/mu-cli/tests/world_input.rs`.
 
 ## Not covered

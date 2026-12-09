@@ -281,6 +281,7 @@ fn load_worlds(
             reconnect: Reconnect::Off,
             line_break: Some(line_break.clone()),
             rules: host.global_rules().clone(),
+            scripts: host.global_scripts().to_vec(),
             ..ResolvedWorld::with_default_login(fake.id.clone(), fake.secret.clone())
         };
         host.add_world(world, Some(password), Arc::new(transport))

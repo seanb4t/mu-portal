@@ -406,6 +406,8 @@ enum WorldChangeKind {
   WORLD_CHANGE_KIND_REMOVED = 3;
   // The world is connected, so it leaves the list when it disconnects.
   WORLD_CHANGE_KIND_REMOVED_AFTER_DISCONNECT = 4;
+  // The changed scripts of the world run from its next line on.
+  WORLD_CHANGE_KIND_SCRIPTS_APPLIED = 5;
 }
 
 message WorldChange {

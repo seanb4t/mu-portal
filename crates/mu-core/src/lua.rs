@@ -261,6 +261,12 @@ impl LuaHost {
         Ok((host, notes))
     }
 
+    /// Whether the host holds the script `id`. A script that did not load is not in the host.
+    #[must_use]
+    pub fn holds(&self, id: &str) -> bool {
+        self.scripts.iter().any(|script| script.id == id)
+    }
+
     /// Runs the input function of each script that is on, in the run order, on one line. Each
     /// function gets the text that the function before it gave. A drop, a refusal and a held
     /// line end the run. A held line is a gag with a note in `notes`.

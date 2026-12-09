@@ -46,4 +46,4 @@ TOML with `extends` covers the inheritance with no new language. Pkl gives typed
 
 ## Source
 
-The first exploration. The OpenSpec change `project-foundation` recorded it. The Phase 1 exploration added the layers, and issue 61 tracks the changes that build them.
+The first exploration. The OpenSpec change `project-foundation` recorded it. The Phase 1 exploration added the layers.
