@@ -18,7 +18,6 @@ The engine sends each line to the game as the player typed it, and each game fam
 - `mu config reload` applies a changed script to the open session at once, and does not touch the connection. If a changed script does not load, the world keeps all its old scripts, and the reload reports the error.
 - At the start of a session, a script that does not load is left out, with one script error. The other scripts run.
 - A new verb, `mu world input <world>`, reads lines from stdin and prints the line that the game gets for each one. It needs no server.
-- The decision page for Lua and the guide for the configuration describe all of this.
 
 ## Choices the owner will notice
 
@@ -28,18 +27,20 @@ The engine sends each line to the game as the player typed it, and each game fam
 - The Lua surface has these functions: `mu.on_input(function(line, origin) ... end)`, `mu.refuse(text)` and `mu.time()`. The log functions are `mu.log.debug`, `mu.log.info`, `mu.log.warn` and `mu.log.error`. The table `mu.world` holds `id`, `game`, `character`, `types` and `login`.
 - What the function returns: nothing or `nil` passes the line, a string changes it, `false` drops it, and the value of `mu.refuse(text)` refuses it. Any other value is a Lua error.
 - A script can call `mu.on_input` once. A second call is a Lua error at the load.
+- Inside a layer, the order is the byte order of the file names. So `a-x.lua` runs before `a.lua`, as a sorted list of the directory shows them.
 - The run order is not the merge order. `global.toml` merges before the types, but its scripts run before the scripts of the types.
 - A script that replaces an inherited script runs in the place of the script that it replaces. So a character file named as the script of a type runs last, where the type script ran.
 - Each script has its own global names. A global of one script is not visible in another script.
 - These functions do not exist in a script: `dofile`, `loadfile`, `load`, `require`, `collectgarbage`, `warn` and `string.dump`. The libraries `io`, `os`, `package`, `debug` and `coroutine` do not exist.
 - A script can catch a Lua error with `pcall`, but not the stop at the instruction limit.
+- A script cannot give an object a `__gc` method. `setmetatable` fails for such a metatable, because Lua does not count the instructions of a finalizer.
 - The instruction limit has steps of 1000, so a call can run up to 999 instructions more.
 - The limits are fixed. No field sets them. A call of exactly 250 ms is not slow.
 - A slow call keeps its result: the line goes on, and the script is then off. A call over the instruction limit or the memory limit holds its line.
 - A held line and a refused line are gone from the input of the terminal client. The Up key brings the typed text back. #379 puts the line back in the editor and offers a raw send.
 - The echo line and the journal show the text that the game got, after the scripts. The typed text is not recorded.
 - The scripts run on each `Send`, also one from `mu` on the command line. The login line and the keepalive line never reach a script.
-- `mu config reload` prints `<id>: scripts changed, applied` for a world whose scripts changed. For a script that does not load, it prints the file and the error on stderr and exits with status 1.
+- `mu config reload` prints `<id>: scripts changed, applied` for a world whose scripts changed. For a script that does not load, it prints the world, the file and the error on stderr and exits with status 1. A bad global script gives one line for each world.
 - A swap gives the world a new Lua state. What a script kept in a variable is gone.
 - `mu.log.warn` and `mu.log.error` count against the rate of 20 script commands in each second for a world. The server cuts a log text at 1024 characters.
 - `mu world input` prints a refusal, each script error and each log line on stderr. If a script does not load, it exits with status 1.

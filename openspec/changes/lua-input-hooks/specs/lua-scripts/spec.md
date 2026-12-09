@@ -59,6 +59,18 @@ WHEN an input function returns nothing or `nil`, the line SHALL go on as it is. 
 - **THEN** the game gets no line
 - **AND** the journal holds one script error and no player event
 
+#### Scenario: A function that returns true or a table
+- **GIVEN** `scripts/global/a.lua` returns `true` for the line `yes`, and an empty table for the line `tab`
+- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin lines `yes`, `tab` and `hi`
+- **THEN** stdout is the one line `hi`
+- **AND** stderr holds two lines, and each one names `a`
+
+#### Scenario: A line break in the dry run
+- **GIVEN** `scripts/global/a.lua` returns the text `say hi`, a line feed and `say bye`
+- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin line `hi`
+- **THEN** stdout is empty
+- **AND** stderr holds one line that names the line break
+
 ### Requirement: A refused line tells the player why
 WHEN a script refuses a line, the line SHALL NOT reach the game and SHALL make no player event. The server SHALL record one echo event for the world. The text of the event SHALL hold the text of the refusal and the refused line. The scripts after the one that refused SHALL NOT run on that line.
 
@@ -78,7 +90,7 @@ WHEN a script refuses a line, the line SHALL NOT reach the game and SHALL make n
 - **AND** the exit status is 0
 
 ### Requirement: The scripts run from the character to the built-in type
-WHEN a line of input goes to a world, the scripts of the character SHALL run first. The scripts of the game SHALL run next, and then the scripts of the global layer. The scripts of each type SHALL run last, from the type of the game to the last type of its chain. Within one layer, the scripts SHALL run in the byte order of their ids. Each function SHALL get the text that the function before it gave. A drop, a refusal or a held line SHALL end the run.
+WHEN a line of input goes to a world, the scripts of the character SHALL run first. The scripts of the game SHALL run next, and then the scripts of the global layer. The scripts of each type SHALL run last, from the type of the game to the last type of its chain. Within one layer, the scripts SHALL run in the byte order of their file names. Each function SHALL get the text that the function before it gave. A drop, a refusal or a held line SHALL end the run.
 
 #### Scenario: One script in each layer
 - **GIVEN** the game `alpha` extends the user type `rp`, and `rp` extends `tinymux`
@@ -101,6 +113,11 @@ WHEN a line of input goes to a world, the scripts of the character SHALL run fir
 - **GIVEN** `scripts/characters/alpha/aria/a.lua` returns `false`, and `scripts/global/b.lua` writes a warning to the log on each call
 - **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin line `x`
 - **THEN** stdout is empty and stderr is empty
+
+#### Scenario: A name that is the start of another name
+- **GIVEN** `scripts/global/a.lua` and `scripts/global/a-x.lua` each add their own id and a space to the end of the line
+- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin line `x`
+- **THEN** stdout is the line `x a-x a `
 
 ### Requirement: The scripts run on each Send and on no other line
 The server SHALL run the scripts of a world on the text of each `Send`, after the line breaks of the text are replaced. The server SHALL NOT run a script on the login line or on a keepalive line.
@@ -140,6 +157,11 @@ A script SHALL read the table `mu.world`. It SHALL hold exactly these keys: `id`
 - **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin line `x`
 - **THEN** stdout is the line `player`
 
+#### Scenario: The origin of a line from a handler
+- **GIVEN** a connected world with a handler that sends `x` for the game line `go`, and a script that returns its second argument
+- **WHEN** the game sends the line `go`
+- **THEN** the game gets the line `script`
+
 ### Requirement: A script gets only the safe libraries
 A script SHALL get the libraries `string`, `table`, `math` and `utf8`, and the table `mu`. A script SHALL NOT get `io`, `os`, `package`, `debug` or `coroutine`. A script SHALL NOT get the functions `dofile`, `loadfile`, `load`, `require`, `collectgarbage` or `string.dump`. This SHALL hold for a script of each layer and of a built-in type.
 
@@ -154,6 +176,12 @@ A global name that one script sets SHALL NOT be visible in another script of the
 
 #### Scenario: A global of another script
 - **GIVEN** `scripts/characters/alpha/aria/a.lua` sets the global `seen` to 1, and `scripts/global/b.lua` returns `tostring(seen)`
+- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin line `x`
+- **THEN** stdout is the line `nil`
+
+#### Scenario: A script cannot reach the names of another script
+- **GIVEN** `scripts/characters/alpha/aria/a.lua` runs `rawset(getmetatable(_ENV).__index, "seen", 1)` inside `pcall`
+- **AND** `scripts/global/b.lua` returns `tostring(seen)`
 - **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin line `x`
 - **THEN** stdout is the line `nil`
 
@@ -174,7 +202,7 @@ IF a call of an input function ends with a Lua error, THEN the server SHALL hold
 - **AND** the journal holds one script error that holds `a` and `boom`, and no player event
 
 ### Requirement: A call has an instruction limit
-IF one call of an input function runs more than 1,000,000 Lua instructions, THEN the server SHALL stop it within the next 1000 instructions. `pcall` SHALL NOT catch the stop. The server SHALL hold the line and turn that script off. It SHALL record one script error that names the script and the instruction limit. The top level of a script SHALL have the same limit at its load.
+IF one call of an input function runs more than 1,000,000 Lua instructions, THEN the server SHALL stop it within the next 1000 instructions. `pcall` SHALL NOT catch the stop. `setmetatable` SHALL fail with a Lua error for a metatable that holds `__gc`. The server SHALL hold the line and turn that script off. It SHALL record one script error that names the script and the instruction limit. The top level of a script SHALL have the same limit at its load.
 
 #### Scenario: An endless loop in a call
 - **GIVEN** `scripts/global/a.lua` runs `while true do end` in its input function, and `scripts/global/b.lua` adds `!` to the line
@@ -199,6 +227,24 @@ IF one call of an input function runs more than 1,000,000 Lua instructions, THEN
 - **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin line `one`
 - **THEN** stderr names `scripts/global/a.lua`
 - **AND** the exit status is 1
+
+#### Scenario: A loop on each side of the limit
+- **GIVEN** `scripts/global/a.lua` runs `for i = 1, 990000 do end` for the line `low`, and `for i = 1, 1010000 do end` for the line `high`
+- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin lines `low` and `high`
+- **THEN** stdout is the one line `low`
+- **AND** stderr holds one line that names `a` and the instruction limit
+
+#### Scenario: Two scripts on one line each have the whole limit
+- **GIVEN** `scripts/global/a.lua` and `scripts/global/b.lua` each run a loop of 600,000 steps, and then add their own id to the line
+- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin line `x`
+- **THEN** stdout is the line `xab`
+- **AND** stderr is empty
+
+#### Scenario: A metatable with a finalizer
+- **GIVEN** `scripts/global/a.lua` calls `setmetatable` in its input function, with a metatable whose `__gc` is a function with an endless loop
+- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin lines `one` and `two`
+- **THEN** the command ends, and stdout is empty
+- **AND** stderr holds two lines, and each one names `a` and `__gc`
 
 ### Requirement: The Lua state of a world has a memory limit
 An allocation that takes the Lua state of a world over 16 MiB SHALL fail with a Lua error. IF that error ends a call of an input function, THEN the server SHALL hold the line and turn that script off. It SHALL record one script error that names the script and the memory limit.

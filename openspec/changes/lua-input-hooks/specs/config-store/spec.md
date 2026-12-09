@@ -41,3 +41,10 @@ IF a script of a world does not load at a reload, THEN the command SHALL print o
 - **THEN** stderr holds one line that names `alpha/aria`, `scripts/characters/alpha/aria/a.lua` and the line 2
 - **AND** stdout holds `beta/bryn: added`, and no line with `scripts changed`
 - **AND** the exit status is 1
+
+#### Scenario: A new world with a script that does not load
+- **GIVEN** a server serves `<dir>` with the world `alpha/aria`
+- **WHEN** the user adds `characters/alpha/amy.toml` and a `scripts/characters/alpha/amy/a.lua` with a syntax error, and runs `mu config reload`
+- **THEN** stderr holds one line that names `alpha/amy` and `scripts/characters/alpha/amy/a.lua`
+- **AND** stdout holds `alpha/amy: added`
+- **AND** the exit status is 1

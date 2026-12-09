@@ -108,6 +108,12 @@ WHEN a reload finds that the scripts of a world changed, the server SHALL load t
 - **WHEN** the user changes the script to add `?`, runs `mu config reload`, connects `alpha/aria` and sends `hi`
 - **THEN** the game gets the line `hi?`
 
+#### Scenario: A changed script beside a changed field, after a reconnect
+- **GIVEN** `alpha/aria` is connected to a fake game, and `scripts/global/a.lua` adds `!` to each line of input
+- **WHEN** the user changes the script to add `?`, sets `columns = 72` in `characters/alpha/aria.toml`, and runs `mu config reload`
+- **AND** the user disconnects `alpha/aria`, connects it again, and sends `hi`
+- **THEN** the game gets the line `hi?`
+
 ### Requirement: A changed script that does not load keeps the old scripts
 IF a script of a world does not load at a reload, THEN the session of that world SHALL keep its Lua state. Each script SHALL stay as it was. The server SHALL record one script error for that world. The text SHALL name the file of the script and the line number of the error.
 
@@ -126,6 +132,12 @@ IF a script of a world does not load at a reload, THEN the session of that world
 - **GIVEN** the reload of the scenario "A syntax error in a changed script" ran
 - **WHEN** the user writes a script that adds `?` to `scripts/global/a.lua`, runs `mu config reload`, and sends `hi`
 - **THEN** the game gets the line `hi?`
+
+#### Scenario: A bad script beside a changed field, after a reconnect
+- **GIVEN** `alpha/aria` is connected to a fake game, and `scripts/global/a.lua` adds `!` to each line of input
+- **WHEN** the user writes a syntax error to the script, sets `columns = 72` in `characters/alpha/aria.toml`, and runs `mu config reload`
+- **AND** the user disconnects `alpha/aria`, connects it again, and sends `hi`
+- **THEN** the game gets the line `hi!`
 
 ### Requirement: A hook can refuse a player line
 WHEN a hook refuses a player line with a text, the line SHALL NOT reach the game and SHALL make no player event. The engine SHALL record one echo event that holds the text. The hooks after it SHALL NOT run on that line. A hook SHALL NOT refuse a line from the game: the engine SHALL treat that as a pass.

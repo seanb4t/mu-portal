@@ -51,9 +51,11 @@ Rejected: a `[[scripts]]` entry that names a file. The owner asked for drop-in d
 
 ### D3: The resolver accumulates, then sorts into the run order
 
-`accumulate` in `crates/mu-core/src/world/resolve.rs` keeps its logic for the scripts: merge order, a replacement in the place of the inherited entry, and `disable`. Each script keeps the layer of the entry that first held its place. After the accumulation, the resolver sorts the scripts by the rank of that layer and then by the bytes of the id. The ranks are: character 0, game 1, global 2, the type of the game 3, and one more for each type after it in the chain.
+`accumulate` in `crates/mu-core/src/world/resolve.rs` keeps its logic for the scripts: merge order, a replacement in the place of the inherited entry, and `disable`. Each script keeps the layer of the entry that first held its place. After the accumulation, the resolver sorts the scripts by the rank of that layer and then by the bytes of the file name. The file name is the id and then `.lua`, also for a script of a built-in type. So `a-x.lua` runs before `a.lua`, as a sorted list of the directory shows them. The ranks are: character 0, game 1, global 2, the type of the game 3, and one more for each type after it in the chain.
 
 `ResolvedWorld.scripts` holds `Script` values with `id`, `origin` and `text`, in the run order. `mu world show` prints them in that order with their sources.
+
+`ResolvedWorld` gets the field `types`: the names of the type chain, from the type of the game to the last type. The resolver has the chain today, and drops it after the merge. `mu world show` does not print it.
 
 The equality of two worlds splits in two: the values with the rules, and the scripts. The reload needs both answers.
 
@@ -61,7 +63,9 @@ Rejected: a sort in the Lua host. Then `mu world show` and the host can disagree
 
 ### D4: A built-in type holds scripts in the binary
 
-Each entry of `BUILT_IN_TYPES` in `crates/mu-core/src/world/builtin.rs` gets a list of scripts, each an id and a text from `include_str!`. The list is empty for each type in this change. `built_in_layers` puts the scripts into the layer of the type with the origin `LayerOrigin::BuiltIn`. `resolve` takes its layers as an argument, so a test gives it a built-in layer with a script.
+Each entry of `BUILT_IN_TYPES` in `crates/mu-core/src/world/builtin.rs` gets a list of scripts, each an id and a text from `include_str!`. The list is empty for each type in this change. `built_in_layers` puts the scripts into the layer of the type with the origin `LayerOrigin::BuiltIn`.
+
+`resolve_with_global` reads `built_in_layers()` itself today, and refuses a given type layer with the name of a built-in type. The change moves its body into a private function `resolve_layers`, which takes the layers and the built-in layers. `resolve_with_global` calls it with `built_in_layers()`. A unit test of `resolve.rs` calls it with a built-in layer that holds a script.
 
 ### D5: One Lua state for a world, and one environment for each script
 
@@ -69,13 +73,13 @@ Each entry of `BUILT_IN_TYPES` in `crates/mu-core/src/world/builtin.rs` gets a l
 
 - `assert`, `error`, `pcall` and `xpcall`
 - `ipairs`, `next`, `pairs` and `select`
-- `getmetatable`, `setmetatable`, `rawequal`, `rawget`, `rawlen` and `rawset`
+- `getmetatable`, `setmetatable`, `rawequal`, `rawget`, `rawlen` and `rawset`, where `setmetatable` is the wrapper of D6
 - `tonumber`, `tostring`, `type` and `_VERSION`
  A name that is not in the list is not in a script. So `dofile`, `loadfile`, `load`, `collectgarbage` and `warn` are gone with no code that removes each one.
 
-Each script gets its own environment table. Its metatable reads from the base table, and `_G` is the environment. The environment holds `print` and the table `mu` of that script, so each log line and each registration knows its script. The host loads the text with the mode `ChunkMode::Text`, which refuses bytecode, and with the path of the file as the chunk name.
+Each script gets its own environment table. Its metatable reads from the base table, and `_G` is the environment. The metatable has `__metatable = false`, so `getmetatable` gives a script no way to the base table. The environment holds `print` and the table `mu` of that script, so each log line and each registration knows its script. The host loads the text with the mode `ChunkMode::Text`, which refuses bytecode, and with the path of the file as the chunk name.
 
-`mu.on_input` stores the function of its script, and fails on a second call. `mu.refuse(text)` returns a userdata value that the host knows. `mu.world` is a table that the host builds from `ResolvedWorld`: `id`, `game`, `character`, `types` and `login`. `ResolvedWorld` holds the source of a secret, such as `env:NAME`, and not its value. `mu.time()` reads `SystemTime::now()`.
+`mu.on_input` stores the function of its script, and fails on a second call. `mu.refuse(text)` returns a userdata value that the host knows. Its metatable has `__metatable` too. `mu.world` is a table that the host builds from `ResolvedWorld`: `id`, `game`, `character`, `types` and `login`. `ResolvedWorld` holds the source of a secret, such as `env:NAME`, and not its value. `mu.time()` reads `SystemTime::now()`.
 
 Rejected: one Lua state for each script. The memory limit is for a world, and a later `require` needs one state. Rejected: a deny list of globals. A new Lua release can add a name.
 
@@ -85,9 +89,11 @@ The instruction limit uses `Lua::set_hook` with `HookTriggers::every_nth_instruc
 
 A script can catch that error with `pcall`. So the `pcall` and `xpcall` of the base table are wrappers in Lua around the real functions. After the real function returns an error, the wrapper asks the host for the state of the counter. If the counter is over the limit, the wrapper raises the error again. The hook keeps its error on each trigger after the limit, so a handler of `xpcall` or a `__close` method stops too. A script has no coroutine, so no coroutine can hold a second stack.
 
+Lua 5.4 turns the count hook off while a `__gc` method runs, so the hook cannot stop a loop there. Lua marks an object for a finalizer only at `setmetatable`. The metatable must hold `__gc` at that time. So the `setmetatable` of the base table is a wrapper that fails for a metatable with a `__gc` field. No script can then give an object a finalizer.
+
 The memory limit is `Lua::set_memory_limit` with 16 MiB. An allocation over it fails with the memory error of Lua. A script can catch that error, and the state stays under the limit.
 
-The time limit follows the guard of `rules.rs`. A private trait `Timer` in `lua.rs` runs one call and gives its result with its time. `Stopwatch`, the timer of production, reads `Instant::now()` before and after the call. The public `LuaHost::run` uses `Stopwatch`, and `run_with` takes any `Timer`. A unit test gives a timer that reports a time on purpose. The trait is private, so it is no seam.
+The time limit follows the guard of `rules.rs`. A private trait `Timer` in `lua.rs` runs one call and gives its result with its time. `Stopwatch`, the timer of production, reads `Instant::now()` before and after the call. The public `LuaHost::run` uses `Stopwatch`, and `run_with` takes any `Timer`. A unit test gives a timer that reports a time on purpose. The trait is private, so it is no seam. The limit is the one constant of `rules.rs`: `SLOW_MATCH` becomes `pub(crate)` with the name `SLOW_CALL`, and both files read it. The two traits stay apart. `Guard` runs a match of `fancy_regex` inside `catch_unwind` and keeps its error type. `Timer` runs a call of `mlua`, which has its own error type and catches a panic itself.
 
 The host keeps the set of the scripts that are off behind a `Mutex`. `Hook::on_connect` clears it.
 
@@ -95,11 +101,11 @@ Rejected: a hook on each instruction. It costs one call into Rust for each instr
 
 ### D7: The hook seam gets a refusal, the origin and notes
 
-`HookAction` gets `Refuse { text }`. `Hook::on_player_line` takes a `PlayerLine` with the text and the `Origin`, and a list of `Note` that it can add to. A `Note` has a kind and a text. The kinds are the five kinds of D11 and the two log levels `debug` and `info`. `Hook` gets `on_connect` with an empty default. `on_game_line` does not change.
+`HookAction` gets `Refuse { text }`. `Hook::on_player_line` takes a `PlayerLine` with the text and the `Origin`, and a list of `Note` that it can add to. A `Note` is an error note or a log note. An error note has a text and one of the four kinds `lua-error`, `lua-limit`, `lua-slow` and `lua-load`. A log note has a text and its level: `debug`, `info`, `warn` or `error`. `Hook` gets `on_connect` with an empty default. `on_game_line` does not change.
 
 `run_hooks` stops at a refusal, as it stops at a gag. A refusal from `on_game_line` counts as a pass.
 
-The session handles the notes of a line before it handles the action. It records each note of an error kind with `script_error`. It writes a `debug` or `info` note to the log of the server with `tracing`. For a refusal, it records one event of the kind `Echo` with the origin `Origin::Script`. The text is the text of the refusal, then `: `, then the line.
+The session handles the notes of a line before it handles the action. It records each error note with `script_error` and the kind of the note. It records a log note of the level `warn` or `error` with the kind `lua-log`, as D9 says. It writes a `debug` or `info` note to the log of the server with `tracing`. For a refusal, it records one event of the kind `Echo` with the origin `Origin::Script`. The text is the text of the refusal, then `: `, then the line.
 
 `Hook` is a seam, so it gets contract tests in `crates/mu-core/tests/hook_contract.rs`. One generic function takes any `Hook`. It calls both methods with the empty line, a line of 8 KiB and a line with characters of 4 bytes. It does that for each origin, and each call must return. It also makes sure that the same line gives the same action again after `on_connect`. It runs for a hook with the defaults, for a test hook and for a `LuaHost`.
 
@@ -119,27 +125,28 @@ Rejected: a held line as its own action. A held line is a gag with a note. Rejec
 | a memory error that ends the call | held | off | `lua-limit` |
 | more than 250 ms, with any result above | as that result | off | `lua-slow`, after the note of the result |
 
-The text of an error note is the id of the script, the message of Lua with its line number, and the held line. The host cuts a string result with a CR or LF no more than the session does: the session refuses it with `line-break`, as today.
+The text of an error note is the id of the script, the message of Lua with its line number, and the held line. The host does not check a string result for a CR or LF. That check is in the session today. It moves into one function of `crates/mu-core/src/script.rs`, which takes the result of `run_hooks`. The session and `run_input` both call it, so both refuse such a line with `line-break`.
 
 ### D9: The log goes through notes
 
-`mu.log.debug`, `mu.log.info`, `mu.log.warn`, `mu.log.error` and `print` add a note to the list of the running call. The host cuts the text at 1024 characters. `warn` and `error` make a `lua-log` note. `print` joins its arguments with a tab, as Lua does.
+`mu.log.debug`, `mu.log.info`, `mu.log.warn`, `mu.log.error` and `print` add a note to the list of the running call. The host cuts the text at 1024 characters. Each note keeps its level. `print` joins its arguments with a tab, as Lua does.
 
-The session takes one cell of the rate limiter of the world for each `lua-log` note. If the limiter refuses, the session drops the note and calls `rate_drop`, which records at most one `rate` error in each second. The text of `rate_drop` takes the subject as an argument.
+The session takes one cell of the rate limiter of the world for each log note of the level `warn` or `error`. If the limiter refuses, the session drops the note and calls `rate_drop`, which records at most one `rate` error in each second. The text of `rate_drop` takes the subject as an argument.
 
 A log call at the load of a script adds its note to the notes of the load.
 
 ### D10: The load, and the swap at a reload
 
-`LuaHost::load` returns the host and one `lua-load` note for each script that fails. A script that fails is not in the host. The caller decides what a failure means:
+`LuaHost::load` returns the host and one `lua-load` note for each script that fails. The text of that note starts with the path of the script file, whatever the message of Lua holds. For a script of a built-in type, it starts with `built-in <type>` and the id. A script that fails is not in the host. The caller decides what a failure means:
 
 - At the start of a session, `crates/mu-server/src/host.rs` builds the host and gives it to `WorldSetup` with the notes. At its start, the session records the notes.
 - At a reload, `crates/mu-server/src/store.rs` loads a new host for each world whose scripts differ from the scripts that it serves. With no failure, it sends `Request::Hooks` with the new hooks. The session puts them in its `Settings`, and in its pending `Settings` too. With a failure, it sends only the notes, and it keeps the old scripts as the served scripts. So the next reload loads again and reports again.
-- `Request::Replace` of the same reload carries the hooks that are good at that time.
+- `Request::Replace` of the same reload carries the hooks that are good at that time. The store builds the new `WorldSetup` with the host that it serves for that world: the new one after a good load, and the old one after a failed load.
+- A world that a reload adds loads as at a start: a script that fails is left out. The store also reports each failed script of that world, as it does for a world that it serves.
 
 The store builds the host outside the task of the session. A line that arrives before the swap runs on the old state.
 
-`WorldChange` gets `ScriptsApplied`, and `WorldChangeKind` of `crates/mu-proto/proto/mu/v1/portal.proto` gets `WORLD_CHANGE_KIND_SCRIPTS_APPLIED`. A world can be in the list twice: once with `Changed` and once with `ScriptsApplied`. A failed load adds a notice to `Reloaded.failures`. The notice holds the path of the script, and a text with the id of the world and the error. `crates/mu-cli/src/config_verb.rs` prints the new kind, and already prints each failure and exits with 1.
+`WorldChange` gets `ScriptsApplied`, and `WorldChangeKind` of `crates/mu-proto/proto/mu/v1/portal.proto` gets `WORLD_CHANGE_KIND_SCRIPTS_APPLIED`. A world can be in the list twice: once with `Changed` and once with `ScriptsApplied`. A failed load adds a notice to `Reloaded.notices`, the list of the bad files. The notice holds the path of the script, and a text with the id of the world and the error. One bad global script gives one notice for each world. `crates/mu-cli/src/config_verb.rs` prints the new kind. It prints each notice and exits with 1 for one today. A notice of `Reloaded.failures` does not change the exit status, so the script notices do not go there.
 
 A fake world of `mu server` gets the scripts of the global layer, where it gets the rules of `global.toml`.
 
@@ -151,7 +158,7 @@ Rejected: a swap of one script inside the state. A script can hold values that d
 
 ### D12: `mu world input`
 
-`run_input` in `crates/mu-cli/src/world.rs` follows `run_match`. It resolves the world from the directory, loads a `LuaHost`, and frames stdin with `LineFramer`. For each line it calls `on_player_line` with the origin `player`. It prints the line of a pass or a change on stdout. It prints each note and each refusal on stderr, with the id of the script, and the level for a log note. A `lua-load` note makes the exit status 1 after all the lines ran.
+`run_input` in `crates/mu-cli/src/world.rs` follows `run_match`. It resolves the world from the directory, loads a `LuaHost`, and frames stdin with `LineFramer`. For each line it calls `on_player_line` with the origin `player`. It prints the line of a pass or a change on stdout. It prints each note and each refusal on stderr. An error note shows the id of the script and its text, and a log note shows the id, the level and its text. A `lua-load` note shows its text, which starts with the path. A result with a CR or LF goes through the function of D8, and prints the `line-break` error on stderr and nothing on stdout. A `lua-load` note makes the exit status 1 after all the lines ran.
 
 It does not apply the `line_break` of the world, and it has no rate limit. Both belong to the session.
 
@@ -163,7 +170,7 @@ It does not apply the `line_break` of the world, and it has no rate limit. Both 
 
 - [One C function of Lua runs long, such as a pattern match that backtracks] → The count hook does not see it. The time check after the call turns the script off. The memory limit bounds `string.rep`.
 - [mlua differs from what D5 and D6 assume] → Task 1.1 reads the documentation of each call before any code, and corrects the design.
-- [The wrappers of `pcall` miss a path that catches the stop] → Invariant I3 has a test for each path that Lua 5.4 gives: `pcall`, `xpcall` with a handler, `__close` and `__gc`.
+- [The wrappers of `pcall` miss a path that catches the stop] → Invariant I3 has a test for each path that Lua 5.4 gives: `pcall`, `xpcall` with a handler and `__close`. Invariant I9 closes `__gc`.
 - [A Lua call blocks the task of the session for 250 ms or more] → The line rules run there today, with the same limit.
 - [The build needs a C compiler] → It needs one today for SQLite.
 - [A bad global script gives one failure for each world] → Each line names its world, so the owner sees the reach.
@@ -211,7 +218,8 @@ It does not apply the `line_break` of the world, and it has no rate limit. Both 
 
 - The Lua runtime is the crate `mlua`, in `Cargo.toml` and `crates/mu-core/Cargo.toml`. The change writes no interpreter and no sandbox of its own.
 - `crates/mu-core/src/lua.rs` (new) holds `LuaHost`. It implements `Hook` of `crates/mu-core/src/script.rs`.
-- `Timer` and `Stopwatch` follow `Guard` and `Watch` in `crates/mu-core/src/rules.rs`, with the same limit of 250 ms.
+- `Timer` and `Stopwatch` follow `Guard` and `Watch` in `crates/mu-core/src/rules.rs`, and read the one 250 ms constant of that file.
+- The check for a line break after the hooks uses `has_line_break` of `crates/mu-core/src/framer.rs`, as the session does today.
 - The set of the scripts that are off follows the rules that are off in `crates/mu-core/src/rules.rs`.
 - `script_key_of` follows `key_of` in `crates/mu-core/src/world/dir.rs`, and the kept script files follow `kept` in `crates/mu-core/src/world/snapshot.rs`.
 - `ScriptFile` in `crates/mu-core/src/world/layer.rs` and `Script` in `crates/mu-core/src/world/mod.rs` take the place of the `toml::Table` entries of the scripts.
@@ -228,12 +236,15 @@ It does not apply the `line_break` of the world, and it has no rate limit. Both 
 
 - I1: Only `mu-core` depends on `mlua`. Enforced: `crates/mu-cli/tests/workspace_boundary.rs`. Test: `only_mu_core_names_mlua` in `crates/mu-cli/tests/workspace_boundary.rs`.
 - I2: The environment of a script reaches only the names of the allow list, `print` and `mu`. Enforced: `crates/mu-core/src/lua.rs`. Test: `a_script_reaches_only_the_allow_list` in `crates/mu-core/src/lua.rs`, which walks the environment and the base table from Lua.
-- I3: A call of the host returns, whatever the script does. Enforced: `crates/mu-core/src/lua.rs`. Test: `no_script_runs_past_the_budget` in `crates/mu-core/src/lua.rs`. It puts an endless loop in the function, inside `pcall` and inside the handler of `xpcall`. It also puts one in a `__close` method and in a `__gc` method.
+- I3: A call of the host returns, whatever the script does. Enforced: `crates/mu-core/src/lua.rs`. Test: `no_script_runs_past_the_budget` in `crates/mu-core/src/lua.rs`. It puts an endless loop in the function, inside `pcall`, inside the handler of `xpcall` and in a `__close` method.
 - I4: A script that is off runs no function until `on_connect` or a new load. Enforced: `crates/mu-core/src/lua.rs`. Test: `a_script_that_is_off_runs_no_function` in `crates/mu-core/src/lua.rs`.
 - I5: The table `mu.world` holds exactly five keys, and no value of a secret. Enforced: `crates/mu-core/src/lua.rs`. Test: `the_keys_of_the_world_table` in `crates/mu-cli/tests/world_input.rs`.
-- I6: The scripts of a world are in the order of the rank of their layer and then of their id, for any set of layers. Enforced: `crates/mu-core/src/world/resolve.rs`. Test: the proptest `the_run_order_holds_for_any_layers` in `crates/mu-core/src/world/resolve.rs`.
+- I6: For any set of layers, the scripts of a world are in the order of the rank of their layer. Inside a layer, they are in the order of their file names. Enforced: `crates/mu-core/src/world/resolve.rs`. Test: the proptest `the_run_order_holds_for_any_layers` in `crates/mu-core/src/world/resolve.rs`.
 - I7: A reload with a script that does not load leaves the hooks of the session as they were. Enforced: `crates/mu-server/src/store.rs`. Test: `a_syntax_error_in_a_changed_script` and `a_good_change_beside_a_bad_one` in `crates/mu-cli/tests/world_reload.rs`.
 - I8: The login line and the keepalive line reach no hook. Enforced: `crates/mu-core/src/session.rs`. Test: `a_script_does_not_see_the_login_line` and `a_script_does_not_see_a_keepalive_line` in `crates/mu-core/tests/scripts.rs`.
+- I9: No object of a script has a finalizer. Enforced: `crates/mu-core/src/lua.rs`. Test: `setmetatable_refuses_a_finalizer` in `crates/mu-core/src/lua.rs`.
+- I10: A script reaches no table that holds the names of another script. Enforced: `crates/mu-core/src/lua.rs`. Test: `a_script_cannot_reach_the_base_table` in `crates/mu-core/src/lua.rs`.
+- I11: The dry run and the session refuse the same results of the hooks. Enforced: `crates/mu-core/src/script.rs`. Test: `a_function_that_returns_a_line_break` in `crates/mu-core/tests/scripts.rs`, and `a_line_break_in_the_dry_run` in `crates/mu-cli/tests/world_input.rs`.
 
 ## Not covered
 
