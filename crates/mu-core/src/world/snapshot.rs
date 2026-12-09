@@ -219,7 +219,9 @@ impl Walker<'_> {
         let metadata = match fs::metadata(path) {
             Ok(metadata) => metadata,
             Err(error) => {
-                self.keep(parts, SnapEntry::of_io(&error));
+                if !Self::other_of_scripts(parts) {
+                    self.keep(parts, SnapEntry::of_io(&error));
+                }
                 return Ok(());
             }
         };
@@ -297,6 +299,12 @@ impl Walker<'_> {
             [.., name] => name.to_ascii_lowercase().ends_with(".toml"),
             [] => false,
         }
+    }
+
+    /// Whether `parts` is a path under the directory of the scripts whose name is not that of
+    /// a Lua file. The snapshot ignores a link there that it cannot follow.
+    fn other_of_scripts(parts: &[String]) -> bool {
+        matches!(parts, [first, .., name] if first == SCRIPTS_DIR && !is_lua_name(name))
     }
 
     /// Keeps `entry` at `parts`. A top-level entry that is
@@ -404,5 +412,21 @@ mod tests {
     fn the_snapshot_drops_other_files_of_scripts() {
         let files = ["a.lua~", "notes.txt", "notes.toml", ".#a.lua", ".a.lua.swp"];
         assert_eq!(kept_of(&files), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_link_to_nothing_under_scripts_counts_by_its_name() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let scripts = dir.path().join("scripts/global");
+        fs::create_dir_all(&scripts).expect("the directories");
+        for name in [".#a.lua", "b.lua"] {
+            std::os::unix::fs::symlink("nothing", scripts.join(name)).expect("the link");
+        }
+        let snapshot = DirSnapshot::take(dir.path()).expect("the snapshot");
+        let kept: Vec<_> = snapshot
+            .entries()
+            .map(|(path, entry)| (path, matches!(entry, SnapEntry::Error { .. })))
+            .collect();
+        assert_eq!(kept, [("scripts/global/b.lua", true)]);
     }
 }

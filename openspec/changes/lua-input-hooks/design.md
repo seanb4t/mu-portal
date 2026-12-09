@@ -47,7 +47,7 @@ An error of a Lua file is an error of its layer, so the requirement "A bad file 
 
 A script file that is not UTF-8 text is kept, and fails at its load.
 
-Rejected: a `[[scripts]]` entry that names a file. The owner asked for drop-in directories, and an entry is a second place that must agree with the file. Rejected: an error for a hidden file such as `.#a.lua`. Editors make these files, and an error in `scripts/global` blocks the reload of every world.
+Rejected: a `[[scripts]]` entry that names a file. The owner asked for drop-in directories, and an entry is a second place that must agree with the file. Rejected: an error for a hidden file such as `.#a.lua`. Editors make these files, and an error in `scripts/global` blocks the reload of every world. Some editors make such a file as a link to nothing, so the snapshot also ignores a link under `scripts` that it cannot follow and whose name is not that of a Lua file. A link to nothing with the name of a Lua file is an error, as it is in `games`.
 
 ### D3: The resolver accumulates, then sorts into the run order
 
