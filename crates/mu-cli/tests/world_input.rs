@@ -16,7 +16,7 @@ fn input_raw(config: &Config, id: &str, input: &[u8], env: &[(&str, Option<&str>
 
 /// Runs `mu world input alpha/aria` with the stdin lines `lines`.
 fn input(config: &Config, lines: &[&str]) -> Output {
-    let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+    let text = lines.join("\n") + "\n";
     input_raw(config, WORLD, text.as_bytes(), &[])
 }
 
