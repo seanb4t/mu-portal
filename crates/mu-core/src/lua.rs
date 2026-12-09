@@ -593,19 +593,20 @@ fn load_script(
     environment.set("mu", mu_table(lua, shared, world, &script.id, slot)?)?;
     let print = {
         let (shared, id) = (Arc::clone(shared), script.id.clone());
+        let tostring: Function = lua.globals().get("tostring")?;
         lua.create_function(move |_, values: Variadic<Value>| {
-            let mut text = String::new();
-            for (place, value) in values.iter().enumerate() {
+            let mut text = Vec::new();
+            for (place, value) in values.into_iter().enumerate() {
                 // The log holds no more of the text than this.
-                if text.chars().nth(LOG_TEXT_MAX - 1).is_some() {
+                if cut(&text, LOG_TEXT_MAX).chars().count() == LOG_TEXT_MAX {
                     break;
                 }
                 if place > 0 {
-                    text.push('\t');
+                    text.push(b'\t');
                 }
-                text.push_str(&value.to_string()?);
+                text.extend_from_slice(&tostring.call::<LuaString>(value)?.as_bytes());
             }
-            shared.log(&id, LogLevel::Info, text.as_bytes());
+            shared.log(&id, LogLevel::Info, &text);
             Ok(())
         })?
     };
@@ -1023,6 +1024,20 @@ mod tests {
         let (host, error) = load_error_of(&[file("bin", &code)]);
         assert!(error.starts_with("scripts/global/bin.lua:"), "{error}");
         assert_eq!(send(&host, "hi"), (HookAction::Pass, vec![]));
+    }
+
+    #[test]
+    fn print_takes_a_text_that_is_not_utf8() {
+        let host = function(
+            "local odd = setmetatable({}, {__tostring = function() return '\\254' end})
+             print('\\255', odd)
+             return line .. '!'",
+        );
+        let (action, notes) = send(&host, "hi");
+        assert_eq!(
+            (action, logs(&notes)),
+            (change("hi!"), vec![(LogLevel::Info, "\u{fffd}\t\u{fffd}")])
+        );
     }
 
     #[test]
