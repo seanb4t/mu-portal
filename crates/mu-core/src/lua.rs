@@ -22,8 +22,13 @@ pub const STEP_LIMIT: u64 = 1_000_000;
 pub const MEMORY_LIMIT: usize = 16 * 1024 * 1024;
 
 /// The most time of one call of an input function, and of one load of a script. The host reads
-/// the clock at each step, so a call stops at its first step after this time.
+/// the clock once in each [`CLOCK_STEPS`] steps, so a call stops within that count of steps
+/// after this time.
 pub const TIME_LIMIT: Duration = Duration::from_secs(1);
+
+/// The count of steps from one read of the clock to the next. A read at each step makes a call
+/// about three times slower.
+pub const CLOCK_STEPS: u64 = 256;
 
 /// The most characters of one log text. The host cuts a longer text.
 pub const LOG_TEXT_MAX: usize = 1024;
@@ -121,13 +126,19 @@ impl Shared {
     }
 
     /// Counts one step of the running call or load. An error when the call is past
-    /// [`STEP_LIMIT`], or ran for more than [`TIME_LIMIT`].
+    /// [`STEP_LIMIT`], or ran for more than [`TIME_LIMIT`] at a read of the clock. After such
+    /// a read, each step of the call is an error.
     fn step(&self) -> mlua::Result<VmState> {
-        if self.count.fetch_add(1, Ordering::Relaxed) >= STEP_LIMIT {
+        let count = self.count.fetch_add(1, Ordering::Relaxed);
+        if count >= STEP_LIMIT {
             return Err(mlua::Error::runtime("the step limit"));
         }
-        if (self.clock)().duration_since(*lock(&self.started)) > TIME_LIMIT {
+        if count.is_multiple_of(CLOCK_STEPS)
+            && (self.clock)().duration_since(*lock(&self.started)) > TIME_LIMIT
+        {
             self.late.store(true, Ordering::Relaxed);
+        }
+        if self.late() {
             return Err(mlua::Error::runtime("the time limit"));
         }
         Ok(VmState::Continue)
@@ -726,14 +737,9 @@ mod tests {
         )])
     }
 
+    /// Sends `text` through the scripts of `host`, with a timer that reports no time.
     fn send(host: &LuaHost, text: &str) -> (HookAction, Vec<Note>) {
-        let mut notes = Vec::new();
-        let line = PlayerLine {
-            text,
-            origin: Origin::Player,
-        };
-        let action = host.run(line, &mut notes);
-        (action, notes)
+        send_timed(host, &mut Reports(Vec::new()), text)
     }
 
     fn change(text: &str) -> HookAction {
@@ -802,7 +808,7 @@ mod tests {
     #[test]
     fn a_loop_on_each_side_of_the_time_limit() {
         let host = ticking_function(
-            "for i = 1, (line == 'low' and 900 or 1100) do end return line .. '!'",
+            "for i = 1, (line == 'low' and 200000 or 300000) do end return line .. '!'",
         );
         assert_eq!(send(&host, "low"), (change("low!"), vec![]));
         let (action, notes) = send(&host, "high");

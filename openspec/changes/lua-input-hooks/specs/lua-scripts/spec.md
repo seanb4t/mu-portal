@@ -253,11 +253,11 @@ IF one call of an input function runs more than 1,000,000 steps, THEN the server
 - **AND** stderr holds one line that names `a` and the step limit
 
 ### Requirement: A call has a time limit
-IF one call of an input function runs for more than 1 second, THEN the server SHALL stop it at its next step. `pcall` and `xpcall` SHALL NOT end the stop. The server SHALL hold the line and turn that script off. It SHALL record one script error that names the script and the limit of 1 second. The top level of a script SHALL have the same limit at its load. A library function that runs with no step SHALL run to its end.
+IF one call of an input function runs for more than 1 second, THEN the server SHALL stop it within 256 steps, hold the line and turn that script off. `pcall` and `xpcall` SHALL NOT end the stop. The server SHALL record one script error that names the script and the limit of 1 second. The top level of a script SHALL have the same limit at its load. A library function that runs with no step SHALL run to its end.
 
 #### Scenario: A loop on each side of the time limit
 - **GIVEN** a test clock that is 1 ms later at each read
-- **AND** a world whose script `a` runs a loop of 900 turns for the line `low` and of 1100 turns for the line `high`, and then adds `!` to the line
+- **AND** a world whose script `a` runs a loop of 200,000 turns for the line `low` and of 300,000 turns for the line `high`, and then adds `!` to the line
 - **WHEN** the lines `low`, `high` and `low` go through the scripts
 - **THEN** the results are `low!`, a held line and `low`
 - **AND** one script error names `a`, `1 second` and the line `high`

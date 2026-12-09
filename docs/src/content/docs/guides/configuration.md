@@ -355,7 +355,7 @@ The server cuts a log text and the text of a refusal at 1024 characters. One cal
 Each script has the same limits, also a script that you wrote:
 
 - One call of an input function runs 1,000,000 steps at most. A step is one turn of a loop, one call or one return of a function, or one try of a pattern match. `pcall` does not end the stop.
-- One call of an input function runs for 1 second at most. The server reads the clock at each step. A library function that runs with no step, such as `table.sort` on a large table, runs to its end.
+- One call of an input function runs for 1 second at most. The server reads the clock once in each 256 steps. A library function that runs with no step, such as `table.sort` on a large table, runs to its end.
 - The Lua values of the scripts of one world together use 16 MiB of memory at most.
 - A call of more than 250 ms is slow.
 
