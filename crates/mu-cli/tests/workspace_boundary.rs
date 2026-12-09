@@ -58,6 +58,7 @@ const ALLOWED_CRATES: &[(&str, &[&str])] = &[
             "governor",
             "hex",
             "miniz_oxide",
+            "mlua",
             "proptest",
             "rand_core",
             "rcgen",
@@ -775,6 +776,27 @@ fn core_to_buffa_fails() {
         violations(fixture.root()),
         forbidden_crate("mu-core", "buffa")
     );
+}
+
+#[test]
+fn only_mu_core_names_mlua() {
+    // A new table is valid at the end of each manifest.
+    let names_mlua = "\n[build-dependencies]\nmlua = { workspace = true }\n";
+    let core = fixture().append("mu-core", names_mlua);
+    assert_eq!(violations(core.root()), vec![]);
+    let others = fs::read_dir(base_fixture().join("crates"))
+        .expect("the fixture has crates")
+        .map(|entry| entry.expect("the entry is readable").file_name())
+        .filter_map(|name| name.into_string().ok())
+        .filter(|name| name != "mu-core");
+    for member in others {
+        let fixture = fixture().append(&member, names_mlua);
+        assert_eq!(
+            violations(fixture.root()),
+            forbidden_crate(&member, "mlua"),
+            "{member}"
+        );
+    }
 }
 
 #[test]

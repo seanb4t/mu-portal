@@ -18,6 +18,7 @@ figment2 = { workspace = true }
 futures = { workspace = true }
 governor = { workspace = true }
 miniz_oxide = { workspace = true }
+mlua = { workspace = true }
 mu-config = { path = "../mu-config" }
 proptest = { workspace = true, optional = true }
 rusqlite = { workspace = true }

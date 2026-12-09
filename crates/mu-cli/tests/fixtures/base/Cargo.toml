@@ -17,5 +17,6 @@ unsafe_code = "forbid"
 [workspace.dependencies]
 buffa = "0.9"
 connectrpc = "0.9"
+mlua = "0.12"
 thiserror = "2"
 tokio = "1"
