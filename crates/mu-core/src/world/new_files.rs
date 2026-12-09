@@ -5,6 +5,7 @@ use toml::{Table, Value};
 
 use super::FieldError;
 use super::check::check_login;
+use super::snapshot::SCRIPTS_DIR;
 use crate::id::{PART_RULE, WorldId, is_part};
 use crate::secret::SecretRef;
 
@@ -18,6 +19,13 @@ pub fn game_path(id: &WorldId) -> String {
 #[must_use]
 pub fn character_path(id: &WorldId) -> String {
     format!("characters/{}/{}.toml", id.game(), id.character())
+}
+
+/// The path of the directory of the scripts of the character `id`, relative to the
+/// configuration directory.
+#[must_use]
+pub fn character_scripts_path(id: &WorldId) -> String {
+    format!("{SCRIPTS_DIR}/characters/{}/{}", id.game(), id.character())
 }
 
 /// The fields of a new game file. A value is left out of the file when it is none.

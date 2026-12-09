@@ -58,7 +58,8 @@ service PortalService {
   // that world alone.
   rpc AddWorld(AddWorldRequest) returns (AddWorldResponse);
 
-  // Deletes the character file of a world, then applies the removal of that world alone.
+  // Deletes the character file of a world and the scripts of its character, then applies the
+  // removal of that world alone.
   rpc RemoveWorld(RemoveWorldRequest) returns (RemoveWorldResponse);
 }
 

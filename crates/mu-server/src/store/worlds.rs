@@ -1,5 +1,5 @@
-//! The writes of a world: an add writes its files, a remove deletes its character file, and each
-//! one then applies that world alone.
+//! The writes of a world: an add writes its files, a remove deletes its character file and the
+//! scripts of its character, and each one then applies that world alone.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError};
 
 use mu_core::world::{
-    BUILT_IN_TYPES, DirSnapshot, NewGame, NewLogin, WorldLoad, character_path, character_text,
-    game_path,
+    BUILT_IN_TYPES, DirSnapshot, NewGame, NewLogin, WorldLoad, character_path,
+    character_scripts_path, character_text, game_path,
 };
 use mu_core::{Portal, ResolvedWorld, WorldId, WorldState};
 
@@ -217,22 +217,34 @@ impl Store {
             let shown = id.clone();
             let applied_has = applied.contains_key(&id);
             let deleted = path.clone();
+            let scripts = character_scripts_path(&id);
             blocking(move || {
                 let target = root.join(&deleted);
-                match fs::symlink_metadata(&target) {
-                    Ok(found) if found.is_dir() => Err(WriteError::Refused(format!(
-                        "{shown}: {deleted} is a directory, not a character file"
-                    ))),
-                    Ok(_) => fs::remove_file(&target)
-                        .map_err(|error| WriteError::Failed(format!("{deleted}: {error}"))),
-                    Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                        Err(WriteError::Failed(format!("{deleted}: {error}")))
+                let found = match fs::symlink_metadata(&target) {
+                    Ok(found) if found.is_dir() => {
+                        return Err(WriteError::Refused(format!(
+                            "{shown}: {deleted} is a directory, not a character file"
+                        )));
                     }
-                    Err(_) if applied_has => Ok(()),
-                    Err(_) => Err(WriteError::Refused(format!(
-                        "{shown}: no configured world has this id: {deleted} does not exist"
-                    ))),
+                    Ok(_) => true,
+                    Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                        return Err(WriteError::Failed(format!("{deleted}: {error}")));
+                    }
+                    Err(_) if applied_has => false,
+                    Err(_) => {
+                        return Err(WriteError::Refused(format!(
+                            "{shown}: no configured world has this id: {deleted} does not exist"
+                        )));
+                    }
+                };
+                // The scripts go first: a script whose character has no file is an error of the
+                // directory, and a character file with no script is not.
+                remove_scripts(&root, &scripts)?;
+                if found {
+                    fs::remove_file(&target)
+                        .map_err(|error| WriteError::Failed(format!("{deleted}: {error}")))?;
                 }
+                Ok(())
             })
             .await?;
             // The client part reads the directory again, as after any write. The world leaves
@@ -395,6 +407,19 @@ impl Store {
                 .collect(),
         )
     }
+}
+
+/// Deletes the directory `scripts` of the scripts of a character under `root`, with each file
+/// in it. A link is deleted, and the directory that it names stays.
+fn remove_scripts(root: &Path, scripts: &str) -> Result<(), WriteError> {
+    let target = root.join(scripts);
+    let removed = match fs::symlink_metadata(&target) {
+        Ok(found) if found.is_dir() => fs::remove_dir_all(&target),
+        Ok(_) => fs::remove_file(&target),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    };
+    removed.map_err(|error| WriteError::Failed(format!("{scripts}: {error}")))
 }
 
 /// The texts of the notices of `reloaded`, joined.

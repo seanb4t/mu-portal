@@ -32,7 +32,9 @@ pub use layer::{
     ReconnectFields, ScriptFile, TlsFields, Trust,
 };
 pub use merge::merge_layers;
-pub use new_files::{NewGame, NewLogin, character_path, character_text, game_path};
+pub use new_files::{
+    NewGame, NewLogin, character_path, character_scripts_path, character_text, game_path,
+};
 pub use parse::{Hidden, parse as parse_toml};
 pub use resolve::{FIELD_PATHS, GlobalLayer, resolve, resolve_with_global};
 pub use snapshot::{

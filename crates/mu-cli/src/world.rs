@@ -61,7 +61,7 @@ enum WorldCommand {
     },
     /// Ask the server to write a new world, and its game if the game is new
     Add(AddArgs),
-    /// Ask the server to delete the character file of a world
+    /// Ask the server to delete the character file of a world, and the scripts of its character
     Remove {
         /// The id of the world, `<game>/<character>`
         id: WorldId,
