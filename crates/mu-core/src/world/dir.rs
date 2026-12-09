@@ -171,6 +171,11 @@ const CHARACTERS_DIR: &str = "characters";
 /// The file of the server at the top of the directory. It holds no layer.
 pub const SERVER_FILE: &str = "server.toml";
 
+/// The name of the game whose file is at `path`, also a name outside the id rule.
+fn game_of(path: &str) -> Option<&str> {
+    path.strip_prefix("games/")?.strip_suffix(".toml")
+}
+
 /// The layer that the file at `path` holds.
 fn key_of(path: &str) -> Result<LayerKey, ConfigError> {
     let parts: Vec<&str> = path.split('/').collect();
@@ -310,9 +315,9 @@ impl<'a> WorldLoad<'a> {
         let mut layers = Vec::new();
         let mut bad_games = BTreeSet::new();
         let mut scripts = Vec::new();
-        // The files of the layers that did not read. A script of such a layer gives no error of
-        // its own.
-        let mut unread: Vec<String> = Vec::new();
+        // The layers that did not read, or that hold a bad script. A script of such a layer
+        // gives no error of its own.
+        let mut bad_layers: Vec<LayerKey> = Vec::new();
         // A bad script of the global layer, or an entry under the directory of the scripts
         // that cannot be read, holds each world as a bad `global.toml` does.
         let mut bad_global = false;
@@ -334,23 +339,15 @@ impl<'a> WorldLoad<'a> {
             match read {
                 Ok(layer) => layers.push(layer),
                 Err(error) => {
-                    if let Some(game) = path
-                        .strip_prefix("games/")
-                        .and_then(|file| file.strip_suffix(".toml"))
-                    {
-                        bad_games.insert(game.to_owned());
-                    }
-                    unread.push(path.to_owned());
+                    bad_games.extend(game_of(path).map(str::to_owned));
+                    bad_layers.extend(key_of(path).ok());
                     add(error);
                 }
             }
         }
-        let mut bad_layers: Vec<LayerKey> = Vec::new();
         for (path, entry) in scripts {
             let bad = match script_of(path, entry) {
-                Ok((key, _)) if bad_layers.contains(&key) || unread.contains(&file_of(&key)) => {
-                    continue;
-                }
+                Ok((key, _)) if bad_layers.contains(&key) => continue,
                 Ok((key, script)) => match add_script(&mut layers, key, script) {
                     Ok(()) => continue,
                     // The script has no layer, so it is the error of no world.
