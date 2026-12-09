@@ -434,6 +434,16 @@ fn a_bad_character_keeps_its_id() {
 }
 
 #[test]
+fn a_script_of_a_bad_game_file_gives_no_error_of_its_own() {
+    let dir = alpha_dir();
+    write(dir.path(), "games/alpha.toml", "port = 0\n");
+    write(dir.path(), "scripts/games/alpha/a.lua", "");
+    let snapshot = snapshot(dir.path());
+    let load = WorldLoad::of(&snapshot);
+    assert_eq!(paths(&load), ["games/alpha.toml"]);
+}
+
+#[test]
 fn a_removed_game_keeps_its_worlds() {
     let dir = alpha_dir();
     fs::remove_file(dir.path().join("games/alpha.toml")).expect("remove");

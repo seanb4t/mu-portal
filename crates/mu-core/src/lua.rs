@@ -27,8 +27,8 @@ pub const LOG_TEXT_MAX: usize = 1024;
 /// The libraries that a script gets.
 const LIBRARIES: &[&str] = &["string", "table", "math", "utf8"];
 
-/// The base names that a script gets. A name that is not here and not in [`LIBRARIES`] is not
-/// in a script.
+/// The names of the base library that a script gets. Beside them a script has only the tables
+/// of [`LIBRARIES`], and `_G`, `mu` and `print`, which `load_script` sets.
 const BASE_NAMES: &[&str] = &[
     "assert",
     "error",
@@ -161,7 +161,7 @@ impl LuaHost {
         match Self::build(world) {
             Ok(loaded) => loaded,
             Err(error) => {
-                let text = format!("the Lua state did not start: {}", message(&error));
+                let text = format!(" the Lua state did not start: {}", message(&error));
                 let notes = world
                     .scripts
                     .iter()
@@ -355,7 +355,8 @@ impl Hook for LuaHost {
     }
 }
 
-/// A Lua state with the libraries of [`LIBRARIES`].
+/// A Lua state with the libraries of [`LIBRARIES`]. The flags here and that list name the same
+/// libraries: `load_script` reads each name of the list from the globals of the state.
 fn new_state() -> mlua::Result<Lua> {
     let libraries = StdLib::STRING | StdLib::TABLE | StdLib::MATH | StdLib::UTF8;
     Lua::new_with(libraries, LuaOptions::default())
@@ -372,8 +373,8 @@ fn over_memory() -> String {
     )
 }
 
-/// The name of a script in a load note: the path of its file, or `built-in`, the type and the
-/// id.
+/// The name of a script in a load note: the path of its file. A script with no file has the
+/// origin of its layer and then its id, such as `built-in`, the type and the id.
 fn name_of(script: &Script) -> String {
     match &script.origin {
         LayerOrigin::File(path) => path.clone(),
@@ -406,6 +407,34 @@ fn load_error(shared: &Shared, name: &str, error: &mlua::Error) -> String {
         Some(rest) => rest.to_owned(),
         None => format!(" {message}"),
     }
+}
+
+/// A runtime error with `text` after the place of the Lua code that called the running host
+/// function, as Lua writes the place of an error.
+fn caller_error(lua: &Lua, text: &str) -> mlua::Error {
+    let place = lua
+        .inspect_stack(1, |debug| {
+            let source = debug.source().short_src?.into_owned();
+            Some(format!("{source}:{}", debug.current_line()?))
+        })
+        .flatten();
+    mlua::Error::runtime(place.map_or_else(|| text.to_owned(), |place| format!("{place}: {text}")))
+}
+
+/// The name of the type of `value`, as `type` of Lua gives it.
+fn kind_of(value: &Value) -> &'static str {
+    match value {
+        Value::Integer(_) | Value::Number(_) => "number",
+        value => value.type_name(),
+    }
+}
+
+/// The text argument `value` of the host function `name`: a string, or a number as Lua writes
+/// it.
+fn text_of(lua: &Lua, name: &str, value: Value) -> mlua::Result<LuaString> {
+    let kind = kind_of(&value);
+    lua.coerce_string(value)?
+        .ok_or_else(|| caller_error(lua, &format!("{name} takes a text, but it got {kind}")))
 }
 
 /// The error under each callback error.
@@ -506,10 +535,19 @@ fn mu_table(
     let mu = lua.create_table()?;
     let on_input = {
         let slot = Arc::clone(slot);
-        lua.create_function(move |_, function: Function| {
+        lua.create_function(move |lua, value: Value| {
+            let function = match value {
+                Value::Function(function) => function,
+                other => {
+                    let kind = kind_of(&other);
+                    let text = format!("mu.on_input takes a function, but it got {kind}");
+                    return Err(caller_error(lua, &text));
+                }
+            };
             let mut slot = lock(&slot);
             if slot.is_some() {
-                return Err(mlua::Error::runtime(
+                return Err(caller_error(
+                    lua,
                     "mu.on_input: this script already has an input function",
                 ));
             }
@@ -520,7 +558,9 @@ fn mu_table(
     mu.set("on_input", on_input)?;
     mu.set(
         "refuse",
-        lua.create_function(|_, text: LuaString| Ok(Refusal(text.to_string_lossy())))?,
+        lua.create_function(|lua, value: Value| {
+            Ok(Refusal(text_of(lua, "mu.refuse", value)?.to_string_lossy()))
+        })?,
     )?;
     mu.set(
         "time",
@@ -546,7 +586,9 @@ fn mu_table(
         LogLevel::Error,
     ] {
         let (shared, id) = (Arc::clone(shared), id.to_owned());
-        let write = lua.create_function(move |_, text: LuaString| {
+        let name = format!("mu.log.{}", level.name());
+        let write = lua.create_function(move |lua, value: Value| {
+            let text = text_of(lua, &name, value)?;
             shared.log(&id, level, &text.to_string_lossy());
             Ok(())
         })?;
@@ -696,9 +738,29 @@ mod tests {
     fn a_second_input_function_fails_the_load() {
         let text = b"mu.on_input(function() end)\nmu.on_input(function() return 'x' end)";
         let (host, error) = load_error_of(&[file("two", text)]);
-        assert!(error.starts_with("scripts/global/two.lua:"), "{error}");
+        assert!(error.starts_with("scripts/global/two.lua:2: "), "{error}");
         assert!(error.contains("already has an input function"), "{error}");
         assert_eq!(send(&host, "hi"), (HookAction::Pass, vec![]));
+    }
+
+    #[test]
+    fn an_error_of_a_host_function_names_its_line() {
+        let host = function("\nlocal x = 1\nmu.log.warn(nil)");
+        let (action, notes) = send(&host, "hi");
+        let wanted = "script a: scripts/global/a.lua:3: mu.log.warn takes a text, but it got nil, so the engine held the line: hi";
+        assert_eq!(
+            (action, one_error(&notes)),
+            (HookAction::Gag, (NoteKind::Error, wanted))
+        );
+    }
+
+    #[test]
+    fn a_load_error_of_a_host_function_names_its_line() {
+        let (_, error) = load_error_of(&[file("a", b"local x = 1\nmu.on_input(5)")]);
+        assert_eq!(
+            error,
+            "scripts/global/a.lua:2: mu.on_input takes a function, but it got number"
+        );
     }
 
     #[test]

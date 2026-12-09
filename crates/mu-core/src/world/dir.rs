@@ -310,6 +310,9 @@ impl<'a> WorldLoad<'a> {
         let mut layers = Vec::new();
         let mut bad_games = BTreeSet::new();
         let mut scripts = Vec::new();
+        // The files of the layers that did not read. A script of such a layer gives no error of
+        // its own.
+        let mut unread: Vec<String> = Vec::new();
         // A bad script of the global layer, or an entry under the directory of the scripts
         // that cannot be read, holds each world as a bad `global.toml` does.
         let mut bad_global = false;
@@ -337,6 +340,7 @@ impl<'a> WorldLoad<'a> {
                     {
                         bad_games.insert(game.to_owned());
                     }
+                    unread.push(path.to_owned());
                     add(error);
                 }
             }
@@ -344,7 +348,9 @@ impl<'a> WorldLoad<'a> {
         let mut bad_layers: Vec<LayerKey> = Vec::new();
         for (path, entry) in scripts {
             let bad = match script_of(path, entry) {
-                Ok((key, _)) if bad_layers.contains(&key) => continue,
+                Ok((key, _)) if bad_layers.contains(&key) || unread.contains(&file_of(&key)) => {
+                    continue;
+                }
                 Ok((key, script)) => match add_script(&mut layers, key, script) {
                     Ok(()) => continue,
                     // The script has no layer, so it is the error of no world.
