@@ -108,6 +108,33 @@ The configuration directory SHALL hold `global.toml`, `types/<name>.toml`, `game
 - **THEN** stdout holds the line `scripts/aria`
 - **AND** the exit status is 0
 
+### Requirement: Built-in types set only quirks
+The binary SHALL hold the built-in types `tinymux`, `pennmush`, `rhostmush`, `aresmush` and `evennia`. The TOML text of a built-in type SHALL set only quirk fields: `charset`, `line_break`, `login.template`, `keepalive.command` and `keepalive.seconds`. With `extends`, it can name another built-in type, whose quirks it then gets where it sets none. It can also hold scripts. The types `pennmush` and `rhostmush` SHALL extend `tinymux`. A user type SHALL NOT have the name of a built-in type.
+
+#### Scenario: Each built-in type reads as quirks
+- **WHEN** a test reads each built-in type with the schema of the quirk fields, which refuses every other field
+- **THEN** each read succeeds
+
+#### Scenario: A global preference is not hidden by a type
+- **GIVEN** `global.toml` sets `columns = 100`, and the game `alpha` extends `tinymux`
+- **WHEN** the user runs `mu world show alpha/aria --config <dir>`
+- **THEN** stdout shows `columns = 100`
+
+#### Scenario: A user type with a built-in name
+- **GIVEN** a directory with `types/tinymux.toml`
+- **WHEN** the user runs `mu world list --config <dir>`
+- **THEN** stderr names `types/tinymux.toml` and `tinymux`
+- **AND** the exit status is 1
+
+#### Scenario: A built-in type that extends another
+- **GIVEN** the games `alpha` and `beta` extend `pennmush` and `rhostmush`
+- **WHEN** the user runs `mu world show` for a character of each game with `--config <dir>`
+- **THEN** for each game, stdout shows `charset = "iso-8859-1"` and `line_break = "%r"`
+
+#### Scenario: A built-in type extends only a built-in type
+- **WHEN** a test reads each built-in type
+- **THEN** each `extends` names another built-in type, and no chain of types returns to its start
+
 ## ADDED Requirements
 
 ### Requirement: A script is a file in the directory of its layer

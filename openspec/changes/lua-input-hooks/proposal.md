@@ -12,11 +12,12 @@ The engine sends each line to the game as the player typed it, and each game fam
 - A script registers one function for the lines of input. On each line that goes to the game, the functions run in this order: the scripts of the character, of the game and of `global.toml`, then the scripts of the type chain, with the built-in type last. Within one layer, the scripts run in the sort order of their file names.
 - The function passes the line, changes it, drops it, or refuses it with a text for the player. A refused line does not reach the game, and the player gets one echo event with the text and the line.
 - A script sees the id of the world, the game, the character, the type chain and the login name, and the origin of each line. It sees no secret, and it does not know which client sent the line.
-- Every script runs with limits, the scripts of the owner too. It gets only the libraries `string`, `table`, `math` and `utf8`. One call gets 1,000,000 steps and 250 ms, and the Lua state of a world gets 16 MiB.
+- Every script runs with limits, the scripts of the owner too. It gets only the libraries `string`, `table`, `math` and `utf8`. One call gets 1,000,000 steps and 1 second, and the Lua state of a world gets 16 MiB. A call of more than 250 ms turns its script off. One call writes 100 log lines at most.
 - A script gets logging and a clock from the engine. `mu.log.warn` and `mu.log.error` make a script error event. `mu.log.debug`, `mu.log.info` and `print` go to the log of the server.
 - A hook that fails holds its line: the line does not reach the game, and one script error names the script and quotes the line. After a Lua error, the script stays on. After a limit, the script is off until it loads again or the world connects again.
 - `mu config reload` applies a changed script to the open session at once, and does not touch the connection. If a changed script does not load, the world keeps all its old scripts, and the reload reports the error.
 - At the start of a session, a script that does not load is left out, with one script error. The other scripts run.
+- `mu world remove` also deletes the scripts of the character. A script whose character has no file is an error of the directory, so the scripts cannot stay.
 - A new verb, `mu world input <world>`, reads lines from stdin and prints the line that the game gets for each one. It needs no server.
 
 ## Choices the owner will notice
@@ -78,6 +79,7 @@ The engine sends each line to the game as the player typed it, and each game fam
 - `world-sessions`: a hook can refuse a line with a text. A reload applies changed scripts to the open session. A fake world takes the scripts of the global layer.
 - `config-store`: a reload prints a line for a world whose scripts changed, and reports a script that does not load.
 - `telemetry`: the kinds of the script errors of Lua.
+- `world-editing`: a remove also deletes the scripts of the character.
 
 ## Impact
 

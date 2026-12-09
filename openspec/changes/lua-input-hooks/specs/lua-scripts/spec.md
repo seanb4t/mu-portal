@@ -72,7 +72,12 @@ WHEN an input function returns nothing or `nil`, the line SHALL go on as it is. 
 - **AND** stderr holds one line that names the line break
 
 ### Requirement: A refused line tells the player why
-WHEN a script refuses a line, the line SHALL NOT reach the game and SHALL make no player event. The server SHALL record one echo event for the world. The text of the event SHALL hold the text of the refusal and the refused line. The scripts after the one that refused SHALL NOT run on that line.
+WHEN a script refuses a line, the line SHALL NOT reach the game and SHALL make no player event. The server SHALL record one echo event for the world. The text of the event SHALL hold the text of the refusal and the refused line. The server SHALL cut the text of a refusal at 1024 characters. The scripts after the one that refused SHALL NOT run on that line.
+
+#### Scenario: A long refusal
+- **GIVEN** a world whose script `a` returns `mu.refuse` with a text of 2000 characters `é`
+- **WHEN** the line `hi` goes through the scripts
+- **THEN** the text of the refusal is 1024 characters `é`
 
 #### Scenario: A refusal in a session
 - **GIVEN** a connected world whose script `a` returns `mu.refuse("no pose in a page here")` for each line that starts with `p `
@@ -247,6 +252,33 @@ IF one call of an input function runs more than 1,000,000 steps, THEN the server
 - **THEN** stdout is the one line `two!`
 - **AND** stderr holds one line that names `a` and the step limit
 
+### Requirement: A call has a time limit
+IF one call of an input function runs for more than 1 second, THEN the server SHALL stop it at its next step. `pcall` and `xpcall` SHALL NOT end the stop. The server SHALL hold the line and turn that script off. It SHALL record one script error that names the script and the limit of 1 second. The top level of a script SHALL have the same limit at its load. A library function that runs with no step SHALL run to its end.
+
+#### Scenario: A loop on each side of the time limit
+- **GIVEN** a test clock that is 1 ms later at each read
+- **AND** a world whose script `a` runs a loop of 900 turns for the line `low` and of 1100 turns for the line `high`, and then adds `!` to the line
+- **WHEN** the lines `low`, `high` and `low` go through the scripts
+- **THEN** the results are `low!`, a held line and `low`
+- **AND** one script error names `a`, `1 second` and the line `high`
+
+#### Scenario: An endless loop inside pcall on the test clock
+- **GIVEN** a test clock that is 1 ms later at each read
+- **AND** a world whose script `a` runs `pcall(function() while true do end end)` and then returns `caught`
+- **WHEN** the line `one` goes through the scripts
+- **THEN** the line is held, and one script error names `a` and `1 second`
+
+#### Scenario: A load of more than 1 second
+- **GIVEN** a test clock that is 1 ms later at each read
+- **WHEN** a world loads the script `scripts/global/a.lua`, which runs `while true do end` at its top level
+- **THEN** the load gives one error that names `scripts/global/a.lua` and `1 second`
+
+#### Scenario: An error after a stop is no stop
+- **GIVEN** a test clock that is 1 ms later at each read
+- **AND** a world whose script `a` runs `while true do end`, and whose script `b` runs `error('boom')`
+- **WHEN** the lines `one` and `two` go through the scripts
+- **THEN** the error of the line `two` names `b` and `boom`, and not `1 second`
+
 ### Requirement: The Lua state of a world has a memory limit
 An allocation that takes the Lua state of a world over 16 MiB SHALL fail with a Lua error. IF that error ends a call of an input function, THEN the server SHALL hold the line and turn that script off. It SHALL record one script error that names the script and the memory limit.
 
@@ -262,7 +294,12 @@ An allocation that takes the Lua state of a world over 16 MiB SHALL fail with a 
 - **THEN** stdout is the line `one!`
 
 ### Requirement: A slow call turns the script off
-IF one call of an input function takes more than 250 ms, THEN the result of that call SHALL stand for its line. The server SHALL turn that script off and record one script error that names the script. A call of exactly 250 ms SHALL NOT be slow.
+IF one call of an input function takes more than 250 ms, THEN the result of that call SHALL stand for its line. The server SHALL turn that script off and record one script error that names the script. A call of exactly 250 ms SHALL NOT be slow. IF the server stopped the call at a limit, THEN it SHALL record the error of that limit and no error of a slow call.
+
+#### Scenario: A stopped call that is also slow
+- **GIVEN** a world whose script `a` runs `while true do end`, and a test timer that reports 250 ms and 1 ns for the first call of `a`
+- **WHEN** the line `one` goes through the scripts
+- **THEN** the line is held, and the one script error names the step limit
 
 #### Scenario: A slow call keeps its result
 - **GIVEN** a world whose script `a` adds `!` to the line
@@ -309,6 +346,19 @@ A script SHALL call `mu.log.debug`, `mu.log.info`, `mu.log.warn` and `mu.log.err
 - **GIVEN** `scripts/global/a.lua` calls `mu.log.warn` with a text of 2000 characters `x`
 - **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin line `hi`
 - **THEN** the line of stderr holds 1024 characters `x` and no more
+
+### Requirement: A call writes 100 log lines at most
+The server SHALL keep the first 100 log calls of one call of an input function, and of one load. For the next log call, it SHALL keep one warning that says so. It SHALL drop each log call after that one. WHEN the text of a `print` call holds 1024 characters, `print` SHALL NOT convert its next values to text.
+
+#### Scenario: A call that writes 150 log lines
+- **GIVEN** a world whose script `a` calls `mu.log.info` 150 times on each line, with the numbers 1 to 150
+- **WHEN** the lines `one` and `two` go through the scripts
+- **THEN** each line gives the info texts `1` to `100`, in that order, and then one warning that holds `100 log lines`
+
+#### Scenario: A print of a long text
+- **GIVEN** a world whose script `a` calls `print` with a text of 5000 characters `x` and with a table whose `__tostring` counts its calls
+- **WHEN** the line `hi` goes through the scripts
+- **THEN** the one log text is 1024 characters `x`, and the count is 0
 
 ### Requirement: Warnings and errors of a script count against the rate
 The `warn` and `error` calls of the scripts of a world SHALL count against the rate limit of script commands of that world. IF the calls of one second pass the limit, THEN the server SHALL drop the calls over it. It SHALL then record what it records for a command over the rate.

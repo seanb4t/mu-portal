@@ -1,7 +1,7 @@
 //! The Lua scripts of one world: their load, their limits and their run on a line of input.
 
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -21,8 +21,19 @@ pub const STEP_LIMIT: u64 = 1_000_000;
 /// The most bytes of the Lua state of one world.
 pub const MEMORY_LIMIT: usize = 16 * 1024 * 1024;
 
+/// The most time of one call of an input function, and of one load of a script. The host reads
+/// the clock at each step, so a call stops at its first step after this time.
+pub const TIME_LIMIT: Duration = Duration::from_secs(1);
+
 /// The most characters of one log text. The host cuts a longer text.
 pub const LOG_TEXT_MAX: usize = 1024;
+
+/// The most log notes of one call of an input function, and of one load of a script. The host
+/// drops the notes after them.
+pub const LOG_NOTES_MAX: usize = 100;
+
+/// The most characters of the text of one refusal. The host cuts a longer text.
+pub const REFUSAL_TEXT_MAX: usize = 1024;
 
 /// The libraries that a script gets.
 const LIBRARIES: &[&str] = &["string", "table", "math", "utf8"];
@@ -50,8 +61,9 @@ const BASE_NAMES: &[&str] = &[
     "_VERSION",
 ];
 
-/// The value of `mu.refuse`: the text of a refusal.
-struct Refusal(String);
+/// The value of `mu.refuse`. Its user value is the text of the refusal, as a Lua string, so the
+/// text counts against the memory limit.
+struct Refusal;
 
 impl UserData for Refusal {}
 
@@ -62,37 +74,85 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The clock that the step interrupt reads.
+type Clock = Box<dyn Fn() -> Instant + Send + Sync>;
+
 /// What the functions of the Lua state share with the host.
-#[derive(Default)]
 struct Shared {
     /// The steps of the running call or load.
     count: AtomicU64,
-    /// The log notes of the running call or load.
+    clock: Clock,
+    /// The time at the start of the running call or load.
+    started: Mutex<Instant>,
+    /// Whether the running call or load ran for more than [`TIME_LIMIT`].
+    late: AtomicBool,
+    /// The log notes of the running call or load: [`LOG_NOTES_MAX`] notes at most, and then
+    /// one note that says that the host dropped the rest.
     notes: Mutex<Vec<Note>>,
 }
 
 impl Shared {
+    fn new(clock: Clock) -> Self {
+        let started = Mutex::new(clock());
+        Self {
+            count: AtomicU64::default(),
+            clock,
+            started,
+            late: AtomicBool::default(),
+            notes: Mutex::default(),
+        }
+    }
+
     /// Whether the running call is past [`STEP_LIMIT`].
     fn over(&self) -> bool {
         self.count.load(Ordering::Relaxed) > STEP_LIMIT
     }
 
-    /// Starts the count of a new call or load.
-    fn start(&self) {
-        self.count.store(0, Ordering::Relaxed);
+    /// Whether the running call ran for more than [`TIME_LIMIT`] at one of its steps.
+    fn late(&self) -> bool {
+        self.late.load(Ordering::Relaxed)
     }
 
-    /// Adds a log note of `script` with at most [`LOG_TEXT_MAX`] characters of `text`.
-    fn log(&self, script: &str, level: LogLevel, text: &str) {
-        let end = text
-            .char_indices()
-            .nth(LOG_TEXT_MAX)
-            .map_or(text.len(), |(index, _)| index);
-        lock(&self.notes).push(Note::Log {
-            script: script.to_owned(),
-            level,
-            text: text[..end].to_owned(),
-        });
+    /// Starts the count and the time of a new call or load.
+    fn start(&self) {
+        self.count.store(0, Ordering::Relaxed);
+        self.late.store(false, Ordering::Relaxed);
+        *lock(&self.started) = (self.clock)();
+    }
+
+    /// Counts one step of the running call or load. An error when the call is past
+    /// [`STEP_LIMIT`], or ran for more than [`TIME_LIMIT`].
+    fn step(&self) -> mlua::Result<VmState> {
+        if self.count.fetch_add(1, Ordering::Relaxed) >= STEP_LIMIT {
+            return Err(mlua::Error::runtime("the step limit"));
+        }
+        if (self.clock)().duration_since(*lock(&self.started)) > TIME_LIMIT {
+            self.late.store(true, Ordering::Relaxed);
+            return Err(mlua::Error::runtime("the time limit"));
+        }
+        Ok(VmState::Continue)
+    }
+
+    /// Adds a log note of `script` with at most [`LOG_TEXT_MAX`] characters of `text`. After
+    /// [`LOG_NOTES_MAX`] notes of one call, it adds one warning that says so, and then nothing.
+    fn log(&self, script: &str, level: LogLevel, text: &[u8]) {
+        let mut notes = lock(&self.notes);
+        let note = match notes.len().cmp(&LOG_NOTES_MAX) {
+            std::cmp::Ordering::Less => Note::Log {
+                script: script.to_owned(),
+                level,
+                text: cut(text, LOG_TEXT_MAX),
+            },
+            std::cmp::Ordering::Equal => Note::Log {
+                script: script.to_owned(),
+                level: LogLevel::Warn,
+                text: format!(
+                    "one call writes {LOG_NOTES_MAX} log lines at most, so the server dropped the rest"
+                ),
+            },
+            std::cmp::Ordering::Greater => return,
+        };
+        notes.push(note);
     }
 
     fn take_notes(&self) -> Vec<Note> {
@@ -158,7 +218,14 @@ impl LuaHost {
     /// script. A log call at a load gives a log note.
     #[must_use]
     pub fn load(world: &ResolvedWorld) -> (Self, Vec<Note>) {
-        match Self::build(world) {
+        Self::load_with(world, Instant::now)
+    }
+
+    fn load_with(
+        world: &ResolvedWorld,
+        clock: impl Fn() -> Instant + Clone + Send + Sync + 'static,
+    ) -> (Self, Vec<Note>) {
+        match Self::build(world, Box::new(clock.clone())) {
             Ok(loaded) => loaded,
             Err(error) => {
                 let text = format!(" the Lua state did not start: {}", message(&error));
@@ -170,7 +237,7 @@ impl LuaHost {
                 let host = Self {
                     scripts: Vec::new(),
                     failed: world.scripts.iter().map(|s| s.id.clone()).collect(),
-                    shared: Arc::default(),
+                    shared: Arc::new(Shared::new(Box::new(clock))),
                     off: Mutex::default(),
                     _lua: None,
                 };
@@ -179,17 +246,12 @@ impl LuaHost {
         }
     }
 
-    fn build(world: &ResolvedWorld) -> mlua::Result<(Self, Vec<Note>)> {
+    fn build(world: &ResolvedWorld, clock: Clock) -> mlua::Result<(Self, Vec<Note>)> {
         let lua = new_state()?;
-        let shared = Arc::new(Shared::default());
+        let shared = Arc::new(Shared::new(clock));
         let base = base_table(&lua)?;
         let counter = Arc::clone(&shared);
-        lua.set_interrupt(move |_| {
-            if counter.count.fetch_add(1, Ordering::Relaxed) >= STEP_LIMIT {
-                return Err(mlua::Error::runtime("the step limit"));
-            }
-            Ok(VmState::Continue)
-        });
+        lua.set_interrupt(move |_| counter.step());
         lua.set_memory_limit(MEMORY_LIMIT)?;
 
         let mut scripts = Vec::new();
@@ -259,7 +321,8 @@ impl LuaHost {
             });
             notes.append(&mut self.shared.take_notes());
             let outcome = self.outcome(&script.id, text, result);
-            let slow = (took > SLOW_CALL).then(|| {
+            let stopped = matches!(outcome, Outcome::Limit(_));
+            let slow = (took > SLOW_CALL && !stopped).then(|| {
                 off.insert(place);
                 Note::Error {
                     kind: NoteKind::Slow,
@@ -328,10 +391,10 @@ impl LuaHost {
             Ok(value) => {
                 let refusal = value
                     .as_userdata()
-                    .and_then(|data| data.borrow::<Refusal>().ok())
-                    .map(|refusal| refusal.0.clone());
+                    .filter(|data| data.is::<Refusal>())
+                    .and_then(|data| data.user_value::<LuaString>().ok());
                 match refusal {
-                    Some(text) => Outcome::Refuse(text),
+                    Some(text) => Outcome::Refuse(cut(&text.as_bytes(), REFUSAL_TEXT_MAX)),
                     None => held(&format!(
                         "the input function returned a {}",
                         value.type_name()
@@ -339,6 +402,7 @@ impl LuaHost {
                 }
             }
             Err(_) if self.shared.over() => limit(&over_steps()),
+            Err(_) if self.shared.late() => limit(&over_time()),
             Err(error) if is_memory(&error) => limit(&over_memory()),
             Err(error) => held(&message(&error)),
         }
@@ -364,6 +428,18 @@ fn new_state() -> mlua::Result<Lua> {
 
 fn over_steps() -> String {
     format!("ran more than the step limit of {STEP_LIMIT} steps")
+}
+
+fn over_time() -> String {
+    format!("ran for more than {} second", TIME_LIMIT.as_secs())
+}
+
+/// The first `most` characters of `text`. A byte that is not UTF-8 reads as the replacement
+/// character.
+fn cut(text: &[u8], most: usize) -> String {
+    // A character has 4 bytes at most.
+    let head = &text[..text.len().min(most.saturating_mul(4))];
+    String::from_utf8_lossy(head).chars().take(most).collect()
 }
 
 fn over_memory() -> String {
@@ -394,6 +470,9 @@ fn load_note(name: &str, text: &str) -> Note {
 fn load_error(shared: &Shared, name: &str, error: &mlua::Error) -> String {
     if shared.over() {
         return format!(" the load {}", over_steps());
+    }
+    if shared.late() {
+        return format!(" the load {}", over_time());
     }
     if is_memory(error) {
         return format!(" the load {}", over_memory());
@@ -504,11 +583,18 @@ fn load_script(
     let print = {
         let (shared, id) = (Arc::clone(shared), script.id.clone());
         lua.create_function(move |_, values: Variadic<Value>| {
-            let texts: Vec<String> = values
-                .iter()
-                .map(Value::to_string)
-                .collect::<mlua::Result<_>>()?;
-            shared.log(&id, LogLevel::Info, &texts.join("\t"));
+            let mut text = String::new();
+            for (place, value) in values.iter().enumerate() {
+                // The log holds no more of the text than this.
+                if text.chars().nth(LOG_TEXT_MAX - 1).is_some() {
+                    break;
+                }
+                if place > 0 {
+                    text.push('\t');
+                }
+                text.push_str(&value.to_string()?);
+            }
+            shared.log(&id, LogLevel::Info, text.as_bytes());
             Ok(())
         })?
     };
@@ -559,7 +645,9 @@ fn mu_table(
     mu.set(
         "refuse",
         lua.create_function(|lua, value: Value| {
-            Ok(Refusal(text_of(lua, "mu.refuse", value)?.to_string_lossy()))
+            let refusal = lua.create_userdata(Refusal)?;
+            refusal.set_user_value(text_of(lua, "mu.refuse", value)?)?;
+            Ok(refusal)
         })?,
     )?;
     mu.set(
@@ -589,7 +677,7 @@ fn mu_table(
         let name = format!("mu.log.{}", level.name());
         let write = lua.create_function(move |lua, value: Value| {
             let text = text_of(lua, &name, value)?;
-            shared.log(&id, level, &text.to_string_lossy());
+            shared.log(&id, level, &text.as_bytes());
             Ok(())
         })?;
         log.set(level.name(), write)?;
@@ -673,6 +761,164 @@ mod tests {
         let (kind, text) = one_error(&notes);
         assert_eq!(kind, NoteKind::Load);
         (host, text.to_owned())
+    }
+
+    /// A clock that is 1 ms later at each read.
+    fn ticking() -> impl Fn() -> Instant + Clone + Send + Sync + 'static {
+        let (start, reads) = (Instant::now(), Arc::new(AtomicU64::new(0)));
+        move || start + Duration::from_millis(reads.fetch_add(1, Ordering::Relaxed))
+    }
+
+    /// The host of the scripts of `bodies` on the clock [`ticking`]: each one is an id and
+    /// the body of its input function.
+    fn ticking_host(bodies: &[(&str, &str)]) -> LuaHost {
+        let scripts = bodies
+            .iter()
+            .map(|(id, body)| {
+                let text = format!("mu.on_input(function(line, origin) {body} end)");
+                file(id, text.as_bytes())
+            })
+            .collect();
+        let world = ResolvedWorld {
+            scripts,
+            ..ResolvedWorld::new("alpha/aria".parse().unwrap())
+        };
+        LuaHost::load_with(&world, ticking()).0
+    }
+
+    fn ticking_function(body: &str) -> LuaHost {
+        ticking_host(&[("a", body)])
+    }
+
+    /// The text of the one limit note of `notes`.
+    fn limit_of(notes: &[Note]) -> &str {
+        let (kind, text) = one_error(notes);
+        assert_eq!(kind, NoteKind::Limit);
+        text
+    }
+
+    const TIME_STOP: &str = "script a: one call ran for more than 1 second, so the engine held the line and the script is off until the world connects again: ";
+
+    #[test]
+    fn a_loop_on_each_side_of_the_time_limit() {
+        let host = ticking_function(
+            "for i = 1, (line == 'low' and 900 or 1100) do end return line .. '!'",
+        );
+        assert_eq!(send(&host, "low"), (change("low!"), vec![]));
+        let (action, notes) = send(&host, "high");
+        assert_eq!(
+            (action, limit_of(&notes)),
+            (HookAction::Gag, format!("{TIME_STOP}high").as_str())
+        );
+        // The script is off.
+        assert_eq!(send(&host, "low"), (HookAction::Pass, vec![]));
+    }
+
+    #[test]
+    fn pcall_does_not_end_the_time_stop() {
+        let host = ticking_function("pcall(function() while true do end end) return 'caught'");
+        let (action, notes) = send(&host, "one");
+        assert_eq!(
+            (action, limit_of(&notes)),
+            (HookAction::Gag, format!("{TIME_STOP}one").as_str())
+        );
+    }
+
+    #[test]
+    fn an_error_after_a_time_stop_is_no_time_stop() {
+        let host = ticking_host(&[("a", "while true do end"), ("b", "error('boom')")]);
+        send(&host, "one");
+        let (_, notes) = send(&host, "two");
+        assert_eq!(
+            one_error(&notes),
+            (
+                NoteKind::Error,
+                "script b: scripts/global/b.lua:1: boom, so the engine held the line: two"
+            )
+        );
+    }
+
+    #[test]
+    fn a_load_past_the_time_limit() {
+        let world = ResolvedWorld {
+            scripts: vec![file("a", b"while true do end")],
+            ..ResolvedWorld::new("alpha/aria".parse().unwrap())
+        };
+        let (host, notes) = LuaHost::load_with(&world, ticking());
+        assert_eq!(
+            (one_error(&notes), host.failed()),
+            (
+                (
+                    NoteKind::Load,
+                    "scripts/global/a.lua: the load ran for more than 1 second"
+                ),
+                ["a".to_owned()].as_slice()
+            )
+        );
+    }
+
+    /// The texts of the log notes of `notes`, each with its level.
+    fn logs(notes: &[Note]) -> Vec<(LogLevel, &str)> {
+        notes
+            .iter()
+            .map(|note| match note {
+                Note::Log { level, text, .. } => (*level, text.as_str()),
+                note @ Note::Error { .. } => panic!("not a log note: {note:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_call_writes_100_log_lines_at_most() {
+        let host = function("for i = 1, 150 do mu.log.info(i) end");
+        let (first, second) = (send(&host, "one").1, send(&host, "two").1);
+        let mut wanted: Vec<(LogLevel, String)> = (1..=100)
+            .map(|line| (LogLevel::Info, line.to_string()))
+            .collect();
+        wanted.push((
+            LogLevel::Warn,
+            "one call writes 100 log lines at most, so the server dropped the rest".to_owned(),
+        ));
+        let wanted: Vec<(LogLevel, &str)> = wanted
+            .iter()
+            .map(|(level, text)| (*level, text.as_str()))
+            .collect();
+        assert_eq!((logs(&first), logs(&second)), (wanted.clone(), wanted));
+    }
+
+    #[test]
+    fn a_long_refusal_is_cut() {
+        let (action, _) = send(&function("return mu.refuse(('é'):rep(2000))"), "hi");
+        let refused = HookAction::Refuse {
+            text: "é".repeat(1024),
+        };
+        assert_eq!(action, refused);
+    }
+
+    #[test]
+    fn print_stops_at_a_long_text() {
+        let host = function(
+            "local seen = 0
+             local late = setmetatable({}, {__tostring = function() seen = seen + 1 return 'late' end})
+             print(('x'):rep(5000), late)
+             return tostring(seen)",
+        );
+        let (action, notes) = send(&host, "hi");
+        assert_eq!(
+            (action, logs(&notes)),
+            (
+                change("0"),
+                vec![(LogLevel::Info, "x".repeat(1024).as_str())]
+            )
+        );
+    }
+
+    #[test]
+    fn a_stopped_call_that_is_also_slow_gives_one_error() {
+        let host = function("while true do end");
+        let mut timer = Reports(vec![SLOW_CALL + Duration::from_nanos(1)]);
+        let (action, notes) = send_timed(&host, &mut timer, "one");
+        over_the_budget_of(&action, &notes, "one");
     }
 
     /// A timer that reports the times of `0` in order, and then no time.
@@ -1042,8 +1288,13 @@ mod tests {
     /// Checks the limit note of a line that went over the step limit.
     fn over_the_budget(host: &LuaHost, line: &str) {
         let (action, notes) = send(host, line);
-        assert_eq!(action, HookAction::Gag);
-        let (kind, text) = one_error(&notes);
+        over_the_budget_of(&action, &notes, line);
+    }
+
+    /// Checks that `action` and `notes` are the hold of `line` at the step limit.
+    fn over_the_budget_of(action: &HookAction, notes: &[Note], line: &str) {
+        assert_eq!(*action, HookAction::Gag);
+        let (kind, text) = one_error(notes);
         assert_eq!(kind, NoteKind::Limit);
         assert!(
             text.starts_with("script a: ") && text.contains("step limit of 1000000"),

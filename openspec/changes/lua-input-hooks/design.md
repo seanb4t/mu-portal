@@ -97,7 +97,11 @@ The time limit follows the guard of `rules.rs`. A private trait `Timer` in `lua.
 
 The host keeps the set of the scripts that are off behind a `Mutex`. `Hook::on_connect` clears it.
 
-Rejected: a limit of time in place of the steps. Its tests need the clock. Rejected: a thread that arms the interrupt after 250 ms, with `Lua::set_interrupt_oneshot`. It adds a thread and a timer for each call, and the step limit already ends each call.
+The time stop uses the same interrupt. The host keeps the time of the start of each call and of each load. At each step, the interrupt reads a clock. When the call ran for more than 1 second, the interrupt returns an error, as it does for the step limit, and the script goes off. The step limit does not bound the time: one step can copy megabytes of text, so a call under the step limit can run for minutes. The clock is a function that the host gets at its load. `LuaHost::load` gives `Instant::now`, and a unit test gives a clock that is 1 ms later at each read. A call that the host stopped at a limit gives the error of that limit, and no second error for a slow call.
+
+The Lua state does not count the memory of the host. So the host bounds what a script makes it keep. One call or one load keeps 100 log notes, then one warning, and drops the rest. The text of a refusal stays a Lua string, as the user value of the value of `mu.refuse`, so it counts against the memory limit. The host cuts it at 1024 characters when it reads the result. `print` converts no value after its text holds 1024 characters.
+
+Rejected: a limit of time in place of the steps. A script then runs a different count of steps on each machine. Rejected: a thread that arms the interrupt after 250 ms, with `Lua::set_interrupt_oneshot`. It adds a thread and a timer for each call, and the step limit already ends each call.
 
 ### D7: The hook seam gets a refusal, the origin and notes
 
@@ -190,10 +194,12 @@ It does not apply the `line_break` of the world, and it has no rate limit. Both 
 | Each script has its own global names | D5 |
 | A Lua error holds the line | D8 |
 | A call has a step limit | D6, D8 |
+| A call has a time limit | D6, D8 |
 | The Lua state of a world has a memory limit | D6, D8 |
 | A slow call turns the script off | D6, D8 |
 | A script that is off skips its lines until it is on again | D6 |
 | A script writes to the log through mu.log | D9 |
+| A call writes 100 log lines at most | D6, D9 |
 | Warnings and errors of a script count against the rate | D9 |
 | A script reads the time through mu.time | D5 |
 | A script that does not load at the start is left out | D10 |
@@ -205,6 +211,8 @@ It does not apply the `line_break` of the world, and it has no rate limit. Both 
 | A Lua file with no layer is an error | D2 |
 | Show lists the scripts of a world in their run order | D3 |
 | A built-in type can hold scripts | D4 |
+| Built-in types set only quirks | D4 |
+| A remove deletes the scripts of the character | D2 |
 | A hook can change a line before the journal | D7 |
 | A hook can refuse a player line | D7 |
 | A changed world takes its settings at the next connect | D10 |
@@ -248,13 +256,15 @@ It does not apply the `line_break` of the world, and it has no rate limit. Both 
 
 ## Not covered
 
-- One C function of Luau that runs for a long time with no step, such as `table.sort` on a large table. The memory limit bounds it. The script goes off after the call.
+- One C function of Luau that runs for a long time with no step, such as `table.sort` on a large table or `string.find` with a plain text on a long text. The memory limit bounds it. The script goes off after the call.
+- A limit on the length of the line that a script returns.
+- The memory that the host takes for one log call or one `print` before it cuts the text. It is one copy of the text.
 - The library `bit32`. Luau has no bit operators, so a script has no bit operations.
 - The memory that a script holds after it goes off. It stays until the next load of the scripts.
 - A script that catches the memory error and goes on. The state stays under the limit, and the server records nothing.
 - What a script kept in a variable, across a reconnect. The state stays today, and no requirement says so.
 - A line that a client sends while a reload loads the new scripts. It runs on the old scripts or on the new ones.
-- A real call of more than 250 ms. The tests give the timer a time.
+- A real call of more than 250 ms, and a real call of more than 1 second. The tests give the timer a time, and the host a clock.
 - A build on Windows.
 - A script file behind a symbolic link, and a script file of a great size. The rules of the snapshot apply, and this change adds none.
 - The held line in the input of a client. #379 puts it back.

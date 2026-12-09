@@ -348,17 +348,18 @@ The table `mu` holds the functions of the server:
 | `mu.log.debug(text)`, `mu.log.info(text)` | Writes a line to the log of the server. `print` does what `mu.log.info` does |
 | `mu.log.warn(text)`, `mu.log.error(text)` | Records a script error with the id of the script and the text, which each client shows |
 
-The server cuts a log text at 1024 characters. A script never gets a password.
+The server cuts a log text and the text of a refusal at 1024 characters. One call of an input function writes 100 log lines at most. The server then records one warning and drops the rest. A script never gets a password.
 
 ### Limits and errors
 
 Each script has the same limits, also a script that you wrote:
 
 - One call of an input function runs 1,000,000 steps at most. A step is one turn of a loop, one call or one return of a function, or one try of a pattern match. `pcall` does not end the stop.
-- The scripts of one world together use 16 MiB of memory at most.
-- One call takes 250 ms at most.
+- One call of an input function runs for 1 second at most. The server reads the clock at each step. A library function that runs with no step, such as `table.sort` on a large table, runs to its end.
+- The Lua values of the scripts of one world together use 16 MiB of memory at most.
+- A call of more than 250 ms is slow.
 
-If a function ends with an error, the server holds the line: the game does not get it. The server records one script error that names the script, the place of the error and the held line, and the script stays on. If a call passes the step limit or the memory limit, the server also holds the line, and turns the script off. If a call takes too long, its result stands for that line, and the server turns the script off. A script that is off does not run, and the other scripts do. It is on again when the world connects again, or when a reload loads the scripts of the world again.
+If a function ends with an error, the server holds the line: the game does not get it. The server records one script error that names the script, the place of the error and the held line, and the script stays on. If a call passes the step limit, the time limit or the memory limit, the server also holds the line, and turns the script off. If a call is slow, its result stands for that line, and the server turns the script off. A script that is off does not run, and the other scripts do. It is on again when the world connects again, or when a reload loads the scripts of the world again.
 
 If a function returns text with a line break, the server drops the line and records a script error.
 
@@ -412,7 +413,7 @@ To remove a world, run:
 mu world remove alpha/aria
 ```
 
-The server deletes `characters/alpha/aria.toml`, and keeps the game file. If the character file is a link, the server deletes the link and keeps the file that it names. The command prints a line of the table of the next section.
+The server deletes `characters/alpha/aria.toml`, and keeps the game file. If the character file is a link, the server deletes the link and keeps the file that it names. The server also deletes the directory `scripts/characters/alpha/aria` with each script in it. If that directory is a link, the server deletes the link and keeps the directory that it names. To keep the scripts of a character, copy them before the remove. The command prints a line of the table of the next section.
 
 If nothing listens on the socket, both commands start a server, as `mu client` does. An add or a remove applies only its own world. A change of another file waits for `mu config reload`. Neither command can add or remove a fake world. If the files changed but the server cannot apply the world, the command writes the notice to stderr and exits with status 1.
 
