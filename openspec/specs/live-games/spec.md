@@ -1,0 +1,141 @@
+# live-games Specification
+
+## Purpose
+
+The live tests connect the engine to real games that run in containers. They show that a world of each Phase 1 family logs in, plays a short script and quits with no protocol error. The world uses the recipe of the server.
+
+## Requirements
+
+### Requirement: The repository holds an image of each Phase 1 game
+The repository SHALL hold one Dockerfile for each of the families TinyMUX, AresMUSH and Evennia, in the tests of `mu-server`. Each base image SHALL carry a digest. The release of each game SHALL be an argument with a comment that Renovate reads.
+
+#### Scenario: Each family has its Dockerfile
+- **WHEN** a reader lists the game directories in the tests of `mu-server`
+- **THEN** the list is exactly `aresmush`, `evennia` and `tinymux`, and each one holds a `Dockerfile`
+
+#### Scenario: Each pin is one that Renovate reads
+- **WHEN** a reader reads each of the three Dockerfiles
+- **THEN** each `FROM` line names an image with a tag and a `sha256` digest
+- **AND** the argument that holds the release of the game follows a `# renovate:` comment that names its datasource and its package
+
+### Requirement: Renovate reads the game images
+No pattern of `ignorePaths` in `renovate.json` SHALL match a Dockerfile of a game image. `renovate.json` SHALL say why it does not ignore `tests/` directories.
+
+#### Scenario: No ignore pattern matches a game image
+- **WHEN** a reader matches each pattern of `ignorePaths` in `renovate.json` against the path of each game Dockerfile
+- **THEN** no pattern matches
+- **AND** a list that holds `**/tests/**` matches each game Dockerfile
+
+#### Scenario: The choice is stated next to the key
+- **WHEN** a reader reads `renovate.json`
+- **THEN** a `description` next to `ignorePaths` says that Renovate reads `tests/` directories for the game images
+
+### Requirement: The live tests are off by default
+Each live test SHALL be marked as ignored, with a reason that names Docker. The `test` task and the `check` task SHALL run no live test, so they need no Docker engine.
+
+#### Scenario: Each live test is ignored
+- **WHEN** a reader lists the test functions of the live test file
+- **THEN** each one has an `ignore` attribute whose reason names Docker
+
+#### Scenario: The check task needs no Docker
+- **GIVEN** a host with no Docker engine
+- **WHEN** the `test` task runs
+- **THEN** it passes and reports each live test as skipped
+
+### Requirement: One task runs the live tests
+The repository SHALL provide a task, `test:games`, that runs only the ignored tests of the live test file. The task SHALL use a test profile whose bound for one test is 30 minutes.
+
+#### Scenario: The task runs the ignored live tests
+- **WHEN** a reader reads the task `test:games` in `mise.toml`
+- **THEN** its one command runs the tests of the live test file of `mu-server` with the ignored tests only and the live profile
+
+#### Scenario: The live profile has the longer bound
+- **WHEN** a reader reads the live profile in `.config/nextest.toml`
+- **THEN** a test of that profile ends after 30 minutes, and the default profile keeps its bound of 60 seconds
+
+### Requirement: A live test fails when Docker is missing
+If a live test cannot reach a Docker engine, or cannot build or start its game, the test SHALL fail and SHALL NOT pass. Its failure message SHALL name the family and the step that failed.
+
+#### Scenario: No Docker engine
+- **GIVEN** a host with no Docker engine
+- **WHEN** the `test:games` task runs
+- **THEN** each live test fails, and each failure message names its family and the build or the start of the game
+
+### Requirement: A world of each family logs in to its game
+For each family, the test SHALL resolve a world of the built-in world type of that family. The world SHALL have the address of the container and the default account of the game. The test SHALL connect the world through the recipe that the server uses. The world SHALL log in with the login template of its type. A line that names the start room SHALL prove the login, because a game shows that room only to a player who logged in.
+
+#### Scenario: TinyMUX login
+- **GIVEN** the TinyMUX game in its container, and a world of type `tinymux` with the account `wizard`
+- **WHEN** the world connects
+- **THEN** a login event comes within 60 seconds, and the game answers `look` with a line that names the start room of the game
+
+#### Scenario: AresMUSH login
+- **GIVEN** the AresMUSH game in its container, and a world of type `aresmush` with the account `Headwiz`
+- **WHEN** the world connects and then sends `tos/agree`
+- **THEN** a login event comes within 60 seconds, and the game answers `look` with a line that names the start room of the game
+
+#### Scenario: Evennia login
+- **GIVEN** the Evennia game in its container, and a world of type `evennia` with the account `admin`
+- **WHEN** the world connects
+- **THEN** a login event comes within 60 seconds, and the game answers `look` with a line that names the start room of the game
+
+#### Scenario: A refused login fails the test
+- **GIVEN** a world of any family with a wrong password
+- **WHEN** the world connects and sends `look`
+- **THEN** no line names the start room within 60 seconds, and the test fails
+
+### Requirement: Text reaches the game in the character set of its type
+The test SHALL send a line that holds ASCII text and the text `café ✓ 日本 😀` to each game, with a command that shows the line back. The line that comes back SHALL hold the text in the character set of the world type.
+
+#### Scenario: UTF-8 on AresMUSH and Evennia
+- **GIVEN** a world of type `aresmush` or `evennia` that logged in
+- **WHEN** the world sends the line with `emit` on AresMUSH or `say` on Evennia
+- **THEN** a line from the game holds `café ✓ 日本 😀`
+
+#### Scenario: ISO-8859-1 on TinyMUX
+- **GIVEN** a world of type `tinymux` that logged in
+- **WHEN** the world sends the line with `think`
+- **THEN** a line from the game holds `café ? ?? ?`, because each character outside ISO-8859-1 goes to the game as `?`
+
+### Requirement: A live session has no protocol error
+From the connect to the end of the session, the engine SHALL report no telnet protocol error for any family.
+
+#### Scenario: No telnet message in a session
+- **WHEN** a live test of any family runs its script to the end
+- **THEN** the events of the world hold no message from the side protocol `telnet`
+
+### Requirement: The quit command ends the session
+For each family, the quit command of the game SHALL end the session, and the world SHALL report the close by the game.
+
+#### Scenario: The game closes after the quit
+- **GIVEN** a world of any family that played its script
+- **WHEN** the world sends `QUIT` on TinyMUX or `quit` on AresMUSH and Evennia
+- **THEN** a disconnected event comes within 60 seconds, with the cause that the game closed the connection
+
+### Requirement: CI runs the live tests for the changes that can break them
+A workflow apart from `ci.yml` SHALL run the `test:games` task on Linux. It SHALL run for a pull request that changes a file that the live tests depend on. The scenarios list these files. It SHALL also run once a week, and a contributor SHALL be able to start it by hand. The ruleset of `main` SHALL NOT require it.
+
+#### Scenario: The triggers of the games workflow
+- **WHEN** a reader reads `.github/workflows/games.yml`
+- **THEN** it runs on a pull request that changes one of these paths: the game images, the telnet code of `mu-core`, the built-in world types and the recipe of the server
+- **AND** the same holds for the session, the connection, the transport, the portal and the resolver of `mu-core`, `Cargo.lock`, the live test file, `mise.toml`, `.config/nextest.toml` and the workflow itself
+- **AND** it has a weekly schedule and a start by hand
+
+#### Scenario: The games workflow runs one task on Linux
+- **WHEN** a reader lists the jobs and the `run` steps of `.github/workflows/games.yml`
+- **THEN** each job runs on Linux, and its one `run` step is `mise run test:games`
+
+#### Scenario: The games workflow blocks no merge
+- **WHEN** a reader reads the required checks of `.github/rulesets/main.json`
+- **THEN** no required check is the name of a job of `.github/workflows/games.yml`
+
+### Requirement: The Build and test page tells how to run the live tests
+The Build and test page SHALL name the task `test:games`, the need for a Docker engine and the games workflow. It SHALL say that Renovate reads `tests/` directories, and what to do with a fixture that holds a manifest.
+
+#### Scenario: The page names the task and its needs
+- **WHEN** a reader reads `docs/src/content/docs/contributing/build.md`
+- **THEN** it names `mise run test:games`, a Docker engine and `.github/workflows/games.yml`
+
+#### Scenario: The page states what Renovate reads
+- **WHEN** a reader reads `docs/src/content/docs/contributing/build.md`
+- **THEN** it says that Renovate reads `tests/` directories, and that a fixture with a manifest gets an entry in `ignorePaths`
