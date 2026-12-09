@@ -13,7 +13,7 @@ use crate::framer::{LineFramer, NewFramer};
 use crate::id::WorldId;
 use crate::journal::{Journal, RETRY, StreamError, Subscription};
 use crate::registry::{Entry, Router};
-use crate::script::{Handler, Hook};
+use crate::script::{Handler, Hook, Note};
 use crate::secret::{Secret, SecretSource};
 use crate::session::{self, Reply, Request, SessionParts, Settings, WorldState, WorldStatus};
 use crate::transport::Transport;
@@ -27,6 +27,7 @@ pub struct WorldSetup {
     framer: NewFramer,
     login_moment: Arc<dyn LoginMoment>,
     hooks: Vec<Arc<dyn Hook>>,
+    notes: Vec<Note>,
     handlers: Vec<Arc<dyn Handler>>,
 }
 
@@ -54,6 +55,7 @@ impl WorldSetup {
             framer: Arc::new(|| Box::new(LineFramer::new())),
             login_moment: Arc::new(Immediate),
             hooks: Vec::new(),
+            notes: Vec::new(),
             handlers: Vec::new(),
         }
     }
@@ -94,6 +96,14 @@ impl WorldSetup {
         self
     }
 
+    /// Adds the notes of the load of the hooks. The session records them when it gets the
+    /// world.
+    #[must_use]
+    pub fn with_notes(mut self, notes: Vec<Note>) -> Self {
+        self.notes.extend(notes);
+        self
+    }
+
     /// Adds a handler of the events of this world.
     #[must_use]
     pub fn with_handler(mut self, handler: Arc<dyn Handler>) -> Self {
@@ -114,6 +124,7 @@ impl WorldSetup {
             line_break: self.world.line_break,
             reconnect: self.world.reconnect,
             hooks: self.hooks,
+            notes: self.notes,
             rules: self.world.rules,
             match_kib: self.world.match_kib,
             handlers: self.handlers,
@@ -271,6 +282,27 @@ impl Portal {
             .get_mut(&world)
             .ok_or_else(|| PortalError::UnknownWorld(world.clone()))?;
         entry.take(settings);
+        Ok(())
+    }
+
+    /// Gives `world` new hooks. Its session uses them from its next line on, with an open
+    /// connection too. With no hooks, the session keeps the ones that it has. The session
+    /// records `notes`.
+    ///
+    /// # Errors
+    ///
+    /// [`PortalError::UnknownWorld`] for a world that is not listed.
+    pub fn set_hooks(
+        &self,
+        world: &WorldId,
+        hooks: Option<Vec<Arc<dyn Hook>>>,
+        notes: Vec<Note>,
+    ) -> Result<(), PortalError> {
+        let entries = self.router.read();
+        let entry = entries
+            .get(world)
+            .ok_or_else(|| PortalError::UnknownWorld(world.clone()))?;
+        entry.hooks(hooks, notes);
         Ok(())
     }
 

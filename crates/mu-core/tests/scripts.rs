@@ -4,10 +4,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use mu_core::world::{LayerOrigin, Script};
 use mu_core::{
     Command, DEPTH_LIMIT, Envelope, Event, EventKind, Framer, Handler, Hook, HookAction, Inbound,
-    LineFramer, MemoryJournal, Origin, Portal, Source, WorldState, WorldStatus,
+    Keepalive, KeepaliveMode, LineFramer, LuaHost, MemoryJournal, Note, Origin, PlayerLine, Portal,
+    Reconnect, ResolvedWorld, Secret, Source, WorldSetup, WorldState, WorldStatus,
 };
+use mu_fake_server::{FakeGame, FakeTransport};
 
 use support::*;
 
@@ -50,8 +53,8 @@ struct PlayerHook {
 }
 
 impl Hook for PlayerHook {
-    fn on_player_line(&self, line: &str) -> HookAction {
-        if line == self.from {
+    fn on_player_line(&self, line: PlayerLine<'_>, _notes: &mut Vec<Note>) -> HookAction {
+        if line.text == self.from {
             self.action.clone()
         } else {
             HookAction::Pass
@@ -338,8 +341,8 @@ async fn hook_line_break_is_dropped() {
 struct Recorder(Arc<Mutex<Vec<String>>>);
 
 impl Hook for Recorder {
-    fn on_player_line(&self, line: &str) -> HookAction {
-        self.0.lock().unwrap().push(line.to_owned());
+    fn on_player_line(&self, line: PlayerLine<'_>, _notes: &mut Vec<Note>) -> HookAction {
+        self.0.lock().unwrap().push(line.text.to_owned());
         HookAction::Pass
     }
 }
@@ -752,5 +755,253 @@ async fn a_gagged_line_ends_a_capture() {
     assert_eq!(
         (after.streams, ended),
         (mu_config::stream::Streams::main(), false)
+    );
+}
+
+fn refuse(text: &str) -> HookAction {
+    HookAction::Refuse {
+        text: text.to_owned(),
+    }
+}
+
+/// The kinds of the events of `portal` that a line of input can make.
+fn input_kinds(portal: &Portal) -> Vec<EventKind> {
+    let of_input = [EventKind::Input, EventKind::Echo, EventKind::ScriptError];
+    events(portal)
+        .into_iter()
+        .map(|event| event.kind)
+        .filter(|kind| of_input.contains(kind))
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_hook_refuses_a_player_line() {
+    let hook = PlayerHook {
+        from: "secret plan",
+        action: refuse("not here"),
+    };
+    let (aria, game) = world("alpha/aria", PW);
+    let portal = started(vec![aria.with_hook(Arc::new(hook))]).await;
+    let reply = portal.send(&id("alpha/aria"), "secret plan").await;
+    assert_eq!(reply, Ok(None));
+    idle(&portal).await;
+    assert_eq!(game.lines().len(), 1, "only the login reached the game");
+    assert_eq!(input_kinds(&portal), [EventKind::Echo]);
+    let echo = &of_kind(&portal, EventKind::Echo)[0];
+    assert_eq!(
+        (echo.text.as_str(), echo.source),
+        ("not here: secret plan", Source::Script)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_hook_refuses_a_line_from_the_game() {
+    let hook = GameHook {
+        on: "spam",
+        action: refuse("not here"),
+    };
+    let (aria, game) = world("alpha/aria", PW);
+    let portal = started(vec![aria.with_hook(Arc::new(hook))]).await;
+    assert!(game.say("buy spam now"));
+    wait_event(&portal, |event| {
+        event.kind == EventKind::Line && event.text == "buy spam now"
+    })
+    .await;
+    assert_eq!(input_kinds(&portal), []);
+}
+
+/// The host of the Lua scripts `scripts`, each an id and a text, with the notes of its load.
+fn lua_host(scripts: &[(&str, &str)]) -> (Arc<dyn Hook>, Vec<Note>) {
+    let scripts = scripts.iter().map(|(id, text)| Script {
+        id: (*id).to_owned(),
+        origin: LayerOrigin::File(format!("scripts/global/{id}.lua")),
+        text: text.as_bytes().to_vec(),
+    });
+    let world = ResolvedWorld {
+        scripts: scripts.collect(),
+        ..ResolvedWorld::new(id("alpha/aria"))
+    };
+    let (host, notes) = LuaHost::load(&world);
+    (Arc::new(host), notes)
+}
+
+/// The world `alpha/aria` of [`world`] with the one Lua script `a`.
+fn lua_world(script: &str) -> (WorldSetup, FakeGame) {
+    let (aria, game) = world("alpha/aria", PW);
+    let (host, notes) = lua_host(&[("a", script)]);
+    (aria.with_hook(host).with_notes(notes), game)
+}
+
+/// The world of [`lua_world`], connected, whose script `a` has the input function body `body`.
+async fn lua_started(body: &str) -> (Portal, FakeGame) {
+    let script = format!("mu.on_input(function(line, origin) {body} end)");
+    let (aria, game) = lua_world(&script);
+    (started(vec![aria]).await, game)
+}
+
+/// Sends `text` to `alpha/aria`, and gives the reply after the world did all its work.
+async fn sent(portal: &Portal, text: &str) -> Result<Option<mu_core::Seq>, mu_core::PortalError> {
+    let reply = portal.send(&id("alpha/aria"), text).await;
+    idle(portal).await;
+    reply
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refusal_in_a_session() {
+    let body = "if line:sub(1, 2) == 'p ' then return mu.refuse('no pose in a page here') end";
+    let (portal, game) = lua_started(body).await;
+    assert_eq!(sent(&portal, "p Bob=;'s hat").await, Ok(None));
+    assert_eq!(game.lines().len(), 1, "only the login reached the game");
+    assert_eq!(input_kinds(&portal), [EventKind::Echo]);
+    let echo = &of_kind(&portal, EventKind::Echo)[0];
+    assert_eq!(echo.text, "no pose in a page here: p Bob=;'s hat");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_error_in_a_session() {
+    let (portal, game) = lua_started("if line == 'boom' then error('bad') end").await;
+    assert_eq!(sent(&portal, "boom").await, Ok(None));
+    assert_eq!(game.lines().len(), 1, "only the login reached the game");
+    assert_eq!(input_kinds(&portal), [EventKind::ScriptError]);
+    let error = &of_kind(&portal, EventKind::ScriptError)[0];
+    assert_eq!(
+        error.text,
+        "script a: scripts/global/a.lua:1: bad, so the engine held the line: boom"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_function_that_returns_a_line_break() {
+    let (portal, game) = lua_started("return 'say hi\\nsay bye'").await;
+    assert_eq!(sent(&portal, "hi").await, Ok(None));
+    assert_eq!(game.lines().len(), 1, "only the login reached the game");
+    assert_eq!(input_kinds(&portal), [EventKind::ScriptError]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_warning_is_a_script_error() {
+    let (portal, game) = lua_started("mu.log.warn('careful')").await;
+    assert!(sent(&portal, "hi").await.unwrap().is_some());
+    assert_eq!(game.lines()[1..], ["hi"]);
+    assert_eq!(
+        input_kinds(&portal),
+        [EventKind::ScriptError, EventKind::Input]
+    );
+    let error = &of_kind(&portal, EventKind::ScriptError)[0];
+    assert_eq!(error.text, "script a: careful");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_info_line_makes_no_event() {
+    let (portal, _game) = lua_started("print('seen') mu.log.debug('seen')").await;
+    assert!(sent(&portal, "hi").await.unwrap().is_some());
+    assert_eq!(input_kinds(&portal), [EventKind::Input]);
+    assert_eq!(of_kind(&portal, EventKind::Input)[0].text, "hi");
+}
+
+#[tokio::test(start_paused = true)]
+async fn many_warnings_on_one_line() {
+    let (portal, _game) = lua_started("for i = 1, 25 do mu.log.warn('careful') end").await;
+    assert!(sent(&portal, "hi").await.unwrap().is_some());
+    let errors = of_kind(&portal, EventKind::ScriptError);
+    let warnings = errors
+        .iter()
+        .filter(|event| event.text == "script a: careful");
+    assert_eq!(warnings.count(), RATE);
+    let rate = "a script wrote more than 20 warnings and errors in one second, so the engine dropped a log line";
+    assert_eq!(errors.len(), RATE + 1);
+    assert_eq!(errors[RATE].text, rate);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_script_does_not_see_the_login_line() {
+    let (portal, game) = lua_started("return mu.refuse('no')").await;
+    idle(&portal).await;
+    assert_eq!(game.lines(), [format!("connect aria {PW}")]);
+    assert_eq!(input_kinds(&portal), []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_script_does_not_see_a_keepalive_line() {
+    let transport = FakeTransport::new("aria", PW);
+    let game = transport.game();
+    let resolved = ResolvedWorld {
+        autoconnect: true,
+        reconnect: Reconnect::Off,
+        keepalive: Keepalive::new("IDLE", 60)
+            .unwrap()
+            .with_mode(KeepaliveMode::Interval),
+        ..ResolvedWorld::with_default_login(id("alpha/aria"), "env:PW".parse().unwrap())
+    };
+    let (host, notes) = lua_host(&[("a", "mu.on_input(function() return mu.refuse('no') end)")]);
+    assert_eq!(notes, []);
+    let secret = Some(Secret::new(PW.to_owned()));
+    let aria = WorldSetup::new(resolved, secret, Arc::new(transport)).with_hook(host);
+    let portal = started(vec![aria]).await;
+    tokio::time::advance(Duration::from_secs(61)).await;
+    assert_eq!(game.wait_for_lines(2).await[1], "IDLE");
+    assert_eq!(input_kinds(&portal), []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_script_sees_the_origin_of_a_handler_line() {
+    let reply = on(|event| {
+        if event.kind == EventKind::Line && event.text == "go" {
+            vec![send("alpha/aria", "x")]
+        } else {
+            Vec::new()
+        }
+    });
+    let (aria, game) = lua_world("mu.on_input(function(line, origin) return origin end)");
+    let portal = started(vec![aria.with_handler(reply)]).await;
+    assert!(game.say("go"));
+    assert_eq!(game.wait_for_lines(2).await[1], "script");
+    assert_eq!(sent(&portal, "x").await.map(|seq| seq.is_some()), Ok(true));
+    assert_eq!(game.lines()[2], "player");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_connect_turns_the_script_on_again() {
+    let (portal, game) = lua_started("if line == 'loop' then while true do end end").await;
+    let over_the_limit = |portal: &Portal| {
+        let errors = of_kind(portal, EventKind::ScriptError);
+        let named = |event: &&Event| {
+            event.text.starts_with("script a: ") && event.text.contains("instruction limit")
+        };
+        (errors.iter().filter(named).count(), errors.len())
+    };
+    assert_eq!(sent(&portal, "loop").await, Ok(None));
+    assert_eq!(over_the_limit(&portal), (1, 1));
+    // The script is off, so the line reaches the game.
+    assert!(sent(&portal, "loop").await.unwrap().is_some());
+    assert_eq!(over_the_limit(&portal), (1, 1));
+
+    portal.disconnect(&id("alpha/aria")).await.unwrap();
+    wait_state(&portal, &id("alpha/aria"), WorldState::Disconnected).await;
+    portal.connect(&id("alpha/aria")).await.unwrap();
+    // The first login, the line `loop`, and the second login.
+    game.wait_for_lines(3).await;
+    wait_state(&portal, &id("alpha/aria"), WorldState::Connected).await;
+    assert_eq!(sent(&portal, "loop").await, Ok(None));
+    assert_eq!(over_the_limit(&portal), (2, 2));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_load_note_is_a_script_error_at_the_start() {
+    let (aria, game) = world("alpha/aria", PW);
+    let scripts = [
+        ("bad", "mu.on_input(function(line"),
+        ("good", "mu.on_input(function(line) return line .. '!' end)"),
+    ];
+    let (host, notes) = lua_host(&scripts);
+    let portal = started(vec![aria.with_hook(host).with_notes(notes)]).await;
+    assert!(sent(&portal, "hi").await.unwrap().is_some());
+    assert_eq!(game.lines()[1..], ["hi!"]);
+    let errors = of_kind(&portal, EventKind::ScriptError);
+    assert_eq!(errors.len(), 1);
+    assert!(
+        errors[0].text.starts_with("scripts/global/bad.lua:1: "),
+        "{}",
+        errors[0].text
     );
 }

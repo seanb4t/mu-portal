@@ -7,8 +7,8 @@ use futures::StreamExt as _;
 use mu_cli::telemetry::Providers;
 use mu_core::{
     Backoff, Command, Event, EventKind, Hook, HookAction, Journal, JournalError, Keepalive,
-    KeepaliveMode, MemoryJournal, NewEvent, Opened, Page, Portal, Reconnect, ResolvedWorld, Seq,
-    Source, Subscription, WorldId, WorldSetup, WorldState,
+    KeepaliveMode, LogLevel, MemoryJournal, NewEvent, Note, NoteKind, Opened, Page, PlayerLine,
+    Portal, Reconnect, ResolvedWorld, Seq, Source, Subscription, WorldId, WorldSetup, WorldState,
 };
 use mu_fake_server::{Script, ScriptedGame};
 use opentelemetry::KeyValue;
@@ -503,7 +503,7 @@ fn command_over_the_rate() {
 struct Break;
 
 impl Hook for Break {
-    fn on_player_line(&self, _line: &str) -> HookAction {
+    fn on_player_line(&self, _line: PlayerLine<'_>, _notes: &mut Vec<Note>) -> HookAction {
         HookAction::Change {
             text: Some("say hi\nsay bye".to_owned()),
             streams: None,
@@ -529,6 +529,45 @@ fn hook_line_break_names_its_kind() {
             ),
             Some(1)
         );
+    });
+}
+
+/// A hook that adds one note of each kind of a Lua script error to each player line.
+struct EachNote;
+
+impl Hook for EachNote {
+    fn on_player_line(&self, _line: PlayerLine<'_>, notes: &mut Vec<Note>) -> HookAction {
+        let kinds = [
+            NoteKind::Error,
+            NoteKind::Limit,
+            NoteKind::Slow,
+            NoteKind::Load,
+        ];
+        notes.extend(kinds.map(|kind| Note::Error {
+            kind,
+            text: format!("a note of the kind {}", kind.name()),
+        }));
+        notes.push(Note::Log {
+            script: "a".to_owned(),
+            level: LogLevel::Warn,
+            text: "careful".to_owned(),
+        });
+        HookAction::Pass
+    }
+}
+
+#[test]
+fn each_kind_of_a_lua_script_error() {
+    let memory = Memory::new();
+    run_paused(memory.subscriber(), async {
+        let (aria, _game) = world("alpha/aria", PW);
+        let portal = started(vec![aria.with_hook(Arc::new(EachNote))]).await;
+        portal.send(&id("alpha/aria"), "hi").await.unwrap();
+        idle(&portal).await;
+        for kind in ["lua-error", "lua-limit", "lua-slow", "lua-load", "lua-log"] {
+            let labels = [("mu.world", "alpha/aria"), ("mu.script.error.kind", kind)];
+            assert_eq!(memory.value("mu.script.errors", &labels), Some(1), "{kind}");
+        }
     });
 }
 

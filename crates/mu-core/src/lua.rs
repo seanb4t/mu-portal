@@ -1,0 +1,1245 @@
+//! The Lua scripts of one world: their load, their limits and their run on a line of input.
+
+use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use mlua::{
+    Function, HookTriggers, Lua, LuaOptions, LuaString, StdLib, Table, UserData, Value, Variadic,
+    VmState,
+};
+
+use crate::rules::SLOW_CALL;
+use crate::script::{Hook, HookAction, LogLevel, Note, NoteKind, PlayerLine};
+use crate::world::{LayerOrigin, ResolvedWorld, Script};
+
+/// The most Lua instructions of one call of an input function, and of one load of a script.
+pub const INSTRUCTION_LIMIT: u64 = 1_000_000;
+
+/// The count of instructions between two runs of the count hook. A call can run this many
+/// instructions past [`INSTRUCTION_LIMIT`] before it stops.
+const HOOK_STEP: u32 = 1000;
+
+/// The most bytes of the Lua state of one world.
+pub const MEMORY_LIMIT: usize = 16 * 1024 * 1024;
+
+/// The most characters of one log text. The host cuts a longer text.
+pub const LOG_TEXT_MAX: usize = 1024;
+
+/// The libraries that a script gets.
+const LIBRARIES: &[&str] = &["string", "table", "math", "utf8"];
+
+/// The base names that a script gets. `pcall`, `xpcall` and `setmetatable` are the wrappers of
+/// [`WRAPPERS`]. A name that is not here and not in [`LIBRARIES`] is not in a script.
+const BASE_NAMES: &[&str] = &[
+    "assert",
+    "error",
+    "pcall",
+    "xpcall",
+    "ipairs",
+    "next",
+    "pairs",
+    "select",
+    "getmetatable",
+    "setmetatable",
+    "rawequal",
+    "rawget",
+    "rawlen",
+    "rawset",
+    "tonumber",
+    "tostring",
+    "type",
+    "_VERSION",
+];
+
+/// The wrappers of the base table. `over` tells whether the running call is past the
+/// instruction limit. A caught error of such a call is raised again, so no script catches the
+/// stop. `xpcall` runs its handler after the error left the function: Lua runs a real handler
+/// with the count hook off when the hook made the error. A metatable with a `__gc` field is
+/// refused, because the count hook does not run inside a finalizer.
+const WRAPPERS: &str = r#"
+local pcall, setmetatable, rawget, error, type, over = ...
+local function check(ok, ...)
+    if not ok and over() then
+        error((...), 0)
+    end
+    return ok, ...
+end
+local function guarded_pcall(f, ...)
+    return check(pcall(f, ...))
+end
+local function handled(handler, ok, ...)
+    if ok then
+        return true, ...
+    end
+    local _, result = check(pcall(handler, (...)))
+    return false, result
+end
+local function guarded_xpcall(f, handler, ...)
+    return handled(handler, check(pcall(f, ...)))
+end
+local function guarded_setmetatable(value, metatable)
+    if type(metatable) == "table" and rawget(metatable, "__gc") ~= nil then
+        error("setmetatable: a metatable with __gc is not allowed", 2)
+    end
+    return setmetatable(value, metatable)
+end
+return guarded_pcall, guarded_xpcall, guarded_setmetatable
+"#;
+
+/// The value of `mu.refuse`: the text of a refusal.
+struct Refusal(String);
+
+impl UserData for Refusal {}
+
+/// The input function that a script registered, or none.
+type Slot = Arc<Mutex<Option<Function>>>;
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What the functions of the Lua state share with the host.
+#[derive(Default)]
+struct Shared {
+    /// The instructions of the running call or load, in steps of [`HOOK_STEP`].
+    count: AtomicU64,
+    /// The log notes of the running call or load.
+    notes: Mutex<Vec<Note>>,
+}
+
+impl Shared {
+    /// Whether the running call is past [`INSTRUCTION_LIMIT`].
+    fn over(&self) -> bool {
+        self.count.load(Ordering::Relaxed) > INSTRUCTION_LIMIT
+    }
+
+    /// Starts the count of a new call or load.
+    fn start(&self) {
+        self.count.store(0, Ordering::Relaxed);
+    }
+
+    /// Adds a log note of `script` with at most [`LOG_TEXT_MAX`] characters of `text`.
+    fn log(&self, script: &str, level: LogLevel, text: &str) {
+        let end = text
+            .char_indices()
+            .nth(LOG_TEXT_MAX)
+            .map_or(text.len(), |(index, _)| index);
+        lock(&self.notes).push(Note::Log {
+            script: script.to_owned(),
+            level,
+            text: text[..end].to_owned(),
+        });
+    }
+
+    fn take_notes(&self) -> Vec<Note> {
+        std::mem::take(&mut lock(&self.notes))
+    }
+}
+
+/// Runs one call of an input function, and gives its result with its time.
+trait Timer {
+    fn time<T>(&mut self, script: &str, call: impl FnOnce() -> T) -> (T, Duration);
+}
+
+/// The timer of [`LuaHost::run`]: it reads the clock before and after the call.
+struct Stopwatch;
+
+impl Timer for Stopwatch {
+    fn time<T>(&mut self, _script: &str, call: impl FnOnce() -> T) -> (T, Duration) {
+        let start = Instant::now();
+        let value = call();
+        (value, start.elapsed())
+    }
+}
+
+/// A script with an input function.
+struct Loaded {
+    id: String,
+    function: Function,
+}
+
+/// What one input function made of a line.
+enum Outcome {
+    /// The line goes on as it is.
+    Pass,
+    /// The line goes on with this text.
+    Text(String),
+    /// The line is dropped.
+    Drop,
+    /// The line is refused with this text.
+    Refuse(String),
+    /// The line is held, with this note.
+    Held(Note),
+    /// The line is held and the script goes off, with this note.
+    Limit(Note),
+}
+
+/// The scripts of one world in one Lua state. Each script has its own environment.
+pub struct LuaHost {
+    /// The scripts with an input function, in the run order.
+    scripts: Vec<Loaded>,
+    shared: Arc<Shared>,
+    /// The places in `scripts` of the scripts that are off. A run holds this lock from its
+    /// first script to its last, so one line runs at a time.
+    off: Mutex<BTreeSet<usize>>,
+    /// The state that the functions of `scripts` need, or none for a state that did not start.
+    _lua: Option<Lua>,
+}
+
+impl LuaHost {
+    /// Loads each script of `world` in its run order. A script that fails is not in the host,
+    /// and gives one note of the kind `lua-load`, whose text starts with the name of the
+    /// script. A log call at a load gives a log note.
+    #[must_use]
+    pub fn load(world: &ResolvedWorld) -> (Self, Vec<Note>) {
+        match Self::build(world) {
+            Ok(loaded) => loaded,
+            Err(error) => {
+                let text = format!("the Lua state did not start: {}", message(&error));
+                let notes = world
+                    .scripts
+                    .iter()
+                    .map(|script| load_note(&name_of(script), &text))
+                    .collect();
+                let host = Self {
+                    scripts: Vec::new(),
+                    shared: Arc::default(),
+                    off: Mutex::default(),
+                    _lua: None,
+                };
+                (host, notes)
+            }
+        }
+    }
+
+    fn build(world: &ResolvedWorld) -> mlua::Result<(Self, Vec<Note>)> {
+        let libraries = StdLib::STRING | StdLib::TABLE | StdLib::MATH | StdLib::UTF8;
+        let lua = Lua::new_with(libraries, LuaOptions::default())?;
+        let shared = Arc::new(Shared::default());
+        let base = base_table(&lua, &shared)?;
+        let counter = Arc::clone(&shared);
+        lua.set_hook(
+            HookTriggers::new().every_nth_instruction(HOOK_STEP),
+            move |_, _| {
+                let step = u64::from(HOOK_STEP);
+                if counter.count.fetch_add(step, Ordering::Relaxed) + step > INSTRUCTION_LIMIT {
+                    return Err(mlua::Error::runtime("the instruction limit"));
+                }
+                Ok(VmState::Continue)
+            },
+        )?;
+        lua.set_memory_limit(MEMORY_LIMIT)?;
+
+        let mut scripts = Vec::new();
+        let mut notes = Vec::new();
+        for script in &world.scripts {
+            let name = name_of(script);
+            let slot = Slot::default();
+            shared.start();
+            let result = load_script(&lua, &base, &shared, world, script, &name, &slot);
+            notes.append(&mut shared.take_notes());
+            match result {
+                Ok(()) => {
+                    if let Some(function) = lock(&slot).clone() {
+                        scripts.push(Loaded {
+                            id: script.id.clone(),
+                            function,
+                        });
+                    }
+                }
+                Err(error) => notes.push(load_note(&name, &load_error(&shared, &name, &error))),
+            }
+        }
+        let host = Self {
+            scripts,
+            shared,
+            off: Mutex::default(),
+            _lua: Some(lua),
+        };
+        Ok((host, notes))
+    }
+
+    /// Runs the input function of each script that is on, in the run order, on one line. Each
+    /// function gets the text that the function before it gave. A drop, a refusal and a held
+    /// line end the run. A held line is a gag with a note in `notes`.
+    pub fn run(&self, line: PlayerLine<'_>, notes: &mut Vec<Note>) -> HookAction {
+        self.run_with(&mut Stopwatch, line, notes)
+    }
+
+    fn run_with(
+        &self,
+        timer: &mut impl Timer,
+        line: PlayerLine<'_>,
+        notes: &mut Vec<Note>,
+    ) -> HookAction {
+        let mut off = lock(&self.off);
+        let mut changed: Option<String> = None;
+        for (place, script) in self.scripts.iter().enumerate() {
+            if off.contains(&place) {
+                continue;
+            }
+            let text = changed.as_deref().unwrap_or(line.text);
+            self.shared.start();
+            let (result, took) = timer.time(&script.id, || {
+                script.function.call::<Value>((text, line.origin.name()))
+            });
+            notes.append(&mut self.shared.take_notes());
+            let outcome = self.outcome(&script.id, text, result);
+            let slow = (took > SLOW_CALL).then(|| {
+                off.insert(place);
+                Note::Error {
+                    kind: NoteKind::Slow,
+                    text: format!(
+                        "script {}: one call took more than {} ms, so the script is off until the world connects again",
+                        script.id,
+                        SLOW_CALL.as_millis()
+                    ),
+                }
+            });
+            let action = match outcome {
+                Outcome::Pass => None,
+                Outcome::Text(text) => {
+                    changed = Some(text);
+                    None
+                }
+                Outcome::Drop => Some(HookAction::Gag),
+                Outcome::Refuse(text) => Some(HookAction::Refuse { text }),
+                Outcome::Held(note) => {
+                    notes.push(note);
+                    Some(HookAction::Gag)
+                }
+                Outcome::Limit(note) => {
+                    off.insert(place);
+                    notes.push(note);
+                    Some(HookAction::Gag)
+                }
+            };
+            notes.extend(slow);
+            if let Some(action) = action {
+                return action;
+            }
+        }
+        match changed {
+            Some(text) => HookAction::Change {
+                text: Some(text),
+                streams: None,
+            },
+            None => HookAction::Pass,
+        }
+    }
+
+    /// What the result of one call of the script `id` on `line` does.
+    fn outcome(&self, id: &str, line: &str, result: mlua::Result<Value>) -> Outcome {
+        let held = |what: &str| {
+            Outcome::Held(Note::Error {
+                kind: NoteKind::Error,
+                text: format!("script {id}: {what}, so the engine held the line: {line}"),
+            })
+        };
+        let limit = |what: &str| {
+            Outcome::Limit(Note::Error {
+                kind: NoteKind::Limit,
+                text: format!(
+                    "script {id}: one call {what}, so the engine held the line and the script is off until the world connects again: {line}"
+                ),
+            })
+        };
+        match result {
+            Ok(Value::Nil) => Outcome::Pass,
+            Ok(Value::Boolean(false)) => Outcome::Drop,
+            Ok(Value::String(text)) => match text.to_str() {
+                Ok(text) => Outcome::Text(text.to_owned()),
+                Err(_) => held("the input function returned a text that is not UTF-8"),
+            },
+            Ok(value) => {
+                let refusal = value
+                    .as_userdata()
+                    .and_then(|data| data.borrow::<Refusal>().ok())
+                    .map(|refusal| refusal.0.clone());
+                match refusal {
+                    Some(text) => Outcome::Refuse(text),
+                    None => held(&format!(
+                        "the input function returned a {}",
+                        value.type_name()
+                    )),
+                }
+            }
+            Err(_) if self.shared.over() => limit(&over_instructions()),
+            Err(error) if is_memory(&error) => limit(&over_memory()),
+            Err(error) => held(&message(&error)),
+        }
+    }
+}
+
+impl Hook for LuaHost {
+    fn on_player_line(&self, line: PlayerLine<'_>, notes: &mut Vec<Note>) -> HookAction {
+        self.run(line, notes)
+    }
+
+    fn on_connect(&self) {
+        lock(&self.off).clear();
+    }
+}
+
+fn over_instructions() -> String {
+    format!("ran more than the instruction limit of {INSTRUCTION_LIMIT} instructions")
+}
+
+fn over_memory() -> String {
+    format!(
+        "passed the memory limit of {} MiB",
+        MEMORY_LIMIT / (1024 * 1024)
+    )
+}
+
+/// The name of a script in a load note: the path of its file, or `built-in`, the type and the
+/// id.
+fn name_of(script: &Script) -> String {
+    match &script.origin {
+        LayerOrigin::File(path) => path.clone(),
+        LayerOrigin::BuiltIn(name) => format!("built-in {name} {}", script.id),
+        origin => format!("{origin} {}", script.id),
+    }
+}
+
+fn load_note(name: &str, text: &str) -> Note {
+    Note::Error {
+        kind: NoteKind::Load,
+        text: format!("{name}:{text}"),
+    }
+}
+
+/// The text of a load note after the name of the script and its `:`.
+fn load_error(shared: &Shared, name: &str, error: &mlua::Error) -> String {
+    if shared.over() {
+        return format!(" the load {}", over_instructions());
+    }
+    if is_memory(error) {
+        return format!(" the load {}", over_memory());
+    }
+    let message = message(error);
+    // Lua starts the message of most errors with the name of the chunk and a line number.
+    match message
+        .strip_prefix(name)
+        .and_then(|rest| rest.strip_prefix(':'))
+    {
+        Some(rest) => rest.to_owned(),
+        None => format!(" {message}"),
+    }
+}
+
+/// The error under each callback error.
+fn root(error: &mlua::Error) -> &mlua::Error {
+    match error {
+        mlua::Error::CallbackError { cause, .. } => root(cause),
+        error => error,
+    }
+}
+
+fn is_memory(error: &mlua::Error) -> bool {
+    matches!(root(error), mlua::Error::MemoryError(_))
+}
+
+/// The first line of the message of `error`, without the stack that `mlua` can add.
+fn message(error: &mlua::Error) -> String {
+    let text = match root(error) {
+        mlua::Error::SyntaxError { message, .. }
+        | mlua::Error::RuntimeError(message)
+        | mlua::Error::MemoryError(message) => message.clone(),
+        error => error.to_string(),
+    };
+    text.lines().next().unwrap_or_default().to_owned()
+}
+
+/// The table that the environment of each script reads: the names of [`BASE_NAMES`] and
+/// [`LIBRARIES`], with no `string.dump`.
+fn base_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
+    let globals = lua.globals();
+    globals.get::<Table>("string")?.raw_remove("dump")?;
+    let over = {
+        let shared = Arc::clone(shared);
+        lua.create_function(move |_, ()| Ok(shared.over()))?
+    };
+    let real = |name: &str| globals.get::<Function>(name);
+    let (pcall, xpcall, setmetatable): (Function, Function, Function) =
+        lua.load(WRAPPERS).set_name("=mu wrappers").call((
+            real("pcall")?,
+            real("setmetatable")?,
+            real("rawget")?,
+            real("error")?,
+            real("type")?,
+            over,
+        ))?;
+    let base = lua.create_table()?;
+    for name in BASE_NAMES.iter().chain(LIBRARIES) {
+        base.set(*name, globals.get::<Value>(*name)?)?;
+    }
+    base.set("pcall", pcall)?;
+    base.set("xpcall", xpcall)?;
+    base.set("setmetatable", setmetatable)?;
+    Ok(base)
+}
+
+/// Runs the text of `script` once in a new environment. `slot` gets its input function.
+fn load_script(
+    lua: &Lua,
+    base: &Table,
+    shared: &Arc<Shared>,
+    world: &ResolvedWorld,
+    script: &Script,
+    name: &str,
+    slot: &Slot,
+) -> mlua::Result<()> {
+    let text = std::str::from_utf8(&script.text)
+        .map_err(|_| mlua::Error::runtime("the file is not UTF-8"))?;
+    let environment = lua.create_table()?;
+    let metatable = lua.create_table()?;
+    metatable.set("__index", base)?;
+    metatable.set("__metatable", false)?;
+    environment.set_metatable(Some(metatable))?;
+    environment.set("_G", &environment)?;
+    environment.set("mu", mu_table(lua, shared, world, &script.id, slot)?)?;
+    let print = {
+        let (shared, id) = (Arc::clone(shared), script.id.clone());
+        lua.create_function(move |_, values: Variadic<Value>| {
+            let texts: Vec<String> = values
+                .iter()
+                .map(Value::to_string)
+                .collect::<mlua::Result<_>>()?;
+            shared.log(&id, LogLevel::Info, &texts.join("\t"));
+            Ok(())
+        })?
+    };
+    environment.set("print", print)?;
+    let chunk_name = match &script.origin {
+        LayerOrigin::File(path) => format!("@{path}"),
+        _ => format!("={name}"),
+    };
+    lua.load(text)
+        .set_name(chunk_name)
+        .set_mode(mlua::chunk::ChunkMode::Text)
+        .set_environment(environment)
+        .exec()
+}
+
+/// The table `mu` of the script `id`.
+fn mu_table(
+    lua: &Lua,
+    shared: &Arc<Shared>,
+    world: &ResolvedWorld,
+    id: &str,
+    slot: &Slot,
+) -> mlua::Result<Table> {
+    let mu = lua.create_table()?;
+    let on_input = {
+        let slot = Arc::clone(slot);
+        lua.create_function(move |_, function: Function| {
+            let mut slot = lock(&slot);
+            if slot.is_some() {
+                return Err(mlua::Error::runtime(
+                    "mu.on_input: this script already has an input function",
+                ));
+            }
+            *slot = Some(function);
+            Ok(())
+        })?
+    };
+    mu.set("on_input", on_input)?;
+    mu.set(
+        "refuse",
+        lua.create_function(|_, text: LuaString| Ok(Refusal(text.to_string_lossy())))?,
+    )?;
+    mu.set(
+        "time",
+        lua.create_function(|_, ()| {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH);
+            Ok(now.map_or(0.0, |since| since.as_secs_f64()))
+        })?,
+    )?;
+
+    let world_table = lua.create_table()?;
+    world_table.set("id", world.id.as_str())?;
+    world_table.set("game", world.id.game())?;
+    world_table.set("character", world.id.character())?;
+    world_table.set("types", world.types.as_slice())?;
+    world_table.set("login", world.login.as_ref().map(crate::world::Login::name))?;
+    mu.set("world", world_table)?;
+
+    let log = lua.create_table()?;
+    for level in [
+        LogLevel::Debug,
+        LogLevel::Info,
+        LogLevel::Warn,
+        LogLevel::Error,
+    ] {
+        let (shared, id) = (Arc::clone(shared), id.to_owned());
+        let write = lua.create_function(move |_, text: LuaString| {
+            shared.log(&id, level, &text.to_string_lossy());
+            Ok(())
+        })?;
+        log.set(level.name(), write)?;
+    }
+    mu.set("log", log)?;
+    Ok(mu)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::command::Origin;
+
+    const PATH: &str = "scripts/global";
+
+    fn file(id: &str, text: &[u8]) -> Script {
+        Script {
+            id: id.to_owned(),
+            origin: LayerOrigin::File(format!("{PATH}/{id}.lua")),
+            text: text.to_vec(),
+        }
+    }
+
+    fn world(scripts: &[(&str, &str)]) -> ResolvedWorld {
+        ResolvedWorld {
+            scripts: scripts
+                .iter()
+                .map(|(id, text)| file(id, text.as_bytes()))
+                .collect(),
+            ..ResolvedWorld::new("alpha/aria".parse().unwrap())
+        }
+    }
+
+    /// A host of `scripts`, which all load with no note.
+    fn host(scripts: &[(&str, &str)]) -> LuaHost {
+        let (host, notes) = LuaHost::load(&world(scripts));
+        assert_eq!(notes, []);
+        host
+    }
+
+    /// A host of the one script `a`, whose input function has the body `body`.
+    fn function(body: &str) -> LuaHost {
+        host(&[(
+            "a",
+            &format!("mu.on_input(function(line, origin) {body} end)"),
+        )])
+    }
+
+    fn send(host: &LuaHost, text: &str) -> (HookAction, Vec<Note>) {
+        let mut notes = Vec::new();
+        let line = PlayerLine {
+            text,
+            origin: Origin::Player,
+        };
+        let action = host.run(line, &mut notes);
+        (action, notes)
+    }
+
+    fn change(text: &str) -> HookAction {
+        HookAction::Change {
+            text: Some(text.to_owned()),
+            streams: None,
+        }
+    }
+
+    /// The kind and the text of the one error note of `notes`.
+    fn one_error(notes: &[Note]) -> (NoteKind, &str) {
+        match notes {
+            [Note::Error { kind, text }] => (*kind, text),
+            notes => panic!("not one error note: {notes:?}"),
+        }
+    }
+
+    /// The text of the one load note of `scripts`, and the host.
+    fn load_error_of(scripts: &[Script]) -> (LuaHost, String) {
+        let world = ResolvedWorld {
+            scripts: scripts.to_vec(),
+            ..ResolvedWorld::new("alpha/aria".parse().unwrap())
+        };
+        let (host, notes) = LuaHost::load(&world);
+        let (kind, text) = one_error(&notes);
+        assert_eq!(kind, NoteKind::Load);
+        (host, text.to_owned())
+    }
+
+    /// A timer that reports the times of `0` in order, and then no time.
+    struct Reports(Vec<Duration>);
+
+    impl Timer for Reports {
+        fn time<T>(&mut self, _script: &str, call: impl FnOnce() -> T) -> (T, Duration) {
+            let value = call();
+            let took = if self.0.is_empty() {
+                Duration::ZERO
+            } else {
+                self.0.remove(0)
+            };
+            (value, took)
+        }
+    }
+
+    fn send_timed(host: &LuaHost, timer: &mut Reports, text: &str) -> (HookAction, Vec<Note>) {
+        let mut notes = Vec::new();
+        let line = PlayerLine {
+            text,
+            origin: Origin::Player,
+        };
+        let action = host.run_with(timer, line, &mut notes);
+        (action, notes)
+    }
+
+    #[test]
+    fn a_script_reaches_only_the_allow_list() {
+        let names = [
+            "string",
+            "table",
+            "math",
+            "utf8",
+            "mu",
+            "io",
+            "os",
+            "package",
+            "debug",
+            "coroutine",
+            "dofile",
+            "loadfile",
+            "load",
+            "require",
+            "collectgarbage",
+        ];
+        let list = names.map(|name| format!("type({name})")).join(", ");
+        let body =
+            format!("return table.concat({{ {list}, type(string.dump), type(_G.load) }}, ' ')");
+        let (action, notes) = send(&function(&body), "x");
+        assert_eq!(notes, []);
+        assert_eq!(
+            action,
+            change("table table table table table nil nil nil nil nil nil nil nil nil nil nil nil")
+        );
+    }
+
+    #[test]
+    fn each_name_of_the_allow_list_is_in_a_script() {
+        let list = BASE_NAMES
+            .iter()
+            .map(|name| format!("{name} ~= nil"))
+            .collect::<Vec<_>>()
+            .join(" and ");
+        let (action, _) = send(&function(&format!("return tostring({list})")), "x");
+        assert_eq!(action, change("true"));
+    }
+
+    #[test]
+    fn a_second_input_function_fails_the_load() {
+        let text = b"mu.on_input(function() end)\nmu.on_input(function() return 'x' end)";
+        let (host, error) = load_error_of(&[file("two", text)]);
+        assert!(error.starts_with("scripts/global/two.lua:"), "{error}");
+        assert!(error.contains("already has an input function"), "{error}");
+        assert_eq!(send(&host, "hi"), (HookAction::Pass, vec![]));
+    }
+
+    #[test]
+    fn bytecode_fails_the_load() {
+        let (host, error) = load_error_of(&[file("bin", b"\x1bLua\x54\x00\x19\x93\r\n\x1a\n")]);
+        assert!(error.starts_with("scripts/global/bin.lua:"), "{error}");
+        assert_eq!(send(&host, "hi"), (HookAction::Pass, vec![]));
+    }
+
+    #[test]
+    fn a_file_that_is_not_utf8_fails_the_load() {
+        let (_, error) = load_error_of(&[file("raw", b"local x = '\xc3'")]);
+        assert_eq!(error, "scripts/global/raw.lua: the file is not UTF-8");
+    }
+
+    #[test]
+    fn a_global_stays_in_its_script() {
+        let host = host(&[
+            ("a", "seen = 1 mu.on_input(function() seen = 2 end)"),
+            ("b", "mu.on_input(function() return tostring(seen) end)"),
+        ]);
+        assert_eq!(send(&host, "x").0, change("nil"));
+    }
+
+    #[test]
+    fn a_script_cannot_reach_the_base_table() {
+        let host = host(&[
+            (
+                "a",
+                "pcall(function() rawset(getmetatable(_ENV).__index, 'seen', 1) end)
+                 mu.on_input(function() return tostring(getmetatable(_ENV)) end)",
+            ),
+            (
+                "b",
+                "mu.on_input(function(line) return line .. ' ' .. tostring(seen) end)",
+            ),
+        ]);
+        assert_eq!(send(&host, "x").0, change("false nil"));
+    }
+
+    #[test]
+    fn a_load_note_starts_with_the_path() {
+        let (_, error) = load_error_of(&[file("bad", b"local x = 1\n\nmu.on_input(function(line")]);
+        assert!(error.starts_with("scripts/global/bad.lua:3: "), "{error}");
+    }
+
+    #[test]
+    fn a_load_note_of_a_built_in_type_starts_with_its_name() {
+        let script = Script {
+            id: "greet".to_owned(),
+            origin: LayerOrigin::BuiltIn("tinymux".to_owned()),
+            text: b"error('bad')".to_vec(),
+        };
+        let (_, error) = load_error_of(&[script]);
+        assert_eq!(error, "built-in tinymux greet:1: bad");
+    }
+
+    #[test]
+    fn a_script_that_fails_leaves_the_others_in_the_host() {
+        let scripts = [
+            file("bad", b"mu.on_input(function(line"),
+            file(
+                "good",
+                b"mu.on_input(function(line) return line .. '!' end)",
+            ),
+        ];
+        let (host, _) = load_error_of(&scripts);
+        assert_eq!(send(&host, "hi").0, change("hi!"));
+    }
+
+    #[test]
+    fn a_script_with_no_input_function_loads() {
+        assert_eq!(
+            send(&host(&[("quiet", "local x = 1")]), "hi"),
+            (HookAction::Pass, vec![])
+        );
+    }
+
+    #[test]
+    fn nothing_passes_the_line() {
+        for body in ["", "return", "return nil"] {
+            assert_eq!(
+                send(&function(body), "hi"),
+                (HookAction::Pass, vec![]),
+                "{body}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_string_changes_the_line() {
+        assert_eq!(
+            send(&function("return line:upper()"), "hi"),
+            (change("HI"), vec![])
+        );
+    }
+
+    #[test]
+    fn a_change_reaches_the_next_script() {
+        let host = host(&[
+            ("a", "mu.on_input(function(line) return line .. ' a' end)"),
+            ("b", "mu.on_input(function(line) return line .. ' b' end)"),
+        ]);
+        assert_eq!(send(&host, "x").0, change("x a b"));
+    }
+
+    #[test]
+    fn false_drops_the_line() {
+        assert_eq!(
+            send(&function("return false"), "hi"),
+            (HookAction::Gag, vec![])
+        );
+    }
+
+    #[test]
+    fn a_refusal_refuses_the_line() {
+        let refused = HookAction::Refuse {
+            text: "not here".to_owned(),
+        };
+        assert_eq!(
+            send(&function("return mu.refuse('not here')"), "hi"),
+            (refused, vec![])
+        );
+    }
+
+    #[test]
+    fn a_number_holds_the_line() {
+        let (action, notes) = send(&function("return 7"), "hi");
+        assert_eq!(action, HookAction::Gag);
+        assert_eq!(
+            one_error(&notes),
+            (
+                NoteKind::Error,
+                "script a: the input function returned a integer, so the engine held the line: hi"
+            )
+        );
+    }
+
+    #[test]
+    fn true_holds_the_line() {
+        let host = function("if line == 'yes' then return true end return {}");
+        for (line, value) in [("yes", "boolean"), ("tab", "table")] {
+            let (action, notes) = send(&host, line);
+            assert_eq!(action, HookAction::Gag, "{line}");
+            let (kind, text) = one_error(&notes);
+            assert_eq!(kind, NoteKind::Error, "{line}");
+            assert!(
+                text.starts_with("script a: ") && text.contains(value),
+                "{text}"
+            );
+        }
+        // The script stays on.
+        assert_eq!(one_error(&send(&host, "yes").1).0, NoteKind::Error);
+    }
+
+    #[test]
+    fn a_lua_error_holds_the_line() {
+        let host = host(&[(
+            "a",
+            "mu.on_input(function(line)\n  if line == 'boom' then error('bad') end\nend)",
+        )]);
+        for _ in 0..2 {
+            let (action, notes) = send(&host, "boom");
+            assert_eq!(action, HookAction::Gag);
+            assert_eq!(
+                one_error(&notes),
+                (
+                    NoteKind::Error,
+                    "script a: scripts/global/a.lua:2: bad, so the engine held the line: boom"
+                )
+            );
+            assert_eq!(send(&host, "hi"), (HookAction::Pass, vec![]));
+        }
+    }
+
+    /// A host whose script `a` gives `first`, and whose script `b` writes a warning.
+    fn then_a_warning(first: &str) -> LuaHost {
+        host(&[
+            ("a", &format!("mu.on_input(function() return {first} end)")),
+            ("b", "mu.on_input(function() mu.log.warn('ran') end)"),
+        ])
+    }
+
+    #[test]
+    fn a_drop_ends_the_run() {
+        assert_eq!(
+            send(&then_a_warning("false"), "x"),
+            (HookAction::Gag, vec![])
+        );
+    }
+
+    #[test]
+    fn a_refusal_ends_the_run() {
+        let (action, notes) = send(&then_a_warning("mu.refuse('no')"), "x");
+        assert_eq!(notes, []);
+        assert!(matches!(action, HookAction::Refuse { .. }));
+    }
+
+    #[test]
+    fn a_held_line_ends_the_run() {
+        let (action, notes) = send(&then_a_warning("7"), "x");
+        assert_eq!(action, HookAction::Gag);
+        assert_eq!(one_error(&notes).0, NoteKind::Error);
+    }
+
+    #[test]
+    fn each_origin_reaches_the_function() {
+        let host = function("return origin");
+        for origin in [Origin::Player, Origin::Script, Origin::System] {
+            let line = PlayerLine { text: "x", origin };
+            assert_eq!(host.run(line, &mut Vec::new()), change(origin.name()));
+        }
+    }
+
+    /// A script that gives the sorted keys of `mu.world` and then its values.
+    const WORLD_FIELDS: &str = "mu.on_input(function()
+        local keys = {}
+        for key in pairs(mu.world) do keys[#keys + 1] = key end
+        table.sort(keys)
+        local world = mu.world
+        return table.concat(keys, ',') .. '|' .. world.id .. '|' .. world.game .. '|'
+            .. world.character .. '|' .. table.concat(world.types, ',') .. '|'
+            .. tostring(world.login)
+    end)";
+
+    #[test]
+    fn the_world_table_holds_its_five_fields() {
+        let world = ResolvedWorld {
+            types: vec!["pennmush".to_owned(), "tinymux".to_owned()],
+            scripts: vec![file("a", WORLD_FIELDS.as_bytes())],
+            ..ResolvedWorld::with_default_login(
+                "alpha/aria".parse().unwrap(),
+                "env:PW".parse().unwrap(),
+            )
+        };
+        let (host, _) = LuaHost::load(&world);
+        assert_eq!(
+            send(&host, "x").0,
+            change("character,game,id,login,types|alpha/aria|alpha|aria|pennmush,tinymux|aria")
+        );
+    }
+
+    #[test]
+    fn the_login_of_a_world_with_none_is_nil() {
+        assert_eq!(
+            send(&host(&[("a", WORLD_FIELDS)]), "x").0,
+            change("character,game,id,types|alpha/aria|alpha|aria||nil")
+        );
+    }
+
+    #[test]
+    fn the_time_is_a_float_of_seconds() {
+        let body = "return math.type(mu.time()) .. ' ' .. tostring(mu.time() > 1700000000)";
+        assert_eq!(send(&function(body), "x").0, change("float true"));
+    }
+
+    /// The text of the limit note of a line that went over the instruction limit.
+    fn over_the_budget(host: &LuaHost, line: &str) {
+        let (action, notes) = send(host, line);
+        assert_eq!(action, HookAction::Gag);
+        let (kind, text) = one_error(&notes);
+        assert_eq!(kind, NoteKind::Limit);
+        assert!(
+            text.starts_with("script a: ") && text.contains("instruction limit of 1000000"),
+            "{text}"
+        );
+        assert!(text.ends_with(&format!(": {line}")), "{text}");
+    }
+
+    #[test]
+    fn no_script_runs_past_the_budget() {
+        let loops = [
+            "while true do end",
+            "while true do pcall(function() while true do end end) end",
+            "xpcall(function() while true do end end, function() while true do end end)
+             return 'caught'",
+        ];
+        for body in loops {
+            let host = function(body);
+            over_the_budget(&host, "one");
+            // The script is off.
+            assert_eq!(send(&host, "two"), (HookAction::Pass, vec![]), "{body}");
+        }
+    }
+
+    #[test]
+    fn pcall_gives_each_result_of_its_function() {
+        let body = "local function count(...) return select('#', ...) end
+            local ok, message = pcall(error, 'bad', 0)
+            return table.concat({
+                count(pcall(function() end)), count(pcall(function() return 1, nil end)),
+                tostring(ok), message, count(xpcall(function() return 1 end, print)),
+                select(2, xpcall(error, function(text) return 'handled ' .. text end, 'worse', 0)),
+            }, ' ')";
+        let result = change("1 3 false bad 2 handled worse");
+        assert_eq!(send(&function(body), "x"), (result, vec![]));
+    }
+
+    #[test]
+    fn setmetatable_refuses_a_finalizer() {
+        let host = function(
+            "if line == 'gc' then setmetatable({}, { __gc = function() while true do end end }) end
+             if line == 'false' then setmetatable({}, { __gc = false }) end
+             return getmetatable(setmetatable({}, { __index = string })).__index.rep(line, 2)",
+        );
+        for line in ["gc", "false"] {
+            let (action, notes) = send(&host, line);
+            assert_eq!(action, HookAction::Gag);
+            let (kind, text) = one_error(&notes);
+            assert_eq!(kind, NoteKind::Error);
+            assert!(
+                text.starts_with("script a: ") && text.contains("__gc"),
+                "{text}"
+            );
+        }
+        assert_eq!(send(&host, "ab").0, change("abab"));
+    }
+
+    #[test]
+    fn a_call_under_the_limit_passes() {
+        let host = function("for i = 1, 1000 do end return line .. '!'");
+        for line in ["one", "two"] {
+            assert_eq!(send(&host, line), (change(&format!("{line}!")), vec![]));
+        }
+    }
+
+    #[test]
+    fn an_endless_loop_fails_the_load() {
+        let scripts = [
+            file("a", b"while true do end"),
+            file("b", b"mu.on_input(function(line) return line .. '!' end)"),
+        ];
+        let (host, error) = load_error_of(&scripts);
+        assert_eq!(
+            error,
+            "scripts/global/a.lua: the load ran more than the instruction limit of 1000000 instructions"
+        );
+        assert_eq!(send(&host, "x").0, change("x!"));
+    }
+
+    #[test]
+    fn a_loop_of_990000_steps_passes() {
+        let host = function("for i = 1, 990000 do end");
+        for _ in 0..3 {
+            assert_eq!(send(&host, "low"), (HookAction::Pass, vec![]));
+        }
+    }
+
+    #[test]
+    fn a_loop_of_1010000_steps_holds_the_line() {
+        over_the_budget(&function("for i = 1, 1010000 do end"), "high");
+    }
+
+    #[test]
+    fn two_scripts_on_one_line_each_get_the_limit() {
+        let script = |id: &str| {
+            format!(
+                "mu.on_input(function(line) for i = 1, 600000 do end return line .. '{id}' end)"
+            )
+        };
+        let host = host(&[("a", &script("a")), ("b", &script("b"))]);
+        assert_eq!(send(&host, "x"), (change("xab"), vec![]));
+    }
+
+    #[test]
+    fn a_call_over_the_memory_limit_holds_the_line() {
+        let host = host(&[
+            (
+                "a",
+                "mu.on_input(function() local big = ('x'):rep(32 * 1024 * 1024) end)",
+            ),
+            ("b", "mu.on_input(function(line) return line .. '!' end)"),
+        ]);
+        let (action, notes) = send(&host, "one");
+        assert_eq!(action, HookAction::Gag);
+        assert_eq!(
+            one_error(&notes),
+            (
+                NoteKind::Limit,
+                "script a: one call passed the memory limit of 16 MiB, so the engine held the line and the script is off until the world connects again: one"
+            )
+        );
+        assert_eq!(send(&host, "two"), (change("two!"), vec![]));
+    }
+
+    #[test]
+    fn a_caught_memory_error_passes() {
+        let host = function(
+            "local ok = pcall(function() return ('x'):rep(32 * 1024 * 1024) end)
+             return line .. tostring(ok)",
+        );
+        for _ in 0..2 {
+            assert_eq!(send(&host, "one"), (change("onefalse"), vec![]));
+        }
+    }
+
+    #[test]
+    fn a_slow_call_keeps_its_result() {
+        let host = function("return line .. '!'");
+        let mut timer = Reports(vec![SLOW_CALL + Duration::from_nanos(1)]);
+        let (action, notes) = send_timed(&host, &mut timer, "one");
+        assert_eq!(action, change("one!"));
+        assert_eq!(
+            one_error(&notes),
+            (
+                NoteKind::Slow,
+                "script a: one call took more than 250 ms, so the script is off until the world connects again"
+            )
+        );
+        assert_eq!(
+            send_timed(&host, &mut timer, "two"),
+            (HookAction::Pass, vec![])
+        );
+    }
+
+    #[test]
+    fn a_slow_call_that_fails_gives_both_notes() {
+        let host = function("error('bad')");
+        let mut timer = Reports(vec![SLOW_CALL + Duration::from_nanos(1)]);
+        let (action, notes) = send_timed(&host, &mut timer, "one");
+        assert_eq!(action, HookAction::Gag);
+        let kinds: Vec<NoteKind> = notes
+            .iter()
+            .map(|note| match note {
+                Note::Error { kind, .. } => *kind,
+                Note::Log { .. } => panic!("a log note"),
+            })
+            .collect();
+        assert_eq!(kinds, [NoteKind::Error, NoteKind::Slow]);
+    }
+
+    #[test]
+    fn a_call_of_exactly_250_ms_is_not_slow() {
+        let host = function("return line .. '!'");
+        let mut timer = Reports(vec![SLOW_CALL, SLOW_CALL]);
+        for line in ["one", "two"] {
+            let sent = send_timed(&host, &mut timer, line);
+            assert_eq!(sent, (change(&format!("{line}!")), vec![]));
+        }
+    }
+
+    #[test]
+    fn a_script_that_is_off_runs_no_function() {
+        let host = host(&[
+            (
+                "a",
+                "mu.on_input(function(line) mu.log.warn('ran') if line == 'loop' then while true do end end end)",
+            ),
+            ("b", "mu.on_input(function(line) return line .. '!' end)"),
+        ]);
+        assert_eq!(send(&host, "loop").0, HookAction::Gag);
+        assert_eq!(send(&host, "x"), (change("x!"), vec![]));
+        host.on_connect();
+        let (action, notes) = send(&host, "x");
+        assert_eq!(action, change("x!"));
+        assert_eq!(notes.len(), 1);
+    }
+
+    fn log(script: &str, level: LogLevel, text: &str) -> Note {
+        Note::Log {
+            script: script.to_owned(),
+            level,
+            text: text.to_owned(),
+        }
+    }
+
+    #[test]
+    fn each_log_level_gives_its_note() {
+        let host =
+            function("mu.log.debug('d') mu.log.info('i') mu.log.warn('w') mu.log.error('e')");
+        let notes = vec![
+            log("a", LogLevel::Debug, "d"),
+            log("a", LogLevel::Info, "i"),
+            log("a", LogLevel::Warn, "w"),
+            log("a", LogLevel::Error, "e"),
+        ];
+        assert_eq!(send(&host, "hi"), (HookAction::Pass, notes));
+    }
+
+    #[test]
+    fn print_gives_an_info_note() {
+        let host = function("print('seen', 7, nil, true)");
+        let notes = vec![log("a", LogLevel::Info, "seen\t7\tnil\ttrue")];
+        assert_eq!(send(&host, "hi"), (HookAction::Pass, notes));
+    }
+
+    #[test]
+    fn a_long_log_text_is_cut() {
+        // Each character takes 2 bytes.
+        let host = function("mu.log.warn(('\u{e9}'):rep(2000))");
+        let notes = vec![log("a", LogLevel::Warn, &"\u{e9}".repeat(LOG_TEXT_MAX))];
+        assert_eq!(send(&host, "hi"), (HookAction::Pass, notes));
+    }
+
+    #[test]
+    fn a_log_call_does_not_change_the_line() {
+        let host = function("mu.log.error('seen') return line .. '!'");
+        let (action, notes) = send(&host, "hi");
+        assert_eq!(action, change("hi!"));
+        assert_eq!(notes, [log("a", LogLevel::Error, "seen")]);
+    }
+
+    #[test]
+    fn a_log_call_at_a_load_gives_a_note() {
+        let (_, notes) = LuaHost::load(&world(&[("a", "print('loaded')")]));
+        assert_eq!(notes, [log("a", LogLevel::Info, "loaded")]);
+    }
+}

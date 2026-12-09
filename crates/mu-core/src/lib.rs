@@ -10,6 +10,7 @@ pub mod framer;
 pub mod id;
 pub mod journal;
 pub mod lock;
+pub mod lua;
 pub mod portal;
 mod registry;
 pub mod rules;
@@ -34,8 +35,12 @@ pub use journal::{
     BadJournal, FileJournal, Journal, JournalError, MemoryJournal, Opened, Page, StreamError,
     Subscription,
 };
+pub use lua::LuaHost;
 pub use portal::{Portal, Retired, WorldSetup};
-pub use script::{DEPTH_LIMIT, Handler, Hook, HookAction, RATE_PER_SECOND};
+pub use script::{
+    DEPTH_LIMIT, Handler, Hook, HookAction, LINE_BREAK_ERROR, LOG_KIND, LogLevel, Note, NoteKind,
+    PlayerLine, PlayerSend, RATE_PER_SECOND, run_player_hooks,
+};
 pub use secret::{
     EnvSecretStore, Secret, SecretError, SecretRef, SecretSource, SecretStore, load_password,
 };
