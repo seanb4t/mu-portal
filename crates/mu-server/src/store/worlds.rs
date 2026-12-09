@@ -365,8 +365,14 @@ impl Store {
             .unwrap_or_else(PoisonError::into_inner)
             .remove(id);
         let old = applied.insert(id.clone(), world.clone());
+        // The store serves the scripts of the old world, which the session runs.
+        let scripts = if old.is_some() {
+            self.swap_scripts_of(world, portal)
+        } else {
+            Vec::new()
+        };
         let Some(edit) = WorldEdit::of(old.as_ref(), world) else {
-            return (Some(AddChange::Added), Vec::new());
+            return (Some(AddChange::Added), scripts);
         };
         let differs = old
             .as_ref()
@@ -382,7 +388,11 @@ impl Store {
         });
         (
             change,
-            done.failure.into_iter().chain(done.scripts).collect(),
+            done.failure
+                .into_iter()
+                .chain(done.scripts)
+                .chain(scripts)
+                .collect(),
         )
     }
 }

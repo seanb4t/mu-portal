@@ -702,6 +702,34 @@ async fn a_bad_script_after_a_script_with_no_function() {
     drop(dir);
 }
 
+#[tokio::test]
+async fn an_add_with_a_changed_script_after_a_hand_delete() {
+    let (game, _listening, dir, server) = connected_with(&adds("!")).await;
+    fs::remove_file(dir.path().join("characters/alpha/aria.toml")).unwrap();
+    let dir = dir.file(A, &adds("?"));
+    let url = server_url(server.socket());
+    let output = mu_async(&["world", "add", WORLD, "--server", url.as_str()], &[]).await;
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(game_gets(&server, &game, "hi").await, "hi?");
+    drop(dir);
+}
+
+#[tokio::test]
+async fn a_world_back_with_a_changed_script_after_a_remove() {
+    let script = "scripts/characters/alpha/aria/a.lua";
+    let dir = ConfigDir::base().file(script, &adds("!"));
+    let server = serving(&dir).start().await;
+    let character = fs::read_to_string(dir.path().join("characters/alpha/aria.toml")).unwrap();
+    server.client().remove_world(WORLD).await.unwrap();
+    let dir = dir
+        .file("characters/alpha/aria.toml", &character)
+        .file(script, BAD);
+    let (status, lines, errors) = reloaded(&server).await;
+    assert_eq!((status, lines.as_str()), (Some(1), "alpha/aria: added\n"));
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    drop(dir);
+}
+
 /// The status, the stdout and the lines of the stderr of a reload on `server`.
 async fn reloaded(server: &ServerProcess) -> (Option<i32>, String, Vec<String>) {
     let output = reload(server.socket()).await;

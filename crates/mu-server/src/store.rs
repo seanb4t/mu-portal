@@ -814,6 +814,31 @@ struct Served {
     hooks: Vec<Arc<dyn Hook>>,
 }
 
+impl Served {
+    /// Loads the scripts of `world` if they differ from these scripts. None when they are the
+    /// same. If each script loads, the session of the world in `portal` takes the new hooks, and
+    /// these scripts become the scripts of `world`. If not, the session keeps its hooks and
+    /// records the failed scripts, and these scripts stay. It gives one notice for each script
+    /// that did not load.
+    fn swap(&mut self, world: &ResolvedWorld, portal: &Portal) -> Option<Vec<Notice>> {
+        if self.world.same_scripts(world) {
+            return None;
+        }
+        let load = load_scripts(world);
+        // A world that left the list in the meantime takes no request.
+        if load.notices.is_empty() {
+            let _ = portal.set_hooks(&world.id, Some(load.hooks.clone()), load.notes);
+            *self = Self {
+                world: world.clone(),
+                hooks: load.hooks,
+            };
+        } else {
+            let _ = portal.set_hooks(&world.id, None, load.notes);
+        }
+        Some(load.notices)
+    }
+}
+
 /// One load of the scripts of a world.
 #[derive(Default)]
 pub(crate) struct ScriptLoad {
@@ -936,9 +961,13 @@ impl WorldEdit {
                 (Some(WorldChange::Changed), connected.err())
             }
             Self::Remove(_) => match portal.retire(&id).await {
-                Ok(Retired::Stays) => (Some(WorldChange::RemovedAfterDisconnect), None),
+                Ok(Retired::Stays) => {
+                    store.served().remove(&id);
+                    (Some(WorldChange::RemovedAfterDisconnect), None)
+                }
                 // A world that is not listed left before.
                 Ok(Retired::Left) | Err(PortalError::UnknownWorld(_)) => {
+                    store.served().remove(&id);
                     (Some(WorldChange::Removed), None)
                 }
                 Err(error) => {
@@ -1080,27 +1109,22 @@ impl Store {
         let mut swapped = Vec::new();
         let mut notices = Vec::new();
         for (id, world) in applied {
-            let Some(old) = served.get_mut(id) else {
-                continue;
-            };
-            if old.world.same_scripts(world) {
-                continue;
-            }
-            let load = load_scripts(world);
-            // A world that left the list in the meantime takes no request.
-            if load.notices.is_empty() {
-                let _ = portal.set_hooks(id, Some(load.hooks.clone()), load.notes);
-                *old = Served {
-                    world: world.clone(),
-                    hooks: load.hooks,
-                };
-                swapped.push(id.clone());
-            } else {
-                let _ = portal.set_hooks(id, None, load.notes);
-                notices.extend(load.notices);
+            match served.get_mut(id).and_then(|old| old.swap(world, portal)) {
+                None => {}
+                Some(failed) if failed.is_empty() => swapped.push(id.clone()),
+                Some(failed) => notices.extend(failed),
             }
         }
         (swapped, notices)
+    }
+
+    /// Does for the one world `world` what [`Self::swap_scripts`] does for each world. It gives
+    /// one notice for each script that did not load.
+    fn swap_scripts_of(&self, world: &ResolvedWorld, portal: &Portal) -> Vec<Notice> {
+        self.served()
+            .get_mut(&world.id)
+            .and_then(|old| old.swap(world, portal))
+            .unwrap_or_default()
     }
 
     /// Keeps each id of `ids`, the fake worlds of the server, from the configured worlds.
