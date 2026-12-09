@@ -6,6 +6,7 @@ use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use tokio::sync::{mpsc, watch};
 
 use crate::id::WorldId;
+use crate::script::{Hook, Note};
 use crate::session::{Request, Settings, WorldStatus};
 use crate::world::LineBreak;
 
@@ -26,6 +27,12 @@ impl Entry {
         // The channel closes only when the session ends, and a listed session ends only when the
         // server stops.
         let _ = self.requests.send(Request::Replace(Box::new(settings)));
+    }
+
+    /// Gives the session `hooks` for its next line, or with none only the `notes` to record.
+    pub(crate) fn hooks(&self, hooks: Option<Vec<Arc<dyn Hook>>>, notes: Vec<Note>) {
+        // As in `take`, the channel is open while the world is listed.
+        let _ = self.requests.send(Request::Hooks { hooks, notes });
     }
 }
 

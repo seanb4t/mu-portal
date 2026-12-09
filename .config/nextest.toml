@@ -5,6 +5,11 @@
 # 60 seconds instead of holding the run.
 slow-timeout = { period = "20s", terminate-after = 3 }
 
+# A script that gets past the instruction limit runs with no end, so its test ends early.
+[[profile.default.overrides]]
+filter = "test(no_script_runs_past_the_budget)"
+slow-timeout = { period = "5s", terminate-after = 2 }
+
 [profile.games]
 # A live game test builds its game image before it plays, and a first build takes minutes.
 # A test of this profile ends after 30 minutes: 6 periods of 5 minutes.

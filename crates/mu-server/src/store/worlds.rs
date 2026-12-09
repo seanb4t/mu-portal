@@ -1,5 +1,5 @@
-//! The writes of a world: an add writes its files, a remove deletes its character file, and each
-//! one then applies that world alone.
+//! The writes of a world: an add writes its files, a remove deletes its character file and the
+//! scripts of its character, and each one then applies that world alone.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError};
 
 use mu_core::world::{
-    BUILT_IN_TYPES, DirSnapshot, NewGame, NewLogin, WorldLoad, character_path, character_text,
-    game_path,
+    BUILT_IN_TYPES, DirSnapshot, NewGame, NewLogin, WorldLoad, character_path,
+    character_scripts_path, character_text, game_path,
 };
 use mu_core::{Portal, ResolvedWorld, WorldId, WorldState};
 
@@ -217,22 +217,34 @@ impl Store {
             let shown = id.clone();
             let applied_has = applied.contains_key(&id);
             let deleted = path.clone();
+            let scripts = character_scripts_path(&id);
             blocking(move || {
                 let target = root.join(&deleted);
-                match fs::symlink_metadata(&target) {
-                    Ok(found) if found.is_dir() => Err(WriteError::Refused(format!(
-                        "{shown}: {deleted} is a directory, not a character file"
-                    ))),
-                    Ok(_) => fs::remove_file(&target)
-                        .map_err(|error| WriteError::Failed(format!("{deleted}: {error}"))),
-                    Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                        Err(WriteError::Failed(format!("{deleted}: {error}")))
+                let found = match fs::symlink_metadata(&target) {
+                    Ok(found) if found.is_dir() => {
+                        return Err(WriteError::Refused(format!(
+                            "{shown}: {deleted} is a directory, not a character file"
+                        )));
                     }
-                    Err(_) if applied_has => Ok(()),
-                    Err(_) => Err(WriteError::Refused(format!(
-                        "{shown}: no configured world has this id: {deleted} does not exist"
-                    ))),
+                    Ok(_) => true,
+                    Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                        return Err(WriteError::Failed(format!("{deleted}: {error}")));
+                    }
+                    Err(_) if applied_has => false,
+                    Err(_) => {
+                        return Err(WriteError::Refused(format!(
+                            "{shown}: no configured world has this id: {deleted} does not exist"
+                        )));
+                    }
+                };
+                // The scripts go first: a script whose character has no file is an error of the
+                // directory, and a character file with no script is not.
+                remove_scripts(&root, &scripts)?;
+                if found {
+                    fs::remove_file(&target)
+                        .map_err(|error| WriteError::Failed(format!("{deleted}: {error}")))?;
                 }
+                Ok(())
             })
             .await?;
             // The client part reads the directory again, as after any write. The world leaves
@@ -241,9 +253,11 @@ impl Store {
             let mut failures = Vec::new();
             let change = match applied.remove(&id) {
                 Some(world) => {
-                    let (_, change, failure) =
-                        WorldEdit::Remove(id.clone()).apply(&portal, &recipe).await;
-                    failures.extend(failure.map(|notice| {
+                    let done = WorldEdit::Remove(id.clone())
+                        .apply(&portal, &recipe, &store)
+                        .await;
+                    let change = done.change;
+                    failures.extend(done.failure.map(|notice| {
                         Notice::new(
                             &notice.path,
                             &format!(
@@ -270,7 +284,7 @@ impl Store {
                     change.map(|change| match change {
                         WorldChange::Removed => RemoveChange::Removed,
                         WorldChange::RemovedAfterDisconnect => RemoveChange::RemovedAfterDisconnect,
-                        WorldChange::Added | WorldChange::Changed => {
+                        WorldChange::Added | WorldChange::Changed | WorldChange::ScriptsApplied => {
                             unreachable!("a remove of {id} gave {change:?}")
                         }
                     })
@@ -363,23 +377,49 @@ impl Store {
             .unwrap_or_else(PoisonError::into_inner)
             .remove(id);
         let old = applied.insert(id.clone(), world.clone());
+        // The store serves the scripts of the old world, which the session runs.
+        let scripts = if old.is_some() {
+            self.swap_scripts_of(world, portal)
+        } else {
+            Vec::new()
+        };
         let Some(edit) = WorldEdit::of(old.as_ref(), world) else {
-            return (Some(AddChange::Added), Vec::new());
+            return (Some(AddChange::Added), scripts);
         };
         let differs = old
             .as_ref()
             .or(leaving.as_ref())
             .is_none_or(|old| !old.same_values(world));
-        let (_, change, failure) = edit.apply(portal, recipe).await;
-        let change = change.map(|_| {
+        let done = edit.apply(portal, recipe, self).await;
+        let change = done.change.map(|_| {
             if connected && differs {
                 AddChange::Changed
             } else {
                 AddChange::Added
             }
         });
-        (change, failure.into_iter().collect())
+        (
+            change,
+            done.failure
+                .into_iter()
+                .chain(done.scripts)
+                .chain(scripts)
+                .collect(),
+        )
     }
+}
+
+/// Deletes the directory `scripts` of the scripts of a character under `root`, with each file
+/// in it. A link is deleted, and the directory that it names stays.
+fn remove_scripts(root: &Path, scripts: &str) -> Result<(), WriteError> {
+    let target = root.join(scripts);
+    let removed = match fs::symlink_metadata(&target) {
+        Ok(found) if found.is_dir() => fs::remove_dir_all(&target),
+        Ok(_) => fs::remove_file(&target),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    };
+    removed.map_err(|error| WriteError::Failed(format!("{scripts}: {error}")))
 }
 
 /// The texts of the notices of `reloaded`, joined.
@@ -452,7 +492,10 @@ fn plan_add(root: &Path, snapshot: &DirSnapshot, request: &AddWorld) -> Result<P
         None
     } else {
         let Some(extends) = request.extends.clone() else {
-            let types: Vec<&str> = BUILT_IN_TYPES.iter().map(|(name, _)| *name).collect();
+            let types: Vec<&str> = BUILT_IN_TYPES
+                .iter()
+                .map(|built_in| built_in.name)
+                .collect();
             return Err(WriteError::Refused(format!(
                 "{game}: a new game needs --type: a built-in type ({}) or a user type",
                 types.join(", ")

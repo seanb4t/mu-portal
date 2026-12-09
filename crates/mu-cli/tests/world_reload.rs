@@ -442,3 +442,362 @@ async fn a_world_write_leaves_the_other_worlds() {
         stderr(&added)
     );
 }
+
+const WORLD: &str = "alpha/aria";
+
+/// Each whole line that the game got, on each connection in turn.
+fn lines_of(reads: &[Vec<(tokio::time::Instant, Vec<u8>)>]) -> Vec<String> {
+    let mut lines = Vec::new();
+    for connection in reads {
+        let bytes: Vec<u8> = connection
+            .iter()
+            .flat_map(|(_, read)| read.clone())
+            .collect();
+        let text = String::from_utf8_lossy(&bytes);
+        // The text after the last line break is no whole line.
+        let mut parts: Vec<&str> = text.split('\n').collect();
+        parts.pop();
+        let whole = parts
+            .iter()
+            .map(|line| line.trim_end_matches('\r').to_owned());
+        lines.extend(whole);
+    }
+    lines
+}
+
+/// Sends `text` to `alpha/aria`, and gives the line that the game gets for it.
+async fn game_gets(server: &ServerProcess, game: &ScriptedGame, text: &str) -> String {
+    let before = lines_of(&game.reads()).len();
+    server.client().send(WORLD, text).await.unwrap();
+    let more = game.wait_reads(|reads| lines_of(reads).len() > before);
+    wait_until(BOUND, "a line at the game", more).await;
+    lines_of(&game.reads()).pop().unwrap()
+}
+
+/// A script that adds `text` to the end of each line of input.
+fn adds(text: &str) -> String {
+    format!("mu.on_input(function(line) return line .. '{text}' end)")
+}
+
+/// A script that adds the count of its calls to the end of each line of input.
+const COUNTS: &str = "local count = 0
+mu.on_input(function(line) count = count + 1 return line .. count end)";
+
+/// A script with a syntax error on its line 2.
+const BAD: &str = "local x = 1\nmu.on_input(function(line";
+
+const A: &str = "scripts/global/a.lua";
+
+const ON: &str = "autoconnect = true\n";
+
+/// A connected `alpha/aria` on a fake game, with `scripts/global/a.lua` of `script`.
+async fn connected_with(script: &str) -> (ScriptedGame, Listening, ConfigDir, ServerProcess) {
+    let (game, listening) = game().await;
+    let dir = ConfigDir::tcp_world(listening.addr().port(), ON).file(A, script);
+    let server = serving(&dir).start().await;
+    connected(&game, 1).await;
+    (game, listening, dir, server)
+}
+
+/// Disconnects `alpha/aria` and connects it again, to the connection `count` of `game`.
+async fn reconnect(server: &ServerProcess, game: &ScriptedGame, count: usize) {
+    server.client().disconnect(WORLD).await.unwrap();
+    server.client().connect(WORLD).await.unwrap();
+    connected(game, count).await;
+}
+
+/// The texts of the script errors of `alpha/aria` in `events`.
+fn script_errors(events: &[mu_proto::Event]) -> Vec<&str> {
+    events
+        .iter()
+        .filter(|event| event.world == WORLD && event.kind == EventKind::EVENT_KIND_SCRIPT_ERROR)
+        .map(|event| event.text.as_str())
+        .collect()
+}
+
+/// The texts of the script errors of `alpha/aria` up to its event with the text `text`.
+async fn script_errors_until(server: ServerProcess, text: &str) -> Vec<String> {
+    let mut session = Session::on(server);
+    session
+        .until(text, |event| event.world == WORLD && event.text == text)
+        .await;
+    let errors = script_errors(session.seen()).into_iter();
+    errors.map(str::to_owned).collect()
+}
+
+#[tokio::test]
+async fn a_changed_script_with_no_reconnect() {
+    let (game, _listening, dir, server) = connected_with(&adds("!")).await;
+    let dir = dir.file(A, &adds("?"));
+    reload(server.socket()).await;
+    assert_eq!(game_gets(&server, &game, "hi").await, "hi?");
+    assert_eq!(game.connects(), 1);
+    drop(dir);
+}
+
+#[tokio::test]
+async fn a_new_script_and_a_removed_script() {
+    let (game, _listening, dir, server) = connected_with(&adds("!")).await;
+    remove(&dir, A);
+    let dir = dir.file("scripts/global/b.lua", &adds("?"));
+    reload(server.socket()).await;
+    assert_eq!(game_gets(&server, &game, "hi").await, "hi?");
+    drop(dir);
+}
+
+#[tokio::test]
+async fn a_reload_with_no_change_of_a_script_keeps_the_state() {
+    let (game, _listening, dir, server) = connected_with(COUNTS).await;
+    assert_eq!(game_gets(&server, &game, "x").await, "x1");
+    let dir = dir.file("characters/alpha/aria.toml", &format!("{ON}# a comment\n"));
+    reload(server.socket()).await;
+    assert_eq!(game_gets(&server, &game, "x").await, "x2");
+    drop(dir);
+}
+
+#[tokio::test]
+async fn a_changed_script_starts_with_a_new_state() {
+    let (game, _listening, dir, server) = connected_with(COUNTS).await;
+    assert_eq!(game_gets(&server, &game, "x").await, "x1");
+    let dir = dir.file(A, &format!("-- a comment\n{COUNTS}"));
+    reload(server.socket()).await;
+    assert_eq!(game_gets(&server, &game, "x").await, "x1");
+    drop(dir);
+}
+
+#[tokio::test]
+async fn a_world_that_is_not_connected() {
+    let (game, listening) = game().await;
+    let dir = ConfigDir::tcp_world(listening.addr().port(), "").file(A, &adds("!"));
+    let server = serving(&dir).start().await;
+    let dir = dir.file(A, &adds("?"));
+    reload(server.socket()).await;
+    server.client().connect(WORLD).await.unwrap();
+    connected(&game, 1).await;
+    assert_eq!(game_gets(&server, &game, "hi").await, "hi?");
+    drop(dir);
+}
+
+/// The character file of a connected `alpha/aria` with a changed field.
+fn changed_field() -> String {
+    format!("{ON}columns = 72\n")
+}
+
+#[tokio::test]
+async fn a_changed_script_beside_a_changed_field_after_a_reconnect() {
+    let (game, _listening, dir, server) = connected_with(&adds("!")).await;
+    let dir = dir
+        .file(A, &adds("?"))
+        .file("characters/alpha/aria.toml", &changed_field());
+    reload(server.socket()).await;
+    reconnect(&server, &game, 2).await;
+    assert_eq!(game_gets(&server, &game, "hi").await, "hi?");
+    drop(dir);
+}
+
+#[tokio::test]
+async fn a_syntax_error_in_a_changed_script() {
+    let (game, _listening, dir, server) = connected_with(&adds("!")).await;
+    let dir = dir.file(A, BAD);
+    reload(server.socket()).await;
+    assert_eq!(game_gets(&server, &game, "hi").await, "hi!");
+    let errors = script_errors_until(server, "hi!").await;
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].starts_with("scripts/global/a.lua:2: "),
+        "{errors:?}"
+    );
+    drop(dir);
+}
+
+#[tokio::test]
+async fn a_good_change_beside_a_bad_one() {
+    let (game, _listening, dir, server) = connected_with(&adds("!")).await;
+    let dir = dir.file("scripts/global/b.lua", &adds("."));
+    reload(server.socket()).await;
+    let dir = dir.file(A, &adds("?")).file("scripts/global/b.lua", BAD);
+    reload(server.socket()).await;
+    assert_eq!(game_gets(&server, &game, "hi").await, "hi!.");
+    drop(dir);
+}
+
+#[tokio::test]
+async fn the_script_loads_again_after_a_fix() {
+    let (game, _listening, dir, server) = connected_with(&adds("!")).await;
+    let dir = dir.file(A, BAD);
+    reload(server.socket()).await;
+    let dir = dir.file(A, &adds("?"));
+    reload(server.socket()).await;
+    assert_eq!(game_gets(&server, &game, "hi").await, "hi?");
+    drop(dir);
+}
+
+#[tokio::test]
+async fn a_bad_script_beside_a_changed_field_after_a_reconnect() {
+    let (game, _listening, dir, server) = connected_with(&adds("!")).await;
+    let dir = dir
+        .file(A, BAD)
+        .file("characters/alpha/aria.toml", &changed_field());
+    reload(server.socket()).await;
+    reconnect(&server, &game, 2).await;
+    assert_eq!(game_gets(&server, &game, "hi").await, "hi!");
+    drop(dir);
+}
+
+#[tokio::test]
+async fn a_new_port_beside_a_changed_script() {
+    let (game_a, _listening, dir, server) = connected_with(&adds("!")).await;
+    let (game_b, listening_b) = game().await;
+    let dir = dir
+        .file("games/alpha.toml", &game_file(listening_b.addr().port()))
+        .file(A, &adds("?"));
+    reload(server.socket()).await;
+    assert_eq!(game_gets(&server, &game_a, "hi").await, "hi?");
+    assert_eq!(game_b.connects(), 0);
+    drop(dir);
+}
+
+const SCRIPTS_APPLIED: &str = "alpha/aria: scripts changed, applied";
+
+#[tokio::test]
+async fn a_changed_script() {
+    let dir = ConfigDir::base().file(A, &adds("!"));
+    let server = serving(&dir).start().await;
+    let dir = dir.file(A, &adds("?"));
+    assert_eq!(reload_lines(&server).await, [SCRIPTS_APPLIED]);
+    drop(dir);
+}
+
+#[tokio::test]
+async fn a_script_and_a_field() {
+    let dir = ConfigDir::base().file(A, &adds("!"));
+    let server = serving(&dir).start().await;
+    let dir = dir
+        .file(A, &adds("?"))
+        .file("characters/alpha/aria.toml", "columns = 72\n");
+    let changed = "alpha/aria: changed, applies at the next connect";
+    assert_eq!(reload_lines(&server).await, [SCRIPTS_APPLIED, changed]);
+    drop(dir);
+}
+
+#[tokio::test]
+async fn a_changed_script_that_logs_at_its_load() {
+    let (game, _listening, dir, server) = connected_with(&adds("!")).await;
+    let logs = format!("print('loaded')\nmu.log.warn('new')\n{}", adds("?"));
+    let dir = dir.file(A, &logs);
+    assert_eq!(reload_lines(&server).await, [SCRIPTS_APPLIED]);
+    assert_eq!(game_gets(&server, &game, "hi").await, "hi?");
+    assert_eq!(script_errors_until(server, "script a: new").await.len(), 1);
+    drop(dir);
+}
+
+#[tokio::test]
+async fn a_bad_script_after_a_script_with_no_function() {
+    let dir = ConfigDir::base().file("scripts/global/b.lua", &adds("!"));
+    let server = serving(&dir).start().await;
+    let dir = dir.file(A, "local x = 1").file("scripts/global/b.lua", BAD);
+    let reply = server.client().reload_config().await.unwrap();
+    let paths: Vec<&str> = reply.notices.iter().map(|n| n.path.as_str()).collect();
+    assert_eq!(paths, ["scripts/global/b.lua"]);
+    drop(dir);
+}
+
+#[tokio::test]
+async fn an_add_with_a_changed_script_after_a_hand_delete() {
+    let (game, _listening, dir, server) = connected_with(&adds("!")).await;
+    fs::remove_file(dir.path().join("characters/alpha/aria.toml")).unwrap();
+    let dir = dir.file(A, &adds("?"));
+    let url = server_url(server.socket());
+    let output = mu_async(&["world", "add", WORLD, "--server", url.as_str()], &[]).await;
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(game_gets(&server, &game, "hi").await, "hi?");
+    drop(dir);
+}
+
+#[tokio::test]
+async fn a_world_back_with_a_changed_script_after_a_remove() {
+    let script = "scripts/characters/alpha/aria/a.lua";
+    let dir = ConfigDir::base().file(script, &adds("!"));
+    let server = serving(&dir).start().await;
+    let character = fs::read_to_string(dir.path().join("characters/alpha/aria.toml")).unwrap();
+    server.client().remove_world(WORLD).await.unwrap();
+    let dir = dir
+        .file("characters/alpha/aria.toml", &character)
+        .file(script, BAD);
+    let (status, lines, errors) = reloaded(&server).await;
+    assert_eq!((status, lines.as_str()), (Some(1), "alpha/aria: added\n"));
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    drop(dir);
+}
+
+/// The status, the stdout and the lines of the stderr of a reload on `server`.
+async fn reloaded(server: &ServerProcess) -> (Option<i32>, String, Vec<String>) {
+    let output = reload(server.socket()).await;
+    let errors = stderr(&output).lines().map(str::to_owned).collect();
+    (output.status.code(), stdout(&output), errors)
+}
+
+#[tokio::test]
+async fn a_syntax_error_in_a_script() {
+    let script = "scripts/characters/alpha/aria/a.lua";
+    let dir = ConfigDir::base().file(script, &adds("!"));
+    let server = serving(&dir).start().await;
+    let dir = dir
+        .file(script, BAD)
+        .file("games/beta.toml", support::BASE_GAME)
+        .file("characters/beta/bryn.toml", "");
+    let (status, lines, errors) = reloaded(&server).await;
+    assert_eq!((status, lines.as_str()), (Some(1), "beta/bryn: added\n"));
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    let named = format!("alpha/aria: {script}:2: ");
+    assert!(errors[0].contains(&named), "{errors:?}");
+    drop(dir);
+}
+
+#[tokio::test]
+async fn a_new_world_with_a_script_that_does_not_load() {
+    let script = "scripts/characters/alpha/amy/a.lua";
+    let dir = ConfigDir::base();
+    let server = serving(&dir).start().await;
+    let dir = dir.file("characters/alpha/amy.toml", "").file(script, BAD);
+    let (status, lines, errors) = reloaded(&server).await;
+    assert_eq!((status, lines.as_str()), (Some(1), "alpha/amy: added\n"));
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].contains(&format!("alpha/amy: {script}:2: ")),
+        "{errors:?}"
+    );
+    drop(dir);
+}
+
+/// A server of `dir` with the fake world `alpha/aria`, after the greeting of the world.
+async fn fake_session(dir: &ConfigDir) -> Session {
+    let builder = serving(dir).fake_world(WORLD, "ARIA_PW", PW);
+    let mut session = Session::start(builder).await;
+    session.welcome(WORLD).await;
+    session
+}
+
+#[tokio::test]
+async fn a_syntax_error_beside_a_good_script() {
+    let dir = ConfigDir::empty()
+        .file("scripts/global/bad.lua", "mu.on_input(function(line")
+        .file("scripts/global/good.lua", &adds("!"));
+    let mut session = fake_session(&dir).await;
+    session.client.send(WORLD, "hi").await.unwrap();
+    session.line(WORLD, "You say, \"hi!\"").await;
+    let errors = script_errors(session.seen());
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].starts_with("scripts/global/bad.lua:1: "),
+        "{errors:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_fake_world_with_a_script() {
+    let dir = ConfigDir::empty().file(A, &adds("!"));
+    let mut session = fake_session(&dir).await;
+    session.client.send(WORLD, "hi").await.unwrap();
+    session.line(WORLD, "You say, \"hi!\"").await;
+}

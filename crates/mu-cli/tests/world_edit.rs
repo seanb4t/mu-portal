@@ -571,6 +571,54 @@ async fn remove_a_linked_character_file() {
     );
 }
 
+/// Whether `mu world list` reads the files of `dir` with no error.
+fn lists(dir: &Path) -> bool {
+    let output = mu_with(&["world", "list", "--config", dir.to_str().unwrap()], &[]);
+    output.status.success()
+}
+
+#[tokio::test]
+async fn remove_a_world_with_scripts() {
+    let scripts = "scripts/characters/alpha/aria";
+    let dir = ConfigDir::base()
+        .file(&format!("{scripts}/a.lua"), "")
+        .file("scripts/characters/alpha/ann/a.lua", "")
+        .file("characters/alpha/ann.toml", "");
+    let server = serving(dir.path()).start().await;
+    ok(&world(&server, &["remove", "alpha/aria"]).await);
+    assert_eq!(
+        (
+            exists(dir.path(), scripts),
+            exists(dir.path(), "scripts/characters/alpha/ann/a.lua"),
+            lists(dir.path())
+        ),
+        (false, true, true)
+    );
+}
+
+#[tokio::test]
+async fn remove_a_linked_scripts_directory() {
+    let root = tempfile::tempdir().unwrap();
+    let shared = root.path().join("shared/aria/a.lua");
+    fs::create_dir_all(shared.parent().unwrap()).unwrap();
+    fs::write(&shared, "").unwrap();
+    let dir = ConfigDir::at(root.path(), "conf")
+        .file("games/alpha.toml", support::BASE_GAME)
+        .file("characters/alpha/aria.toml", "");
+    let scripts = dir.path().join("scripts/characters/alpha");
+    fs::create_dir_all(&scripts).unwrap();
+    std::os::unix::fs::symlink(shared.parent().unwrap(), scripts.join("aria")).unwrap();
+    let server = serving(dir.path()).start().await;
+    ok(&world(&server, &["remove", "alpha/aria"]).await);
+    assert_eq!(
+        (
+            exists(dir.path(), "scripts/characters/alpha/aria"),
+            shared.exists()
+        ),
+        (false, true)
+    );
+}
+
 #[tokio::test]
 async fn remove_an_unknown_world() {
     let dir = ConfigDir::base();

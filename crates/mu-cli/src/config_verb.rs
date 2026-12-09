@@ -111,6 +111,9 @@ pub(crate) fn world_lines(worlds: &[proto::WorldChange]) -> String {
             Some(proto::WorldChangeKind::WORLD_CHANGE_KIND_REMOVED_AFTER_DISCONNECT) => {
                 "removed, stays until it disconnects"
             }
+            Some(proto::WorldChangeKind::WORLD_CHANGE_KIND_SCRIPTS_APPLIED) => {
+                "scripts changed, applied"
+            }
             Some(proto::WorldChangeKind::WORLD_CHANGE_KIND_UNSPECIFIED) | None => {
                 "changed in a way that this mu does not know"
             }

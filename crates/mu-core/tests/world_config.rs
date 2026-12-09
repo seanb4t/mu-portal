@@ -317,8 +317,8 @@ fn built_in_type_extends_only_a_built_in_type() {
             .find(|layer| layer.key == LayerKey::Type(name.to_owned()))
             .map(|layer| layer.extends.clone())
     };
-    for (name, _) in BUILT_IN_TYPES {
-        let mut seen = vec![(*name).to_owned()];
+    for name in BUILT_IN_TYPES.iter().map(|built_in| built_in.name) {
+        let mut seen = vec![name.to_owned()];
         let mut current = parent(name).unwrap();
         while let Some(next) = current {
             assert!(!seen.contains(&next), "{name}: a loop through {next}");
@@ -431,6 +431,16 @@ fn a_bad_character_keeps_its_id() {
             vec!["characters/alpha/aria.toml"]
         )
     );
+}
+
+#[test]
+fn a_script_of_a_bad_game_file_gives_no_error_of_its_own() {
+    let dir = alpha_dir();
+    write(dir.path(), "games/alpha.toml", "port = 0\n");
+    write(dir.path(), "scripts/games/alpha/a.lua", "");
+    let snapshot = snapshot(dir.path());
+    let load = WorldLoad::of(&snapshot);
+    assert_eq!(paths(&load), ["games/alpha.toml"]);
 }
 
 #[test]

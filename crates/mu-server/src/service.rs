@@ -277,6 +277,7 @@ fn world_change(world: &WorldId, change: WorldChange) -> proto::WorldChange {
         WorldChange::RemovedAfterDisconnect => {
             proto::WorldChangeKind::WORLD_CHANGE_KIND_REMOVED_AFTER_DISCONNECT
         }
+        WorldChange::ScriptsApplied => proto::WorldChangeKind::WORLD_CHANGE_KIND_SCRIPTS_APPLIED,
     };
     proto::WorldChange {
         world: world.to_string(),

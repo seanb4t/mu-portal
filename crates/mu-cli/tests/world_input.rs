@@ -1,0 +1,443 @@
+//! The scripts of a world on lines of input, through `mu world input`.
+
+use std::process::Output;
+
+use support::{ConfigDir as Config, mu_stdin, stderr, stdout};
+
+mod support;
+
+const WORLD: &str = "alpha/aria";
+
+/// Runs `mu world input id --config <dir>` with stdin of exactly `input`.
+fn input_raw(config: &Config, id: &str, input: &[u8], env: &[(&str, Option<&str>)]) -> Output {
+    let dir = config.path().to_str().unwrap();
+    mu_stdin(&["world", "input", id, "--config", dir], env, input)
+}
+
+/// Runs `mu world input alpha/aria` with the stdin lines `lines`.
+fn input(config: &Config, lines: &[&str]) -> Output {
+    let text = lines.join("\n") + "\n";
+    input_raw(config, WORLD, text.as_bytes(), &[])
+}
+
+/// The base directory with the global script `id` of `text`.
+fn global(id: &str, text: &str) -> Config {
+    Config::base().file(&format!("scripts/global/{id}.lua"), text)
+}
+
+/// The base directory with the global script `a`, whose input function has the body `body`.
+fn function(body: &str) -> Config {
+    global("a", &on_input(body))
+}
+
+/// A script whose input function has the body `body`.
+fn on_input(body: &str) -> String {
+    format!("mu.on_input(function(line, origin) {body} end)")
+}
+
+/// A script that adds `text` to the end of each line.
+fn adds(text: &str) -> String {
+    on_input(&format!("return line .. '{text}'"))
+}
+
+/// The status, the stdout and the lines of the stderr of `output`.
+fn result(output: &Output) -> (Option<i32>, String, Vec<String>) {
+    let errors = stderr(output).lines().map(str::to_owned).collect();
+    (output.status.code(), stdout(output), errors)
+}
+
+/// Asserts that `output` has the status 0 and no stderr, and returns its stdout.
+#[track_caller]
+fn clean(output: &Output) -> String {
+    let (status, text, errors) = result(output);
+    assert_eq!((status, errors), (Some(0), Vec::new()));
+    text
+}
+
+/// Asserts that `errors` has `count` lines, and that each one holds each text of `texts`.
+#[track_caller]
+fn each_holds(errors: &[String], count: usize, texts: &[&str]) {
+    assert_eq!(errors.len(), count, "{errors:?}");
+    for error in errors {
+        for text in texts {
+            assert!(error.contains(text), "{text} in {error}");
+        }
+    }
+}
+
+const LIMIT: &str = "the step limit";
+
+#[test]
+fn a_script_changes_a_line() {
+    let config = global(
+        "shout",
+        "mu.on_input(function(line) return line:upper() end)",
+    );
+    assert_eq!(clean(&input(&config, &["hi"])), "HI\n");
+}
+
+#[test]
+fn a_script_with_no_input_function() {
+    let config = global("quiet", "local x = 1");
+    assert_eq!(clean(&input(&config, &["hi"])), "hi\n");
+}
+
+#[test]
+fn a_second_input_function() {
+    let script = "mu.on_input(function() end)\nmu.on_input(function() end)";
+    let (status, _, errors) = result(&input(&global("two", script), &["hi"]));
+    assert_eq!(status, Some(1));
+    each_holds(&errors, 1, &["scripts/global/two.lua"]);
+}
+
+#[test]
+fn a_file_of_bytecode() {
+    let (status, _, errors) = result(&input(&global("bin", "\u{6}\u{3}\u{1}\u{2}mu"), &["hi"]));
+    assert_eq!(status, Some(1));
+    each_holds(&errors, 1, &["scripts/global/bin.lua"]);
+}
+
+#[test]
+fn a_function_that_returns_nothing() {
+    let config = global("a", "mu.on_input(function(line) end)");
+    assert_eq!(clean(&input(&config, &["hi"])), "hi\n");
+}
+
+#[test]
+fn a_function_that_drops_a_line() {
+    let config = function("if line == 'secret plan' then return false end");
+    assert_eq!(clean(&input(&config, &["secret plan", "hi"])), "hi\n");
+}
+
+#[test]
+fn a_function_that_returns_a_number() {
+    let config = global("a", "mu.on_input(function(line) return 7 end)");
+    let (status, text, errors) = result(&input(&config, &["hi"]));
+    assert_eq!((status, text.as_str()), (Some(0), ""));
+    each_holds(&errors, 1, &["script a:", "hi"]);
+}
+
+#[test]
+fn a_function_that_returns_true_or_a_table() {
+    let body = "if line == 'yes' then return true end if line == 'tab' then return {} end";
+    let (_, text, errors) = result(&input(&function(body), &["yes", "tab", "hi"]));
+    assert_eq!(text, "hi\n");
+    each_holds(&errors, 2, &["script a:"]);
+}
+
+#[test]
+fn a_line_break_in_the_dry_run() {
+    let (_, text, errors) = result(&input(&function(r"return 'say hi\nsay bye'"), &["hi"]));
+    assert_eq!(text, "");
+    each_holds(&errors, 1, &["a line break"]);
+}
+
+#[test]
+fn a_refusal_in_the_dry_run() {
+    let config = function("if line == 'x' then return mu.refuse('not here') end");
+    let (status, text, errors) = result(&input(&config, &["x", "hi"]));
+    assert_eq!((status, text.as_str()), (Some(0), "hi\n"));
+    each_holds(&errors, 1, &["not here: x"]);
+}
+
+/// The base directory whose game `alpha` extends the user type `rp`, which extends `tinymux`.
+fn with_user_type() -> Config {
+    let game = "extends = \"rp\"\nhost = \"mux.example.org\"\nport = 4201\n";
+    Config::base()
+        .file("types/rp.toml", "extends = \"tinymux\"\n")
+        .file("games/alpha.toml", game)
+}
+
+#[test]
+fn one_script_in_each_layer() {
+    let config = with_user_type()
+        .file("scripts/characters/alpha/aria/c.lua", &adds(" c"))
+        .file("scripts/games/alpha/g.lua", &adds(" g"))
+        .file("scripts/global/o.lua", &adds(" o"))
+        .file("scripts/types/rp/t.lua", &adds(" t"));
+    assert_eq!(clean(&input(&config, &["x"])), "x c g o t\n");
+}
+
+#[test]
+fn two_scripts_in_one_layer() {
+    let config = global("9-b", &adds(" 9-b")).file("scripts/global/10-a.lua", &adds(" 10-a"));
+    assert_eq!(clean(&input(&config, &["x"])), "x 10-a 9-b\n");
+}
+
+#[test]
+fn a_script_that_replaces_the_script_of_a_type_runs_in_its_place() {
+    let config = with_user_type()
+        .file("scripts/types/rp/t.lua", &adds(" type"))
+        .file("scripts/global/o.lua", &adds(" global"))
+        .file("scripts/characters/alpha/aria/t.lua", &adds(" mine"));
+    assert_eq!(clean(&input(&config, &["x"])), "x global mine\n");
+}
+
+#[test]
+fn a_drop_ends_the_run() {
+    let config = Config::base()
+        .file(
+            "scripts/characters/alpha/aria/a.lua",
+            &on_input("return false"),
+        )
+        .file("scripts/global/b.lua", &on_input("mu.log.warn('called')"));
+    assert_eq!(clean(&input(&config, &["x"])), "");
+}
+
+#[test]
+fn a_name_that_is_the_start_of_another_name() {
+    let config = global("a", &adds(" a")).file("scripts/global/a-x.lua", &adds(" a-x"));
+    assert_eq!(clean(&input(&config, &["x"])), "x a-x a\n");
+}
+
+/// A script that returns the fields of `mu.world` with `|` between them.
+const FIELDS: &str = "local w = mu.world
+    return table.concat({ w.id, w.game, w.character, table.concat(w.types, ','), w.login }, '|')";
+
+const LOGIN: &str = "[login]\nname = \"Aria\"\nsecret = \"env:MU_TEST_SECRET\"\n";
+
+#[test]
+fn the_fields_of_the_world() {
+    let game = "extends = \"pennmush\"\nhost = \"mux.example.org\"\nport = 4201\n";
+    let config = function(FIELDS)
+        .file("games/alpha.toml", game)
+        .file("characters/alpha/aria.toml", LOGIN);
+    let text = clean(&input(&config, &["x"]));
+    assert_eq!(text, "alpha/aria|alpha|aria|pennmush,tinymux|Aria\n");
+}
+
+#[test]
+fn a_world_with_no_login() {
+    let config = function("return tostring(mu.world.login)");
+    assert_eq!(clean(&input(&config, &["x"])), "nil\n");
+}
+
+#[test]
+fn the_keys_of_the_world_table() {
+    let body = "local keys = {}
+        for key in pairs(mu.world) do keys[#keys + 1] = key end
+        table.sort(keys)
+        return table.concat(keys, ',')";
+    let config = function(body).file("characters/alpha/aria.toml", LOGIN);
+    let env = [("MU_TEST_SECRET", Some("hunter2"))];
+    let output = input_raw(&config, WORLD, b"x\n", &env);
+    assert_eq!(clean(&output), "character,game,id,login,types\n");
+}
+
+#[test]
+fn the_origin_of_a_line_from_a_client() {
+    assert_eq!(
+        clean(&input(&function("return origin"), &["x"])),
+        "player\n"
+    );
+}
+
+#[test]
+fn the_names_that_a_script_has() {
+    let tables = ["string", "table", "math", "utf8", "mu"];
+    let absent = [
+        "os",
+        "debug",
+        "coroutine",
+        "bit32",
+        "buffer",
+        "vector",
+        "getfenv",
+        "setfenv",
+        "loadstring",
+        "require",
+        "collectgarbage",
+        "newproxy",
+        "gcinfo",
+    ];
+    let names = tables.iter().chain(&absent);
+    let list: Vec<String> = names
+        .map(|name| format!("'{name}=' .. type({name})"))
+        .collect();
+    let body = format!("return table.concat({{ {} }}, ' ')", list.join(", "));
+    let tables = tables.map(|name| format!("{name}=table"));
+    let absent = absent.map(|name| format!("{name}=nil"));
+    let expected = [tables.join(" "), absent.join(" ")].join(" ");
+    assert_eq!(
+        clean(&input(&function(&body), &["x"])),
+        format!("{expected}\n")
+    );
+}
+
+/// The base directory with the script `a` of the character, of `text`, and the global script
+/// `b`, which returns `tostring(seen)`.
+fn seen_by_another(text: &str) -> Config {
+    Config::base()
+        .file("scripts/characters/alpha/aria/a.lua", text)
+        .file("scripts/global/b.lua", &on_input("return tostring(seen)"))
+}
+
+#[test]
+fn a_global_of_another_script() {
+    assert_eq!(clean(&input(&seen_by_another("seen = 1"), &["x"])), "nil\n");
+}
+
+#[test]
+fn a_script_cannot_reach_the_names_of_another_script() {
+    let script = "pcall(function() rawset(getmetatable(_G).__index, 'seen', 1) end)";
+    assert_eq!(clean(&input(&seen_by_another(script), &["x"])), "nil\n");
+}
+
+#[test]
+fn an_error_on_one_line() {
+    let config = function("if line == 'boom' then error('bad') end");
+    let (status, text, errors) = result(&input(&config, &["boom", "hi", "boom"]));
+    assert_eq!((status, text.as_str()), (Some(0), "hi\n"));
+    each_holds(&errors, 2, &["script a:", "bad", "boom"]);
+}
+
+#[test]
+fn an_endless_loop_in_a_call() {
+    let config = function("while true do end").file("scripts/global/b.lua", &adds("!"));
+    let (_, text, errors) = result(&input(&config, &["one", "two"]));
+    assert_eq!(text, "two!\n");
+    each_holds(&errors, 1, &["script a:", LIMIT]);
+}
+
+#[test]
+fn an_endless_loop_inside_pcall() {
+    let config = function("while true do pcall(function() while true do end end) end");
+    let (_, text, errors) = result(&input(&config, &["one"]));
+    assert_eq!(text, "");
+    each_holds(&errors, 1, &["script a:", LIMIT]);
+}
+
+#[test]
+fn a_call_under_the_limit() {
+    let config = function("for i = 1, 1000 do end return line .. '!'");
+    assert_eq!(clean(&input(&config, &["one", "two"])), "one!\ntwo!\n");
+}
+
+#[test]
+fn an_endless_loop_at_the_load() {
+    let (status, _, errors) = result(&input(&global("a", "while true do end"), &["one"]));
+    assert_eq!(status, Some(1));
+    each_holds(&errors, 1, &["scripts/global/a.lua", LIMIT]);
+}
+
+#[test]
+fn a_loop_on_each_side_of_the_limit() {
+    let body = "if line == 'low' then for i = 1, 990000 do end end
+        if line == 'high' then for i = 1, 1010000 do end end";
+    let (_, text, errors) = result(&input(&function(body), &["low", "high"]));
+    assert_eq!(text, "low\n");
+    each_holds(&errors, 1, &["script a:", LIMIT]);
+}
+
+#[test]
+fn two_scripts_on_one_line_each_have_the_whole_limit() {
+    let script = |id: &str| on_input(&format!("for i = 1, 600000 do end return line .. '{id}'"));
+    let config = global("a", &script("a")).file("scripts/global/b.lua", &script("b"));
+    assert_eq!(clean(&input(&config, &["x"])), "xab\n");
+}
+
+#[test]
+fn a_slow_pattern() {
+    let body = "return tostring(string.find(('a'):rep(40), ('a*'):rep(8) .. 'b'))";
+    let config = function(body).file("scripts/global/b.lua", &adds("!"));
+    let (_, text, errors) = result(&input(&config, &["one", "two"]));
+    assert_eq!(text, "two!\n");
+    each_holds(&errors, 1, &["script a:", LIMIT]);
+}
+
+const BIG_STRING: &str = "('x'):rep(32 * 1024 * 1024)";
+
+#[test]
+fn a_call_that_takes_too_much_memory() {
+    let config = function(&format!("local big = {BIG_STRING}"));
+    let (_, text, errors) = result(&input(&config, &["one", "two"]));
+    assert_eq!(text, "two\n");
+    each_holds(&errors, 1, &["script a:", "the memory limit"]);
+}
+
+#[test]
+fn a_script_that_catches_the_memory_error() {
+    let body = format!("pcall(function() return {BIG_STRING} end) return line .. '!'");
+    assert_eq!(clean(&input(&function(&body), &["one"])), "one!\n");
+}
+
+#[test]
+fn each_level_in_the_dry_run() {
+    let body = "mu.log.debug('t') mu.log.info('t') mu.log.warn('t') mu.log.error('t') print('t')";
+    let (status, text, errors) = result(&input(&function(body), &["hi"]));
+    assert_eq!((status, text.as_str()), (Some(0), "hi\n"));
+    let levels = ["debug", "info", "warn", "error", "info"];
+    let expected = levels.map(|level| format!("mu world: warning: script a: {level}: t"));
+    assert_eq!(errors, expected);
+}
+
+#[test]
+fn a_long_text() {
+    let config = function("mu.log.warn(('x'):rep(2000))");
+    let (_, _, errors) = result(&input(&config, &["hi"]));
+    each_holds(&errors, 1, &["script a:"]);
+    assert_eq!(errors[0].matches('x').count(), 1024);
+}
+
+#[test]
+fn the_time_is_a_number() {
+    let body = "return type(mu.time()) .. ' ' .. tostring(mu.time() > 1700000000)";
+    assert_eq!(clean(&input(&function(body), &["x"])), "number true\n");
+}
+
+#[test]
+fn an_unknown_world() {
+    let output = input_raw(&Config::base(), "nowhere/nobody", b"", &[]);
+    let (status, _, errors) = result(&output);
+    assert_eq!(status, Some(1));
+    each_holds(&errors, 1, &["nowhere/nobody"]);
+}
+
+#[test]
+fn a_world_with_no_script() {
+    assert_eq!(
+        clean(&input(&Config::base(), &["one", "two"])),
+        "one\ntwo\n"
+    );
+}
+
+#[test]
+fn a_script_that_keeps_a_count() {
+    let script = "local count = 0
+        mu.on_input(function(line) count = count + 1 return line .. count end)";
+    assert_eq!(clean(&input(&global("a", script), &["x", "x"])), "x1\nx2\n");
+}
+
+#[test]
+fn a_script_that_does_not_load() {
+    let config = global("bad", "local x = 1\n\nmu.on_input(function(line")
+        .file("scripts/global/good.lua", &adds("!"));
+    let (status, text, errors) = result(&input(&config, &["hi"]));
+    assert_eq!((status, text.as_str()), (Some(1), "hi!\n"));
+    each_holds(&errors, 1, &["scripts/global/bad.lua:3:"]);
+}
+
+#[test]
+fn a_carriage_return_in_a_line() {
+    let output = input_raw(&Config::base(), WORLD, b"h\ri\n", &[]);
+    assert_eq!(clean(&output), "hi\n");
+}
+
+#[test]
+fn a_layer_disables_an_inherited_script() {
+    let config = global("a", &adds("!")).file("characters/alpha/aria.toml", "disable = [\"a\"]\n");
+    assert_eq!(clean(&input(&config, &["hi"])), "hi\n");
+}
+
+#[test]
+fn a_layer_replaces_an_inherited_script() {
+    let config = global("a", &adds("!")).file("scripts/games/alpha/a.lua", &adds("?"));
+    assert_eq!(clean(&input(&config, &["hi"])), "hi?\n");
+}
+
+#[test]
+fn a_global_script_with_no_global_file() {
+    let config = global("a", &adds("!"));
+    assert!(!config.path().join("global.toml").exists());
+    assert_eq!(clean(&input(&config, &["hi"])), "hi!\n");
+}

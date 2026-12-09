@@ -236,25 +236,34 @@ fn check_rules(fields: &LayerFields) -> Result<(), FieldError> {
     Ok(())
 }
 
-/// Checks that each entry has a string id, and that no id repeats among the rules and the
-/// scripts of the layer.
+/// Checks that each rule has a string id, and that no id repeats among the rules and the
+/// script files of the layer.
 fn check_ids(fields: &LayerFields) -> Result<(), FieldError> {
     let mut seen = BTreeSet::new();
-    for (array, entries) in [("rules", &fields.rules), ("scripts", &fields.scripts)] {
-        for (index, entry) in entries.iter().enumerate() {
-            let field = format!("{array}[{index}].id");
-            let Some(id) = entry.get("id") else {
-                return Err(FieldError::new(field, "an entry must have an id"));
-            };
-            let Some(id) = id.as_str() else {
-                return Err(FieldError::new(field, "must be a string"));
-            };
-            if !seen.insert(id) {
-                return Err(FieldError::new(
-                    field,
-                    format!("the id {id} repeats in this file"),
-                ));
-            }
+    for (index, entry) in fields.rules.iter().enumerate() {
+        let field = format!("rules[{index}].id");
+        let Some(id) = entry.get("id") else {
+            return Err(FieldError::new(field, "an entry must have an id"));
+        };
+        let Some(id) = id.as_str() else {
+            return Err(FieldError::new(field, "must be a string"));
+        };
+        if !seen.insert(id) {
+            return Err(FieldError::new(
+                field,
+                format!("the id {id} repeats in this file"),
+            ));
+        }
+    }
+    for script in &fields.scripts {
+        if !seen.insert(&script.id) {
+            return Err(FieldError::new(
+                "scripts",
+                format!(
+                    "the id {} repeats among the rules and the scripts of this layer",
+                    script.id
+                ),
+            ));
         }
     }
     Ok(())

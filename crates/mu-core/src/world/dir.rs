@@ -6,17 +6,21 @@ use std::path::PathBuf;
 use crate::id::{PART_RULE, WorldId, is_part};
 
 use super::ResolvedWorld;
+use super::builtin::BUILT_IN_TYPES;
 use super::error::ConfigError;
-use super::layer::{Layer, LayerFile, LayerKey, LayerOrigin, LayerSource, Trust};
+use super::layer::{
+    Layer, LayerFields, LayerFile, LayerKey, LayerOrigin, LayerSource, ScriptFile, Trust,
+};
 use super::parse::{LAYER_HIDDEN, parse};
 use super::resolve::resolve;
-use super::snapshot::{DirSnapshot, SnapEntry};
+use super::snapshot::{DirSnapshot, SCRIPTS_DIR, SnapEntry};
 
 /// The layers of a configuration directory.
 ///
 /// The directory holds `global.toml`, `types/<name>.toml`, `games/<game>.toml` and
 /// `characters/<game>/<character>.toml`, and [`SERVER_FILE`] and the directory
 /// [`CLIENTS_DIR`](super::CLIENTS_DIR) at the top, which hold no layer of a world.
+/// The directory [`SCRIPTS_DIR`] holds the Lua scripts of the layers.
 /// Any other file whose name ends in `.toml`, in any case, is an error. So is an entry that
 /// cannot be read, such as a link to nothing.
 /// A missing directory holds no layers.
@@ -48,15 +52,80 @@ impl LayerSource for DirSnapshot {
         }) {
             return Err(ConfigError::new(path, text.clone()));
         }
-        let keys = entries
+        let (scripts, files): (Vec<_>, Vec<_>) = entries
+            .into_iter()
+            .partition(|(path, _)| is_under_scripts(path));
+        let keys = files
             .iter()
             .map(|(path, _)| key_of(path))
             .collect::<Result<Vec<_>, _>>()?;
-        entries
+        let mut layers = files
             .iter()
             .zip(keys)
             .map(|((path, entry), key)| layer(path, entry, key))
-            .collect()
+            .collect::<Result<Vec<_>, _>>()?;
+        for (path, entry) in scripts {
+            let (key, script) = script_of(path, entry).map_err(|bad| bad.error)?;
+            add_script(&mut layers, key, script)?;
+        }
+        Ok(layers)
+    }
+}
+
+/// Whether `path` is the directory of the scripts or under it.
+fn is_under_scripts(path: &str) -> bool {
+    path == SCRIPTS_DIR
+        || path
+            .strip_prefix(SCRIPTS_DIR)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// Gives `script` to the layer `key` of `layers`. The global layer needs no file.
+fn add_script(
+    layers: &mut Vec<Layer>,
+    key: LayerKey,
+    script: ScriptFile,
+) -> Result<(), ConfigError> {
+    if let Some(layer) = layers.iter_mut().find(|layer| layer.key == key) {
+        layer.fields.scripts.push(script);
+        return Ok(());
+    }
+    if let LayerKey::Type(name) = &key
+        && BUILT_IN_TYPES.iter().any(|built_in| built_in.name == name)
+    {
+        return Err(ConfigError::new(
+            &script.path,
+            format!("{name} is a built-in type, which takes no script file"),
+        ));
+    }
+    if key != LayerKey::Global {
+        return Err(ConfigError::new(
+            &script.path,
+            format!("the layer of the script has no file {}", file_of(&key)),
+        ));
+    }
+    layers.push(Layer {
+        key,
+        origin: LayerOrigin::File(GLOBAL_FILE.to_owned()),
+        trust: Trust::Owner,
+        extends: None,
+        fields: LayerFields {
+            scripts: vec![script],
+            ..LayerFields::default()
+        },
+    });
+    Ok(())
+}
+
+/// The file of the layer `key`, relative to the configuration directory.
+fn file_of(key: &LayerKey) -> String {
+    match key {
+        LayerKey::Global => GLOBAL_FILE.to_owned(),
+        LayerKey::Type(name) | LayerKey::Plugin(name) => format!("types/{name}.toml"),
+        LayerKey::Game(game) => format!("games/{game}.toml"),
+        LayerKey::Character(id) => {
+            format!("{CHARACTERS_DIR}/{}/{}.toml", id.game(), id.character())
+        }
     }
 }
 
@@ -102,6 +171,11 @@ const CHARACTERS_DIR: &str = "characters";
 /// The file of the server at the top of the directory. It holds no layer.
 pub const SERVER_FILE: &str = "server.toml";
 
+/// The name of the game whose file is at `path`, also a name outside the id rule.
+fn game_of(path: &str) -> Option<&str> {
+    path.strip_prefix("games/")?.strip_suffix(".toml")
+}
+
 /// The layer that the file at `path` holds.
 fn key_of(path: &str) -> Result<LayerKey, ConfigError> {
     let parts: Vec<&str> = path.split('/').collect();
@@ -130,6 +204,81 @@ fn key_of(path: &str) -> Result<LayerKey, ConfigError> {
              games/<game>.toml or characters/<game>/<character>.toml",
         )),
     }
+}
+
+/// The most characters of the id of a script.
+const SCRIPT_ID_MAX: usize = 64;
+
+/// A script file that the configuration cannot take.
+struct BadScript {
+    /// The layer of the file, when its directory is the directory of a layer.
+    layer: Option<LayerKey>,
+    error: ConfigError,
+}
+
+/// The layer and the id of the Lua file at `path`.
+fn script_key_of(path: &str) -> Result<(LayerKey, String), BadScript> {
+    let parts: Vec<&str> = path.split('/').collect();
+    let no_layer = || BadScript {
+        layer: None,
+        error: ConfigError::new(
+            path,
+            "not a script of a layer: scripts/global/<id>.lua, scripts/types/<name>/<id>.lua, \
+             scripts/games/<game>/<id>.lua or scripts/characters/<game>/<character>/<id>.lua",
+        ),
+    };
+    let (key, file) = match parts.as_slice() {
+        [_, "global", file] => (LayerKey::Global, *file),
+        [_, "types", name, file] => (LayerKey::Type((*name).to_owned()), *file),
+        [_, "games", game, file] => (LayerKey::Game((*game).to_owned()), *file),
+        [_, "characters", game, character, file] => {
+            let id = format!("{game}/{character}")
+                .parse()
+                .map_err(|_| no_layer())?;
+            (LayerKey::Character(id), *file)
+        }
+        _ => return Err(no_layer()),
+    };
+    let is_id = |stem: &str| {
+        (1..=SCRIPT_ID_MAX).contains(&stem.len())
+            && stem
+                .bytes()
+                .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_'))
+    };
+    match file.strip_suffix(".lua") {
+        Some(stem) if is_id(stem) => Ok((key, stem.to_owned())),
+        _ => Err(BadScript {
+            layer: Some(key),
+            error: ConfigError::new(
+                path,
+                format!(
+                    "the name of a script is 1 to {SCRIPT_ID_MAX} characters from a to z, \
+                     0 to 9, - and _, and then .lua"
+                ),
+            ),
+        }),
+    }
+}
+
+/// The layer and the script of the Lua file at `path`.
+fn script_of(path: &str, entry: &SnapEntry) -> Result<(LayerKey, ScriptFile), BadScript> {
+    let (key, id) = script_key_of(path)?;
+    let text = match entry {
+        SnapEntry::File(bytes) => bytes.clone(),
+        other => {
+            let reason = other.text().err().unwrap_or_default();
+            return Err(BadScript {
+                layer: Some(key),
+                error: ConfigError::new(path, reason),
+            });
+        }
+    };
+    let script = ScriptFile {
+        id,
+        path: path.to_owned(),
+        text,
+    };
+    Ok((key, script))
 }
 
 /// Layers that a caller already read.
@@ -165,7 +314,24 @@ impl<'a> WorldLoad<'a> {
         };
         let mut layers = Vec::new();
         let mut bad_games = BTreeSet::new();
+        let mut scripts = Vec::new();
+        // The layers that did not read, or that hold a bad script. A script of such a layer
+        // gives no error of its own.
+        let mut bad_layers: Vec<LayerKey> = Vec::new();
+        // A bad script of the global layer, or an entry under the directory of the scripts
+        // that cannot be read, holds each world as a bad `global.toml` does.
+        let mut bad_global = false;
         for (path, entry) in snapshot.world_entries() {
+            if is_under_scripts(path) {
+                match entry {
+                    SnapEntry::Error { text, .. } => {
+                        bad_global = true;
+                        add(ConfigError::new(path, text.clone()));
+                    }
+                    _ => scripts.push((path, entry)),
+                }
+                continue;
+            }
             let read = match entry {
                 SnapEntry::Error { text, .. } => Err(ConfigError::new(path, text.clone())),
                 _ => key_of(path).and_then(|key| layer(path, entry, key)),
@@ -173,15 +339,34 @@ impl<'a> WorldLoad<'a> {
             match read {
                 Ok(layer) => layers.push(layer),
                 Err(error) => {
-                    if let Some(game) = path
-                        .strip_prefix("games/")
-                        .and_then(|file| file.strip_suffix(".toml"))
-                    {
-                        bad_games.insert(game.to_owned());
-                    }
+                    bad_games.extend(game_of(path).map(str::to_owned));
+                    bad_layers.extend(key_of(path).ok());
                     add(error);
                 }
             }
+        }
+        for (path, entry) in scripts {
+            let bad = match script_of(path, entry) {
+                Ok((key, _)) if bad_layers.contains(&key) => continue,
+                Ok((key, script)) => match add_script(&mut layers, key, script) {
+                    Ok(()) => continue,
+                    // The script has no layer, so it is the error of no world.
+                    Err(error) => BadScript { layer: None, error },
+                },
+                Err(bad) => bad,
+            };
+            match &bad.layer {
+                Some(LayerKey::Global) => bad_global = true,
+                Some(LayerKey::Game(game)) => {
+                    bad_games.insert(game.clone());
+                }
+                _ => {}
+            }
+            if let Some(key) = bad.layer {
+                layers.retain(|layer| layer.key != key);
+                bad_layers.push(key);
+            }
+            add(bad.error);
         }
         let (characters, mut shared): (Vec<Layer>, Vec<Layer>) = layers
             .into_iter()
@@ -213,7 +398,7 @@ impl<'a> WorldLoad<'a> {
                 Err(error) => add(error),
             }
         }
-        let bad_global = errors.contains_key(GLOBAL_FILE);
+        let bad_global = bad_global || errors.contains_key(GLOBAL_FILE);
         if bad_global {
             worlds.clear();
         }

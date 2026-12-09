@@ -1,18 +1,49 @@
-//! The built-in types, which ship inside the binary. Each one sets only quirks, and can extend
-//! another built-in type.
+//! The built-in types, which ship inside the binary. Each one sets quirks, can hold Lua
+//! scripts, and can extend another built-in type.
 
 use super::check::check_layer;
 use super::error::ConfigError;
-use super::layer::{Layer, LayerKey, LayerOrigin, Quirks, Trust};
+use super::layer::{Layer, LayerKey, LayerOrigin, Quirks, ScriptFile, Trust};
 use super::parse::{LAYER_HIDDEN, parse};
 
-/// The name and the TOML text of each built-in type.
-pub const BUILT_IN_TYPES: &[(&str, &str)] = &[
-    ("aresmush", include_str!("types/aresmush.toml")),
-    ("evennia", include_str!("types/evennia.toml")),
-    ("pennmush", include_str!("types/pennmush.toml")),
-    ("rhostmush", include_str!("types/rhostmush.toml")),
-    ("tinymux", include_str!("types/tinymux.toml")),
+/// One built-in type.
+#[derive(Clone, Copy, Debug)]
+pub struct BuiltInType {
+    /// The name of the type.
+    pub name: &'static str,
+    /// The TOML text of the quirks.
+    pub quirks: &'static str,
+    /// The id and the Lua text of each script of the type.
+    pub scripts: &'static [(&'static str, &'static str)],
+}
+
+/// Each built-in type.
+pub const BUILT_IN_TYPES: &[BuiltInType] = &[
+    BuiltInType {
+        name: "aresmush",
+        quirks: include_str!("types/aresmush.toml"),
+        scripts: &[],
+    },
+    BuiltInType {
+        name: "evennia",
+        quirks: include_str!("types/evennia.toml"),
+        scripts: &[],
+    },
+    BuiltInType {
+        name: "pennmush",
+        quirks: include_str!("types/pennmush.toml"),
+        scripts: &[],
+    },
+    BuiltInType {
+        name: "rhostmush",
+        quirks: include_str!("types/rhostmush.toml"),
+        scripts: &[],
+    },
+    BuiltInType {
+        name: "tinymux",
+        quirks: include_str!("types/tinymux.toml"),
+        scripts: &[],
+    },
 ];
 
 /// Reads `text` as the built-in type `name`, through the schema of the quirk fields and the
@@ -37,15 +68,29 @@ pub fn parse_quirks(name: &str, text: &str) -> Result<Layer, ConfigError> {
     Ok(layer)
 }
 
-/// The layer of each built-in type.
+/// The layer of each built-in type, with the scripts of the type.
 ///
 /// # Errors
 ///
-/// An error of [`parse_quirks`] for a built-in type.
+/// An error of [`parse_quirks`] for a built-in type, or an error that names the type for a
+/// script with the id of another script of the type.
 pub fn built_in_layers() -> Result<Vec<Layer>, ConfigError> {
     BUILT_IN_TYPES
         .iter()
-        .map(|(name, text)| parse_quirks(name, text))
+        .map(|built_in| {
+            let mut layer = parse_quirks(built_in.name, built_in.quirks)?;
+            layer.fields.scripts = built_in
+                .scripts
+                .iter()
+                .map(|(id, text)| ScriptFile {
+                    id: (*id).to_owned(),
+                    path: String::new(),
+                    text: text.as_bytes().to_vec(),
+                })
+                .collect();
+            check_layer(&layer)?;
+            Ok(layer)
+        })
         .collect()
 }
 

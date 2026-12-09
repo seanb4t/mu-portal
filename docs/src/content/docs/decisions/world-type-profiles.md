@@ -26,7 +26,9 @@ The layers merge in this order, from global to character:
 - A field, for example the window width `columns`, takes its value from the last layer that sets it.
 - Rules, macros and scripts accumulate. Each layer adds to the ones before it. A layer removes an inherited rule with `disable` and the id of the rule.
 
-A built-in type sets only quirk fields, for example the encoding, the telnet options, the login and the keepalive. It does not set a preference such as `columns`. Thus a global default reaches every world, but a global default cannot override a quirk of a type by accident.
+Of the fields, a built-in type sets only quirk fields, for example the encoding, the telnet options, the login and the keepalive. It does not set a preference such as `columns`. Thus a global default reaches every world, but a global default cannot override a quirk of a type by accident.
+
+A built-in type can also hold Lua scripts, inside the binary. A world gets the scripts of each built-in type of its chain, as it gets the scripts of a user type. A layer removes such a script with `disable`, or replaces it with a script of the same id. No built-in type holds a script now.
 
 The files are TOML. The `figment2` crate merges the fields of the layers and records which file set each value. `figment2` is a fork of `figment` with the same API. The project uses the fork because `figment` has had no release for a long time and depends on an old `toml` crate. The rules and the scripts stay out of the merge, because a merge replaces a whole array. A loop in the `extends` chain is an error.
 
@@ -44,4 +46,4 @@ TOML with `extends` covers the inheritance with no new language. Pkl gives typed
 
 ## Source
 
-The first exploration. The OpenSpec change `project-foundation` recorded it. The Phase 1 exploration added the layers, and issue 61 tracks the changes that build them.
+The first exploration. The OpenSpec change `project-foundation` recorded it. The Phase 1 exploration added the layers.

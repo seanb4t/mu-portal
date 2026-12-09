@@ -29,9 +29,10 @@ pub const LINES_MAX: u16 = 1000;
 /// The most backtracks of one match before it stops: the default of `fancy-regex`.
 const BACKTRACK_LIMIT: usize = 1_000_000;
 
-/// The time of one match above which its rule goes off until [`RuleState::reset`]. Nothing stops
-/// a match: the guard measures its time after it ends.
-const SLOW_MATCH: Duration = Duration::from_millis(250);
+/// The time of one match above which its rule goes off until [`RuleState::reset`], and the time
+/// of one call of a script above which the script goes off. The time stops no match and no call:
+/// it is measured after each one ends.
+pub(crate) const SLOW_CALL: Duration = Duration::from_millis(250);
 
 /// The fields of a rule with an action.
 const FIELDS: &[&str] = &["id", "pattern", "until", "lines", "stream"];
@@ -501,7 +502,7 @@ impl RuleState {
 
     /// The result of one match of `rule`, or none for a match that counts as no match. Reports
     /// each error once until [`Self::reset`]. Turns the rule off after a panic, or after a match of
-    /// more than [`SLOW_MATCH`].
+    /// more than [`SLOW_CALL`].
     fn judge<T>(&mut self, errors: &mut Vec<RuleError>, rule: &str, timed: Timed<T>) -> Option<T> {
         let value = match timed.ran {
             Ran::Done(value) => Some(value),
@@ -519,11 +520,11 @@ impl RuleState {
                 return None;
             }
         };
-        if timed.took > SLOW_MATCH {
+        if timed.took > SLOW_CALL {
             self.off.insert(rule.to_owned());
             let text = format!(
                 "rule {rule}: one match took more than {} ms, so the rule is off until the world connects again",
-                SLOW_MATCH.as_millis()
+                SLOW_CALL.as_millis()
             );
             self.report(errors, rule, ErrorKind::SlowRule, text);
         }
@@ -1140,8 +1141,8 @@ mod tests {
         fancy_regex::Error::RuntimeError(fancy_regex::RuntimeError::StackOverflow)
     }
 
-    /// More than [`SLOW_MATCH`].
-    const SLOWER: Duration = SLOW_MATCH.saturating_add(Duration::from_nanos(1));
+    /// More than [`SLOW_CALL`].
+    const SLOWER: Duration = SLOW_CALL.saturating_add(Duration::from_nanos(1));
 
     /// What the test guard makes of one match of a rule.
     #[derive(Clone, Copy, Debug)]
@@ -1162,7 +1163,7 @@ mod tests {
     /// Whether `act` turns an on rule off.
     fn turns_off(act: Act) -> bool {
         match act {
-            Act::Took(took) | Act::Backtrack(took) | Act::Overflow(took) => took > SLOW_MATCH,
+            Act::Took(took) | Act::Backtrack(took) | Act::Overflow(took) => took > SLOW_CALL,
             Act::Panic(_) => true,
         }
     }
@@ -1344,7 +1345,7 @@ mod tests {
             ("past", "pattern = '^b'\nstream = 'past'"),
         ]);
         let mut guard = Fake::plan(&[
-            ("exact", &[Act::Took(SLOW_MATCH)]),
+            ("exact", &[Act::Took(SLOW_CALL)]),
             ("past", &[Act::Took(SLOWER)]),
         ]);
         let out = walk_with(

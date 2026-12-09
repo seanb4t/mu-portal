@@ -21,12 +21,15 @@ use crate::command::{Command, Envelope, Origin};
 use crate::connection::{Cause, LoginMoment};
 use crate::error::{LineBreakError, PortalError};
 use crate::event::{Event, EventKind, NewEvent, Seq, Source};
-use crate::framer::{Framer, Inbound, NewFramer, has_line_break};
+use crate::framer::{Framer, Inbound, NewFramer};
 use crate::id::WorldId;
 use crate::journal::{Journal, RETRY, RETRY_TOTAL};
 use crate::registry::Router;
 use crate::rules::{RuleState, Rules};
-use crate::script::{DEPTH_LIMIT, Handler, Hook, RATE_PER_SECOND, run_hooks};
+use crate::script::{
+    DEPTH_LIMIT, Handler, Hook, LINE_BREAK_ERROR, LOG_KIND, LogLevel, Note, PlayerLine, PlayerSend,
+    RATE_PER_SECOND, run_game_hooks, run_player_hooks,
+};
 use crate::secret::{MASK, Secret, SecretSource};
 use crate::transport::Refused;
 use crate::transport::{ByteStream, Transport};
@@ -114,6 +117,12 @@ pub(crate) enum Request {
     /// New settings, which the session holds until it has no connection and no wait, or starts
     /// a connect. A drop decides its reconnect with them.
     Replace(Box<Settings>),
+    /// New hooks, which the session uses from its next line on, with an open connection too.
+    /// With no hooks, the session keeps the ones that it has. It records the notes.
+    Hooks {
+        hooks: Option<Vec<Arc<dyn Hook>>>,
+        notes: Vec<Note>,
+    },
     /// The world left the configuration. The answer tells whether the world is still listed:
     /// it is connected, or a replace ended the retire.
     Retire(oneshot::Sender<bool>),
@@ -252,6 +261,8 @@ pub(crate) struct Settings {
     /// Whether and when the world connects again after a drop.
     pub(crate) reconnect: Reconnect,
     pub(crate) hooks: Vec<Arc<dyn Hook>>,
+    /// The notes of the load of the hooks. The session records them when it gets the settings.
+    pub(crate) notes: Vec<Note>,
     /// The line rules, which decide the streams of each line from the game that no hook gave
     /// streams.
     pub(crate) rules: Rules,
@@ -469,6 +480,8 @@ pub(crate) async fn run(parts: SessionParts, settings: Settings) {
     };
     let start = session.parts.state.borrow().state;
     state_gauge(&session.parts.world, start, 1);
+    let notes = std::mem::take(&mut session.settings.notes);
+    session.load_notes(notes).await;
     let mut buffer = vec![0_u8; 4096];
     loop {
         let step = tokio::select! {
@@ -506,7 +519,10 @@ pub(crate) async fn run(parts: SessionParts, settings: Settings) {
                 }
             }
             Step::Request(Some(Request::Frame(frame))) => session.on_frame(frame).await,
-            Step::Request(Some(Request::Replace(settings))) => session.pending = Some(settings),
+            Step::Request(Some(Request::Replace(settings))) => session.on_replace(settings).await,
+            Step::Request(Some(Request::Hooks { hooks, notes })) => {
+                session.on_hooks(hooks, notes).await;
+            }
             Step::Request(Some(Request::Retire(reply))) => {
                 session.on_retire();
                 // The world leaves the list before the answer.
@@ -794,18 +810,93 @@ impl Session {
         Ok(())
     }
 
-    /// Records the drop of a command over the rate, at most once in each second.
-    async fn rate_drop(&mut self, depth: u8) -> Result<(), PortalError> {
+    /// Records the drop of a command or a log line over the rate, at most once in each second.
+    /// `subject` says who made what, such as `a handler sent` and `commands`, and `dropped`
+    /// names one of them, such as `a command`.
+    async fn rate_drop(
+        &mut self,
+        subject: (&str, &str),
+        dropped: &str,
+        depth: u8,
+    ) -> Result<(), PortalError> {
         let now = tokio::time::Instant::now();
         let due = self
             .last_script_error
             .is_none_or(|last| now.duration_since(last) >= Duration::from_secs(1));
         if due {
             self.last_script_error = Some(now);
+            let (who, what) = subject;
             let text = format!(
-                "a handler sent more than {RATE_PER_SECOND} commands in one second, so the engine dropped a command"
+                "{who} more than {RATE_PER_SECOND} {what} in one second, so the engine dropped {dropped}"
             );
             self.script_error("rate", &text, depth).await?;
+        }
+        Ok(())
+    }
+
+    /// Records the notes of a load of the hooks.
+    async fn load_notes(&mut self, notes: Vec<Note>) {
+        // A journal that failed for too long set the halt, which the loop of `run` reads.
+        let _ = self.notes(notes, 0).await;
+    }
+
+    /// Holds the settings of a replace for the next connect, and records the notes of their
+    /// load.
+    async fn on_replace(&mut self, mut settings: Box<Settings>) {
+        let notes = std::mem::take(&mut settings.notes);
+        self.pending = Some(settings);
+        self.load_notes(notes).await;
+    }
+
+    /// Takes new hooks for the next line, in the settings that wait too, and records the notes
+    /// of their load. With no hooks, the session keeps the ones that it has.
+    async fn on_hooks(&mut self, hooks: Option<Vec<Arc<dyn Hook>>>, notes: Vec<Note>) {
+        if let Some(hooks) = hooks {
+            if let Some(pending) = &mut self.pending {
+                pending.hooks.clone_from(&hooks);
+            }
+            self.settings.hooks = hooks;
+        }
+        self.load_notes(notes).await;
+    }
+
+    /// Handles the notes of the hooks: an error note is a script error, a `debug` or `info`
+    /// log note goes to the log of the server, and a `warn` or `error` log note is a script
+    /// error that counts against the rate of the script commands.
+    async fn notes(&mut self, notes: Vec<Note>, depth: u8) -> Result<(), PortalError> {
+        for note in notes {
+            match note {
+                Note::Error { kind, text } => self.script_error(kind.name(), &text, depth).await?,
+                Note::Log {
+                    script,
+                    level: LogLevel::Debug,
+                    text,
+                } => {
+                    let text = self.masked(&text);
+                    tracing::debug!(mu.world = %self.parts.world, mu.script = script, "{text}");
+                }
+                Note::Log {
+                    script,
+                    level: LogLevel::Info,
+                    text,
+                } => {
+                    let text = self.masked(&text);
+                    tracing::info!(mu.world = %self.parts.world, mu.script = script, "{text}");
+                }
+                Note::Log {
+                    script,
+                    level: LogLevel::Warn | LogLevel::Error,
+                    text,
+                } => {
+                    if self.limiter.check().is_err() {
+                        let subject = ("a script wrote", "warnings and errors");
+                        self.rate_drop(subject, "a log line", depth).await?;
+                    } else {
+                        let text = format!("script {script}: {text}");
+                        self.script_error(LOG_KIND, &text, depth).await?;
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -1016,6 +1107,9 @@ impl Session {
             self.password = Some(password);
         }
         self.route.reset();
+        for hook in &self.settings.hooks {
+            hook.on_connect();
+        }
         self.attempt = attempt;
         if !attempt {
             self.failed = 0;
@@ -1229,7 +1323,7 @@ impl Session {
         for inbound in framer.feed(bytes) {
             match inbound {
                 Inbound::Line(line) => {
-                    let hooked = run_hooks(&self.settings.hooks, &line, Hook::on_game_line);
+                    let hooked = run_game_hooks(&self.settings.hooks, &line);
                     // The rules see the masked line, so no stream name and no error holds the
                     // password.
                     let masked = self.masked(&hooked.text);
@@ -1301,7 +1395,8 @@ impl Session {
         }
         if origin == Origin::Script && self.limiter.check().is_err() {
             self.dropped("rate");
-            self.rate_drop(depth).await?;
+            let subject = ("a handler sent", "commands");
+            self.rate_drop(subject, "a command", depth).await?;
             return Ok(None);
         }
         match command {
@@ -1311,20 +1406,28 @@ impl Session {
                 if !self.conn.is_connected() {
                     return Err(PortalError::NotConnected(self.world().clone()));
                 }
-                let hooked = run_hooks(&self.settings.hooks, &text, Hook::on_player_line);
-                if hooked.gagged {
-                    return Ok(None);
-                }
-                let text = hooked.text;
-                if has_line_break(&text) {
-                    self.script_error(
-                        "line-break",
-                        "a hook replaced a line with text that holds a line break, so the engine dropped the line",
-                        depth,
-                    )
-                    .await?;
-                    return Ok(None);
-                }
+                let mut notes = Vec::new();
+                let line = PlayerLine {
+                    text: &text,
+                    origin,
+                };
+                let send = run_player_hooks(&self.settings.hooks, line, &mut notes);
+                self.notes(notes, depth).await?;
+                let text = match send {
+                    PlayerSend::Line(text) => text,
+                    PlayerSend::Gagged => return Ok(None),
+                    PlayerSend::Refused { reason, line } => {
+                        let text = format!("{reason}: {line}");
+                        self.record(EventKind::Echo, Origin::Script, &text, depth)
+                            .await?;
+                        return Ok(None);
+                    }
+                    PlayerSend::LineBreak => {
+                        self.script_error("line-break", LINE_BREAK_ERROR, depth)
+                            .await?;
+                        return Ok(None);
+                    }
+                };
                 self.write_line(&text, depth).await?;
                 let event = self
                     .record(EventKind::Input, origin, &text, depth)

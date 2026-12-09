@@ -597,11 +597,17 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Logs {
 
 /// Captures the warnings and the errors of the engine on this thread, until the guard drops.
 pub fn capture_logs() -> (Logs, tracing::subscriber::DefaultGuard) {
+    capture_logs_from(tracing::Level::WARN)
+}
+
+/// Captures the log lines of the engine at `level` and above on this thread, until the guard
+/// drops.
+pub fn capture_logs_from(level: tracing::Level) -> (Logs, tracing::subscriber::DefaultGuard) {
     let logs = Logs::default();
     let subscriber = tracing_subscriber::fmt()
         .with_writer(logs.clone())
         .with_ansi(false)
-        .with_max_level(tracing::Level::WARN)
+        .with_max_level(level)
         .finish();
     (logs, tracing::subscriber::set_default(subscriber))
 }

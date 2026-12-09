@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use support::{
-    BASE_GAME, ConfigDir as Config, fails_naming, mu_command, mu_with, rule, stderr, stdout,
+    BASE_GAME, ConfigDir as Config, fails_naming, mu_command, mu_stdin, mu_with, rule, stderr,
+    stdout,
 };
 
 mod support;
@@ -1136,22 +1137,130 @@ fn id_twice_in_one_layer() {
 
 #[test]
 fn rule_and_script_with_one_id() {
-    let two_layers = Config::base()
-        .file("global.toml", "[[rules]]\nid = \"greet\"\n")
-        .file(
-            "games/alpha.toml",
-            &game(&[], "[[scripts]]\nid = \"greet\"\n"),
-        );
+    let two_layers = Config::base().file("global.toml", "[[rules]]\nid = \"greet\"\n");
     let one_layer = Config::base().file(
         "games/alpha.toml",
-        &game(
-            &[],
-            "[[rules]]\nid = \"greet\"\n[[scripts]]\nid = \"greet\"\n",
-        ),
+        &game(&[], "[[rules]]\nid = \"greet\"\n"),
     );
     for config in [two_layers, one_layer] {
+        let config = config.file("scripts/games/alpha/greet.lua", "");
         fails_naming(&config.list(), &["games/alpha.toml", "greet"]);
     }
+}
+
+// The script files.
+
+/// The base directory, with the game `alpha` on the user type `rp`, and one script in each
+/// layer.
+fn a_script_in_each_layer() -> Config {
+    Config::base()
+        .file("types/rp.toml", "extends = \"tinymux\"\n")
+        .file(
+            "games/alpha.toml",
+            &game(&["extends"], "extends = \"rp\"\n"),
+        )
+        .file("scripts/global/o.lua", "")
+        .file("scripts/types/rp/t.lua", "")
+        .file("scripts/games/alpha/g.lua", "")
+        .file("scripts/characters/alpha/aria/c.lua", "")
+}
+
+#[test]
+fn a_scripts_array_in_a_layer_file() {
+    let config = Config::base().file("games/alpha.toml", &game(&[], "[[scripts]]\nid = \"a\"\n"));
+    fails_naming(&config.list(), &["games/alpha.toml", "scripts"]);
+}
+
+#[test]
+fn a_game_named_scripts() {
+    let config = Config::empty()
+        .file("games/scripts.toml", BASE_GAME)
+        .file("characters/scripts/aria.toml", "")
+        .file("scripts/games/scripts/a.lua", "");
+    assert_eq!(succeeds(&config.list()), "scripts/aria\n");
+}
+
+#[test]
+fn a_script_of_each_layer() {
+    let text = succeeds(&a_script_in_each_layer().show("alpha/aria"));
+    let mut scripts = ids(&text, "scripts");
+    scripts.sort();
+    assert_eq!(scripts, ["c", "g", "o", "t"]);
+}
+
+#[test]
+fn the_run_order_and_the_sources() {
+    let text = succeeds(&a_script_in_each_layer().show("alpha/aria"));
+    assert_eq!(ids(&text, "scripts"), ["c", "g", "o", "t"]);
+    let entry = text
+        .split("\n\n")
+        .find(|entry| entry.contains("id = \"g\""))
+        .expect("the entry of g");
+    assert!(entry.contains("# scripts/games/alpha/g.lua"), "{entry}");
+}
+
+#[test]
+fn files_that_are_not_lua_files() {
+    let mut config = Config::base();
+    for name in ["a.lua~", "notes.txt", "notes.toml", ".#a.lua", ".a.lua.swp"] {
+        config = config.file(&format!("scripts/global/{name}"), "");
+    }
+    let text = succeeds(&config.show("alpha/aria"));
+    assert_eq!(ids(&text, "scripts"), Vec::<String>::new());
+}
+
+#[test]
+fn the_edges_of_an_id() {
+    for id in ["10-a_b".to_owned(), "a".repeat(64)] {
+        let config = Config::base().file(&format!("scripts/global/{id}.lua"), "");
+        succeeds(&config.list());
+    }
+}
+
+#[test]
+fn a_name_that_is_not_an_id() {
+    let long = format!("{}.lua", "a".repeat(65));
+    for name in ["Social.lua", "a b.lua", "a.LUA", &long] {
+        let path = format!("scripts/global/{name}");
+        fails_naming(&Config::base().file(&path, "").list(), &[&path]);
+    }
+}
+
+#[test]
+fn a_lua_file_in_no_layer_directory() {
+    for path in [
+        "scripts/a.lua",
+        "scripts/global/lib/a.lua",
+        "scripts/games/a.lua",
+    ] {
+        fails_naming(&Config::base().file(path, "").list(), &[path]);
+    }
+}
+
+#[test]
+fn a_lua_file_of_a_layer_that_does_not_exist() {
+    for path in [
+        "scripts/games/beta/a.lua",
+        "scripts/characters/alpha/bob/a.lua",
+    ] {
+        fails_naming(&Config::base().file(path, "").list(), &[path]);
+    }
+}
+
+#[test]
+fn a_lua_file_for_a_built_in_type() {
+    let path = "scripts/types/tinymux/a.lua";
+    fails_naming(&Config::base().file(path, "").list(), &[path]);
+}
+
+#[test]
+fn no_built_in_type_ships_a_script() {
+    let config = Config::base().file(
+        "games/alpha.toml",
+        &game(&["extends"], "extends = \"rhostmush\"\n"),
+    );
+    let text = succeeds(&config.show("alpha/aria"));
+    assert_eq!(ids(&text, "scripts"), Vec::<String>::new());
 }
 
 // Built-in types.
@@ -1173,7 +1282,7 @@ fn user_type_with_a_built_in_name() {
 mod parses_back {
     use std::collections::BTreeMap;
 
-    use mu_core::world::{Entry, LayerOrigin};
+    use mu_core::world::{Entry, LayerOrigin, Script};
     use mu_core::{Keepalive, Login, ResolvedWorld};
     use proptest::prelude::*;
 
@@ -1223,7 +1332,7 @@ mod parses_back {
             template in "[^\r\n]*\\{password\\}[^\r\n]*",
             command in "[^\r\n]*",
             rules in prop::collection::vec(entry(), 0..3),
-            scripts in prop::collection::vec(entry(), 0..3),
+            scripts in prop::collection::vec(any::<String>(), 0..3),
         ) {
             let world = ResolvedWorld {
                 host: host.clone(),
@@ -1231,7 +1340,14 @@ mod parses_back {
                 login: Some(Login::new(&template, &name, "env:ARIA_PW".parse().unwrap()).unwrap()),
                 keepalive: Some(Keepalive::new(&command, 60).unwrap()),
                 rules: mu_core::rules::Rules::new(entries(rules.clone())).unwrap(),
-                scripts: entries(scripts.clone()),
+                scripts: scripts
+                    .iter()
+                    .map(|id| Script {
+                        id: id.clone(),
+                        origin: LayerOrigin::File("scripts/global/a.lua".to_owned()),
+                        text: Vec::new(),
+                    })
+                    .collect(),
                 sources: BTreeMap::new(),
                 ..ResolvedWorld::new("alpha/aria".parse().unwrap())
             };
@@ -1249,7 +1365,11 @@ mod parses_back {
                 })
             };
             prop_assert_eq!(array("rules"), rules);
-            prop_assert_eq!(array("scripts"), scripts);
+            let ids: Vec<String> = array("scripts")
+                .iter()
+                .map(|table| table["id"].as_str().unwrap().to_owned())
+                .collect();
+            prop_assert_eq!(ids, scripts);
         }
     }
 }
@@ -1378,20 +1498,11 @@ fn matched(config: &Config, id: &str, lines: &[&str]) -> Output {
 
 /// Runs `mu world match id` with stdin of exactly `input`.
 fn matched_raw(config: &Config, id: &str, input: &[u8]) -> Output {
-    use std::io::Write as _;
-    let mut command = mu_command(&["world", "match", id, "--config", config.arg()], &[]);
-    command
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped());
-    let mut child = command.spawn().expect("mu starts");
-    child
-        .stdin
-        .take()
-        .expect("stdin")
-        .write_all(input)
-        .expect("stdin takes the input");
-    child.wait_with_output().expect("mu ends")
+    mu_stdin(
+        &["world", "match", id, "--config", config.arg()],
+        &[],
+        input,
+    )
 }
 
 /// The configuration with `global.toml` of `rules`, a list of TOML rule tables.

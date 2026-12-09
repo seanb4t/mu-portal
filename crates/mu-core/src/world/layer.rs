@@ -84,6 +84,18 @@ pub trait LayerSource {
     fn layers(&self) -> Result<Vec<Layer>, ConfigError>;
 }
 
+/// One Lua script of a layer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScriptFile {
+    /// The id: the name of the file without `.lua`.
+    pub id: String,
+    /// The path of the file, relative to the configuration directory, with `/` between parts.
+    /// A script of a built-in type has no file, and its path is empty.
+    pub path: String,
+    /// The bytes of the file. A script that is not UTF-8 text fails at its load.
+    pub text: Vec<u8>,
+}
+
 /// The fields of one layer. A field that the layer does not set is `None`.
 ///
 /// The merge serializes the fields, and a `None` field is left out, so it keeps the value of
@@ -130,9 +142,9 @@ pub struct LayerFields {
     /// The entries of `rules`.
     #[serde(skip)]
     pub rules: Vec<toml::Table>,
-    /// The entries of `scripts`.
+    /// The Lua scripts of the layer, which are no field of the TOML text.
     #[serde(skip)]
-    pub scripts: Vec<toml::Table>,
+    pub scripts: Vec<ScriptFile>,
     /// The ids of the inherited rules and scripts that the layer removes.
     #[serde(skip)]
     pub disable: Vec<String>,
@@ -222,8 +234,6 @@ pub(crate) struct LayerFile {
     #[serde(default)]
     rules: Vec<toml::Table>,
     #[serde(default)]
-    scripts: Vec<toml::Table>,
-    #[serde(default)]
     disable: Vec<String>,
 }
 
@@ -244,7 +254,7 @@ impl LayerFile {
             keepalive: self.keepalive,
             reconnect: self.reconnect,
             rules: self.rules,
-            scripts: self.scripts,
+            scripts: Vec::new(),
             disable: self.disable,
         };
         (self.extends, fields)
