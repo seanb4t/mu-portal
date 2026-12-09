@@ -680,6 +680,28 @@ async fn a_script_and_a_field() {
     drop(dir);
 }
 
+#[tokio::test]
+async fn a_changed_script_that_logs_at_its_load() {
+    let (game, _listening, dir, server) = connected_with(&adds("!")).await;
+    let logs = format!("print('loaded')\nmu.log.warn('new')\n{}", adds("?"));
+    let dir = dir.file(A, &logs);
+    assert_eq!(reload_lines(&server).await, [SCRIPTS_APPLIED]);
+    assert_eq!(game_gets(&server, &game, "hi").await, "hi?");
+    assert_eq!(script_errors_until(server, "script a: new").await.len(), 1);
+    drop(dir);
+}
+
+#[tokio::test]
+async fn a_bad_script_after_a_script_with_no_function() {
+    let dir = ConfigDir::base().file("scripts/global/b.lua", &adds("!"));
+    let server = serving(&dir).start().await;
+    let dir = dir.file(A, "local x = 1").file("scripts/global/b.lua", BAD);
+    let reply = server.client().reload_config().await.unwrap();
+    let paths: Vec<&str> = reply.notices.iter().map(|n| n.path.as_str()).collect();
+    assert_eq!(paths, ["scripts/global/b.lua"]);
+    drop(dir);
+}
+
 /// The status, the stdout and the lines of the stderr of a reload on `server`.
 async fn reloaded(server: &ServerProcess) -> (Option<i32>, String, Vec<String>) {
     let output = reload(server.socket()).await;

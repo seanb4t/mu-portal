@@ -142,6 +142,8 @@ enum Outcome {
 pub struct LuaHost {
     /// The scripts with an input function, in the run order.
     scripts: Vec<Loaded>,
+    /// The ids of the scripts that did not load, in the run order.
+    failed: Vec<String>,
     shared: Arc<Shared>,
     /// The places in `scripts` of the scripts that are off. A run holds this lock from its
     /// first script to its last, so one line runs at a time.
@@ -167,6 +169,7 @@ impl LuaHost {
                     .collect();
                 let host = Self {
                     scripts: Vec::new(),
+                    failed: world.scripts.iter().map(|s| s.id.clone()).collect(),
                     shared: Arc::default(),
                     off: Mutex::default(),
                     _lua: None,
@@ -190,6 +193,7 @@ impl LuaHost {
         lua.set_memory_limit(MEMORY_LIMIT)?;
 
         let mut scripts = Vec::new();
+        let mut failed = Vec::new();
         let mut notes = Vec::new();
         for script in &world.scripts {
             let name = name_of(script);
@@ -206,11 +210,15 @@ impl LuaHost {
                         });
                     }
                 }
-                Err(error) => notes.push(load_note(&name, &load_error(&shared, &name, &error))),
+                Err(error) => {
+                    failed.push(script.id.clone());
+                    notes.push(load_note(&name, &load_error(&shared, &name, &error)));
+                }
             }
         }
         let host = Self {
             scripts,
+            failed,
             shared,
             off: Mutex::default(),
             _lua: Some(lua),
@@ -218,10 +226,11 @@ impl LuaHost {
         Ok((host, notes))
     }
 
-    /// Whether the host holds the script `id`. A script that did not load is not in the host.
+    /// The ids of the scripts that did not load, in the run order. The load gave one note of
+    /// the kind `lua-load` for each one, in the same order.
     #[must_use]
-    pub fn holds(&self, id: &str) -> bool {
-        self.scripts.iter().any(|script| script.id == id)
+    pub fn failed(&self) -> &[String] {
+        &self.failed
     }
 
     /// Runs the input function of each script that is on, in the run order, on one line. Each

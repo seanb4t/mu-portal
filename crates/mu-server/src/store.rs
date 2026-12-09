@@ -819,7 +819,8 @@ struct Served {
 pub(crate) struct ScriptLoad {
     /// The hooks that run the scripts that loaded. A world with no script has none.
     pub(crate) hooks: Vec<Arc<dyn Hook>>,
-    /// One note for each script that did not load, for the session of the world.
+    /// The notes of the load, for the session of the world: one for each script that did not
+    /// load, and one for each log call of a script.
     pub(crate) notes: Vec<Note>,
     /// One notice for each script that did not load, with the path of the script.
     notices: Vec<Notice>,
@@ -834,7 +835,7 @@ pub(crate) fn load_scripts(world: &ResolvedWorld) -> ScriptLoad {
     let failed = world
         .scripts
         .iter()
-        .filter(|script| !host.holds(&script.id));
+        .filter(|script| host.failed().contains(&script.id));
     let texts = notes.iter().filter_map(|note| match note {
         Note::Error { text, .. } => Some(text),
         Note::Log { .. } => None,
@@ -1087,8 +1088,8 @@ impl Store {
             }
             let load = load_scripts(world);
             // A world that left the list in the meantime takes no request.
-            if load.notes.is_empty() {
-                let _ = portal.set_hooks(id, Some(load.hooks.clone()), Vec::new());
+            if load.notices.is_empty() {
+                let _ = portal.set_hooks(id, Some(load.hooks.clone()), load.notes);
                 *old = Served {
                     world: world.clone(),
                     hooks: load.hooks,
