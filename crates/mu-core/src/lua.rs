@@ -472,8 +472,10 @@ fn base_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             real("type")?,
             over,
         ))?;
+    let strings: Table = lua.load("return getmetatable('')").eval()?;
+    strings.set("__metatable", false)?;
     let base = lua.create_table()?;
-    for name in BASE_NAMES.iter().chain(LIBRARIES) {
+    for name in BASE_NAMES {
         base.set(*name, globals.get::<Value>(*name)?)?;
     }
     base.set("pcall", pcall)?;
@@ -500,6 +502,14 @@ fn load_script(
     metatable.set("__metatable", false)?;
     environment.set_metatable(Some(metatable))?;
     environment.set("_G", &environment)?;
+    for name in LIBRARIES {
+        let copy = lua.create_table()?;
+        for pair in lua.globals().get::<Table>(*name)?.pairs::<Value, Value>() {
+            let (key, value) = pair?;
+            copy.raw_set(key, value)?;
+        }
+        environment.set(*name, copy)?;
+    }
     environment.set("mu", mu_table(lua, shared, world, &script.id, slot)?)?;
     let print = {
         let (shared, id) = (Arc::clone(shared), script.id.clone());
@@ -773,6 +783,25 @@ mod tests {
             ),
         ]);
         assert_eq!(send(&host, "x").0, change("false nil"));
+    }
+
+    #[test]
+    fn a_script_cannot_change_a_library_of_another_script() {
+        let host = host(&[
+            (
+                "a",
+                "string.seen = 1
+                 pcall(function() getmetatable('').__index.seen = 1 end)
+                 mu.on_input(function() return tostring(getmetatable('')) end)",
+            ),
+            (
+                "b",
+                "mu.on_input(function(line)
+                     return table.concat({ line, tostring(string.seen), tostring(line.seen) }, ' ')
+                 end)",
+            ),
+        ]);
+        assert_eq!(send(&host, "x").0, change("false nil nil"));
     }
 
     #[test]

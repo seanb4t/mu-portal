@@ -871,12 +871,18 @@ impl Session {
                     script,
                     level: LogLevel::Debug,
                     text,
-                } => tracing::debug!(mu.world = %self.parts.world, mu.script = script, "{text}"),
+                } => {
+                    let text = self.masked(&text);
+                    tracing::debug!(mu.world = %self.parts.world, mu.script = script, "{text}");
+                }
                 Note::Log {
                     script,
                     level: LogLevel::Info,
                     text,
-                } => tracing::info!(mu.world = %self.parts.world, mu.script = script, "{text}"),
+                } => {
+                    let text = self.masked(&text);
+                    tracing::info!(mu.world = %self.parts.world, mu.script = script, "{text}");
+                }
                 Note::Log {
                     script,
                     level: LogLevel::Warn | LogLevel::Error,

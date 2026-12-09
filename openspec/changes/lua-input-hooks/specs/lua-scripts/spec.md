@@ -94,14 +94,14 @@ WHEN a line of input goes to a world, the scripts of the character SHALL run fir
 
 #### Scenario: One script in each layer
 - **GIVEN** the game `alpha` extends the user type `rp`, and `rp` extends `tinymux`
-- **AND** the scripts `scripts/characters/alpha/aria/c.lua`, `scripts/games/alpha/g.lua`, `scripts/global/o.lua` and `scripts/types/rp/t.lua` each add their own id and a space to the end of the line
+- **AND** the scripts `scripts/characters/alpha/aria/c.lua`, `scripts/games/alpha/g.lua`, `scripts/global/o.lua` and `scripts/types/rp/t.lua` each add a space and their own id to the end of the line
 - **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin line `x`
-- **THEN** stdout is the line `x c g o t `
+- **THEN** stdout is the line `x c g o t`
 
 #### Scenario: Two scripts in one layer
-- **GIVEN** `scripts/global/9-b.lua` and `scripts/global/10-a.lua` each add their own id and a space to the end of the line
+- **GIVEN** `scripts/global/9-b.lua` and `scripts/global/10-a.lua` each add a space and their own id to the end of the line
 - **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin line `x`
-- **THEN** stdout is the line `x 10-a 9-b `
+- **THEN** stdout is the line `x 10-a 9-b`
 
 #### Scenario: A script that replaces the script of a type runs in its place
 - **GIVEN** the game `alpha` extends the user type `rp`, `scripts/types/rp/t.lua` adds ` type` to the line, and `scripts/global/o.lua` adds ` global`
@@ -115,9 +115,9 @@ WHEN a line of input goes to a world, the scripts of the character SHALL run fir
 - **THEN** stdout is empty and stderr is empty
 
 #### Scenario: A name that is the start of another name
-- **GIVEN** `scripts/global/a.lua` and `scripts/global/a-x.lua` each add their own id and a space to the end of the line
+- **GIVEN** `scripts/global/a.lua` and `scripts/global/a-x.lua` each add a space and their own id to the end of the line
 - **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin line `x`
-- **THEN** stdout is the line `x a-x a `
+- **THEN** stdout is the line `x a-x a`
 
 ### Requirement: The scripts run on each Send and on no other line
 The server SHALL run the scripts of a world on the text of each `Send`, after the line breaks of the text are replaced. The server SHALL NOT run a script on the login line or on a keepalive line.

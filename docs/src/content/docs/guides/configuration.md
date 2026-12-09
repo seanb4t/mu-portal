@@ -9,7 +9,7 @@ This guide shows how to configure your worlds. A world is one character on one g
 
 ## Where the directory is
 
-`mu server`, `mu world list`, `mu world show` and `mu world match` find the directory in this order:
+`mu server`, `mu world list`, `mu world show`, `mu world match` and `mu world input` find the directory in this order:
 
 1. The flag `--config <dir>`.
 2. The variable `MU_CONFIG`.
@@ -22,7 +22,7 @@ If the directory does not exist, there are no configured worlds.
 
 If `mu client`, `mu world add` or `mu world remove` starts a server, that server finds the directory by the same rule, from the environment of the command. `mu world add` and `mu world remove` take no `--config`: they write the directory of the server.
 
-The directory can also hold `server.toml`, the configuration of the server, and the directory `clients/`, the configuration of the clients. Neither makes a world. The guide [The server file and telemetry](/guides/telemetry/) describes `server.toml`. The guide [The client configuration](/guides/client/) describes the layers in `clients/`. Those layers hold the fields `layout`, `[tabs]`, `[statusline]` and `[world-layouts]`, and the guide [The layout of the client](/guides/layouts/) describes the layout files in `clients/layouts/`.
+The directory can also hold `server.toml`, the configuration of the server, and the directory `clients/`, the configuration of the clients. Neither makes a world. The directory `scripts/` holds the Lua scripts of the worlds, and the section [Lua scripts](#lua-scripts) describes it. The guide [The server file and telemetry](/guides/telemetry/) describes `server.toml`. The guide [The client configuration](/guides/client/) describes the layers in `clients/`. Those layers hold the fields `layout`, `[tabs]`, `[statusline]` and `[world-layouts]`, and the guide [The layout of the client](/guides/layouts/) describes the layout files in `clients/layouts/`.
 
 ## The layout
 
@@ -69,7 +69,7 @@ secret = "env:ARIA_PW"
 | `login.secret` | A reference to the password, such as `env:ARIA_PW` |
 | `keepalive.mode`, `keepalive.command`, `keepalive.seconds` | When to send a line that keeps the connection open, the line, and its seconds |
 | `reconnect.mode`, `reconnect.initial`, `reconnect.max`, `reconnect.attempts` | Whether the world connects again after a drop, and how long it waits |
-| `rules`, `scripts` | Entries, each with an `id` |
+| `rules` | The line rules, each with an `id` |
 | `disable` | The ids of inherited rules and scripts to remove |
 
 A password is never a value in a file. `login.secret` names a place that holds it. Each world must set a host and a port. `login.name` and `login.secret` go together. A world with neither of them logs in by hand.
@@ -201,7 +201,7 @@ A file in `types/` cannot have the name of a built-in type. A loop in the chain 
 
 ## Rules, scripts and disable
 
-Rules and scripts do not replace each other. Each layer adds its entries to the entries of the layers before it. An entry with the id of an inherited entry replaces that entry in its place. To remove an inherited entry, put its id in `disable`:
+A rule is an entry of the array `rules` of a layer. A script is a Lua file in the directory of a layer, and the name of the file without `.lua` is its id. Rules and scripts do not replace each other. Each layer adds its entries to the entries of the layers before it. An entry with the id of an inherited entry replaces that entry in its place. To remove an inherited entry, put its id in `disable`:
 
 ```toml
 # characters/alpha/aria.toml
@@ -233,7 +233,7 @@ A rule has a match part and actions:
 
 A rule with no `stream` does nothing, and mu checks only its id. A rule with `stream` must have `pattern`, and another field in it is an error.
 
-The rules run on each line from the game, after the scripts, in their merged order. The first rule whose `pattern` matches applies, and no later rule runs on that line. The server matches only the lines from the game. A prompt, a line that the player sends and a notice of the server are always in `main`.
+The rules run on each line from the game, in their merged order. The first rule whose `pattern` matches applies, and no later rule runs on that line. The server matches only the lines from the game. A prompt, a line that the player sends and a notice of the server are always in `main`.
 
 A pattern has the full syntax of fancy-regex: named groups, lookahead, lookbehind, back-references and flags such as `(?i)`. Case counts unless a flag says otherwise. A pattern sees the text of the line without its color codes, as the screen shows it, and with the password of the world masked.
 
@@ -290,6 +290,90 @@ chan-public	[Public] hi
 main	Bob says, "hi"
 ```
 
+## Lua scripts
+
+A script is a file of Lua 5.4 source text. It changes, drops or refuses a line of input before the game gets it. The scripts of a layer are the files of one directory:
+
+| Directory | The layer |
+|---|---|
+| `scripts/global/` | Every world |
+| `scripts/types/<name>/` | The type `types/<name>.toml` |
+| `scripts/games/<game>/` | The game `games/<game>.toml` |
+| `scripts/characters/<game>/<character>/` | The world `<game>/<character>` |
+
+The name of a script file is its id and then `.lua`. An id holds 1 to 64 characters of `a` to `z`, `0` to `9`, `-` and `_`. The server ignores a file whose name starts with `.` and a file that does not end in `.lua`. A Lua file with any other name is an error, and so is a Lua file of a type, a game or a character that has no TOML file. `scripts/global/` needs no `global.toml`.
+
+This script sends each line that starts with `((` as an out-of-character line:
+
+```lua
+-- scripts/global/ooc.lua
+mu.on_input(function(line, origin)
+    if line:sub(1, 2) == "((" then
+        return "ooc " .. line
+    end
+end)
+```
+
+### The input function
+
+The server runs the text of a script once when the world loads it. A script calls `mu.on_input` one time at most, with its input function. The server calls that function with each line that a client or a handler sends to the world, and with the origin of the line: `player`, `script` or `system`. The login line and a keepalive line do not go to the scripts.
+
+The value that the function returns decides what happens to the line:
+
+| Value | What happens |
+|---|---|
+| Nothing, or `nil` | The line goes on as it is |
+| A string | The line goes on with that text |
+| `false` | The server drops the line. The game does not get it, and no client sees it |
+| `mu.refuse(text)` | The server refuses the line. The game does not get it, and each client shows `text` and the line |
+
+Any other value is an error of the script.
+
+### The run order
+
+The scripts of the character run first, then the scripts of the game, then the scripts of `scripts/global/`. The scripts of the types run last, from the type of the game to the last type of its chain. In one directory, the scripts run in the byte order of their file names, so `10-a.lua` runs before `9-b.lua`. Each function gets the text that the function before it gave. A drop, a refusal or an error ends the run for that line. A script that replaces an inherited script runs in the place of that script.
+
+### What a script can use
+
+A script gets the Lua libraries `string`, `table`, `math` and `utf8`, and the base functions that read no file and load no code. It does not get `io`, `os`, `package`, `debug`, `coroutine`, `load`, `require` or `string.dump`. `setmetatable` fails for a metatable with `__gc`. Each script has its own global names, so one script cannot read or change the names of another.
+
+The table `mu` holds the functions of the server:
+
+| Name | What it is |
+|---|---|
+| `mu.on_input(function)` | Registers the input function of the script |
+| `mu.refuse(text)` | The value that refuses a line |
+| `mu.world` | The world: `id`, `game`, `character`, `types` and `login`. `types` lists the type chain. `login` is the login name, or `nil` |
+| `mu.time()` | The time of the server, in seconds since the Unix epoch |
+| `mu.log.debug(text)`, `mu.log.info(text)` | Writes a line to the log of the server. `print` does what `mu.log.info` does |
+| `mu.log.warn(text)`, `mu.log.error(text)` | Records a script error with the id of the script and the text, which each client shows |
+
+The server cuts a log text at 1024 characters. A script never gets a password.
+
+### Limits and errors
+
+Each script has the same limits, also a script that you wrote:
+
+- One call of an input function runs 1,000,000 Lua instructions at most. `pcall` does not catch the stop.
+- The scripts of one world together use 16 MiB of memory at most.
+- One call takes 250 ms at most.
+
+If a function ends with an error, the server holds the line: the game does not get it. The server records one script error that names the script, the place of the error and the held line, and the script stays on. If a call passes the instruction limit or the memory limit, the server also holds the line, and turns the script off. If a call takes too long, its result stands for that line, and the server turns the script off. A script that is off does not run, and the other scripts do. It is on again when the world connects again.
+
+If a function returns text with a line break, the server drops the line and records a script error.
+
+If a script does not load at the start of the server, for example because of a syntax error, the server leaves that script out. It records a script error that names the file and the line, and the other scripts of the world run.
+
+### Try the scripts
+
+`mu world input` reads lines from stdin as lines of input for one world, with the origin `player`. It runs the scripts on each line, and prints each line that the game gets on stdout. It prints each refusal, each script error and each log line on stderr. It needs no server. If a script does not load, the exit status is 1.
+
+```text
+$ printf '((brb\nlook\n' | mu world input alpha/aria
+ooc ((brb
+look
+```
+
 ## See the result
 
 To list the configured worlds, run:
@@ -304,7 +388,7 @@ To see one world after the merge, run:
 mu world show alpha/aria
 ```
 
-The output is TOML. A comment after each field names the file that set it, or `default`. A comment above each rule and script names its file. `mu world show` does not read the password.
+The output is TOML. A comment after each field names the file that set it, or `default`. A comment above each rule and each script names its file. The scripts are in their run order. `mu world show` does not read the password.
 
 If a file has an error, `mu world list`, `mu world show` and `mu server` print the file, the field and the problem, and stop with the exit status 1.
 

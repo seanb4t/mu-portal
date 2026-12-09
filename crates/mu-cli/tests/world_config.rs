@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use support::{
-    BASE_GAME, ConfigDir as Config, fails_naming, mu_command, mu_with, rule, stderr, stdout,
+    BASE_GAME, ConfigDir as Config, fails_naming, mu_command, mu_stdin, mu_with, rule, stderr,
+    stdout,
 };
 
 mod support;
@@ -1497,20 +1498,11 @@ fn matched(config: &Config, id: &str, lines: &[&str]) -> Output {
 
 /// Runs `mu world match id` with stdin of exactly `input`.
 fn matched_raw(config: &Config, id: &str, input: &[u8]) -> Output {
-    use std::io::Write as _;
-    let mut command = mu_command(&["world", "match", id, "--config", config.arg()], &[]);
-    command
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped());
-    let mut child = command.spawn().expect("mu starts");
-    child
-        .stdin
-        .take()
-        .expect("stdin")
-        .write_all(input)
-        .expect("stdin takes the input");
-    child.wait_with_output().expect("mu ends")
+    mu_stdin(
+        &["world", "match", id, "--config", config.arg()],
+        &[],
+        input,
+    )
 }
 
 /// The configuration with `global.toml` of `rules`, a list of TOML rule tables.

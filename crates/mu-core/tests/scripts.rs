@@ -900,6 +900,22 @@ async fn an_info_line_makes_no_event() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn an_info_line_goes_to_the_log_with_the_password_masked() {
+    let (logs, _guard) = capture_logs_from(tracing::Level::DEBUG);
+    let (portal, _game) = lua_started("print('got ' .. line) mu.log.debug('saw ' .. line)").await;
+    assert!(
+        sent(&portal, &format!("my word is {PW}"))
+            .await
+            .unwrap()
+            .is_some()
+    );
+    let text = logs.text();
+    assert!(text.contains("got my word is "), "{text}");
+    assert!(text.contains("saw my word is "), "{text}");
+    assert!(!text.contains(PW), "{text}");
+}
+
+#[tokio::test(start_paused = true)]
 async fn many_warnings_on_one_line() {
     let (portal, _game) = lua_started("for i = 1, 25 do mu.log.warn('careful') end").await;
     assert!(sent(&portal, "hi").await.unwrap().is_some());

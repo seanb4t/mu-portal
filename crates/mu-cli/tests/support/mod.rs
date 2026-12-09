@@ -78,6 +78,22 @@ pub fn mu_command(args: &[&str], env: &[(&str, Option<&str>)]) -> Command {
     command
 }
 
+/// Runs the built binary as [`mu_command`] makes it, with stdin of exactly `input`.
+pub fn mu_stdin(args: &[&str], env: &[(&str, Option<&str>)], input: &[u8]) -> Output {
+    use std::io::Write as _;
+    use std::process::Stdio;
+    let mut command = mu_command(args, env);
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().expect("mu starts");
+    let mut stdin = child.stdin.take().expect("stdin");
+    stdin.write_all(input).expect("stdin takes the input");
+    drop(stdin);
+    child.wait_with_output().expect("mu ends")
+}
+
 /// Applies [`test_env`] to `command`.
 pub fn apply_test_env(command: &mut Command) {
     apply_env(command, &test_env());

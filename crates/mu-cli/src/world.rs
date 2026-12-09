@@ -4,11 +4,15 @@
 use std::fmt::Write as _;
 use std::io::Read as _;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use clap::{Args, Subcommand};
 use mu_core::rules::RuleState;
 use mu_core::world::{Entry, FIELD_PATHS, Script};
-use mu_core::{Framer as _, Inbound, LineFramer, Reconnect, ReconnectMode, ResolvedWorld};
+use mu_core::{
+    Framer as _, Hook, Inbound, LINE_BREAK_ERROR, LineFramer, LuaHost, Note, NoteKind, Origin,
+    PlayerLine, PlayerSend, Reconnect, ReconnectMode, ResolvedWorld, run_player_hooks,
+};
 
 use clap::CommandFactory as _;
 use mu_client::{ClientError, PortalClient};
@@ -42,6 +46,14 @@ enum WorldCommand {
     },
     /// Read lines from stdin as lines from the game of a world, and print the streams of each
     Match {
+        /// The id of the world, `<game>/<character>`
+        id: String,
+        #[command(flatten)]
+        config: ConfigArgs,
+    },
+    /// Read lines from stdin as lines of input for a world, run its scripts on each, and print
+    /// what the game gets
+    Input {
         /// The id of the world, `<game>/<character>`
         id: String,
         #[command(flatten)]
@@ -117,6 +129,10 @@ pub fn run(args: &WorldArgs) -> ExitCode {
         },
         WorldCommand::Match { id, config } => match world_of(config, id) {
             Ok(world) => run_match(&world),
+            Err(code) => code,
+        },
+        WorldCommand::Input { id, config } => match world_of(config, id) {
+            Ok(world) => run_input(&world),
             Err(code) => code,
         },
         WorldCommand::Add(args) => add(args),
@@ -257,21 +273,93 @@ fn world_of(config: &ConfigArgs, id: &str) -> Result<ResolvedWorld, ExitCode> {
         .ok_or_else(|| fail(&format!("{id}: no configured world has this id")))
 }
 
-/// Runs `mu world match`: one capture state for the whole of stdin.
-fn run_match(world: &ResolvedWorld) -> ExitCode {
+/// The lines of the whole of stdin, or the exit code after the failure is reported. The last
+/// line needs no line break.
+fn stdin_lines() -> Result<Vec<String>, ExitCode> {
     let mut input = Vec::new();
     if let Err(error) = std::io::stdin().read_to_end(&mut input) {
-        return fail(&format!("stdin: {error}"));
+        return Err(fail(&format!("stdin: {error}")));
     }
     if !input.is_empty() && !input.ends_with(b"\n") {
         input.push(b'\n');
     }
+    let lines = LineFramer::new().feed(&input).into_iter();
+    Ok(lines
+        .filter_map(|inbound| match inbound {
+            Inbound::Line(line) => Some(line),
+            _ => None,
+        })
+        .collect())
+}
+
+/// Reports `notes` on stderr, and tells whether one of them is a script that did not load.
+fn report_notes(notes: Vec<Note>) -> bool {
+    let mut failed_load = false;
+    for note in notes {
+        match note {
+            Note::Error { kind, text } => {
+                failed_load |= kind == NoteKind::Load;
+                crate::warn("world", &text);
+            }
+            Note::Log {
+                script,
+                level,
+                text,
+            } => crate::warn(
+                "world",
+                &format!("script {script}: {}: {text}", level.name()),
+            ),
+        }
+    }
+    failed_load
+}
+
+/// Runs `mu world input`: one Lua state for the whole of stdin, and the origin `player`.
+fn run_input(world: &ResolvedWorld) -> ExitCode {
+    let lines = match stdin_lines() {
+        Ok(lines) => lines,
+        Err(code) => return code,
+    };
+    let (host, notes) = LuaHost::load(world);
+    let failed_load = report_notes(notes);
+    let hooks: [Arc<dyn Hook>; 1] = [Arc::new(host)];
+    let mut text = String::new();
+    for line in &lines {
+        let line = PlayerLine {
+            text: line,
+            origin: Origin::Player,
+        };
+        let mut notes = Vec::new();
+        let send = run_player_hooks(&hooks, line, &mut notes);
+        report_notes(notes);
+        match send {
+            PlayerSend::Line(line) => {
+                let _ = writeln!(text, "{line}");
+            }
+            PlayerSend::Gagged => {}
+            PlayerSend::Refused { reason, line } => {
+                crate::warn("world", &format!("{reason}: {line}"));
+            }
+            PlayerSend::LineBreak => crate::warn("world", &LINE_BREAK_ERROR),
+        }
+    }
+    let printed = crate::print("world", &text);
+    if failed_load {
+        ExitCode::from(1)
+    } else {
+        printed
+    }
+}
+
+/// Runs `mu world match`: one capture state for the whole of stdin.
+fn run_match(world: &ResolvedWorld) -> ExitCode {
+    let lines = match stdin_lines() {
+        Ok(lines) => lines,
+        Err(code) => return code,
+    };
     let mut state = RuleState::default();
     let mut text = String::new();
-    for inbound in LineFramer::new().feed(&input) {
-        let Inbound::Line(line) = inbound else {
-            continue;
-        };
+    for line in lines {
         let route = state.route(&world.rules, &line, world.match_kib);
         for error in &route.errors {
             crate::warn("world", error);
