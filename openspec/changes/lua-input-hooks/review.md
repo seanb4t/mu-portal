@@ -1,10 +1,10 @@
 ---
-verdict: approve
+verdict: changes-requested
 phase: implementation
-reviewed_at: 2026-12-09T16:32:07+00:00
-head: e59431c04a62d96993a599d02a3bd0b028eee161
-round: 4
-next_id: 28
+reviewed_at: 2026-12-09T17:55:32+00:00
+head: df9e0390ed22e9926c47a7eab2cd7d05f7cfc96d
+round: 5
+next_id: 31
 lenses:
   spec-lint: not-applicable
   plan-approach: not-applicable
@@ -19,7 +19,9 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-27 | verify | should-fix | in-change | The test of the scenario 'Each built-in type reads as quirks' compares every field of a built-in layer but the quirks with the default, scripts included. The requirement says a built-in type can hold scripts, so the first built-in script that #370 ships fails this test. | crates/mu-core/tests/world_config.rs:302 — "assert_eq!(rest, LayerFields::default(), "{}", layer.origin);" | Clear rest.scripts in built_in_types_hold_only_quirks before the comparison, as the test clears the quirk fields, so that the test checks only the TOML fields of a built-in type. |  |  | next-change |
+| R-28 | verify | blocker | in-change | print converts each value with mlua Value::to_string, which fails on a Lua string that is not UTF-8. So print('\\255'), or print of line:sub(1, 1) on a line that starts with a character of 2 bytes, raises an error: the line is held with a lua-error note. mu.log.info with the same text cuts it with from_utf8_lossy and the line goes on. The requirement says print does what mu.log.info does, and that a log call does not change what the line does. No Not covered item lists this input, and no test passes print a text that is not UTF-8. | crates/mu-core/src/lua.rs:606 — "text.push_str(&value.to_string()?);" | In print, convert each value as Lua's tostring does and keep the bytes (for example coerce or luaL_tolstring into a LuaString and read as_bytes), join the bytes with a tab, and pass them to shared.log, which already cuts them lossily. Add a unit test in lua.rs: a function that calls print('\\255') and returns line .. '!' gives change("hi!") and one info note with the replacement character. |  | severity? should-fix 0.61 | wrong-behaviour |
+| R-29 | verify | blocker | in-change | A dangling link under scripts is not ignored, whatever its name. Walker::link keeps the metadata error with no check of kept, so the Emacs lock file .#a.lua, which is a link to nothing, becomes an Error entry. WorldLoad::of then sets bad_global and drops every world, and DirSnapshot::layers fails, so mu world list and show exit 1 while the owner edits a global script. The test writes .#a.lua as a regular file, so it does not catch this. | crates/mu-core/src/world/snapshot.rs:222 — "self.keep(parts, SnapEntry::of_io(&error));" | In Walker::link, do not keep the metadata error of a link under scripts whose name is not a Lua name (check Self::kept(parts) first, as file() and other() do). Add a dangling link named .#a.lua to the_snapshot_drops_other_files_of_scripts. |  |  | wrong-behaviour |
+| R-30 | verify | should-fix | in-change | bytecode_fails_the_load checks only that the load note starts with the path. load_script refuses non-UTF-8 text before the chunk mode is applied, and compiled Luau bytecode that uses GETIMPORT almost certainly has bytes of 0x80 and above, so the note is probably 'the file is not UTF-8'. If set_mode(ChunkMode::Text) were removed, this test would still pass. The dry-run test a_file_of_bytecode uses a short fixture that fails both as source text and as bytecode, so it cannot tell either. No test shows that Text mode is what refuses bytecode. | crates/mu-core/src/lua.rs:1024 — "assert!(error.starts_with("scripts/global/bin.lua:"), "{error}");" | In bytecode_fails_the_load, assert that the note does not hold 'not UTF-8'. If the compiled bytes are not UTF-8, pass bytecode that is valid UTF-8 through the Text-mode path, or assert the exact syntax-error text that Text mode gives. |  |  | false-test |
 
 ## Repeats
 
@@ -39,188 +41,189 @@ None.
 | 2 | plan | check | 62b8ed55b0b44d1cd21afe981559342cafb35b7a | 7ecece151c0058176ef55cde61a9e74a32af15c0946b7d7f981cd2e3fbc5535d | b5c47a10146e | approve | 0 | 0 | 0 | 0 |  |
 | 3 | implementation | pass | 2864e6362a19183eb587eba25b3c89a4d7d0ddbb | 379a67425d98a1ede8046c250b08961dd0340ae452b419901d7e8f42853f6987 | 11b6943902a5 | changes-requested | 7 | 0 | 0 | 18 |  |
 | 4 | implementation | pass | e59431c04a62d96993a599d02a3bd0b028eee161 | 5178b43bae380e6284b6c080d49c484a4f9edda85360d324912a5119b9da9023 | d81317a935a3 | approve-with-notes | 1 | 0 | 0 | 6 |  |
+| 5 | implementation | pass | df9e0390ed22e9926c47a7eab2cd7d05f7cfc96d | 2f4256d18f611af625b0d41b600bcc586ab17eee1840de43099e5a0145595102 | 4b34f0baccbc | changes-requested | 3 | 0 | 0 | 0 |  |
 
 ## Judge
 
-judge: 2 questions, 0.000 USD
+judge: 6 questions, 0.000 USD
 
 ## Requirements
 
 | requirement | grade | evidence | reason | round |
 |---|---|---|---|---|
-| A reload prints each change of a world | MET | crates/mu-server/src/store.rs:824 — "if self.world.same_scripts(world) {"; crates/mu-server/src/store.rs:1179 — ".extend(swapped.map(\|id\| (id, WorldChange::ScriptsApplied)));"; crates/mu-cli/src/config_verb.rs:115 — ""scripts changed, applied""; crates/mu-cli/tests/world_reload.rs:667 — "assert_eq!(reload_lines(&server).await, [SCRIPTS_APPLIED]);"; crates/mu-cli/tests/world_reload.rs:679 — "assert_eq!(reload_lines(&server).await, [SCRIPTS_APPLIED, changed]);"; crates/mu-cli/tests/world_reload.rs:316 — "assert_eq!(reload_lines(&server).await, Vec::<String>::new());" |  | 4 |
-| A reload reports a script that does not load | MET | crates/mu-server/src/store.rs:872 — "Notice::whole(&path, &format!("{}: {text}", world.id))"; crates/mu-server/src/store.rs:1196 — "script_notices.extend(done.scripts);"; crates/mu-cli/src/config_verb.rs:94 — "if reply.notices.is_empty() {"; crates/mu-cli/tests/world_reload.rs:750 — "assert_eq!((status, lines.as_str()), (Some(1), "beta/bryn: added\\n"));"; crates/mu-cli/tests/world_reload.rs:752 — "let named = format!("alpha/aria: {script}:2: ");"; crates/mu-cli/tests/world_reload.rs:764 — "assert_eq!((status, lines.as_str()), (Some(1), "alpha/amy: added\\n"));" |  | 4 |
-| A script registers one input function | MET | crates/mu-core/src/lua.rs:634 — "if slot.is_some() {"; crates/mu-core/src/lua.rs:608 — ".set_mode(mlua::chunk::ChunkMode::Text)"; crates/mu-core/src/lua.rs:1017 — "let (host, error) = load_error_of(&[file("bin", &code)]);"; crates/mu-cli/tests/world_input.rs:90 — "each_holds(&errors, 1, &["scripts/global/two.lua"]);" |  | 4 |
-| The input function decides what the game gets | MET | crates/mu-core/src/lua.rs:386 — "Ok(Value::Boolean(false)) => Outcome::Drop,"; crates/mu-core/src/script.rs:257 — "if has_line_break(&hooked.text) {"; crates/mu-cli/tests/world_input.rs:125 — "each_holds(&errors, 2, &["script a:"]);"; crates/mu-core/tests/scripts.rs:878 — "assert_eq!(input_kinds(&portal), [EventKind::ScriptError]);" |  | 4 |
-| A refused line tells the player why | MET | crates/mu-core/src/session.rs:1421 — "self.record(EventKind::Echo, Origin::Script, &text, depth)"; crates/mu-core/src/lua.rs:397 — "Some(text) => Outcome::Refuse(cut(&text.as_bytes(), REFUSAL_TEXT_MAX)),"; crates/mu-core/tests/scripts.rs:857 — "assert_eq!(echo.text, "no pose in a page here: p Bob=;'s hat");"; crates/mu-core/src/lua.rs:1226 — "assert_eq!(notes, []);" |  | 4 |
-| The scripts run from the character to the built-in type | MET | crates/mu-core/src/world/resolve.rs:407 — ".sort_by(\|(a_rank, a), (b_rank, b)\| a_rank.cmp(b_rank).then_with(\|\| name(a).cmp(&name(b))));"; crates/mu-core/src/world/resolve.rs:391 — "Some(Item::Script(old, _)) => *old = script,"; crates/mu-cli/tests/world_input.rs:158 — "assert_eq!(clean(&input(&config, &["x"])), "x c g o t\\n");"; crates/mu-cli/tests/world_input.rs:190 — "assert_eq!(clean(&input(&config, &["x"])), "x a-x a\\n");" |  | 4 |
-| The scripts run on each Send and on no other line | MET | crates/mu-core/src/session.rs:1414 — "let send = run_player_hooks(&self.settings.hooks, line, &mut notes);"; crates/mu-core/src/session.rs:1178 — "self.write_line(&login.line(&password), depth).await?;"; crates/mu-core/tests/scripts.rs:936 — "assert_eq!(game.lines(), [format!("connect aria {PW}")]);"; crates/mu-core/tests/scripts.rs:958 — "assert_eq!(game.wait_for_lines(2).await[1], "IDLE");" |  | 4 |
-| A script knows its world and the origin of a line | MET | crates/mu-core/src/lua.rs:666 — "world_table.set("login", world.login.as_ref().map(crate::world::Login::name))?;"; crates/mu-core/src/lua.rs:320 — "script.function.call::<Value>((text, line.origin.name()))"; crates/mu-cli/tests/world_input.rs:206 — "assert_eq!(text, "alpha/aria\|alpha\|aria\|pennmush,tinymux\|Aria\\n");"; crates/mu-core/tests/scripts.rs:974 — "assert_eq!(game.wait_for_lines(2).await[1], "script");" |  | 4 |
-| A script gets only the safe libraries | MET | crates/mu-core/src/lua.rs:425 — "let libraries = StdLib::STRING \| StdLib::TABLE \| StdLib::MATH \| StdLib::UTF8;"; crates/mu-core/src/lua.rs:551 — "base.set(*name, globals.get::<Value>(*name)?)?;"; crates/mu-cli/tests/world_input.rs:260 — "let expected = [tables.join(" "), absent.join(" ")].join(" ");"; crates/mu-core/src/lua.rs:968 — "assert_eq!(send(&host, &hidden.join(" ")), (change(""), vec![]));" |  | 4 |
-| Each script has its own global names | MET | crates/mu-core/src/lua.rs:571 — "metatable.set("__metatable", false)?;"; crates/mu-core/src/lua.rs:573 — "environment.set("_G", &environment)?;"; crates/mu-cli/tests/world_input.rs:283 — "assert_eq!(clean(&input(&seen_by_another(script), &["x"])), "nil\\n");"; crates/mu-core/src/lua.rs:1050 — "assert_eq!(send(&host, "x").0, change("false nil"));" |  | 4 |
-| A Lua error holds the line | MET | crates/mu-core/src/lua.rs:373 — "text: format!("script {id}: {what}, so the engine held the line: {line}"),"; crates/mu-core/src/lua.rs:1200 — ""script a: scripts/global/a.lua:2: bad, so the engine held the line: boom""; crates/mu-cli/tests/world_input.rs:291 — "each_holds(&errors, 2, &["script a:", "bad", "boom"]);"; crates/mu-core/tests/scripts.rs:865 — "assert_eq!(input_kinds(&portal), [EventKind::ScriptError]);" |  | 4 |
-| A call has a step limit | MET | crates/mu-core/src/lua.rs:126 — "if self.count.fetch_add(1, Ordering::Relaxed) >= STEP_LIMIT {"; crates/mu-core/src/lua.rs:404 — "Err(_) if self.shared.over() => limit(&over_steps()),"; crates/mu-core/src/lua.rs:1318 — "over_the_budget(&host, "one");"; crates/mu-cli/tests/world_input.rs:329 — "each_holds(&errors, 1, &["script a:", LIMIT]);" |  | 4 |
-| A call has a time limit | MET | crates/mu-core/src/lua.rs:129 — "if (self.clock)().duration_since(*lock(&self.started)) > TIME_LIMIT {"; crates/mu-core/src/lua.rs:405 — "Err(_) if self.shared.late() => limit(&over_time()),"; crates/mu-core/src/lua.rs:475 — "return format!(" the load {}", over_time());"; crates/mu-core/src/lua.rs:803 — "fn a_loop_on_each_side_of_the_time_limit() {"; crates/mu-core/src/lua.rs:828 — "fn an_error_after_a_time_stop_is_no_time_stop() {" |  | 4 |
-| The Lua state of a world has a memory limit | MET | crates/mu-core/src/lua.rs:255 — "lua.set_memory_limit(MEMORY_LIMIT)?;"; crates/mu-core/src/lua.rs:406 — "Err(error) if is_memory(&error) => limit(&over_memory()),"; crates/mu-core/src/lua.rs:1384 — "fn a_call_over_the_memory_limit_holds_the_line() {"; crates/mu-cli/tests/world_input.rs:355 — "each_holds(&errors, 1, &["script a:", "the memory limit"]);" |  | 4 |
-| A slow call turns the script off | MET | crates/mu-core/src/lua.rs:325 — "let slow = (took > SLOW_CALL && !stopped).then(\|\| {"; crates/mu-core/src/rules.rs:35 — "pub(crate) const SLOW_CALL: Duration = Duration::from_millis(250);"; crates/mu-core/src/lua.rs:1416 — "fn a_slow_call_keeps_its_result() {"; crates/mu-core/src/lua.rs:1451 — "fn a_call_of_exactly_250_ms_is_not_slow() {"; crates/mu-core/src/lua.rs:917 — "fn a_stopped_call_that_is_also_slow_gives_one_error() {" |  | 4 |
-| A script that is off skips its lines until it is on again | MET | crates/mu-core/src/lua.rs:314 — "if off.contains(&place) {"; crates/mu-core/src/lua.rs:418 — "lock(&self.off).clear();"; crates/mu-core/src/session.rs:1111 — "hook.on_connect();"; crates/mu-core/tests/scripts.rs:1002 — "assert_eq!(over_the_limit(&portal), (2, 2));"; crates/mu-core/src/lua.rs:1461 — "fn a_script_that_is_off_runs_no_function() {" |  | 4 |
-| A script writes to the log through mu.log | MET | crates/mu-core/src/lua.rs:680 — "shared.log(&id, level, &text.as_bytes());"; crates/mu-core/src/session.rs:896 — "self.script_error(LOG_KIND, &text, depth).await?;"; crates/mu-core/tests/scripts.rs:891 — "assert_eq!(error.text, "script a: careful");"; crates/mu-core/tests/scripts.rs:898 — "assert_eq!(input_kinds(&portal), [EventKind::Input]);"; crates/mu-cli/tests/world_input.rs:370 — "let expected = levels.map(\|level\| format!("mu world: warning: script a: {level}: t"));" |  | 4 |
-| A call writes 100 log lines at most | MET | crates/mu-core/src/lua.rs:140 — "let note = match notes.len().cmp(&LOG_NOTES_MAX) {"; crates/mu-core/src/lua.rs:589 — "if text.chars().nth(LOG_TEXT_MAX - 1).is_some() {"; crates/mu-core/src/lua.rs:886 — "assert_eq!((logs(&first), logs(&second)), (wanted.clone(), wanted));"; crates/mu-core/src/lua.rs:899 — "fn print_stops_at_a_long_text() {" |  | 4 |
-| Warnings and errors of a script count against the rate | MET | crates/mu-core/src/session.rs:891 — "if self.limiter.check().is_err() {"; crates/mu-core/src/session.rs:893 — "self.rate_drop(subject, "a log line", depth).await?;"; crates/mu-core/tests/scripts.rs:926 — "assert_eq!(warnings.count(), RATE);"; crates/mu-core/tests/scripts.rs:929 — "assert_eq!(errors[RATE].text, rate);" |  | 4 |
-| A script reads the time through mu.time | MET | crates/mu-core/src/lua.rs:656 — "let now = SystemTime::now().duration_since(UNIX_EPOCH);"; crates/mu-cli/tests/world_input.rs:385 — "assert_eq!(clean(&input(&function(body), &["x"])), "number true\\n");" |  | 4 |
-| A script that does not load at the start is left out | MET | crates/mu-core/src/lua.rs:276 — "failed.push(script.id.clone());"; crates/mu-server/src/host.rs:380 — "with_hooks(setup, load.hooks, load.notes)"; crates/mu-core/src/session.rs:484 — "session.load_notes(notes).await;"; crates/mu-cli/tests/world_reload.rs:792 — "errors[0].starts_with("scripts/global/bad.lua:1: ")," |  | 4 |
-| `mu world input` shows what the game gets | MET | crates/mu-cli/src/world.rs:318 — "fn run_input(world: &ResolvedWorld) -> ExitCode {"; crates/mu-cli/src/world.rs:347 — "if failed_load {"; crates/mu-cli/tests/world_input.rs:416 — "assert_eq!((status, text.as_str()), (Some(1), "hi!\\n"));"; crates/mu-cli/tests/world_input.rs:408 — "assert_eq!(clean(&input(&global("a", script), &["x", "x"])), "x1\\nx2\\n");"; crates/mu-cli/tests/world_input.rs:392 — "assert_eq!(status, Some(1));" |  | 4 |
-| A script error names its kind | MET | crates/mu-core/src/script.rs:69 — "Self::Error => "lua-error","; crates/mu-core/src/script.rs:104 — "pub const LOG_KIND: &str = "lua-log";"; crates/mu-core/src/session.rs:869 — "Note::Error { kind, text } => self.script_error(kind.name(), &text, depth).await?,"; crates/mu-core/src/session.rs:896 — "self.script_error(LOG_KIND, &text, depth).await?;"; crates/mu-core/src/session.rs:1426 — "self.script_error("line-break", LINE_BREAK_ERROR, depth)"; crates/mu-core/src/session.rs:484 — "session.load_notes(notes).await;"; crates/mu-core/src/lua.rs:328 — "kind: NoteKind::Slow,"; crates/mu-cli/tests/telemetry_engine.rs:567 — "for kind in ["lua-error", "lua-limit", "lua-slow", "lua-load", "lua-log"] {"; crates/mu-cli/tests/telemetry_engine.rs:569 — "assert_eq!(memory.value("mu.script.errors", &labels), Some(1), "{kind}");"; crates/mu-cli/tests/telemetry_engine.rs:527 — "("mu.script.error.kind", "line-break")"; crates/mu-cli/tests/telemetry_engine.rs:590 — "("mu.script.error.kind", "bad-name")"; crates/mu-core/src/lua.rs:1424 — "NoteKind::Slow," |  | 4 |
-| Rules and scripts accumulate | MET | crates/mu-core/src/world/resolve.rs:353 — "for id in &layer.fields.disable {"; crates/mu-core/src/world/resolve.rs:391 — "Some(Item::Script(old, _)) => *old = script,"; crates/mu-cli/tests/world_input.rs:434 — "let config = global("a", &adds("!")).file("scripts/games/alpha/a.lua", &adds("?"));"; crates/mu-cli/tests/world_input.rs:428 — "let config = global("a", &adds("!")).file("characters/alpha/aria.toml", "disable = [\\"a\\"]\\n");"; crates/mu-cli/tests/world_config.rs:1074 — "assert_eq!(ids(&text, "rules"), ["hl-page", "hl-ooc", "hl-aria"]);" |  | 4 |
-| The tables and arrays of a layer | MET | crates/mu-core/src/world/layer.rs:215 — "#[serde(deny_unknown_fields)]"; crates/mu-core/src/world/layer.rs:145 — "/// The Lua scripts of the layer, which are no field of the TOML text."; crates/mu-cli/tests/world_config.rs:1171 — "fails_naming(&config.list(), &["games/alpha.toml", "scripts"]);"; crates/mu-cli/tests/world_config.rs:513 — "fails_naming(&config.list(), &["games/alpha.toml", field]);" |  | 4 |
-| What the configuration directory holds | MET | crates/mu-core/src/world/snapshot.rs:296 — "[first, .., name] if first == SCRIPTS_DIR => is_lua_name(name),"; crates/mu-core/src/world/dir.rs:57 — ".partition(\|(path, _)\| is_under_scripts(path));"; crates/mu-cli/tests/world_config.rs:1180 — "assert_eq!(succeeds(&config.list()), "scripts/aria\\n");"; crates/mu-cli/tests/world_config.rs:282 — "has_line(&succeeds(&config.list()), "alpha/aria");" |  | 4 |
-| Built-in types set only quirks | MET | crates/mu-core/src/world/builtin.rs:58 — "let quirks: Quirks = parse(&origin, text, LAYER_HIDDEN)?;"; crates/mu-core/src/world/resolve.rs:97 — "&& built_in.iter().any(\|built\| built.key == layer.key)"; crates/mu-core/tests/world_config.rs:302 — "assert_eq!(rest, LayerFields::default(), "{}", layer.origin);"; crates/mu-cli/tests/world_config.rs:1277 — "fails_naming(&config.list(), &["types/tinymux.toml", "tinymux"]);"; crates/mu-cli/tests/world_config.rs:821 — "has_line(&text, "charset = \\"iso-8859-1\\"");" |  | 4 |
-| A script is a file in the directory of its layer | MET | crates/mu-core/src/world/dir.rs:231 — "[_, "global", file] => (LayerKey::Global, *file),"; crates/mu-core/src/world/dir.rs:107 — "layers.push(Layer {"; crates/mu-core/src/world/snapshot.rs:24 — "!name.starts_with('.') && name.to_ascii_lowercase().ends_with(".lua")"; crates/mu-cli/tests/world_config.rs:1188 — "assert_eq!(scripts, ["c", "g", "o", "t"]);"; crates/mu-cli/tests/world_config.rs:1209 — "assert_eq!(ids(&text, "scripts"), Vec::<String>::new());"; crates/mu-cli/tests/world_input.rs:442 — "assert_eq!(clean(&input(&config, &["hi"])), "hi!\\n");" |  | 4 |
-| A Lua file with no layer is an error | MET | crates/mu-core/src/world/dir.rs:240 — "_ => return Err(no_layer()),"; crates/mu-core/src/world/dir.rs:98 — "format!("{name} is a built-in type, which takes no script file"),"; crates/mu-core/src/world/dir.rs:104 — "format!("the layer of the script has no file {}", file_of(&key)),"; crates/mu-cli/tests/world_config.rs:1225 — "fails_naming(&Config::base().file(&path, "").list(), &[&path]);"; crates/mu-cli/tests/world_config.rs:1253 — "fails_naming(&Config::base().file(path, "").list(), &[path]);" |  | 4 |
-| Show lists the scripts of a world in their run order | MET | crates/mu-core/src/world/resolve.rs:407 — ".sort_by(\|(a_rank, a), (b_rank, b)\| a_rank.cmp(b_rank).then_with(\|\| name(a).cmp(&name(b))));"; crates/mu-cli/src/world.rs:402 — "text.push_str(&render_entry("scripts", &script_entry(script))?);"; crates/mu-cli/tests/world_config.rs:1194 — "assert_eq!(ids(&text, "scripts"), ["c", "g", "o", "t"]);"; crates/mu-cli/tests/world_config.rs:1199 — "assert!(entry.contains("# scripts/games/alpha/g.lua"), "{entry}");"; crates/mu-core/src/world/resolve.rs:806 — "prop_assert_eq!(script_ids(&world), want);" |  | 4 |
-| A built-in type can hold scripts | MET | crates/mu-core/src/world/builtin.rs:82 — "layer.fields.scripts = built_in"; crates/mu-core/src/world/resolve.rs:385 — "origin => origin.clone(),"; crates/mu-core/src/world/layer.rs:55 — "Self::BuiltIn(name) => write!(f, "built-in {name}"),"; crates/mu-core/src/world/resolve.rs:749 — "assert_eq!(world.scripts[0].origin.to_string(), "built-in tinymux");"; crates/mu-core/src/world/resolve.rs:761 — "assert_eq!(script_ids(&world), Vec::<&str>::new());"; crates/mu-cli/tests/world_config.rs:1263 — "assert_eq!(ids(&text, "scripts"), Vec::<String>::new());" |  | 4 |
-| A remove deletes the scripts of the character | MET | crates/mu-server/src/store/worlds.rs:242 — "remove_scripts(&root, &scripts)?;"; crates/mu-server/src/store/worlds.rs:416 — "let removed = match fs::symlink_metadata(&target) {"; crates/mu-server/src/store/worlds.rs:418 — "Ok(_) => fs::remove_file(&target),"; crates/mu-core/src/world/new_files.rs:28 — "format!("{SCRIPTS_DIR}/characters/{}/{}", id.game(), id.character())"; crates/mu-cli/tests/world_edit.rs:595 — "(false, true, true)"; crates/mu-cli/tests/world_edit.rs:615 — "exists(dir.path(), "scripts/characters/alpha/aria"),"; crates/mu-cli/tests/world_edit.rs:616 — "shared.exists()" |  | 4 |
-| A hook can change a line before the journal | MET | crates/mu-core/src/script.rs:257 — "if has_line_break(&hooked.text) {"; crates/mu-core/src/session.rs:1418 — "PlayerSend::Gagged => return Ok(None),"; crates/mu-core/tests/scripts.rs:331 — "assert_eq!(of_kind(&portal, EventKind::Input), []);"; crates/mu-core/tests/scripts.rs:116 — "assert_eq!(game.wait_for_lines(2).await[1], "say hi");" |  | 4 |
-| A changed world takes its settings at the next connect | MET | crates/mu-server/src/store.rs:952 — "let _ = portal.add(store.setup_served(recipe, world)).await;"; crates/mu-core/src/session.rs:1102 — "self.take_pending();"; crates/mu-cli/tests/world_reload.rs:655 — "assert_eq!(game_gets(&server, &game_a, "hi").await, "hi?");"; crates/mu-core/tests/portal.rs:599 — "(Some("%r".to_owned()), Some("%n".to_owned()))" |  | 4 |
-| A fake world takes the rules of global.toml | MET | crates/mu-cli/src/server.rs:284 — "scripts: host.global_scripts().to_vec(),"; crates/mu-server/src/host.rs:378 — "let load = load_scripts(&fake.world);"; crates/mu-cli/tests/world_reload.rs:802 — "session.line(WORLD, "You say, \\"hi!\\"").await;"; crates/mu-cli/tests/journal.rs:477 — "assert_eq!(streams_of(&line), ["chat"]);" |  | 4 |
-| A reload applies changed scripts to the open session | MET | crates/mu-server/src/store.rs:824 — "if self.world.same_scripts(world) {"; crates/mu-server/src/store.rs:830 — "let _ = portal.set_hooks(&world.id, Some(load.hooks.clone()), load.notes);"; crates/mu-core/src/session.rs:858 — "self.settings.hooks = hooks;"; crates/mu-cli/tests/world_reload.rs:534 — "assert_eq!(game.connects(), 1);"; crates/mu-cli/tests/world_reload.rs:554 — "assert_eq!(game_gets(&server, &game, "x").await, "x2");" |  | 4 |
-| A changed script that does not load keeps the old scripts | MET | crates/mu-server/src/store.rs:836 — "let _ = portal.set_hooks(&world.id, None, load.notes);"; crates/mu-core/src/lua.rs:277 — "notes.push(load_note(&name, &load_error(&shared, &name, &error)));"; crates/mu-cli/tests/world_reload.rs:607 — "errors[0].starts_with("scripts/global/a.lua:2: "),"; crates/mu-cli/tests/world_reload.rs:620 — "assert_eq!(game_gets(&server, &game, "hi").await, "hi!.");" |  | 4 |
-| A hook can refuse a player line | MET | crates/mu-core/src/session.rs:1421 — "self.record(EventKind::Echo, Origin::Script, &text, depth)"; crates/mu-core/src/script.rs:202 — "HookAction::Refuse { .. } => HookAction::Pass,"; crates/mu-core/tests/scripts.rs:793 — "("not here: secret plan", Source::Script)"; crates/mu-core/tests/scripts.rs:810 — "assert_eq!(input_kinds(&portal), []);" |  | 4 |
+| A reload prints each change of a world | MET | crates/mu-cli/src/config_verb.rs:114 — "Some(proto::WorldChangeKind::WORLD_CHANGE_KIND_SCRIPTS_APPLIED) => {"; crates/mu-server/src/service.rs:280 — "WorldChange::ScriptsApplied => proto::WorldChangeKind::WORLD_CHANGE_KIND_SCRIPTS_APPLIED,"; crates/mu-server/src/store.rs:1179 — ".extend(swapped.map(\|id\| (id, WorldChange::ScriptsApplied)));"; crates/mu-server/src/store.rs:824 — "if self.world.same_scripts(world) {"; crates/mu-cli/tests/world_reload.rs:269 — "assert_eq!("; crates/mu-cli/tests/world_reload.rs:316 — "assert_eq!(reload_lines(&server).await, Vec::<String>::new());"; crates/mu-cli/tests/world_reload.rs:667 — "assert_eq!(reload_lines(&server).await, [SCRIPTS_APPLIED]);"; crates/mu-cli/tests/world_reload.rs:679 — "assert_eq!(reload_lines(&server).await, [SCRIPTS_APPLIED, changed]);" |  | 5 |
+| A reload reports a script that does not load | MET | crates/mu-server/src/store.rs:872 — "Notice::whole(&path, &format!("{}: {text}", world.id))"; crates/mu-server/src/store.rs:836 — "let _ = portal.set_hooks(&world.id, None, load.notes);"; crates/mu-server/src/store.rs:1196 — "script_notices.extend(done.scripts);"; crates/mu-cli/src/config_verb.rs:94 — "if reply.notices.is_empty() {"; crates/mu-core/src/lua.rs:476 — "text: format!("{name}:{text}"),"; crates/mu-cli/tests/world_reload.rs:750 — "assert_eq!((status, lines.as_str()), (Some(1), "beta/bryn: added\\n"));"; crates/mu-cli/tests/world_reload.rs:752 — "let named = format!("alpha/aria: {script}:2: ");"; crates/mu-cli/tests/world_reload.rs:764 — "assert_eq!((status, lines.as_str()), (Some(1), "alpha/amy: added\\n"));"; crates/mu-cli/tests/world_reload.rs:767 — "errors[0].contains(&format!("alpha/amy: {script}:2: "))," |  | 5 |
+| A script registers one input function | MET | crates/mu-core/src/lua.rs:645 — "if slot.is_some() {"; crates/mu-core/src/lua.rs:619 — ".set_mode(mlua::chunk::ChunkMode::Text)"; crates/mu-cli/src/world.rs:347 — "if failed_load {"; crates/mu-cli/tests/world_input.rs:89 — "assert_eq!(status, Some(1));"; crates/mu-cli/tests/world_input.rs:82 — "assert_eq!(clean(&input(&config, &["hi"])), "hi\\n");" |  | 5 |
+| The input function decides what the game gets | MET | crates/mu-core/src/lua.rs:397 — "Ok(Value::Boolean(false)) => Outcome::Drop,"; crates/mu-core/src/lua.rs:409 — "None => held(&format!("; crates/mu-core/src/script.rs:257 — "if has_line_break(&hooked.text) {"; crates/mu-cli/tests/world_input.rs:125 — "each_holds(&errors, 2, &["script a:"]);"; crates/mu-core/tests/scripts.rs:878 — "assert_eq!(input_kinds(&portal), [EventKind::ScriptError]);" |  | 5 |
+| A refused line tells the player why | MET | crates/mu-core/src/session.rs:1420 — "let text = format!("{reason}: {line}");"; crates/mu-core/src/lua.rs:408 — "Some(text) => Outcome::Refuse(cut(&text.as_bytes(), REFUSAL_TEXT_MAX)),"; crates/mu-core/tests/scripts.rs:857 — "assert_eq!(echo.text, "no pose in a page here: p Bob=;'s hat");"; crates/mu-core/src/lua.rs:899 — "text: "é".repeat(1024),"; crates/mu-core/src/lua.rs:1232 — "assert_eq!(notes, []);" |  | 5 |
+| The scripts run from the character to the built-in type | MET | crates/mu-core/src/world/resolve.rs:407 — ".sort_by(\|(a_rank, a), (b_rank, b)\| a_rank.cmp(b_rank).then_with(\|\| name(a).cmp(&name(b))));"; crates/mu-core/src/world/resolve.rs:391 — "Some(Item::Script(old, _)) => *old = script,"; crates/mu-cli/tests/world_input.rs:158 — "assert_eq!(clean(&input(&config, &["x"])), "x c g o t\\n");"; crates/mu-cli/tests/world_input.rs:190 — "assert_eq!(clean(&input(&config, &["x"])), "x a-x a\\n");" |  | 5 |
+| The scripts run on each Send and on no other line | MET | crates/mu-core/src/session.rs:1414 — "let send = run_player_hooks(&self.settings.hooks, line, &mut notes);"; crates/mu-core/tests/scripts.rs:936 — "assert_eq!(game.lines(), [format!("connect aria {PW}")]);"; crates/mu-core/tests/scripts.rs:958 — "assert_eq!(game.wait_for_lines(2).await[1], "IDLE");" |  | 5 |
+| A script knows its world and the origin of a line | MET | crates/mu-core/src/lua.rs:677 — "world_table.set("login", world.login.as_ref().map(crate::world::Login::name))?;"; crates/mu-core/src/lua.rs:331 — "script.function.call::<Value>((text, line.origin.name()))"; crates/mu-cli/tests/world_input.rs:206 — "assert_eq!(text, "alpha/aria\|alpha\|aria\|pennmush,tinymux\|Aria\\n");"; crates/mu-cli/tests/world_input.rs:224 — "assert_eq!(clean(&output), "character,game,id,login,types\\n");"; crates/mu-core/tests/scripts.rs:974 — "assert_eq!(game.wait_for_lines(2).await[1], "script");" |  | 5 |
+| A script gets only the safe libraries | MET | crates/mu-core/src/lua.rs:436 — "let libraries = StdLib::STRING \| StdLib::TABLE \| StdLib::MATH \| StdLib::UTF8;"; crates/mu-core/src/lua.rs:562 — "base.set(*name, globals.get::<Value>(*name)?)?;"; crates/mu-cli/tests/world_input.rs:261 — "assert_eq!(" |  | 5 |
+| Each script has its own global names | MET | crates/mu-core/src/lua.rs:582 — "metatable.set("__metatable", false)?;"; crates/mu-cli/tests/world_input.rs:277 — "assert_eq!(clean(&input(&seen_by_another("seen = 1"), &["x"])), "nil\\n");"; crates/mu-cli/tests/world_input.rs:283 — "assert_eq!(clean(&input(&seen_by_another(script), &["x"])), "nil\\n");" |  | 5 |
+| A Lua error holds the line | MET | crates/mu-core/src/lua.rs:384 — "text: format!("script {id}: {what}, so the engine held the line: {line}"),"; crates/mu-cli/tests/world_input.rs:291 — "each_holds(&errors, 2, &["script a:", "bad", "boom"]);"; crates/mu-core/tests/scripts.rs:869 — ""script a: scripts/global/a.lua:1: bad, so the engine held the line: boom"" |  | 5 |
+| A call has a step limit | MET | crates/mu-core/src/lua.rs:133 — "if count >= STEP_LIMIT {"; crates/mu-core/src/lua.rs:415 — "Err(_) if self.shared.over() => limit(&over_steps()),"; crates/mu-cli/tests/world_input.rs:328 — "assert_eq!(text, "low\\n");"; crates/mu-cli/tests/world_input.rs:344 — "assert_eq!(text, "two!\\n");"; crates/mu-cli/tests/world_input.rs:336 — "assert_eq!(clean(&input(&config, &["x"])), "xab\\n");" |  | 5 |
+| A call has a time limit | MET | crates/mu-core/src/lua.rs:136 — "if count.is_multiple_of(CLOCK_STEPS)"; crates/mu-core/src/lua.rs:416 — "Err(_) if self.shared.late() => limit(&over_time()),"; crates/mu-core/src/lua.rs:817 — "(HookAction::Gag, format!("{TIME_STOP}high").as_str())"; crates/mu-core/src/lua.rs:859 — ""scripts/global/a.lua: the load ran for more than 1 second"" |  | 5 |
+| The Lua state of a world has a memory limit | MET | crates/mu-core/src/lua.rs:266 — "lua.set_memory_limit(MEMORY_LIMIT)?;"; crates/mu-core/src/lua.rs:417 — "Err(error) if is_memory(&error) => limit(&over_memory()),"; crates/mu-cli/tests/world_input.rs:354 — "assert_eq!(text, "two\\n");"; crates/mu-cli/tests/world_input.rs:361 — "assert_eq!(clean(&input(&function(&body), &["one"])), "one!\\n");" |  | 5 |
+| A slow call turns the script off | MET | crates/mu-core/src/lua.rs:336 — "let slow = (took > SLOW_CALL && !stopped).then(\|\| {"; crates/mu-core/src/lua.rs:1431 — ""script a: one call took more than 250 ms, so the script is off until the world connects again""; crates/mu-core/src/lua.rs:1462 — "assert_eq!(sent, (change(&format!("{line}!")), vec![]));"; crates/mu-core/src/lua.rs:927 — "over_the_budget_of(&action, &notes, "one");" |  | 5 |
+| A script that is off skips its lines until it is on again | MET | crates/mu-core/src/lua.rs:325 — "if off.contains(&place) {"; crates/mu-core/src/session.rs:1111 — "hook.on_connect();"; crates/mu-core/tests/scripts.rs:1002 — "assert_eq!(over_the_limit(&portal), (2, 2));" |  | 5 |
+| A script writes to the log through mu.log | MET | crates/mu-core/src/session.rs:895 — "let text = format!("script {script}: {text}");"; crates/mu-core/tests/scripts.rs:891 — "assert_eq!(error.text, "script a: careful");"; crates/mu-core/tests/scripts.rs:898 — "assert_eq!(input_kinds(&portal), [EventKind::Input]);"; crates/mu-cli/tests/world_input.rs:370 — "let expected = levels.map(\|level\| format!("mu world: warning: script a: {level}: t"));"; crates/mu-cli/tests/world_input.rs:379 — "assert_eq!(errors[0].matches('x').count(), 1024);" |  | 5 |
+| A call writes 100 log lines at most | MET | crates/mu-core/src/lua.rs:151 — "let note = match notes.len().cmp(&LOG_NOTES_MAX) {"; crates/mu-core/src/lua.rs:600 — "if text.chars().nth(LOG_TEXT_MAX - 1).is_some() {"; crates/mu-core/src/lua.rs:892 — "assert_eq!((logs(&first), logs(&second)), (wanted.clone(), wanted));"; crates/mu-core/src/lua.rs:916 — "change("0")," |  | 5 |
+| Warnings and errors of a script count against the rate | MET | crates/mu-core/src/session.rs:891 — "if self.limiter.check().is_err() {"; crates/mu-core/tests/scripts.rs:926 — "assert_eq!(warnings.count(), RATE);"; crates/mu-core/tests/scripts.rs:929 — "assert_eq!(errors[RATE].text, rate);" |  | 5 |
+| A script reads the time through mu.time | MET | crates/mu-core/src/lua.rs:667 — "let now = SystemTime::now().duration_since(UNIX_EPOCH);"; crates/mu-cli/tests/world_input.rs:385 — "assert_eq!(clean(&input(&function(body), &["x"])), "number true\\n");" |  | 5 |
+| A script that does not load at the start is left out | MET | crates/mu-core/src/lua.rs:288 — "notes.push(load_note(&name, &load_error(&shared, &name, &error)));"; crates/mu-server/src/host.rs:373 — "self.store.setup_new(&self.recipe, world).0"; crates/mu-core/src/session.rs:484 — "session.load_notes(notes).await;"; crates/mu-cli/tests/world_reload.rs:792 — "errors[0].starts_with("scripts/global/bad.lua:1: ")," |  | 5 |
+| `mu world input` shows what the game gets | MET | crates/mu-cli/src/world.rs:330 — "origin: Origin::Player,"; crates/mu-cli/src/world.rs:347 — "if failed_load {"; crates/mu-cli/tests/world_input.rs:408 — "assert_eq!(clean(&input(&global("a", script), &["x", "x"])), "x1\\nx2\\n");"; crates/mu-cli/tests/world_input.rs:416 — "assert_eq!((status, text.as_str()), (Some(1), "hi!\\n"));"; crates/mu-cli/tests/world_input.rs:392 — "assert_eq!(status, Some(1));" |  | 5 |
+| A script error names its kind | MET | crates/mu-core/src/script.rs:69 — "Self::Error => "lua-error","; crates/mu-core/src/script.rs:104 — "pub const LOG_KIND: &str = "lua-log";"; crates/mu-core/src/session.rs:869 — "Note::Error { kind, text } => self.script_error(kind.name(), &text, depth).await?,"; crates/mu-core/src/session.rs:896 — "self.script_error(LOG_KIND, &text, depth).await?;"; crates/mu-core/src/session.rs:484 — "session.load_notes(notes).await;"; crates/mu-core/src/session.rs:1426 — "self.script_error("line-break", LINE_BREAK_ERROR, depth)"; crates/mu-core/src/lua.rs:339 — "kind: NoteKind::Slow,"; crates/mu-core/src/lua.rs:389 — "kind: NoteKind::Limit,"; crates/mu-cli/tests/telemetry_engine.rs:567 — "for kind in ["lua-error", "lua-limit", "lua-slow", "lua-load", "lua-log"] {"; crates/mu-cli/tests/telemetry_engine.rs:569 — "assert_eq!(memory.value("mu.script.errors", &labels), Some(1), "{kind}");"; crates/mu-cli/tests/telemetry_engine.rs:527 — "("mu.script.error.kind", "line-break")"; crates/mu-cli/tests/telemetry_engine.rs:590 — "("mu.script.error.kind", "bad-name")"; crates/mu-core/src/lua.rs:1430 — "NoteKind::Slow,"; crates/mu-core/src/lua.rs:1403 — "NoteKind::Limit," |  | 5 |
+| Rules and scripts accumulate | MET | crates/mu-core/src/world/resolve.rs:391 — "Some(Item::Script(old, _)) => *old = script,"; crates/mu-core/src/world/resolve.rs:361 — "items.remove(position);"; crates/mu-cli/tests/world_input.rs:429 — "assert_eq!(clean(&input(&config, &["hi"])), "hi\\n");"; crates/mu-cli/tests/world_input.rs:435 — "assert_eq!(clean(&input(&config, &["hi"])), "hi?\\n");"; crates/mu-cli/tests/world_config.rs:1074 — "assert_eq!(ids(&text, "rules"), ["hl-page", "hl-ooc", "hl-aria"]);" |  | 5 |
+| The tables and arrays of a layer | MET | crates/mu-core/src/world/layer.rs:215 — "#[serde(deny_unknown_fields)]"; crates/mu-core/src/world/layer.rs:257 — "scripts: Vec::new(),"; crates/mu-cli/tests/world_config.rs:1171 — "fails_naming(&config.list(), &["games/alpha.toml", "scripts"]);"; crates/mu-cli/tests/world_config.rs:513 — "fails_naming(&config.list(), &["games/alpha.toml", field]);" |  | 5 |
+| What the configuration directory holds | MET | crates/mu-core/src/world/snapshot.rs:296 — "[first, .., name] if first == SCRIPTS_DIR => is_lua_name(name),"; crates/mu-core/src/world/dir.rs:233 — "[_, "games", game, file] => (LayerKey::Game((*game).to_owned()), *file),"; crates/mu-cli/tests/world_config.rs:1180 — "assert_eq!(succeeds(&config.list()), "scripts/aria\\n");"; crates/mu-cli/tests/world_config.rs:282 — "has_line(&succeeds(&config.list()), "alpha/aria");" |  | 5 |
+| Built-in types set only quirks | MET | crates/mu-core/src/world/builtin.rs:58 — "let quirks: Quirks = parse(&origin, text, LAYER_HIDDEN)?;"; crates/mu-core/src/world/builtin.rs:82 — "layer.fields.scripts = built_in"; crates/mu-core/tests/world_config.rs:302 — "assert_eq!(rest, LayerFields::default(), "{}", layer.origin);"; crates/mu-cli/tests/world_config.rs:1277 — "fails_naming(&config.list(), &["types/tinymux.toml", "tinymux"]);"; crates/mu-cli/tests/world_config.rs:822 — "has_line(&text, "line_break = \\"%r\\"");" |  | 5 |
+| A script is a file in the directory of its layer | MET | crates/mu-core/src/world/dir.rs:243 — "(1..=SCRIPT_ID_MAX).contains(&stem.len())"; crates/mu-core/src/world/dir.rs:101 — "if key != LayerKey::Global {"; crates/mu-core/src/world/snapshot.rs:24 — "!name.starts_with('.') && name.to_ascii_lowercase().ends_with(".lua")"; crates/mu-cli/tests/world_config.rs:1188 — "assert_eq!(scripts, ["c", "g", "o", "t"]);"; crates/mu-cli/tests/world_config.rs:1209 — "assert_eq!(ids(&text, "scripts"), Vec::<String>::new());"; crates/mu-cli/tests/world_input.rs:442 — "assert_eq!(clean(&input(&config, &["hi"])), "hi!\\n");" |  | 5 |
+| A Lua file with no layer is an error | MET | crates/mu-core/src/world/dir.rs:240 — "_ => return Err(no_layer()),"; crates/mu-core/src/world/dir.rs:98 — "format!("{name} is a built-in type, which takes no script file"),"; crates/mu-cli/tests/world_config.rs:1225 — "fails_naming(&Config::base().file(&path, "").list(), &[&path]);"; crates/mu-cli/tests/world_config.rs:1253 — "fails_naming(&Config::base().file(path, "").list(), &[path]);" |  | 5 |
+| Show lists the scripts of a world in their run order | MET | crates/mu-core/src/world/resolve.rs:407 — ".sort_by(\|(a_rank, a), (b_rank, b)\| a_rank.cmp(b_rank).then_with(\|\| name(a).cmp(&name(b))));"; crates/mu-cli/src/world.rs:402 — "text.push_str(&render_entry("scripts", &script_entry(script))?);"; crates/mu-cli/tests/world_config.rs:1194 — "assert_eq!(ids(&text, "scripts"), ["c", "g", "o", "t"]);"; crates/mu-cli/tests/world_config.rs:1199 — "assert!(entry.contains("# scripts/games/alpha/g.lua"), "{entry}");"; crates/mu-core/src/world/resolve.rs:806 — "prop_assert_eq!(script_ids(&world), want);" |  | 5 |
+| A built-in type can hold scripts | MET | crates/mu-core/src/world/resolve.rs:84 — "resolve_layers(&layers, &built_in_layers()?)"; crates/mu-core/src/world/resolve.rs:385 — "origin => origin.clone(),"; crates/mu-core/src/world/resolve.rs:749 — "assert_eq!(world.scripts[0].origin.to_string(), "built-in tinymux");"; crates/mu-core/src/world/resolve.rs:761 — "assert_eq!(script_ids(&world), Vec::<&str>::new());"; crates/mu-cli/tests/world_config.rs:1263 — "assert_eq!(ids(&text, "scripts"), Vec::<String>::new());" |  | 5 |
+| A remove deletes the scripts of the character | MET | crates/mu-server/src/store/worlds.rs:242 — "remove_scripts(&root, &scripts)?;"; crates/mu-server/src/store/worlds.rs:416 — "let removed = match fs::symlink_metadata(&target) {"; crates/mu-server/src/store/worlds.rs:417 — "Ok(found) if found.is_dir() => fs::remove_dir_all(&target),"; crates/mu-core/src/world/new_files.rs:28 — "format!("{SCRIPTS_DIR}/characters/{}/{}", id.game(), id.character())"; crates/mu-cli/tests/world_edit.rs:595 — "(false, true, true)"; crates/mu-cli/tests/world_edit.rs:615 — "exists(dir.path(), "scripts/characters/alpha/aria"),"; crates/mu-cli/tests/world_edit.rs:65 — "fs::symlink_metadata(dir.join(path)).is_ok()" |  | 5 |
+| A hook can change a line before the journal | MET | crates/mu-core/src/script.rs:257 — "if has_line_break(&hooked.text) {"; crates/mu-core/src/session.rs:1418 — "PlayerSend::Gagged => return Ok(None),"; crates/mu-core/tests/scripts.rs:116 — "assert_eq!(game.wait_for_lines(2).await[1], "say hi");"; crates/mu-core/tests/scripts.rs:330 — "assert_eq!(of_kind(&portal, EventKind::ScriptError).len(), 1);" |  | 5 |
+| A changed world takes its settings at the next connect | MET | crates/mu-server/src/store.rs:952 — "let _ = portal.add(store.setup_served(recipe, world)).await;"; crates/mu-core/src/session.rs:856 — "pending.hooks.clone_from(&hooks);"; crates/mu-cli/tests/world_reload.rs:655 — "assert_eq!(game_gets(&server, &game_a, "hi").await, "hi?");"; crates/mu-core/tests/portal.rs:563 — "assert_eq!(lines, [format!("connect aria {PW}")]);" |  | 5 |
+| A fake world takes the rules of global.toml | MET | crates/mu-cli/src/server.rs:284 — "scripts: host.global_scripts().to_vec(),"; crates/mu-server/src/host.rs:378 — "let load = load_scripts(&fake.world);"; crates/mu-cli/tests/world_reload.rs:802 — "session.line(WORLD, "You say, \\"hi!\\"").await;"; crates/mu-cli/tests/journal.rs:477 — "assert_eq!(streams_of(&line), ["chat"]);" |  | 5 |
+| A reload applies changed scripts to the open session | MET | crates/mu-server/src/store.rs:824 — "if self.world.same_scripts(world) {"; crates/mu-server/src/store.rs:830 — "let _ = portal.set_hooks(&world.id, Some(load.hooks.clone()), load.notes);"; crates/mu-cli/tests/world_reload.rs:534 — "assert_eq!(game.connects(), 1);"; crates/mu-cli/tests/world_reload.rs:554 — "assert_eq!(game_gets(&server, &game, "x").await, "x2");"; crates/mu-cli/tests/world_reload.rs:594 — "assert_eq!(game_gets(&server, &game, "hi").await, "hi?");" |  | 5 |
+| A changed script that does not load keeps the old scripts | MET | crates/mu-server/src/store.rs:836 — "let _ = portal.set_hooks(&world.id, None, load.notes);"; crates/mu-cli/tests/world_reload.rs:607 — "errors[0].starts_with("scripts/global/a.lua:2: "),"; crates/mu-cli/tests/world_reload.rs:620 — "assert_eq!(game_gets(&server, &game, "hi").await, "hi!.");"; crates/mu-cli/tests/world_reload.rs:643 — "assert_eq!(game_gets(&server, &game, "hi").await, "hi!");" |  | 5 |
+| A hook can refuse a player line | MET | crates/mu-core/src/script.rs:202 — "HookAction::Refuse { .. } => HookAction::Pass,"; crates/mu-core/src/session.rs:1421 — "self.record(EventKind::Echo, Origin::Script, &text, depth)"; crates/mu-core/tests/scripts.rs:789 — "assert_eq!(input_kinds(&portal), [EventKind::Echo]);"; crates/mu-core/tests/scripts.rs:810 — "assert_eq!(input_kinds(&portal), []);" |  | 5 |
 
 ## Coverage matrix
 
 | scenario | covered by | status | verified | added |
 |---|---|---|---|---|
-| Each kind of change | crates/mu-cli/tests/world_reload.rs: each_kind_of_change_prints_once | covered | pass | 4 |
-| A change is listed once | crates/mu-cli/tests/world_reload.rs: each_kind_of_change_prints_once | covered | pass | 4 |
-| A comment is no change | crates/mu-cli/tests/world_reload.rs: a_comment_is_no_change | covered | pass | 4 |
-| A changed script | crates/mu-cli/tests/world_reload.rs: a_changed_script | covered | pass | 4 |
-| A script and a field | crates/mu-cli/tests/world_reload.rs: a_script_and_a_field | covered | pass | 4 |
-| A syntax error in a script | crates/mu-cli/tests/world_reload.rs: a_syntax_error_in_a_script | covered | pass | 4 |
-| A new world with a script that does not load | crates/mu-cli/tests/world_reload.rs: a_new_world_with_a_script_that_does_not_load | covered | pass | 4 |
-| A script changes a line | crates/mu-cli/tests/world_input.rs: a_script_changes_a_line | covered | pass | 4 |
-| A script with no input function | crates/mu-cli/tests/world_input.rs: a_script_with_no_input_function | covered | pass | 4 |
-| A second input function | crates/mu-cli/tests/world_input.rs: a_second_input_function; crates/mu-core/src/lua.rs: a_second_input_function_fails_the_load | covered | pass | 4 |
-| A file of bytecode | crates/mu-cli/tests/world_input.rs: a_file_of_bytecode; crates/mu-core/src/lua.rs: bytecode_fails_the_load | covered | pass | 4 |
-| A function that returns nothing | crates/mu-cli/tests/world_input.rs: a_function_that_returns_nothing; crates/mu-core/src/lua.rs: nothing_passes_the_line | covered | pass | 4 |
-| A function that drops a line | crates/mu-cli/tests/world_input.rs: a_function_that_drops_a_line | covered | pass | 4 |
-| A function that returns a number | crates/mu-cli/tests/world_input.rs: a_function_that_returns_a_number; crates/mu-core/src/lua.rs: a_number_holds_the_line | covered | pass | 4 |
-| A function that returns a line break | crates/mu-core/tests/scripts.rs: a_function_that_returns_a_line_break | covered | pass | 4 |
-| A function that returns true or a table | crates/mu-cli/tests/world_input.rs: a_function_that_returns_true_or_a_table; crates/mu-core/src/lua.rs: true_holds_the_line | covered | pass | 4 |
-| A line break in the dry run | crates/mu-cli/tests/world_input.rs: a_line_break_in_the_dry_run | covered | pass | 4 |
-| A long refusal | crates/mu-core/src/lua.rs: a_long_refusal_is_cut | covered | pass | 4 |
-| A refusal in a session | crates/mu-core/tests/scripts.rs: a_refusal_in_a_session | covered | pass | 4 |
-| A refusal in the dry run | crates/mu-cli/tests/world_input.rs: a_refusal_in_the_dry_run | covered | pass | 4 |
-| One script in each layer | crates/mu-cli/tests/world_input.rs: one_script_in_each_layer | covered | pass | 4 |
-| Two scripts in one layer | crates/mu-cli/tests/world_input.rs: two_scripts_in_one_layer | covered | pass | 4 |
-| A script that replaces the script of a type runs in its place | crates/mu-cli/tests/world_input.rs: a_script_that_replaces_the_script_of_a_type_runs_in_its_place | covered | pass | 4 |
-| A drop ends the run | crates/mu-cli/tests/world_input.rs: a_drop_ends_the_run; crates/mu-core/src/lua.rs: a_drop_ends_the_run | covered | pass | 4 |
-| A name that is the start of another name | crates/mu-cli/tests/world_input.rs: a_name_that_is_the_start_of_another_name | covered | pass | 4 |
-| A script does not see the login line | crates/mu-core/tests/scripts.rs: a_script_does_not_see_the_login_line | covered | pass | 4 |
-| A script does not see a keepalive line | crates/mu-core/tests/scripts.rs: a_script_does_not_see_a_keepalive_line | covered | pass | 4 |
-| The fields of the world | crates/mu-cli/tests/world_input.rs: the_fields_of_the_world | covered | pass | 4 |
-| A world with no login | crates/mu-cli/tests/world_input.rs: a_world_with_no_login | covered | pass | 4 |
-| The keys of the world table | crates/mu-cli/tests/world_input.rs: the_keys_of_the_world_table | covered | pass | 4 |
-| The origin of a line from a client | crates/mu-cli/tests/world_input.rs: the_origin_of_a_line_from_a_client | covered | pass | 4 |
-| The origin of a line from a handler | crates/mu-core/tests/scripts.rs: a_script_sees_the_origin_of_a_handler_line | covered | pass | 4 |
-| The names that a script has | crates/mu-cli/tests/world_input.rs: the_names_that_a_script_has | covered | pass | 4 |
-| A global of another script | crates/mu-cli/tests/world_input.rs: a_global_of_another_script | covered | pass | 4 |
-| A script cannot reach the names of another script | crates/mu-cli/tests/world_input.rs: a_script_cannot_reach_the_names_of_another_script | covered | pass | 4 |
-| An error on one line | crates/mu-cli/tests/world_input.rs: an_error_on_one_line | covered | pass | 4 |
-| An error in a session | crates/mu-core/tests/scripts.rs: an_error_in_a_session | covered | pass | 4 |
-| An endless loop in a call | crates/mu-cli/tests/world_input.rs: an_endless_loop_in_a_call | covered | pass | 4 |
-| An endless loop inside pcall | crates/mu-cli/tests/world_input.rs: an_endless_loop_inside_pcall | covered | pass | 4 |
-| A call under the limit | crates/mu-cli/tests/world_input.rs: a_call_under_the_limit | covered | pass | 4 |
-| An endless loop at the load | crates/mu-cli/tests/world_input.rs: an_endless_loop_at_the_load | covered | pass | 4 |
-| A loop on each side of the limit | crates/mu-cli/tests/world_input.rs: a_loop_on_each_side_of_the_limit | covered | pass | 4 |
-| Two scripts on one line each have the whole limit | crates/mu-cli/tests/world_input.rs: two_scripts_on_one_line_each_have_the_whole_limit | covered | pass | 4 |
-| A slow pattern | crates/mu-cli/tests/world_input.rs: a_slow_pattern | covered | pass | 4 |
-| A loop on each side of the time limit | crates/mu-core/src/lua.rs: a_loop_on_each_side_of_the_time_limit | covered | pass | 4 |
-| An endless loop inside pcall on the test clock | crates/mu-core/src/lua.rs: pcall_does_not_end_the_time_stop | covered | pass | 4 |
-| A load of more than 1 second | crates/mu-core/src/lua.rs: a_load_past_the_time_limit | covered | pass | 4 |
-| An error after a stop is no stop | crates/mu-core/src/lua.rs: an_error_after_a_time_stop_is_no_time_stop | covered | pass | 4 |
-| A call that takes too much memory | crates/mu-cli/tests/world_input.rs: a_call_that_takes_too_much_memory; crates/mu-core/src/lua.rs: a_call_over_the_memory_limit_holds_the_line | covered | pass | 4 |
-| A script that catches the memory error | crates/mu-cli/tests/world_input.rs: a_script_that_catches_the_memory_error; crates/mu-core/src/lua.rs: a_caught_memory_error_passes | covered | pass | 4 |
-| A stopped call that is also slow | crates/mu-core/src/lua.rs: a_stopped_call_that_is_also_slow_gives_one_error | covered | pass | 4 |
-| A slow call keeps its result | crates/mu-core/src/lua.rs: a_slow_call_keeps_its_result | covered | pass | 4 |
-| A call of exactly 250 ms | crates/mu-core/src/lua.rs: a_call_of_exactly_250_ms_is_not_slow | covered | pass | 4 |
-| A connect turns the script on again | crates/mu-core/tests/scripts.rs: a_connect_turns_the_script_on_again | covered | pass | 4 |
-| A warning is a script error | crates/mu-core/tests/scripts.rs: a_warning_is_a_script_error | covered | pass | 4 |
-| An info line makes no event | crates/mu-core/tests/scripts.rs: an_info_line_makes_no_event | covered | pass | 4 |
-| Each level in the dry run | crates/mu-cli/tests/world_input.rs: each_level_in_the_dry_run | covered | pass | 4 |
-| A long text | crates/mu-cli/tests/world_input.rs: a_long_text; crates/mu-core/src/lua.rs: a_long_log_text_is_cut | covered | pass | 4 |
-| A call that writes 150 log lines | crates/mu-core/src/lua.rs: a_call_writes_100_log_lines_at_most | covered | pass | 4 |
-| A print of a long text | crates/mu-core/src/lua.rs: print_stops_at_a_long_text | covered | pass | 4 |
-| Many warnings on one line | crates/mu-core/tests/scripts.rs: many_warnings_on_one_line | covered | pass | 4 |
-| The time is a number | crates/mu-cli/tests/world_input.rs: the_time_is_a_number; crates/mu-core/src/lua.rs: the_time_is_a_number_of_seconds | covered | pass | 4 |
-| A syntax error beside a good script | crates/mu-cli/tests/world_reload.rs: a_syntax_error_beside_a_good_script; crates/mu-core/tests/scripts.rs: a_load_note_is_a_script_error_at_the_start | covered | pass | 4 |
-| An unknown world | crates/mu-cli/tests/world_input.rs: an_unknown_world | covered | pass | 4 |
-| A world with no script | crates/mu-cli/tests/world_input.rs: a_world_with_no_script | covered | pass | 4 |
-| A script that keeps a count | crates/mu-cli/tests/world_input.rs: a_script_that_keeps_a_count | covered | pass | 4 |
-| A script that does not load | crates/mu-cli/tests/world_input.rs: a_script_that_does_not_load | covered | pass | 4 |
-| A carriage return in a line | crates/mu-cli/tests/world_input.rs: a_carriage_return_in_a_line | covered | pass | 4 |
-| A rule error names its kind | crates/mu-cli/tests/telemetry_engine.rs: rule_error_names_its_kind | covered | pass | 4 |
-| A hook that adds a line break | crates/mu-cli/tests/telemetry_engine.rs: hook_line_break_names_its_kind | covered | pass | 4 |
-| Each kind of a Lua script error | crates/mu-cli/tests/telemetry_engine.rs: each_kind_of_a_lua_script_error; crates/mu-core/src/lua.rs: a_call_over_the_memory_limit_holds_the_line, a_slow_call_keeps_its_result, a_slow_call_that_fails_gives_both_notes, an_endless_loop_fails_the_load | covered | pass | 4 |
-| Entries from each layer | crates/mu-cli/tests/world_config.rs: entries_from_each_layer | covered | pass | 4 |
-| A layer disables an inherited rule | crates/mu-cli/tests/world_config.rs: layer_disables_an_inherited_rule | covered | pass | 4 |
-| A layer replaces an inherited rule | crates/mu-cli/tests/world_config.rs: layer_replaces_an_inherited_rule | covered | pass | 4 |
-| An entry with no id | crates/mu-cli/tests/world_config.rs: entry_with_no_id | covered | pass | 4 |
-| A disable with no target | crates/mu-cli/tests/world_config.rs: disable_with_no_target | covered | pass | 4 |
-| A layer disables an inherited script | crates/mu-cli/tests/world_input.rs: a_layer_disables_an_inherited_script | covered | pass | 4 |
-| A layer replaces an inherited script | crates/mu-cli/tests/world_input.rs: a_layer_replaces_an_inherited_script | covered | pass | 4 |
-| An unknown mode | crates/mu-cli/tests/world_config.rs: unknown_mode | covered | pass | 4 |
-| A pin from the game and TLS from the global layer | crates/mu-cli/tests/world_config.rs: pin_from_the_game_and_tls_from_the_global_layer | covered | pass | 4 |
-| A scripts array in a layer file | crates/mu-cli/tests/world_config.rs: a_scripts_array_in_a_layer_file | covered | pass | 4 |
-| The file of the server | crates/mu-cli/tests/world_config.rs: server_file_makes_no_world | covered | pass | 4 |
-| A character named server | crates/mu-cli/tests/world_config.rs: character_named_server_is_a_world | covered | pass | 4 |
-| The file of the client | crates/mu-cli/tests/world_config.rs: the_file_of_the_client | covered | pass | 4 |
-| An unreadable server file leaves world list | crates/mu-cli/tests/world_config.rs: an_unreadable_server_file_leaves_world_list | covered | pass | 4 |
-| A game named clients | crates/mu-cli/tests/world_config.rs: a_game_named_clients | covered | pass | 4 |
-| A bad client layer does not stop the worlds | crates/mu-cli/tests/world_config.rs: a_bad_client_layer_does_not_stop_the_worlds | covered | pass | 4 |
-| A game named scripts | crates/mu-cli/tests/world_config.rs: a_game_named_scripts | covered | pass | 4 |
-| Each built-in type reads as quirks | crates/mu-core/tests/world_config.rs: built_in_types_hold_only_quirks | covered | pass | 4 |
-| A global preference is not hidden by a type | crates/mu-cli/tests/world_config.rs: global_preference_is_not_hidden_by_a_type | covered | pass | 4 |
-| A user type with a built-in name | crates/mu-cli/tests/world_config.rs: user_type_with_a_built_in_name | covered | pass | 4 |
-| A built-in type that extends another | crates/mu-cli/tests/world_config.rs: built_in_type_that_extends_another | covered | pass | 4 |
-| A built-in type extends only a built-in type | crates/mu-core/tests/world_config.rs: built_in_type_extends_only_a_built_in_type | covered | pass | 4 |
-| A script of each layer | crates/mu-cli/tests/world_config.rs: a_script_of_each_layer | covered | pass | 4 |
-| A global script with no global file | crates/mu-cli/tests/world_input.rs: a_global_script_with_no_global_file | covered | pass | 4 |
-| Files that are not Lua files | crates/mu-cli/tests/world_config.rs: files_that_are_not_lua_files | covered | pass | 4 |
-| The edges of an id | crates/mu-cli/tests/world_config.rs: the_edges_of_an_id | covered | pass | 4 |
-| A name that is not an id | crates/mu-cli/tests/world_config.rs: a_name_that_is_not_an_id | covered | pass | 4 |
-| A Lua file in no layer directory | crates/mu-cli/tests/world_config.rs: a_lua_file_in_no_layer_directory | covered | pass | 4 |
-| A Lua file of a layer that does not exist | crates/mu-cli/tests/world_config.rs: a_lua_file_of_a_layer_that_does_not_exist | covered | pass | 4 |
-| A Lua file for a built-in type | crates/mu-cli/tests/world_config.rs: a_lua_file_for_a_built_in_type | covered | pass | 4 |
-| The run order and the sources | crates/mu-cli/tests/world_config.rs: the_run_order_and_the_sources | covered | pass | 4 |
-| A script of a built-in type | crates/mu-core/src/world/resolve.rs: a_script_of_a_built_in_type | covered | pass | 4 |
-| A character disables the script of a built-in type | crates/mu-core/src/world/resolve.rs: a_character_disables_the_script_of_a_built_in_type | covered | pass | 4 |
-| No built-in type ships a script | crates/mu-cli/tests/world_config.rs: no_built_in_type_ships_a_script | covered | pass | 4 |
-| Remove a world with scripts | crates/mu-cli/tests/world_edit.rs: remove_a_world_with_scripts | covered | pass | 4 |
-| Remove a linked scripts directory | crates/mu-cli/tests/world_edit.rs: remove_a_linked_scripts_directory | covered | pass | 4 |
-| A hook gags a game line | crates/mu-core/tests/scripts.rs: hook_gags_game_line | covered | pass | 4 |
-| A hook replaces a player line | crates/mu-core/tests/scripts.rs: hook_replaces_player_line | covered | pass | 4 |
-| A hook puts a line break in a player line | crates/mu-core/tests/scripts.rs: hook_line_break_is_dropped | covered | pass | 4 |
-| A hook gags a player line | crates/mu-core/tests/scripts.rs: hook_gags_player_line | covered | pass | 4 |
-| A connected world with a new port | crates/mu-core/tests/portal.rs: a_changed_connected_world_stays | covered | pass | 4 |
-| An automatic reconnect takes the new port | crates/mu-core/tests/portal.rs: a_reconnect_takes_the_new_setup | covered | pass | 4 |
-| The line break of an open session | crates/mu-core/tests/portal.rs: the_line_break_follows_the_session | covered | pass | 4 |
-| A new port beside a changed script | crates/mu-cli/tests/world_reload.rs: a_new_port_beside_a_changed_script | covered | pass | 4 |
-| A fake world with a rule | crates/mu-cli/tests/journal.rs: a_fake_world_with_a_rule | covered | pass | 4 |
-| A fake world with no rules | crates/mu-cli/tests/journal.rs: a_fake_world_with_no_rules | covered | pass | 4 |
-| A fake world with a script | crates/mu-cli/tests/world_reload.rs: a_fake_world_with_a_script | covered | pass | 4 |
-| A changed script with no reconnect | crates/mu-cli/tests/world_reload.rs: a_changed_script_with_no_reconnect | covered | pass | 4 |
-| A new script and a removed script | crates/mu-cli/tests/world_reload.rs: a_new_script_and_a_removed_script | covered | pass | 4 |
-| A reload with no change of a script keeps the state | crates/mu-cli/tests/world_reload.rs: a_reload_with_no_change_of_a_script_keeps_the_state | covered | pass | 4 |
-| A changed script starts with a new state | crates/mu-cli/tests/world_reload.rs: a_changed_script_starts_with_a_new_state | covered | pass | 4 |
-| A world that is not connected | crates/mu-cli/tests/world_reload.rs: a_world_that_is_not_connected | covered | pass | 4 |
-| A changed script beside a changed field, after a reconnect | crates/mu-cli/tests/world_reload.rs: a_changed_script_beside_a_changed_field_after_a_reconnect | covered | pass | 4 |
-| A syntax error in a changed script | crates/mu-cli/tests/world_reload.rs: a_syntax_error_in_a_changed_script | covered | pass | 4 |
-| A good change beside a bad one | crates/mu-cli/tests/world_reload.rs: a_good_change_beside_a_bad_one | covered | pass | 4 |
-| The script loads again after a fix | crates/mu-cli/tests/world_reload.rs: the_script_loads_again_after_a_fix | covered | pass | 4 |
-| A bad script beside a changed field, after a reconnect | crates/mu-cli/tests/world_reload.rs: a_bad_script_beside_a_changed_field_after_a_reconnect | covered | pass | 4 |
-| A hook refuses a player line | crates/mu-core/tests/scripts.rs: a_hook_refuses_a_player_line | covered | pass | 4 |
-| A hook refuses a line from the game | crates/mu-core/tests/scripts.rs: a_hook_refuses_a_line_from_the_game | covered | pass | 4 |
+| Each kind of change | crates/mu-cli/tests/world_reload.rs: each_kind_of_change_prints_once | covered | pass | 5 |
+| A change is listed once | crates/mu-cli/tests/world_reload.rs: each_kind_of_change_prints_once | covered | pass | 5 |
+| A comment is no change | crates/mu-cli/tests/world_reload.rs: a_comment_is_no_change | covered | pass | 5 |
+| A changed script | crates/mu-cli/tests/world_reload.rs: a_changed_script | covered | pass | 5 |
+| A script and a field | crates/mu-cli/tests/world_reload.rs: a_script_and_a_field | covered | pass | 5 |
+| A syntax error in a script | crates/mu-cli/tests/world_reload.rs: a_syntax_error_in_a_script | covered | pass | 5 |
+| A new world with a script that does not load | crates/mu-cli/tests/world_reload.rs: a_new_world_with_a_script_that_does_not_load | covered | pass | 5 |
+| A script changes a line | crates/mu-cli/tests/world_input.rs: a_script_changes_a_line | covered | pass | 5 |
+| A script with no input function | crates/mu-cli/tests/world_input.rs: a_script_with_no_input_function | covered | pass | 5 |
+| A second input function | crates/mu-cli/tests/world_input.rs: a_second_input_function | covered | pass | 5 |
+| A file of bytecode | crates/mu-cli/tests/world_input.rs: a_file_of_bytecode | covered | pass | 5 |
+| A function that returns nothing | crates/mu-cli/tests/world_input.rs: a_function_that_returns_nothing | covered | pass | 5 |
+| A function that drops a line | crates/mu-cli/tests/world_input.rs: a_function_that_drops_a_line | covered | pass | 5 |
+| A function that returns a number | crates/mu-cli/tests/world_input.rs: a_function_that_returns_a_number | covered | pass | 5 |
+| A function that returns a line break | crates/mu-core/tests/scripts.rs: a_function_that_returns_a_line_break | covered | pass | 5 |
+| A function that returns true or a table | crates/mu-cli/tests/world_input.rs: a_function_that_returns_true_or_a_table | covered | pass | 5 |
+| A line break in the dry run | crates/mu-cli/tests/world_input.rs: a_line_break_in_the_dry_run | covered | pass | 5 |
+| A long refusal | crates/mu-core/src/lua.rs: a_long_refusal_is_cut | covered | pass | 5 |
+| A refusal in a session | crates/mu-core/tests/scripts.rs: a_refusal_in_a_session | covered | pass | 5 |
+| A refusal in the dry run | crates/mu-cli/tests/world_input.rs: a_refusal_in_the_dry_run | covered | pass | 5 |
+| One script in each layer | crates/mu-cli/tests/world_input.rs: one_script_in_each_layer | covered | pass | 5 |
+| Two scripts in one layer | crates/mu-cli/tests/world_input.rs: two_scripts_in_one_layer | covered | pass | 5 |
+| A script that replaces the script of a type runs in its place | crates/mu-cli/tests/world_input.rs: a_script_that_replaces_the_script_of_a_type_runs_in_its_place | covered | pass | 5 |
+| A drop ends the run | crates/mu-cli/tests/world_input.rs: a_drop_ends_the_run | covered | pass | 5 |
+| A name that is the start of another name | crates/mu-cli/tests/world_input.rs: a_name_that_is_the_start_of_another_name | covered | pass | 5 |
+| A script does not see the login line | crates/mu-core/tests/scripts.rs: a_script_does_not_see_the_login_line | covered | pass | 5 |
+| A script does not see a keepalive line | crates/mu-core/tests/scripts.rs: a_script_does_not_see_a_keepalive_line | covered | pass | 5 |
+| The fields of the world | crates/mu-cli/tests/world_input.rs: the_fields_of_the_world | covered | pass | 5 |
+| A world with no login | crates/mu-cli/tests/world_input.rs: a_world_with_no_login | covered | pass | 5 |
+| The keys of the world table | crates/mu-cli/tests/world_input.rs: the_keys_of_the_world_table | covered | pass | 5 |
+| The origin of a line from a client | crates/mu-cli/tests/world_input.rs: the_origin_of_a_line_from_a_client | covered | pass | 5 |
+| The origin of a line from a handler | crates/mu-core/tests/scripts.rs: a_script_sees_the_origin_of_a_handler_line | covered | pass | 5 |
+| The names that a script has | crates/mu-cli/tests/world_input.rs: the_names_that_a_script_has | covered | pass | 5 |
+| A global of another script | crates/mu-cli/tests/world_input.rs: a_global_of_another_script | covered | pass | 5 |
+| A script cannot reach the names of another script | crates/mu-cli/tests/world_input.rs: a_script_cannot_reach_the_names_of_another_script | covered | pass | 5 |
+| An error on one line | crates/mu-cli/tests/world_input.rs: an_error_on_one_line | covered | pass | 5 |
+| An error in a session | crates/mu-core/tests/scripts.rs: an_error_in_a_session | covered | pass | 5 |
+| An endless loop in a call | crates/mu-cli/tests/world_input.rs: an_endless_loop_in_a_call | covered | pass | 5 |
+| An endless loop inside pcall | crates/mu-cli/tests/world_input.rs: an_endless_loop_inside_pcall | covered | pass | 5 |
+| A call under the limit | crates/mu-cli/tests/world_input.rs: a_call_under_the_limit | covered | pass | 5 |
+| An endless loop at the load | crates/mu-cli/tests/world_input.rs: an_endless_loop_at_the_load | covered | pass | 5 |
+| A loop on each side of the limit | crates/mu-cli/tests/world_input.rs: a_loop_on_each_side_of_the_limit | covered | pass | 5 |
+| Two scripts on one line each have the whole limit | crates/mu-cli/tests/world_input.rs: two_scripts_on_one_line_each_have_the_whole_limit | covered | pass | 5 |
+| A slow pattern | crates/mu-cli/tests/world_input.rs: a_slow_pattern | covered | pass | 5 |
+| A loop on each side of the time limit | crates/mu-core/src/lua.rs: a_loop_on_each_side_of_the_time_limit | covered | pass | 5 |
+| An endless loop inside pcall on the test clock | crates/mu-core/src/lua.rs: pcall_does_not_end_the_time_stop | covered | pass | 5 |
+| A load of more than 1 second | crates/mu-core/src/lua.rs: a_load_past_the_time_limit | covered | pass | 5 |
+| An error after a stop is no stop | crates/mu-core/src/lua.rs: an_error_after_a_time_stop_is_no_time_stop | covered | pass | 5 |
+| A call that takes too much memory | crates/mu-cli/tests/world_input.rs: a_call_that_takes_too_much_memory; crates/mu-core/src/lua.rs: a_call_over_the_memory_limit_holds_the_line | covered | pass | 5 |
+| A script that catches the memory error | crates/mu-cli/tests/world_input.rs: a_script_that_catches_the_memory_error; crates/mu-core/src/lua.rs: a_caught_memory_error_passes | covered | pass | 5 |
+| A stopped call that is also slow | crates/mu-core/src/lua.rs: a_stopped_call_that_is_also_slow_gives_one_error | covered | pass | 5 |
+| A slow call keeps its result | crates/mu-core/src/lua.rs: a_slow_call_keeps_its_result | covered | pass | 5 |
+| A call of exactly 250 ms | crates/mu-core/src/lua.rs: a_call_of_exactly_250_ms_is_not_slow | covered | pass | 5 |
+| A connect turns the script on again | crates/mu-core/tests/scripts.rs: a_connect_turns_the_script_on_again | covered | pass | 5 |
+| A warning is a script error | crates/mu-core/tests/scripts.rs: a_warning_is_a_script_error | covered | pass | 5 |
+| An info line makes no event | crates/mu-core/tests/scripts.rs: an_info_line_makes_no_event | covered | pass | 5 |
+| Each level in the dry run | crates/mu-cli/tests/world_input.rs: each_level_in_the_dry_run | covered | pass | 5 |
+| A long text | crates/mu-cli/tests/world_input.rs: a_long_text; crates/mu-core/src/lua.rs: a_long_log_text_is_cut | covered | pass | 5 |
+| A call that writes 150 log lines | crates/mu-core/src/lua.rs: a_call_writes_100_log_lines_at_most | covered | pass | 5 |
+| A print of a long text | crates/mu-core/src/lua.rs: print_stops_at_a_long_text | covered | pass | 5 |
+| Many warnings on one line | crates/mu-core/tests/scripts.rs: many_warnings_on_one_line | covered | pass | 5 |
+| The time is a number | crates/mu-cli/tests/world_input.rs: the_time_is_a_number; crates/mu-core/src/lua.rs: the_time_is_a_number_of_seconds | covered | pass | 5 |
+| A syntax error beside a good script | crates/mu-cli/tests/world_reload.rs: a_syntax_error_beside_a_good_script | covered | pass | 5 |
+| An unknown world | crates/mu-cli/tests/world_input.rs: an_unknown_world | covered | pass | 5 |
+| A world with no script | crates/mu-cli/tests/world_input.rs: a_world_with_no_script | covered | pass | 5 |
+| A script that keeps a count | crates/mu-cli/tests/world_input.rs: a_script_that_keeps_a_count | covered | pass | 5 |
+| A script that does not load | crates/mu-cli/tests/world_input.rs: a_script_that_does_not_load | covered | pass | 5 |
+| A carriage return in a line | crates/mu-cli/tests/world_input.rs: a_carriage_return_in_a_line | covered | pass | 5 |
+| A rule error names its kind | crates/mu-cli/tests/telemetry_engine.rs: rule_error_names_its_kind | covered | pass | 5 |
+| A hook that adds a line break | crates/mu-cli/tests/telemetry_engine.rs: hook_line_break_names_its_kind | covered | pass | 5 |
+| Each kind of a Lua script error | crates/mu-cli/tests/telemetry_engine.rs: each_kind_of_a_lua_script_error; crates/mu-core/src/lua.rs: a_lua_error_holds_the_line, a_loop_of_1010000_steps_holds_the_line, a_call_over_the_memory_limit_holds_the_line, a_slow_call_keeps_its_result, an_endless_loop_fails_the_load, each_log_level_gives_its_note | covered | pass | 5 |
+| Entries from each layer | crates/mu-cli/tests/world_config.rs: entries_from_each_layer | covered | pass | 5 |
+| A layer disables an inherited rule | crates/mu-cli/tests/world_config.rs: layer_disables_an_inherited_rule | covered | pass | 5 |
+| A layer replaces an inherited rule | crates/mu-cli/tests/world_config.rs: layer_replaces_an_inherited_rule | covered | pass | 5 |
+| An entry with no id | crates/mu-cli/tests/world_config.rs: entry_with_no_id | covered | pass | 5 |
+| A disable with no target | crates/mu-cli/tests/world_config.rs: disable_with_no_target | covered | pass | 5 |
+| A layer disables an inherited script | crates/mu-cli/tests/world_input.rs: a_layer_disables_an_inherited_script | covered | pass | 5 |
+| A layer replaces an inherited script | crates/mu-cli/tests/world_input.rs: a_layer_replaces_an_inherited_script | covered | pass | 5 |
+| An unknown mode | crates/mu-cli/tests/world_config.rs: unknown_mode | covered | pass | 5 |
+| A pin from the game and TLS from the global layer | crates/mu-cli/tests/world_config.rs: pin_from_the_game_and_tls_from_the_global_layer | covered | pass | 5 |
+| A scripts array in a layer file | crates/mu-cli/tests/world_config.rs: a_scripts_array_in_a_layer_file | covered | pass | 5 |
+| The file of the server | crates/mu-cli/tests/world_config.rs: server_file_makes_no_world | covered | pass | 5 |
+| A character named server | crates/mu-cli/tests/world_config.rs: character_named_server_is_a_world | covered | pass | 5 |
+| The file of the client | crates/mu-cli/tests/world_config.rs: the_file_of_the_client | covered | pass | 5 |
+| An unreadable server file leaves world list | crates/mu-cli/tests/world_config.rs: an_unreadable_server_file_leaves_world_list | covered | pass | 5 |
+| A game named clients | crates/mu-cli/tests/world_config.rs: a_game_named_clients | covered | pass | 5 |
+| A bad client layer does not stop the worlds | crates/mu-cli/tests/world_config.rs: a_bad_client_layer_does_not_stop_the_worlds | covered | pass | 5 |
+| A game named scripts | crates/mu-cli/tests/world_config.rs: a_game_named_scripts | covered | pass | 5 |
+| Each built-in type reads as quirks | crates/mu-core/tests/world_config.rs: built_in_types_hold_only_quirks | covered | pass | 5 |
+| A global preference is not hidden by a type | crates/mu-cli/tests/world_config.rs: global_preference_is_not_hidden_by_a_type | covered | pass | 5 |
+| A user type with a built-in name | crates/mu-cli/tests/world_config.rs: user_type_with_a_built_in_name | covered | pass | 5 |
+| A built-in type that extends another | crates/mu-cli/tests/world_config.rs: built_in_type_that_extends_another | covered | pass | 5 |
+| A built-in type extends only a built-in type | crates/mu-core/tests/world_config.rs: built_in_type_extends_only_a_built_in_type | covered | pass | 5 |
+| A script of each layer | crates/mu-cli/tests/world_config.rs: a_script_of_each_layer | covered | pass | 5 |
+| A global script with no global file | crates/mu-cli/tests/world_input.rs: a_global_script_with_no_global_file | covered | pass | 5 |
+| Files that are not Lua files | crates/mu-cli/tests/world_config.rs: files_that_are_not_lua_files | covered | pass | 5 |
+| The edges of an id | crates/mu-cli/tests/world_config.rs: the_edges_of_an_id | covered | pass | 5 |
+| A name that is not an id | crates/mu-cli/tests/world_config.rs: a_name_that_is_not_an_id | covered | pass | 5 |
+| A Lua file in no layer directory | crates/mu-cli/tests/world_config.rs: a_lua_file_in_no_layer_directory | covered | pass | 5 |
+| A Lua file of a layer that does not exist | crates/mu-cli/tests/world_config.rs: a_lua_file_of_a_layer_that_does_not_exist | covered | pass | 5 |
+| A Lua file for a built-in type | crates/mu-cli/tests/world_config.rs: a_lua_file_for_a_built_in_type | covered | pass | 5 |
+| The run order and the sources | crates/mu-cli/tests/world_config.rs: the_run_order_and_the_sources; crates/mu-core/src/world/resolve.rs: the_run_order_holds_for_any_layers | covered | pass | 5 |
+| A script of a built-in type | crates/mu-core/src/world/resolve.rs: a_script_of_a_built_in_type | covered | pass | 5 |
+| A character disables the script of a built-in type | crates/mu-core/src/world/resolve.rs: a_character_disables_the_script_of_a_built_in_type | covered | pass | 5 |
+| No built-in type ships a script | crates/mu-cli/tests/world_config.rs: no_built_in_type_ships_a_script | covered | pass | 5 |
+| Remove a world with scripts | crates/mu-cli/tests/world_edit.rs: remove_a_world_with_scripts | covered | pass | 5 |
+| Remove a linked scripts directory | crates/mu-cli/tests/world_edit.rs: remove_a_linked_scripts_directory | covered | pass | 5 |
+| A hook gags a game line | crates/mu-core/tests/scripts.rs: hook_gags_game_line | covered | pass | 5 |
+| A hook replaces a player line | crates/mu-core/tests/scripts.rs: hook_replaces_player_line | covered | pass | 5 |
+| A hook puts a line break in a player line | crates/mu-core/tests/scripts.rs: hook_line_break_is_dropped | covered | pass | 5 |
+| A hook gags a player line | crates/mu-core/tests/scripts.rs: hook_gags_player_line | covered | pass | 5 |
+| A connected world with a new port | crates/mu-core/tests/portal.rs: a_changed_connected_world_stays | covered | pass | 5 |
+| An automatic reconnect takes the new port | crates/mu-core/tests/portal.rs: a_reconnect_takes_the_new_setup | covered | pass | 5 |
+| The line break of an open session | crates/mu-core/tests/portal.rs: the_line_break_follows_the_session | covered | pass | 5 |
+| A new port beside a changed script | crates/mu-cli/tests/world_reload.rs: a_new_port_beside_a_changed_script | covered | pass | 5 |
+| A fake world with a rule | crates/mu-cli/tests/journal.rs: a_fake_world_with_a_rule | covered | pass | 5 |
+| A fake world with no rules | crates/mu-cli/tests/journal.rs: a_fake_world_with_no_rules | covered | pass | 5 |
+| A fake world with a script | crates/mu-cli/tests/world_reload.rs: a_fake_world_with_a_script | covered | pass | 5 |
+| A changed script with no reconnect | crates/mu-cli/tests/world_reload.rs: a_changed_script_with_no_reconnect | covered | pass | 5 |
+| A new script and a removed script | crates/mu-cli/tests/world_reload.rs: a_new_script_and_a_removed_script | covered | pass | 5 |
+| A reload with no change of a script keeps the state | crates/mu-cli/tests/world_reload.rs: a_reload_with_no_change_of_a_script_keeps_the_state | covered | pass | 5 |
+| A changed script starts with a new state | crates/mu-cli/tests/world_reload.rs: a_changed_script_starts_with_a_new_state | covered | pass | 5 |
+| A world that is not connected | crates/mu-cli/tests/world_reload.rs: a_world_that_is_not_connected | covered | pass | 5 |
+| A changed script beside a changed field, after a reconnect | crates/mu-cli/tests/world_reload.rs: a_changed_script_beside_a_changed_field_after_a_reconnect | covered | pass | 5 |
+| A syntax error in a changed script | crates/mu-cli/tests/world_reload.rs: a_syntax_error_in_a_changed_script | covered | pass | 5 |
+| A good change beside a bad one | crates/mu-cli/tests/world_reload.rs: a_good_change_beside_a_bad_one | covered | pass | 5 |
+| The script loads again after a fix | crates/mu-cli/tests/world_reload.rs: the_script_loads_again_after_a_fix | covered | pass | 5 |
+| A bad script beside a changed field, after a reconnect | crates/mu-cli/tests/world_reload.rs: a_bad_script_beside_a_changed_field_after_a_reconnect | covered | pass | 5 |
+| A hook refuses a player line | crates/mu-core/tests/scripts.rs: a_hook_refuses_a_player_line | covered | pass | 5 |
+| A hook refuses a line from the game | crates/mu-core/tests/scripts.rs: a_hook_refuses_a_line_from_the_game | covered | pass | 5 |
 
 ### Not run
 
@@ -254,17 +257,12 @@ None.
 - exit 0: `cargo nextest run -p mu-cli --test world_input --locked -E 'test(=a_script_changes_a_line)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_input --locked -E 'test(=a_script_with_no_input_function)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_input --locked -E 'test(=a_second_input_function)'`
-- exit 0: `cargo nextest run -p mu-core --lib --locked -E 'test(/(^|::)a_second_input_function_fails_the_load$/)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_input --locked -E 'test(=a_file_of_bytecode)'`
-- exit 0: `cargo nextest run -p mu-core --lib --locked -E 'test(/(^|::)bytecode_fails_the_load$/)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_input --locked -E 'test(=a_function_that_returns_nothing)'`
-- exit 0: `cargo nextest run -p mu-core --lib --locked -E 'test(/(^|::)nothing_passes_the_line$/)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_input --locked -E 'test(=a_function_that_drops_a_line)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_input --locked -E 'test(=a_function_that_returns_a_number)'`
-- exit 0: `cargo nextest run -p mu-core --lib --locked -E 'test(/(^|::)a_number_holds_the_line$/)'`
 - exit 0: `cargo nextest run -p mu-core --test scripts --locked -E 'test(=a_function_that_returns_a_line_break)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_input --locked -E 'test(=a_function_that_returns_true_or_a_table)'`
-- exit 0: `cargo nextest run -p mu-core --lib --locked -E 'test(/(^|::)true_holds_the_line$/)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_input --locked -E 'test(=a_line_break_in_the_dry_run)'`
 - exit 0: `cargo nextest run -p mu-core --lib --locked -E 'test(/(^|::)a_long_refusal_is_cut$/)'`
 - exit 0: `cargo nextest run -p mu-core --test scripts --locked -E 'test(=a_refusal_in_a_session)'`
@@ -273,7 +271,6 @@ None.
 - exit 0: `cargo nextest run -p mu-cli --test world_input --locked -E 'test(=two_scripts_in_one_layer)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_input --locked -E 'test(=a_script_that_replaces_the_script_of_a_type_runs_in_its_place)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_input --locked -E 'test(=a_drop_ends_the_run)'`
-- exit 0: `cargo nextest run -p mu-core --lib --locked -E 'test(/(^|::)a_drop_ends_the_run$/)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_input --locked -E 'test(=a_name_that_is_the_start_of_another_name)'`
 - exit 0: `cargo nextest run -p mu-core --test scripts --locked -E 'test(=a_script_does_not_see_the_login_line)'`
 - exit 0: `cargo nextest run -p mu-core --test scripts --locked -E 'test(=a_script_does_not_see_a_keepalive_line)'`
@@ -317,7 +314,6 @@ None.
 - exit 0: `cargo nextest run -p mu-cli --test world_input --locked -E 'test(=the_time_is_a_number)'`
 - exit 0: `cargo nextest run -p mu-core --lib --locked -E 'test(/(^|::)the_time_is_a_number_of_seconds$/)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_reload --locked -E 'test(=a_syntax_error_beside_a_good_script)'`
-- exit 0: `cargo nextest run -p mu-core --test scripts --locked -E 'test(=a_load_note_is_a_script_error_at_the_start)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_input --locked -E 'test(=an_unknown_world)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_input --locked -E 'test(=a_world_with_no_script)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_input --locked -E 'test(=a_script_that_keeps_a_count)'`
@@ -326,8 +322,10 @@ None.
 - exit 0: `cargo nextest run -p mu-cli --test telemetry_engine --locked -E 'test(=rule_error_names_its_kind)'`
 - exit 0: `cargo nextest run -p mu-cli --test telemetry_engine --locked -E 'test(=hook_line_break_names_its_kind)'`
 - exit 0: `cargo nextest run -p mu-cli --test telemetry_engine --locked -E 'test(=each_kind_of_a_lua_script_error)'`
-- exit 0: `cargo nextest run -p mu-core --lib --locked -E 'test(/(^|::)a_slow_call_that_fails_gives_both_notes$/)'`
+- exit 0: `cargo nextest run -p mu-core --lib --locked -E 'test(/(^|::)a_lua_error_holds_the_line$/)'`
+- exit 0: `cargo nextest run -p mu-core --lib --locked -E 'test(/(^|::)a_loop_of_1010000_steps_holds_the_line$/)'`
 - exit 0: `cargo nextest run -p mu-core --lib --locked -E 'test(/(^|::)an_endless_loop_fails_the_load$/)'`
+- exit 0: `cargo nextest run -p mu-core --lib --locked -E 'test(/(^|::)each_log_level_gives_its_note$/)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_config --locked -E 'test(=entries_from_each_layer)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_config --locked -E 'test(=layer_disables_an_inherited_rule)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_config --locked -E 'test(=layer_replaces_an_inherited_rule)'`
@@ -359,6 +357,7 @@ None.
 - exit 0: `cargo nextest run -p mu-cli --test world_config --locked -E 'test(=a_lua_file_of_a_layer_that_does_not_exist)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_config --locked -E 'test(=a_lua_file_for_a_built_in_type)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_config --locked -E 'test(=the_run_order_and_the_sources)'`
+- exit 0: `cargo nextest run -p mu-core --lib --locked -E 'test(/(^|::)the_run_order_holds_for_any_layers$/)'`
 - exit 0: `cargo nextest run -p mu-core --lib --locked -E 'test(/(^|::)a_script_of_a_built_in_type$/)'`
 - exit 0: `cargo nextest run -p mu-core --lib --locked -E 'test(/(^|::)a_character_disables_the_script_of_a_built_in_type$/)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_config --locked -E 'test(=no_built_in_type_ships_a_script)'`
@@ -394,29 +393,24 @@ None.
 
 ## Lens notes
 
-- verify: Task 7.1 is open in apply.json, but its only step is this review, so it is no open-task finding.
-- verify: R-20 (fixed): Served::swap now tests load.notices, which load_scripts builds only from the failed scripts, so a script that logs at its load swaps in. The test a_changed_script_that_logs_at_its_load asserts the ScriptsApplied line and the new text. No finding.
-- verify: R-25 (fixed): load_scripts now pairs host.failed(), which holds only the scripts that failed, with the error notes of the load in the same run order. The test a_bad_script_after_a_script_with_no_function asserts the one path scripts/global/b.lua. No finding.
-- verify: same_scripts ignores the file of a script, by its doc comment, so a script that moves to another layer with the same id, text and place gets no swap and keeps the old chunk name in its error texts. No scenario covers this, and it changes no result of a line.
-- verify: unlisted-edge: when an earlier script of a world changes a line and a later script refuses it, LuaHost::run_with drops the changed text, so the echo event holds the line as typed and not the text that the refusing script got (crates/mu-core/src/lua.rs:343, crates/mu-core/src/script.rs:251). No scenario covers it, and the requirement does not say which text is the refused line.
-- verify: The held-line note for a number result says 'the input function returned a integer' (value.type_name() at crates/mu-core/src/lua.rs:400), while Luau's type() gives 'number'; kind_of at lua.rs:504 already maps this. The scenario only asks for the id and the line, so this is no finding.
-- verify: The resolver gives a LayerKey::Plugin layer the rank 1, between the character and the game (crates/mu-core/src/world/resolve.rs:328). D3 names no plugin rank; the relative order of the four ranks that D3 names holds.
-- verify: Task 7.1 is open, but its only step is this review, so it raises no open-task finding.
-- verify: Task 7.1 is open, but its only step is this review, so it gets no open-task finding.
-- verify: The cap of 100 log notes at a load runs through the same Shared::log as a call, but no test writes more than 100 log lines at a load; no scenario asks for one.
-- verify: The engine test of 'Each kind of a Lua script error' sends one Warn log note only. The session maps Warn and Error in one match arm (session.rs:888), so mu.log.error gives lua-log by the code, but no session or metric test sends a LogLevel::Error note. A test hook that also pushes a LogLevel::Error note would close this.
-- verify: The engine test uses a test Hook (EachNote) for the session side, as task 4.2 plans. The LuaHost side of each kind is in the unit tests of crates/mu-core/src/lua.rs: NoteKind::Limit (memory, step), NoteKind::Slow, NoteKind::Error and NoteKind::Load each have an assertion there.
-- verify: Task 7.1 is open, and its only step is this review, so it gets no open-task finding.
-- verify: unlisted-edge: a directory of scripts named in another case, such as Scripts/global/a.lua, is dropped by the snapshot with no error on any platform, while the directory clients is taken in any case. No scenario covers it and no stated scenario gives a wrong result on it.
-- verify: D3 gives the ranks character 0, game 1, global 2 and types from 3; rank() in resolve.rs uses character 0, plugin 1, game 2, global 3 and types from 4. The relative order is the same, so the run order agrees with D3.
-- verify: Task 7.1 is open, but its only step is this review, so it gets no open-task finding.
-- verify: No task of tasks.md names this requirement on a Covers line, but the code and the tests of both scenarios are at head, and mise run check (run 17, exit 0) runs the whole workspace with cargo nextest, world_edit.rs included.
-- verify: remove_a_linked_scripts_directory puts the target of the link at <root>/shared/aria, beside the configuration directory, where the scenario names <dir>/shared/aria. The THEN holds the same way for both places.
-- verify: unlisted-edge: when scripts/characters/<game> itself is a symbolic link, root.join(scripts) resolves through it, and remove_dir_all deletes the files of the character in the linked directory. No scenario and no line of Not covered names a linked parent directory; no stated requirement gives a wrong result on it.
-- verify: Task 7.1 is open, but its only step is this review, so it gets no open-task finding.
-- verify: R-20 is gone at head: Served::swap tests load.notices, which holds only the scripts in LuaHost::failed, so log notes of a load no longer block a swap; a_changed_script_that_logs_at_its_load asserts it.
-- verify: R-25 is gone at head: load_scripts pairs host.failed() with the error notes, and a script with no input function is not in failed; a_bad_script_after_a_script_with_no_function asserts the one path.
-- verify: The clause 'The hooks after it SHALL NOT run on that line' is tested inside one LuaHost (a_refusal_ends_the_run in crates/mu-core/src/lua.rs); across two Rust hooks it rests on the break in run_hooks of crates/mu-core/src/script.rs, with no session test of two hooks.
+- verify: unlisted-edge: a world with two changed scripts that both fail to load gives two stderr lines for that world, one per script (load_scripts makes one notice per failed script). The requirement reads 'one line on stderr for that world'; the proposal's 'one line for each world' speaks of one bad global script, so this is read as one line per failed script and not raised.
+- verify: prior R-20 (log notes of a load treated as a failure): Served::swap at crates/mu-server/src/store.rs:829 now tests load.notices, which holds only the failed scripts, and a_changed_script_that_logs_at_its_load asserts the ScriptsApplied line. The defect is gone.
+- verify: prior R-25 (wrong path for a notice beside a script with no function): load_scripts at crates/mu-server/src/store.rs:860 now filters by host.failed(), and a_bad_script_after_a_script_with_no_function asserts the one notice path scripts/global/b.lua. The defect is gone.
+- verify: All 17 verification runs exited 0, including cargo nextest run -p mu-cli --test world_reload --locked, which runs every test cited in this batch. All 21 tasks are done in apply.json.
+- verify: unlisted-edge: a script that calls error('bad', 0), or that raises a value that is not a string, gives a held-line note with no line number, because the host prints only the Lua message (lua.rs line 418). The requirement 'A Lua error holds the line' asks for the line number, and D8 says the note holds the message of Lua with its line number. No scenario or Not covered entry names this input.
+- verify: The held-line note for a numeric result says 'returned a integer', because outcome() uses value.type_name() and not kind_of(), which maps Integer to 'number' (lua.rs lines 409-411). Luau has no integer type. No scenario pins this text.
+- verify: All verification runs exited 0. Tasks 1.1 to 7.3 are done in apply.json.
+- verify: mlua 0.12.3 sets __metatable on userdata metatables (src/util/userdata.rs line 44), so the Refusal metatable is closed as D5 says.
+- verify: unlisted-edge: print of a number that is not an integer of i64 goes through Rust f64 Display (for example 1e20 prints 100000000000000000000 and 0/0 prints NaN), while mu.log.info coerces it as Lua does (1e+20, nan). The fix of ver-1 removes this difference too. Not verified by a run.
+- verify: The log notes over the rate call rate_drop only and not dropped("rate"), which counts mu.commands.dropped for a command. D9 states rate_drop alone, and a log line is no command, so no finding.
+- verify: All 21 tasks of apply.json are done. The verification runs that cover this batch (lua::, scripts, world_input, world_reload) all exited 0.
+- verify: The session side of each Lua kind is proved in the engine test with a test Hook, and the LuaHost side (which NoteKind each failure gives) in the unit tests of lua.rs. Both halves meet at Session::notes, which passes kind.name() to script_error; the engine test compares with literal kind strings, so a wrong mapping of NoteKind::name or a lua-slow counted as lua-limit fails it.
+- verify: A call stopped by the time limit of 1 second also gives lua-limit (lua.rs outcome, over_time). This requirement names only the step and the memory limit for lua-limit; the time stop is graded with the limit requirements of another batch.
+- verify: The ids c, g, o and t of the scenario The run order and the sources are also in byte order, so the CLI test alone does not tell a sort by rank from a sort by id. The proptest the_run_order_holds_for_any_layers covers the rank order, so the row stays covered.
+- verify: Prior row R-27 (built_in_types_hold_only_quirks compares the scripts with the default) is deferred and is not raised again: at head every built-in type has an empty list of scripts, so the scenario holds.
+- verify: No task of tasks.md names the requirement 'A remove deletes the scripts of the character' in its Covers list, and the requirement map gives it D2 alone, which does not mention a remove. The code and the tests exist at head, and the tests of crates/mu-cli/tests/world_edit.rs ran in 'mise run check' (cargo nextest run --workspace), which exited 0.
+- verify: The three older scenarios of 'A changed world takes its settings at the next connect' are covered by tests of crates/mu-core/tests/portal.rs that call Portal::replace and Portal::line_break directly, not mu config reload and ListWorlds. The reload path of the requirement is exercised by a_new_port_beside_a_changed_script. These tests ran in the passing run of mise run check.
+- verify: The rule 'The hooks after it SHALL NOT run on that line' of 'A hook can refuse a player line' is in no scenario. run_hooks in crates/mu-core/src/script.rs breaks at a refusal, and a_refusal_ends_the_run in lua.rs tests this for the scripts of one LuaHost. No session test puts two Hook values on one world for a refusal.
 
 ## Ledger
 
@@ -449,6 +443,9 @@ None.
 | R-25 | 3 | 4 | should-fix | in-change | wrong-behaviour | ["path","crates/mu-server/src/store.rs",837] | resolved | resolved in round 4 from fixed 8d8c002e0a73d05b45c20ebc2770bcea87c00eb5 | 3 |  |  | ver-1.2: load_scripts zips every script that the host does not hold with the error texts. A script that loads but registers no input function is not held either, so when it runs before a failed script, the notice of the failure gets the path of the good script. The API sends that wrong path to the client; only the text, which carries the right path, is correct.; ver-3.2: load_scripts counts a script with no input function as failed, because holds sees only scripts with a function, and then zips that list with the error texts. A no-function script that runs before a bad one gets the notice, with its own path and the error of the bad script.; ver-6.2: load_scripts pairs each script that the host does not hold with the error texts by position. A script with no input function loads with no note but is not held, so beside a bad script it takes the first error text: the notice names the wrong path, and the bad script gets no notice. |
 | R-26 | 3 | 3 | blocker | in-change | unmet-requirement | ["artifact",["review","verification-failed"],"Each kind of a Lua script error: crates/mu-cli/tests/telemetry_engine.rs: each_kind_of_a_lua_script_error; crates/mu-core/src/lua.rs: a_lua_error_holds_the_line, a_call_over_the_memory_limit_holds_the"] | refuted | load_error_of is a test helper in crates/mu-core/src/lua.rs and not a test, so its run collected no test. Each test that the row names passes. |  | operator override |  | covered row 'Each kind of a Lua script error' failed its verification run |
 | R-27 | 4 | 4 | should-fix | in-change | next-change | ["path","crates/mu-core/tests/world_config.rs",302] | deferred | ticket: https://github.com/seanb4t/mu-portal/issues/383; reason: Decide logs these rows: none of them changes the behaviour or meets a requirement of the change |  |  |  | The test of the scenario 'Each built-in type reads as quirks' compares every field of a built-in layer but the quirks with the default, scripts included. The requirement says a built-in type can hold scripts, so the first built-in script that #370 ships fails this test. |
+| R-28 | 5 | 5 | blocker | in-change | wrong-behaviour | ["path","crates/mu-core/src/lua.rs",606] |  |  |  |  | severity? should-fix 0.61 | print converts each value with mlua Value::to_string, which fails on a Lua string that is not UTF-8. So print('\\255'), or print of line:sub(1, 1) on a line that starts with a character of 2 bytes, raises an error: the line is held with a lua-error note. mu.log.info with the same text cuts it with from_utf8_lossy and the line goes on. The requirement says print does what mu.log.info does, and that a log call does not change what the line does. No Not covered item lists this input, and no test passes print a text that is not UTF-8. |
+| R-29 | 5 | 5 | blocker | in-change | wrong-behaviour | ["path","crates/mu-core/src/world/snapshot.rs",222] |  |  |  |  |  | A dangling link under scripts is not ignored, whatever its name. Walker::link keeps the metadata error with no check of kept, so the Emacs lock file .#a.lua, which is a link to nothing, becomes an Error entry. WorldLoad::of then sets bad_global and drops every world, and DirSnapshot::layers fails, so mu world list and show exit 1 while the owner edits a global script. The test writes .#a.lua as a regular file, so it does not catch this. |
+| R-30 | 5 | 5 | should-fix | in-change | false-test | ["path","crates/mu-core/src/lua.rs",1024] |  |  |  |  |  | bytecode_fails_the_load checks only that the load note starts with the path. load_script refuses non-UTF-8 text before the chunk mode is applied, and compiled Luau bytecode that uses GETIMPORT almost certainly has bytes of 0x80 and above, so the note is probably 'the file is not UTF-8'. If set_mode(ChunkMode::Text) were removed, this test would still pass. The dry-run test a_file_of_bytecode uses a short fixture that fails both as source text and as bytecode, so it cannot tell either. No test shows that Text mode is what refuses bytecode. |
 
 ## Reviewed files
 
@@ -471,7 +468,7 @@ None.
 | crates/mu-client/src/lib.rs | 607a662ede2fb2ad0ac246653900e770fd88d62b |
 | crates/mu-core/Cargo.toml | b46f7a364cef57b31b3f4fa90032ae4465dbeac0 |
 | crates/mu-core/src/lib.rs | 5ccdda6b6558ce949ba6a9d3df9dda5e1127e5e4 |
-| crates/mu-core/src/lua.rs | a1185da0059e63ba9159d7f7f23e3b21893d84d6 |
+| crates/mu-core/src/lua.rs | bc4ff1bde37c98e1388ef2af0ced565c86d75839 |
 | crates/mu-core/src/portal.rs | 869add2e025d82bab166b11193a8e49d419f6224 |
 | crates/mu-core/src/registry.rs | 6eb5875d4ea8fa1826ff35f76024432adfe667df |
 | crates/mu-core/src/rules.rs | 4916a461ab23868dff0d388f85e598a4acf14359 |
@@ -498,13 +495,13 @@ None.
 | docs/src/content/docs/decisions/lua-scripting.md | bc937635c8ef570fc69fb6fc98677f486363ab4a |
 | docs/src/content/docs/decisions/telemetry.md | 7cd54f41da4f4e8a6e00e9f43a41aa31bfae7d30 |
 | docs/src/content/docs/decisions/world-type-profiles.md | 99ef064d545cfae8ddc3160bc240148a2c9249c2 |
-| docs/src/content/docs/guides/configuration.md | d0f42b6fa1c6d263063a1174ad796e0cec33cc0e |
+| docs/src/content/docs/guides/configuration.md | e25564d7a2b8b84ee9d1b6098ea83c0890b7005d |
 | openspec/changes/lua-input-hooks/.openspec.yaml | a4747f2907ce69e61344156d80bfe5c897837751 |
 | openspec/changes/lua-input-hooks/clarify.md | cd6f9ea45ac3292ecce16de70bdd4d1b6ee7d179 |
-| openspec/changes/lua-input-hooks/design.md | 43f30ae2394e562fb33bb9c63a8cb60d2585237d |
+| openspec/changes/lua-input-hooks/design.md | e988f2cdfc9194590fe8e2b078d0fcf2f1137dbe |
 | openspec/changes/lua-input-hooks/proposal.md | a43a4c8304428793512bea51c524bf2f1c85e9b2 |
 | openspec/changes/lua-input-hooks/specs/config-store/spec.md | 5800c6e0d3772e9b544943cf5bcded4163495729 |
-| openspec/changes/lua-input-hooks/specs/lua-scripts/spec.md | 78d802a0a3134b64fa0d0e32033d8eab8f994d48 |
+| openspec/changes/lua-input-hooks/specs/lua-scripts/spec.md | 44ecef968309cc48837db58ffc8e2bfb46bba17b |
 | openspec/changes/lua-input-hooks/specs/telemetry/spec.md | 6b725fa778d6abf7d6614c12269cf95f8de1ca5a |
 | openspec/changes/lua-input-hooks/specs/world-config/spec.md | 77e2c961fa41e684bef2f4cf5226ecf9261aae59 |
 | openspec/changes/lua-input-hooks/specs/world-editing/spec.md | 53526c45f49c32f95ce6a0562c890a3784304b97 |
