@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve
 phase: implementation
-reviewed_at: 2026-12-09T17:55:32+00:00
-head: df9e0390ed22e9926c47a7eab2cd7d05f7cfc96d
-round: 5
+reviewed_at: 2026-12-09T18:04:35+00:00
+head: 91e4496a4d7245fefb0e53fc7b51bc5f97b9f86f
+round: 6
 next_id: 31
 lenses:
   spec-lint: not-applicable
@@ -19,9 +19,6 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-28 | verify | blocker | in-change | print converts each value with mlua Value::to_string, which fails on a Lua string that is not UTF-8. So print('\\255'), or print of line:sub(1, 1) on a line that starts with a character of 2 bytes, raises an error: the line is held with a lua-error note. mu.log.info with the same text cuts it with from_utf8_lossy and the line goes on. The requirement says print does what mu.log.info does, and that a log call does not change what the line does. No Not covered item lists this input, and no test passes print a text that is not UTF-8. | crates/mu-core/src/lua.rs:606 — "text.push_str(&value.to_string()?);" | In print, convert each value as Lua's tostring does and keep the bytes (for example coerce or luaL_tolstring into a LuaString and read as_bytes), join the bytes with a tab, and pass them to shared.log, which already cuts them lossily. Add a unit test in lua.rs: a function that calls print('\\255') and returns line .. '!' gives change("hi!") and one info note with the replacement character. |  | severity? should-fix 0.61 | wrong-behaviour |
-| R-29 | verify | blocker | in-change | A dangling link under scripts is not ignored, whatever its name. Walker::link keeps the metadata error with no check of kept, so the Emacs lock file .#a.lua, which is a link to nothing, becomes an Error entry. WorldLoad::of then sets bad_global and drops every world, and DirSnapshot::layers fails, so mu world list and show exit 1 while the owner edits a global script. The test writes .#a.lua as a regular file, so it does not catch this. | crates/mu-core/src/world/snapshot.rs:222 — "self.keep(parts, SnapEntry::of_io(&error));" | In Walker::link, do not keep the metadata error of a link under scripts whose name is not a Lua name (check Self::kept(parts) first, as file() and other() do). Add a dangling link named .#a.lua to the_snapshot_drops_other_files_of_scripts. |  |  | wrong-behaviour |
-| R-30 | verify | should-fix | in-change | bytecode_fails_the_load checks only that the load note starts with the path. load_script refuses non-UTF-8 text before the chunk mode is applied, and compiled Luau bytecode that uses GETIMPORT almost certainly has bytes of 0x80 and above, so the note is probably 'the file is not UTF-8'. If set_mode(ChunkMode::Text) were removed, this test would still pass. The dry-run test a_file_of_bytecode uses a short fixture that fails both as source text and as bytecode, so it cannot tell either. No test shows that Text mode is what refuses bytecode. | crates/mu-core/src/lua.rs:1024 — "assert!(error.starts_with("scripts/global/bin.lua:"), "{error}");" | In bytecode_fails_the_load, assert that the note does not hold 'not UTF-8'. If the compiled bytes are not UTF-8, pass bytecode that is valid UTF-8 through the Text-mode path, or assert the exact syntax-error text that Text mode gives. |  |  | false-test |
 
 ## Repeats
 
@@ -42,10 +39,11 @@ None.
 | 3 | implementation | pass | 2864e6362a19183eb587eba25b3c89a4d7d0ddbb | 379a67425d98a1ede8046c250b08961dd0340ae452b419901d7e8f42853f6987 | 11b6943902a5 | changes-requested | 7 | 0 | 0 | 18 |  |
 | 4 | implementation | pass | e59431c04a62d96993a599d02a3bd0b028eee161 | 5178b43bae380e6284b6c080d49c484a4f9edda85360d324912a5119b9da9023 | d81317a935a3 | approve-with-notes | 1 | 0 | 0 | 6 |  |
 | 5 | implementation | pass | df9e0390ed22e9926c47a7eab2cd7d05f7cfc96d | 2f4256d18f611af625b0d41b600bcc586ab17eee1840de43099e5a0145595102 | 4b34f0baccbc | changes-requested | 3 | 0 | 0 | 0 |  |
+| 6 | implementation | retry | 91e4496a4d7245fefb0e53fc7b51bc5f97b9f86f | 84e52ba6c2a62d66f78ac91da6d2196b505ec8119197e47f534fad0a94c6ee93 | 4b34f0baccbc | approve | 0 | 0 | 0 | 3 |  |
 
 ## Judge
 
-judge: 6 questions, 0.000 USD
+judge: 0 questions, 0.000 USD
 
 ## Requirements
 
@@ -386,6 +384,8 @@ None.
 - exit 0: `cargo nextest run -p mu-cli --test world_reload --locked -E 'test(=a_bad_script_beside_a_changed_field_after_a_reconnect)'`
 - exit 0: `cargo nextest run -p mu-core --test scripts --locked -E 'test(=a_hook_refuses_a_player_line)'`
 - exit 0: `cargo nextest run -p mu-core --test scripts --locked -E 'test(=a_hook_refuses_a_line_from_the_game)'`
+- exit 0: `cargo nextest run -p mu-core --lib --locked -E 'test(/(^|::)print_takes_a_text_that_is_not_utf8$/)'`
+- exit 0: `cargo nextest run -p mu-core --lib --locked -E 'test(/(^|::)a_link_to_nothing_under_scripts_counts_by_its_name$/)'`
 
 ## Dropped
 
@@ -393,24 +393,11 @@ None.
 
 ## Lens notes
 
-- verify: unlisted-edge: a world with two changed scripts that both fail to load gives two stderr lines for that world, one per script (load_scripts makes one notice per failed script). The requirement reads 'one line on stderr for that world'; the proposal's 'one line for each world' speaks of one bad global script, so this is read as one line per failed script and not raised.
-- verify: prior R-20 (log notes of a load treated as a failure): Served::swap at crates/mu-server/src/store.rs:829 now tests load.notices, which holds only the failed scripts, and a_changed_script_that_logs_at_its_load asserts the ScriptsApplied line. The defect is gone.
-- verify: prior R-25 (wrong path for a notice beside a script with no function): load_scripts at crates/mu-server/src/store.rs:860 now filters by host.failed(), and a_bad_script_after_a_script_with_no_function asserts the one notice path scripts/global/b.lua. The defect is gone.
-- verify: All 17 verification runs exited 0, including cargo nextest run -p mu-cli --test world_reload --locked, which runs every test cited in this batch. All 21 tasks are done in apply.json.
-- verify: unlisted-edge: a script that calls error('bad', 0), or that raises a value that is not a string, gives a held-line note with no line number, because the host prints only the Lua message (lua.rs line 418). The requirement 'A Lua error holds the line' asks for the line number, and D8 says the note holds the message of Lua with its line number. No scenario or Not covered entry names this input.
-- verify: The held-line note for a numeric result says 'returned a integer', because outcome() uses value.type_name() and not kind_of(), which maps Integer to 'number' (lua.rs lines 409-411). Luau has no integer type. No scenario pins this text.
-- verify: All verification runs exited 0. Tasks 1.1 to 7.3 are done in apply.json.
-- verify: mlua 0.12.3 sets __metatable on userdata metatables (src/util/userdata.rs line 44), so the Refusal metatable is closed as D5 says.
-- verify: unlisted-edge: print of a number that is not an integer of i64 goes through Rust f64 Display (for example 1e20 prints 100000000000000000000 and 0/0 prints NaN), while mu.log.info coerces it as Lua does (1e+20, nan). The fix of ver-1 removes this difference too. Not verified by a run.
-- verify: The log notes over the rate call rate_drop only and not dropped("rate"), which counts mu.commands.dropped for a command. D9 states rate_drop alone, and a log line is no command, so no finding.
-- verify: All 21 tasks of apply.json are done. The verification runs that cover this batch (lua::, scripts, world_input, world_reload) all exited 0.
-- verify: The session side of each Lua kind is proved in the engine test with a test Hook, and the LuaHost side (which NoteKind each failure gives) in the unit tests of lua.rs. Both halves meet at Session::notes, which passes kind.name() to script_error; the engine test compares with literal kind strings, so a wrong mapping of NoteKind::name or a lua-slow counted as lua-limit fails it.
-- verify: A call stopped by the time limit of 1 second also gives lua-limit (lua.rs outcome, over_time). This requirement names only the step and the memory limit for lua-limit; the time stop is graded with the limit requirements of another batch.
-- verify: The ids c, g, o and t of the scenario The run order and the sources are also in byte order, so the CLI test alone does not tell a sort by rank from a sort by id. The proptest the_run_order_holds_for_any_layers covers the rank order, so the row stays covered.
-- verify: Prior row R-27 (built_in_types_hold_only_quirks compares the scripts with the default) is deferred and is not raised again: at head every built-in type has an empty list of scripts, so the scenario holds.
-- verify: No task of tasks.md names the requirement 'A remove deletes the scripts of the character' in its Covers list, and the requirement map gives it D2 alone, which does not mention a remove. The code and the tests exist at head, and the tests of crates/mu-cli/tests/world_edit.rs ran in 'mise run check' (cargo nextest run --workspace), which exited 0.
-- verify: The three older scenarios of 'A changed world takes its settings at the next connect' are covered by tests of crates/mu-core/tests/portal.rs that call Portal::replace and Portal::line_break directly, not mu config reload and ListWorlds. The reload path of the requirement is exercised by a_new_port_beside_a_changed_script. These tests ran in the passing run of mise run check.
-- verify: The rule 'The hooks after it SHALL NOT run on that line' of 'A hook can refuse a player line' is in no scenario. run_hooks in crates/mu-core/src/script.rs breaks at a refusal, and a_refusal_ends_the_run in lua.rs tests this for the scripts of one LuaHost. No session test puts two Hook values on one world for a refusal.
+- verify: R-28 is gone: print now takes the bytes from tostring as a Lua string (crates/mu-core/src/lua.rs:607) and Shared::log cuts them with from_utf8_lossy, as mu.log does. print_takes_a_text_that_is_not_utf8 (lua.rs:1029) asserts the line goes on as hi! and the note is U+FFFD, tab, U+FFFD. Run 156 passed.
+- verify: R-29 is gone: Walker::link drops a link that it cannot follow under scripts when its name is not a Lua name (crates/mu-core/src/world/snapshot.rs:222). a_link_to_nothing_under_scripts_counts_by_its_name (snapshot.rs:418) uses real dangling links and asserts that only b.lua is kept as an Error. Run 157 passed.
+- verify: R-30 is gone: bytecode_fails_the_load (lua.rs:1020) now compiles an empty chunk, whose bytecode is all bytes below 0x80, so it passes the UTF-8 check. load_error_of needs exactly one load note, and without set_mode(Text) mlua detects the bytecode with luaL_isbytecode and loads the empty chunk with no note, so the test would fail. Run 7 passed.
+- verify: The retry names no requirement, so this envelope grades none and writes no matrix row. The earlier grades stand.
+- verify: unlisted-edge: since the R-29 fix, a dangling link under scripts with a name that is not a Lua name is ignored. That includes a link meant as a layer directory, such as scripts/characters/alpha/aria, so that layer's scripts drop out silently, while an unreadable real directory there is still an error. No stated scenario gives a wrong result on this.
 
 ## Ledger
 
@@ -443,9 +430,9 @@ None.
 | R-25 | 3 | 4 | should-fix | in-change | wrong-behaviour | ["path","crates/mu-server/src/store.rs",837] | resolved | resolved in round 4 from fixed 8d8c002e0a73d05b45c20ebc2770bcea87c00eb5 | 3 |  |  | ver-1.2: load_scripts zips every script that the host does not hold with the error texts. A script that loads but registers no input function is not held either, so when it runs before a failed script, the notice of the failure gets the path of the good script. The API sends that wrong path to the client; only the text, which carries the right path, is correct.; ver-3.2: load_scripts counts a script with no input function as failed, because holds sees only scripts with a function, and then zips that list with the error texts. A no-function script that runs before a bad one gets the notice, with its own path and the error of the bad script.; ver-6.2: load_scripts pairs each script that the host does not hold with the error texts by position. A script with no input function loads with no note but is not held, so beside a bad script it takes the first error text: the notice names the wrong path, and the bad script gets no notice. |
 | R-26 | 3 | 3 | blocker | in-change | unmet-requirement | ["artifact",["review","verification-failed"],"Each kind of a Lua script error: crates/mu-cli/tests/telemetry_engine.rs: each_kind_of_a_lua_script_error; crates/mu-core/src/lua.rs: a_lua_error_holds_the_line, a_call_over_the_memory_limit_holds_the"] | refuted | load_error_of is a test helper in crates/mu-core/src/lua.rs and not a test, so its run collected no test. Each test that the row names passes. |  | operator override |  | covered row 'Each kind of a Lua script error' failed its verification run |
 | R-27 | 4 | 4 | should-fix | in-change | next-change | ["path","crates/mu-core/tests/world_config.rs",302] | deferred | ticket: https://github.com/seanb4t/mu-portal/issues/383; reason: Decide logs these rows: none of them changes the behaviour or meets a requirement of the change |  |  |  | The test of the scenario 'Each built-in type reads as quirks' compares every field of a built-in layer but the quirks with the default, scripts included. The requirement says a built-in type can hold scripts, so the first built-in script that #370 ships fails this test. |
-| R-28 | 5 | 5 | blocker | in-change | wrong-behaviour | ["path","crates/mu-core/src/lua.rs",606] | fixed | ed53c031c0407e86dc60f1f34aa6c7fadb0172d2 | 5 |  | severity? should-fix 0.61 | print converts each value with mlua Value::to_string, which fails on a Lua string that is not UTF-8. So print('\\255'), or print of line:sub(1, 1) on a line that starts with a character of 2 bytes, raises an error: the line is held with a lua-error note. mu.log.info with the same text cuts it with from_utf8_lossy and the line goes on. The requirement says print does what mu.log.info does, and that a log call does not change what the line does. No Not covered item lists this input, and no test passes print a text that is not UTF-8. |
-| R-29 | 5 | 5 | blocker | in-change | wrong-behaviour | ["path","crates/mu-core/src/world/snapshot.rs",222] | fixed | baca645a6f8060a9903aaf4c7e1c83bc50c92007 | 5 |  |  | A dangling link under scripts is not ignored, whatever its name. Walker::link keeps the metadata error with no check of kept, so the Emacs lock file .#a.lua, which is a link to nothing, becomes an Error entry. WorldLoad::of then sets bad_global and drops every world, and DirSnapshot::layers fails, so mu world list and show exit 1 while the owner edits a global script. The test writes .#a.lua as a regular file, so it does not catch this. |
-| R-30 | 5 | 5 | should-fix | in-change | false-test | ["path","crates/mu-core/src/lua.rs",1024] | fixed | 139b1bd6608989adb4f0e552c898f7b647384f4d | 5 |  |  | bytecode_fails_the_load checks only that the load note starts with the path. load_script refuses non-UTF-8 text before the chunk mode is applied, and compiled Luau bytecode that uses GETIMPORT almost certainly has bytes of 0x80 and above, so the note is probably 'the file is not UTF-8'. If set_mode(ChunkMode::Text) were removed, this test would still pass. The dry-run test a_file_of_bytecode uses a short fixture that fails both as source text and as bytecode, so it cannot tell either. No test shows that Text mode is what refuses bytecode. |
+| R-28 | 5 | 6 | blocker | in-change | wrong-behaviour | ["path","crates/mu-core/src/lua.rs",606] | resolved | resolved in round 6 from fixed ed53c031c0407e86dc60f1f34aa6c7fadb0172d2 | 5 |  | severity? should-fix 0.61 | print converts each value with mlua Value::to_string, which fails on a Lua string that is not UTF-8. So print('\\255'), or print of line:sub(1, 1) on a line that starts with a character of 2 bytes, raises an error: the line is held with a lua-error note. mu.log.info with the same text cuts it with from_utf8_lossy and the line goes on. The requirement says print does what mu.log.info does, and that a log call does not change what the line does. No Not covered item lists this input, and no test passes print a text that is not UTF-8. |
+| R-29 | 5 | 6 | blocker | in-change | wrong-behaviour | ["path","crates/mu-core/src/world/snapshot.rs",222] | resolved | resolved in round 6 from fixed baca645a6f8060a9903aaf4c7e1c83bc50c92007 | 5 |  |  | A dangling link under scripts is not ignored, whatever its name. Walker::link keeps the metadata error with no check of kept, so the Emacs lock file .#a.lua, which is a link to nothing, becomes an Error entry. WorldLoad::of then sets bad_global and drops every world, and DirSnapshot::layers fails, so mu world list and show exit 1 while the owner edits a global script. The test writes .#a.lua as a regular file, so it does not catch this. |
+| R-30 | 5 | 6 | should-fix | in-change | false-test | ["path","crates/mu-core/src/lua.rs",1024] | resolved | resolved in round 6 from fixed 139b1bd6608989adb4f0e552c898f7b647384f4d | 5 |  |  | bytecode_fails_the_load checks only that the load note starts with the path. load_script refuses non-UTF-8 text before the chunk mode is applied, and compiled Luau bytecode that uses GETIMPORT almost certainly has bytes of 0x80 and above, so the note is probably 'the file is not UTF-8'. If set_mode(ChunkMode::Text) were removed, this test would still pass. The dry-run test a_file_of_bytecode uses a short fixture that fails both as source text and as bytecode, so it cannot tell either. No test shows that Text mode is what refuses bytecode. |
 
 ## Reviewed files
 
@@ -468,7 +455,7 @@ None.
 | crates/mu-client/src/lib.rs | 607a662ede2fb2ad0ac246653900e770fd88d62b |
 | crates/mu-core/Cargo.toml | b46f7a364cef57b31b3f4fa90032ae4465dbeac0 |
 | crates/mu-core/src/lib.rs | 5ccdda6b6558ce949ba6a9d3df9dda5e1127e5e4 |
-| crates/mu-core/src/lua.rs | bc4ff1bde37c98e1388ef2af0ced565c86d75839 |
+| crates/mu-core/src/lua.rs | 94b51aa34c97334b1b2b368354c0a87c10f025f7 |
 | crates/mu-core/src/portal.rs | 869add2e025d82bab166b11193a8e49d419f6224 |
 | crates/mu-core/src/registry.rs | 6eb5875d4ea8fa1826ff35f76024432adfe667df |
 | crates/mu-core/src/rules.rs | 4916a461ab23868dff0d388f85e598a4acf14359 |
@@ -481,7 +468,7 @@ None.
 | crates/mu-core/src/world/mod.rs | 7288c97eda4d6565a3f1facc0daa11f15fc79826 |
 | crates/mu-core/src/world/new_files.rs | 2632bc9f42bd8f3ac60f3226f0762cbf3609d070 |
 | crates/mu-core/src/world/resolve.rs | 4335381424942657d64cf05b55b240c6b7209fb9 |
-| crates/mu-core/src/world/snapshot.rs | c377f4173750eb4f6982373450d84ff58a8f9768 |
+| crates/mu-core/src/world/snapshot.rs | eda849201cf7160372759e98903579d0040159d4 |
 | crates/mu-core/tests/hook_contract.rs | 152c8b7e2d8aa045728f67ca6040da9e95e0993a |
 | crates/mu-core/tests/scripts.rs | 355b9c55629a6e5676a2003461869d07d60af86f |
 | crates/mu-core/tests/support/mod.rs | 43f24da95f8822bb097bb3350e5e265000dc2969 |
@@ -498,7 +485,7 @@ None.
 | docs/src/content/docs/guides/configuration.md | e25564d7a2b8b84ee9d1b6098ea83c0890b7005d |
 | openspec/changes/lua-input-hooks/.openspec.yaml | a4747f2907ce69e61344156d80bfe5c897837751 |
 | openspec/changes/lua-input-hooks/clarify.md | cd6f9ea45ac3292ecce16de70bdd4d1b6ee7d179 |
-| openspec/changes/lua-input-hooks/design.md | e988f2cdfc9194590fe8e2b078d0fcf2f1137dbe |
+| openspec/changes/lua-input-hooks/design.md | d17cd79d449444e44836fc9dd76951c014eb5c80 |
 | openspec/changes/lua-input-hooks/proposal.md | a43a4c8304428793512bea51c524bf2f1c85e9b2 |
 | openspec/changes/lua-input-hooks/specs/config-store/spec.md | 5800c6e0d3772e9b544943cf5bcded4163495729 |
 | openspec/changes/lua-input-hooks/specs/lua-scripts/spec.md | 44ecef968309cc48837db58ffc8e2bfb46bba17b |
