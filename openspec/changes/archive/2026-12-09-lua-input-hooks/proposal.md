@@ -2,7 +2,7 @@
 
 ## Why
 
-The engine sends each line to the game as the player typed it, and each game family reads the social commands in its own way. #370 makes those commands the same on every game. The owner wants that translation in Lua, so that it can change with no new build. No Lua runs in the engine yet: the seam for hooks exists, and the binary registers none. The GitHub issue #375 tracks this change, and the change closes it.
+The GitHub issue #375 tracks this change, and the change closes it. The engine sends each line to the game as the player typed it, and each game family reads the social commands in its own way. #370 makes those commands the same on every game. The owner wants that translation in Lua, so that it can change with no new build. No Lua runs in the engine yet: the seam for hooks exists, and the binary registers none.
 
 ## What Changes
 
