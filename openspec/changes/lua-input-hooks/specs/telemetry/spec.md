@@ -19,7 +19,7 @@ The attribute `mu.script.error.kind` of `mu.script.errors` SHALL be `bad-name`, 
 - **GIVEN** a world with a Lua script
 - **WHEN** a call of the script ends with a Lua error
 - **THEN** the server records 1 in `mu.script.errors` for that world, with the kind `lua-error`
-- **AND** a call past the instruction limit or the memory limit gives the kind `lua-limit`
+- **AND** a call past the step limit or the memory limit gives the kind `lua-limit`
 - **AND** a slow call gives the kind `lua-slow`
 - **AND** a script that does not load gives the kind `lua-load`
 - **AND** a call of `mu.log.warn` or `mu.log.error` gives the kind `lua-log`

@@ -6,20 +6,17 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use mlua::{
-    Function, HookTriggers, Lua, LuaOptions, LuaString, StdLib, Table, UserData, Value, Variadic,
-    VmState,
+    Function, Lua, LuaOptions, LuaString, StdLib, Table, UserData, Value, Variadic, VmState,
 };
 
 use crate::rules::SLOW_CALL;
 use crate::script::{Hook, HookAction, LogLevel, Note, NoteKind, PlayerLine};
 use crate::world::{LayerOrigin, ResolvedWorld, Script};
 
-/// The most Lua instructions of one call of an input function, and of one load of a script.
-pub const INSTRUCTION_LIMIT: u64 = 1_000_000;
-
-/// The count of instructions between two runs of the count hook. A call can run this many
-/// instructions past [`INSTRUCTION_LIMIT`] before it stops.
-const HOOK_STEP: u32 = 1000;
+/// The most steps of one call of an input function, and of one load of a script. A step is
+/// one interrupt of Luau: one turn of a loop, one call of a function, one return of a function,
+/// or one try of a pattern match.
+pub const STEP_LIMIT: u64 = 1_000_000;
 
 /// The most bytes of the Lua state of one world.
 pub const MEMORY_LIMIT: usize = 16 * 1024 * 1024;
@@ -30,8 +27,8 @@ pub const LOG_TEXT_MAX: usize = 1024;
 /// The libraries that a script gets.
 const LIBRARIES: &[&str] = &["string", "table", "math", "utf8"];
 
-/// The base names that a script gets. `pcall`, `xpcall` and `setmetatable` are the wrappers of
-/// [`WRAPPERS`]. A name that is not here and not in [`LIBRARIES`] is not in a script.
+/// The base names that a script gets. A name that is not here and not in [`LIBRARIES`] is not
+/// in a script.
 const BASE_NAMES: &[&str] = &[
     "assert",
     "error",
@@ -53,41 +50,6 @@ const BASE_NAMES: &[&str] = &[
     "_VERSION",
 ];
 
-/// The wrappers of the base table. `over` tells whether the running call is past the
-/// instruction limit. A caught error of such a call is raised again, so no script catches the
-/// stop. `xpcall` runs its handler after the error left the function: Lua runs a real handler
-/// with the count hook off when the hook made the error. A metatable with a `__gc` field is
-/// refused, because the count hook does not run inside a finalizer.
-const WRAPPERS: &str = r#"
-local pcall, setmetatable, rawget, error, type, over = ...
-local function check(ok, ...)
-    if not ok and over() then
-        error((...), 0)
-    end
-    return ok, ...
-end
-local function guarded_pcall(f, ...)
-    return check(pcall(f, ...))
-end
-local function handled(handler, ok, ...)
-    if ok then
-        return true, ...
-    end
-    local _, result = check(pcall(handler, (...)))
-    return false, result
-end
-local function guarded_xpcall(f, handler, ...)
-    return handled(handler, check(pcall(f, ...)))
-end
-local function guarded_setmetatable(value, metatable)
-    if type(metatable) == "table" and rawget(metatable, "__gc") ~= nil then
-        error("setmetatable: a metatable with __gc is not allowed", 2)
-    end
-    return setmetatable(value, metatable)
-end
-return guarded_pcall, guarded_xpcall, guarded_setmetatable
-"#;
-
 /// The value of `mu.refuse`: the text of a refusal.
 struct Refusal(String);
 
@@ -103,16 +65,16 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// What the functions of the Lua state share with the host.
 #[derive(Default)]
 struct Shared {
-    /// The instructions of the running call or load, in steps of [`HOOK_STEP`].
+    /// The steps of the running call or load.
     count: AtomicU64,
     /// The log notes of the running call or load.
     notes: Mutex<Vec<Note>>,
 }
 
 impl Shared {
-    /// Whether the running call is past [`INSTRUCTION_LIMIT`].
+    /// Whether the running call is past [`STEP_LIMIT`].
     fn over(&self) -> bool {
-        self.count.load(Ordering::Relaxed) > INSTRUCTION_LIMIT
+        self.count.load(Ordering::Relaxed) > STEP_LIMIT
     }
 
     /// Starts the count of a new call or load.
@@ -215,21 +177,16 @@ impl LuaHost {
     }
 
     fn build(world: &ResolvedWorld) -> mlua::Result<(Self, Vec<Note>)> {
-        let libraries = StdLib::STRING | StdLib::TABLE | StdLib::MATH | StdLib::UTF8;
-        let lua = Lua::new_with(libraries, LuaOptions::default())?;
+        let lua = new_state()?;
         let shared = Arc::new(Shared::default());
-        let base = base_table(&lua, &shared)?;
+        let base = base_table(&lua)?;
         let counter = Arc::clone(&shared);
-        lua.set_hook(
-            HookTriggers::new().every_nth_instruction(HOOK_STEP),
-            move |_, _| {
-                let step = u64::from(HOOK_STEP);
-                if counter.count.fetch_add(step, Ordering::Relaxed) + step > INSTRUCTION_LIMIT {
-                    return Err(mlua::Error::runtime("the instruction limit"));
-                }
-                Ok(VmState::Continue)
-            },
-        )?;
+        lua.set_interrupt(move |_| {
+            if counter.count.fetch_add(1, Ordering::Relaxed) >= STEP_LIMIT {
+                return Err(mlua::Error::runtime("the step limit"));
+            }
+            Ok(VmState::Continue)
+        });
         lua.set_memory_limit(MEMORY_LIMIT)?;
 
         let mut scripts = Vec::new();
@@ -372,7 +329,7 @@ impl LuaHost {
                     )),
                 }
             }
-            Err(_) if self.shared.over() => limit(&over_instructions()),
+            Err(_) if self.shared.over() => limit(&over_steps()),
             Err(error) if is_memory(&error) => limit(&over_memory()),
             Err(error) => held(&message(&error)),
         }
@@ -389,8 +346,14 @@ impl Hook for LuaHost {
     }
 }
 
-fn over_instructions() -> String {
-    format!("ran more than the instruction limit of {INSTRUCTION_LIMIT} instructions")
+/// A Lua state with the libraries of [`LIBRARIES`].
+fn new_state() -> mlua::Result<Lua> {
+    let libraries = StdLib::STRING | StdLib::TABLE | StdLib::MATH | StdLib::UTF8;
+    Lua::new_with(libraries, LuaOptions::default())
+}
+
+fn over_steps() -> String {
+    format!("ran more than the step limit of {STEP_LIMIT} steps")
 }
 
 fn over_memory() -> String {
@@ -420,7 +383,7 @@ fn load_note(name: &str, text: &str) -> Note {
 /// The text of a load note after the name of the script and its `:`.
 fn load_error(shared: &Shared, name: &str, error: &mlua::Error) -> String {
     if shared.over() {
-        return format!(" the load {}", over_instructions());
+        return format!(" the load {}", over_steps());
     }
     if is_memory(error) {
         return format!(" the load {}", over_memory());
@@ -459,34 +422,17 @@ fn message(error: &mlua::Error) -> String {
     text.lines().next().unwrap_or_default().to_owned()
 }
 
-/// The table that the environment of each script reads: the names of [`BASE_NAMES`] and
-/// [`LIBRARIES`], with no `string.dump`.
-fn base_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
+/// The table that the environment of each script reads: the names of [`BASE_NAMES`]. The
+/// metatable of the strings is closed, so no script reaches the table that the string methods
+/// read.
+fn base_table(lua: &Lua) -> mlua::Result<Table> {
     let globals = lua.globals();
-    globals.get::<Table>("string")?.raw_remove("dump")?;
-    let over = {
-        let shared = Arc::clone(shared);
-        lua.create_function(move |_, ()| Ok(shared.over()))?
-    };
-    let real = |name: &str| globals.get::<Function>(name);
-    let (pcall, xpcall, setmetatable): (Function, Function, Function) =
-        lua.load(WRAPPERS).set_name("=mu wrappers").call((
-            real("pcall")?,
-            real("setmetatable")?,
-            real("rawget")?,
-            real("error")?,
-            real("type")?,
-            over,
-        ))?;
     let strings: Table = lua.load("return getmetatable('')").eval()?;
     strings.set("__metatable", false)?;
     let base = lua.create_table()?;
     for name in BASE_NAMES {
         base.set(*name, globals.get::<Value>(*name)?)?;
     }
-    base.set("pcall", pcall)?;
-    base.set("xpcall", xpcall)?;
-    base.set("setmetatable", setmetatable)?;
     Ok(base)
 }
 
@@ -705,32 +651,25 @@ mod tests {
 
     #[test]
     fn a_script_reaches_only_the_allow_list() {
-        let names = [
-            "string",
-            "table",
-            "math",
-            "utf8",
-            "mu",
-            "io",
-            "os",
-            "package",
-            "debug",
-            "coroutine",
-            "dofile",
-            "loadfile",
-            "load",
-            "require",
-            "collectgarbage",
-        ];
-        let list = names.map(|name| format!("type({name})")).join(", ");
-        let body =
-            format!("return table.concat({{ {list}, type(string.dump), type(_G.load) }}, ' ')");
-        let (action, notes) = send(&function(&body), "x");
-        assert_eq!(notes, []);
-        assert_eq!(
-            action,
-            change("table table table table table nil nil nil nil nil nil nil nil nil nil nil nil")
+        let host = function(
+            "local seen = {}
+             for name in line:gmatch('%S+') do
+                 if _G[name] ~= nil then seen[#seen + 1] = name end
+             end
+             return table.concat(seen, ' ')",
         );
+        let own = ["string", "table", "math", "utf8", "mu", "print", "_G"];
+        let mut hidden: Vec<String> = new_state()
+            .unwrap()
+            .globals()
+            .pairs::<String, Value>()
+            .map(|pair| pair.unwrap().0)
+            .filter(|name| !BASE_NAMES.contains(&name.as_str()))
+            .filter(|name| !own.contains(&name.as_str()))
+            .collect();
+        hidden.extend(["io", "os", "package", "debug", "coroutine", "bit32"].map(String::from));
+        assert_eq!(send(&host, &hidden.join(" ")), (change(""), vec![]));
+        assert_eq!(send(&host, &own.join(" ")).0, change(&own.join(" ")));
     }
 
     #[test]
@@ -755,7 +694,10 @@ mod tests {
 
     #[test]
     fn bytecode_fails_the_load() {
-        let (host, error) = load_error_of(&[file("bin", b"\x1bLua\x54\x00\x19\x93\r\n\x1a\n")]);
+        let code = mlua::chunk::Compiler::new()
+            .compile("mu.on_input(function() return 'x' end)")
+            .unwrap();
+        let (host, error) = load_error_of(&[file("bin", &code)]);
         assert!(error.starts_with("scripts/global/bin.lua:"), "{error}");
         assert_eq!(send(&host, "hi"), (HookAction::Pass, vec![]));
     }
@@ -780,8 +722,8 @@ mod tests {
         let host = host(&[
             (
                 "a",
-                "pcall(function() rawset(getmetatable(_ENV).__index, 'seen', 1) end)
-                 mu.on_input(function() return tostring(getmetatable(_ENV)) end)",
+                "pcall(function() rawset(getmetatable(_G).__index, 'seen', 1) end)
+                 mu.on_input(function() return tostring(getmetatable(_G)) end)",
             ),
             (
                 "b",
@@ -1021,19 +963,19 @@ mod tests {
     }
 
     #[test]
-    fn the_time_is_a_float_of_seconds() {
-        let body = "return math.type(mu.time()) .. ' ' .. tostring(mu.time() > 1700000000)";
-        assert_eq!(send(&function(body), "x").0, change("float true"));
+    fn the_time_is_a_number_of_seconds() {
+        let body = "return type(mu.time()) .. ' ' .. tostring(mu.time() > 1700000000)";
+        assert_eq!(send(&function(body), "x").0, change("number true"));
     }
 
-    /// The text of the limit note of a line that went over the instruction limit.
+    /// Checks the limit note of a line that went over the step limit.
     fn over_the_budget(host: &LuaHost, line: &str) {
         let (action, notes) = send(host, line);
         assert_eq!(action, HookAction::Gag);
         let (kind, text) = one_error(&notes);
         assert_eq!(kind, NoteKind::Limit);
         assert!(
-            text.starts_with("script a: ") && text.contains("instruction limit of 1000000"),
+            text.starts_with("script a: ") && text.contains("step limit of 1000000"),
             "{text}"
         );
         assert!(text.ends_with(&format!(": {line}")), "{text}");
@@ -1046,6 +988,8 @@ mod tests {
             "while true do pcall(function() while true do end end) end",
             "xpcall(function() while true do end end, function() while true do end end)
              return 'caught'",
+            "pcall(function() while true do end end) return 'caught'",
+            "return tostring(string.find(('a'):rep(40), ('a*'):rep(8) .. 'b'))",
         ];
         for body in loops {
             let host = function(body);
@@ -1069,26 +1013,6 @@ mod tests {
     }
 
     #[test]
-    fn setmetatable_refuses_a_finalizer() {
-        let host = function(
-            "if line == 'gc' then setmetatable({}, { __gc = function() while true do end end }) end
-             if line == 'false' then setmetatable({}, { __gc = false }) end
-             return getmetatable(setmetatable({}, { __index = string })).__index.rep(line, 2)",
-        );
-        for line in ["gc", "false"] {
-            let (action, notes) = send(&host, line);
-            assert_eq!(action, HookAction::Gag);
-            let (kind, text) = one_error(&notes);
-            assert_eq!(kind, NoteKind::Error);
-            assert!(
-                text.starts_with("script a: ") && text.contains("__gc"),
-                "{text}"
-            );
-        }
-        assert_eq!(send(&host, "ab").0, change("abab"));
-    }
-
-    #[test]
     fn a_call_under_the_limit_passes() {
         let host = function("for i = 1, 1000 do end return line .. '!'");
         for line in ["one", "two"] {
@@ -1105,7 +1029,7 @@ mod tests {
         let (host, error) = load_error_of(&scripts);
         assert_eq!(
             error,
-            "scripts/global/a.lua: the load ran more than the instruction limit of 1000000 instructions"
+            "scripts/global/a.lua: the load ran more than the step limit of 1000000 steps"
         );
         assert_eq!(send(&host, "x").0, change("x!"));
     }

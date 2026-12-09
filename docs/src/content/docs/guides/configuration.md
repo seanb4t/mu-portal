@@ -292,7 +292,7 @@ main	Bob says, "hi"
 
 ## Lua scripts
 
-A script is a file of Lua 5.4 source text. It changes, drops or refuses a line of input before the game gets it. The scripts of a layer are the files of one directory:
+A script is a file of Luau source text. Luau is a dialect of Lua that comes from Lua 5.1. It has one number type, no bit operators and no `goto`, and it adds `continue` and `+=`. A script changes, drops or refuses a line of input before the game gets it. The scripts of a layer are the files of one directory:
 
 | Directory | The layer |
 |---|---|
@@ -335,7 +335,7 @@ The scripts of the character run first, then the scripts of the game, then the s
 
 ### What a script can use
 
-A script gets the Lua libraries `string`, `table`, `math` and `utf8`, and the base functions that read no file and load no code. It does not get `io`, `os`, `package`, `debug`, `coroutine`, `load`, `require` or `string.dump`. `setmetatable` fails for a metatable with `__gc`. Each script has its own global names, so one script cannot read or change the names of another.
+A script gets the Lua libraries `string`, `table`, `math` and `utf8`, and the base functions that read no file and load no code. It does not get `os`, `debug`, `coroutine`, `bit32`, `buffer`, `vector`, `getfenv`, `setfenv`, `loadstring` or `require`. Each script has its own global names, so one script cannot read or change the names of another.
 
 The table `mu` holds the functions of the server:
 
@@ -354,11 +354,11 @@ The server cuts a log text at 1024 characters. A script never gets a password.
 
 Each script has the same limits, also a script that you wrote:
 
-- One call of an input function runs 1,000,000 Lua instructions at most. `pcall` does not catch the stop.
+- One call of an input function runs 1,000,000 steps at most. A step is one turn of a loop, one call or one return of a function, or one try of a pattern match. `pcall` does not end the stop.
 - The scripts of one world together use 16 MiB of memory at most.
 - One call takes 250 ms at most.
 
-If a function ends with an error, the server holds the line: the game does not get it. The server records one script error that names the script, the place of the error and the held line, and the script stays on. If a call passes the instruction limit or the memory limit, the server also holds the line, and turns the script off. If a call takes too long, its result stands for that line, and the server turns the script off. A script that is off does not run, and the other scripts do. It is on again when the world connects again, or when a reload loads the scripts of the world again.
+If a function ends with an error, the server holds the line: the game does not get it. The server records one script error that names the script, the place of the error and the held line, and the script stays on. If a call passes the step limit or the memory limit, the server also holds the line, and turns the script off. If a call takes too long, its result stands for that line, and the server turns the script off. A script that is off does not run, and the other scripts do. It is on again when the world connects again, or when a reload loads the scripts of the world again.
 
 If a function returns text with a line break, the server drops the line and records a script error.
 

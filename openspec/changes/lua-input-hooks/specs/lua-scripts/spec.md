@@ -7,7 +7,7 @@ The Lua scripts of a world: what a script can do with a line of input, the order
 ## ADDED Requirements
 
 ### Requirement: A script registers one input function
-A script SHALL be Lua 5.4 source text. WHEN a world loads a script, the server SHALL run the text once. A script SHALL register at most one input function, with `mu.on_input`. A script with no input function SHALL load, and SHALL change no line. A second call of `mu.on_input` in one script SHALL be a load error. A file that holds Lua bytecode SHALL be a load error.
+A script SHALL be Luau source text. WHEN a world loads a script, the server SHALL run the text once. A script SHALL register at most one input function, with `mu.on_input`. A script with no input function SHALL load, and SHALL change no line. A second call of `mu.on_input` in one script SHALL be a load error. A file that holds Luau bytecode SHALL be a load error.
 
 #### Scenario: A script changes a line
 - **GIVEN** `scripts/global/shout.lua` holds `mu.on_input(function(line) return line:upper() end)`
@@ -28,7 +28,7 @@ A script SHALL be Lua 5.4 source text. WHEN a world loads a script, the server S
 - **AND** the exit status is 1
 
 #### Scenario: A file of bytecode
-- **GIVEN** `scripts/global/bin.lua` starts with the signature of Lua bytecode
+- **GIVEN** `scripts/global/bin.lua` starts with the first bytes of Luau bytecode
 - **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin line `hi`
 - **THEN** stderr names `scripts/global/bin.lua`
 - **AND** the exit status is 1
@@ -163,7 +163,7 @@ A script SHALL read the table `mu.world`. It SHALL hold exactly these keys: `id`
 - **THEN** the game gets the line `script`
 
 ### Requirement: A script gets only the safe libraries
-A script SHALL get the libraries `string`, `table`, `math` and `utf8`, and the table `mu`. A script SHALL NOT get `io`, `os`, `package`, `debug` or `coroutine`. A script SHALL NOT get the functions `dofile`, `loadfile`, `load`, `require`, `collectgarbage` or `string.dump`. This SHALL hold for a script of each layer and of a built-in type.
+A script SHALL get the libraries `string`, `table`, `math` and `utf8`, and the table `mu`. A script SHALL NOT get `os`, `debug`, `coroutine`, `bit32`, `buffer` or `vector`. A script SHALL NOT get the functions `getfenv`, `setfenv`, `loadstring`, `require`, `collectgarbage`, `newproxy` or `gcinfo`. This SHALL hold for a script of each layer and of a built-in type.
 
 #### Scenario: The names that a script has
 - **GIVEN** a script that returns, for each name of the requirement, the name and the Lua type of its value
@@ -180,7 +180,7 @@ A global name that one script sets SHALL NOT be visible in another script of the
 - **THEN** stdout is the line `nil`
 
 #### Scenario: A script cannot reach the names of another script
-- **GIVEN** `scripts/characters/alpha/aria/a.lua` runs `rawset(getmetatable(_ENV).__index, "seen", 1)` inside `pcall`
+- **GIVEN** `scripts/characters/alpha/aria/a.lua` runs `rawset(getmetatable(_G).__index, "seen", 1)` inside `pcall`
 - **AND** `scripts/global/b.lua` returns `tostring(seen)`
 - **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin line `x`
 - **THEN** stdout is the line `nil`
@@ -201,20 +201,20 @@ IF a call of an input function ends with a Lua error, THEN the server SHALL hold
 - **THEN** the reply holds no sequence number, and the game gets no line
 - **AND** the journal holds one script error that holds `a` and `boom`, and no player event
 
-### Requirement: A call has an instruction limit
-IF one call of an input function runs more than 1,000,000 Lua instructions, THEN the server SHALL stop it within the next 1000 instructions. `pcall` SHALL NOT catch the stop. `setmetatable` SHALL fail with a Lua error for a metatable that holds `__gc`. The server SHALL hold the line and turn that script off. It SHALL record one script error that names the script and the instruction limit. The top level of a script SHALL have the same limit at its load.
+### Requirement: A call has a step limit
+IF one call of an input function runs more than 1,000,000 steps, THEN the server SHALL stop it at the next step. A step is one turn of a loop, one call or one return of a function, or one try of a pattern match. `pcall` and `xpcall` SHALL NOT end the stop. The server SHALL hold the line and turn that script off. It SHALL record one script error that names the script and the step limit. The top level of a script SHALL have the same limit at its load.
 
 #### Scenario: An endless loop in a call
 - **GIVEN** `scripts/global/a.lua` runs `while true do end` in its input function, and `scripts/global/b.lua` adds `!` to the line
 - **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin lines `one` and `two`
 - **THEN** stdout is the one line `two!`
-- **AND** stderr holds one line that names `a` and the instruction limit
+- **AND** stderr holds one line that names `a` and the step limit
 
 #### Scenario: An endless loop inside pcall
 - **GIVEN** `scripts/global/a.lua` runs `pcall(function() while true do end end)` in a loop in its input function
 - **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin line `one`
 - **THEN** the command ends, and stdout is empty
-- **AND** stderr names `a` and the instruction limit
+- **AND** stderr names `a` and the step limit
 
 #### Scenario: A call under the limit
 - **GIVEN** `scripts/global/a.lua` runs a loop of 1000 steps in its input function, and then adds `!` to the line
@@ -232,7 +232,7 @@ IF one call of an input function runs more than 1,000,000 Lua instructions, THEN
 - **GIVEN** `scripts/global/a.lua` runs `for i = 1, 990000 do end` for the line `low`, and `for i = 1, 1010000 do end` for the line `high`
 - **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin lines `low` and `high`
 - **THEN** stdout is the one line `low`
-- **AND** stderr holds one line that names `a` and the instruction limit
+- **AND** stderr holds one line that names `a` and the step limit
 
 #### Scenario: Two scripts on one line each have the whole limit
 - **GIVEN** `scripts/global/a.lua` and `scripts/global/b.lua` each run a loop of 600,000 steps, and then add their own id to the line
@@ -240,11 +240,12 @@ IF one call of an input function runs more than 1,000,000 Lua instructions, THEN
 - **THEN** stdout is the line `xab`
 - **AND** stderr is empty
 
-#### Scenario: A metatable with a finalizer
-- **GIVEN** `scripts/global/a.lua` calls `setmetatable` in its input function, with a metatable whose `__gc` is a function with an endless loop
+#### Scenario: A slow pattern
+- **GIVEN** `scripts/global/a.lua` calls `string.find` in its input function, on a text of 40 letters `a`, with a pattern that holds `a*` eight times and then `b`
+- **AND** `scripts/global/b.lua` adds `!` to the line
 - **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin lines `one` and `two`
-- **THEN** the command ends, and stdout is empty
-- **AND** stderr holds two lines, and each one names `a` and `__gc`
+- **THEN** stdout is the one line `two!`
+- **AND** stderr holds one line that names `a` and the step limit
 
 ### Requirement: The Lua state of a world has a memory limit
 An allocation that takes the Lua state of a world over 16 MiB SHALL fail with a Lua error. IF that error ends a call of an input function, THEN the server SHALL hold the line and turn that script off. It SHALL record one script error that names the script and the memory limit.
@@ -280,9 +281,9 @@ IF one call of an input function takes more than 250 ms, THEN the result of that
 WHILE a script is off, the server SHALL skip its input function, and the other scripts SHALL run. WHEN the world connects again, or its scripts load again, the script SHALL be on again.
 
 #### Scenario: A connect turns the script on again
-- **GIVEN** a connected world whose script `a` went off after it passed the instruction limit on the line `loop`
+- **GIVEN** a connected world whose script `a` went off after it passed the step limit on the line `loop`
 - **WHEN** the world disconnects and connects again, and a client sends `loop`
-- **THEN** the journal holds a second script error that names `a` and the instruction limit
+- **THEN** the journal holds a second script error that names `a` and the step limit
 
 ### Requirement: A script writes to the log through mu.log
 A script SHALL call `mu.log.debug`, `mu.log.info`, `mu.log.warn` and `mu.log.error` with one text. `print` SHALL do what `mu.log.info` does. WHEN a script calls `warn` or `error`, the server SHALL record one script error with the id of the script and the text. A `debug` or `info` call SHALL make no event. The server SHALL cut a text at 1024 characters. A log call SHALL NOT change what the line does.
@@ -322,9 +323,9 @@ The `warn` and `error` calls of the scripts of a world SHALL count against the r
 `mu.time()` SHALL return the time of the server as a number of seconds since the Unix epoch.
 
 #### Scenario: The time is a number
-- **GIVEN** a script that returns `math.type(mu.time())` and whether the value is above 1700000000
+- **GIVEN** a script that returns `type(mu.time())` and whether the value is above 1700000000
 - **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin line `x`
-- **THEN** stdout is one line that is not `nil`, and that holds `true`
+- **THEN** stdout is the line `number true`
 
 ### Requirement: A script that does not load at the start is left out
 WHEN the session of a world starts and a script of that world does not load, the server SHALL leave that script out. The other scripts of the world SHALL load and run. The server SHALL record one script error for the world that names the file of the script and the line number of the error.

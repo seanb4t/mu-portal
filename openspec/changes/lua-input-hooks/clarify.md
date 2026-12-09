@@ -21,3 +21,7 @@ The exploration of 2026-12-08 settled the shape of the change before this file. 
 ### Q4: A session starts and one script of the world does not load. What does the world do?
 
 **Answer:** It leaves that script out. The other scripts load and run, and one script error names the script.
+
+### Q5: The count hook of Lua 5.4 cannot stop a loop in a `__close` method, and it cannot stop a slow pattern match. Does the change keep Lua 5.4 with these two gaps, or does it move to Luau?
+
+**Answer:** Luau, in this change. The owner gave this answer on 2026-12-09, during the implementation. The first limit of Q3 is then 1,000,000 steps of Luau for one call.

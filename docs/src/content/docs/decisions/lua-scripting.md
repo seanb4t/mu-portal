@@ -1,13 +1,13 @@
 ---
-title: Lua 5.4 scripting
-description: Scripts use stock Lua 5.4 for configuration and for behavior, with limits on each script.
+title: Luau scripting
+description: Scripts use Luau, a dialect of Lua, for configuration and for behavior, with limits on each script.
 sidebar:
   order: 8
 ---
 
 ## Decision
 
-Scripts use stock Lua 5.4. Each script runs with limits, and a script of the owner has them too. A script gets only the libraries `string`, `table`, `math` and `utf8`. It has no file access, no process access, no module loading and no bytecode. It has a memory limit, an instruction limit and a time check. It reaches the server only through the table `mu`, which holds the log, the clock and the values of its world.
+Scripts use Luau, a dialect of Lua that comes from Lua 5.1. Each script runs with limits, and a script of the owner has them too. A script gets only the libraries `string`, `table`, `math` and `utf8`. It has no file access, no process access, no module loading and no bytecode. It has a memory limit, a step limit and a time check. It reaches the server only through the table `mu`, which holds the log, the clock and the values of its world.
 
 Simple triggers and highlights do not need a script. A rule file in TOML states them. The rules use the priority and fall-through model of TinyFugue.
 
@@ -26,7 +26,7 @@ Every layer, from global to character, can have a TOML file, a Lua file or both.
 
 ### Hooks and handlers
 
-A hook runs inside the pipeline, before an event is final. It can pass, replace or gag a line from the game or an input from the player. It can also refuse an input with a text, which each client shows with the refused line. A hook must finish within a small budget, because the session waits for it. A hook that ends with an error holds its line. A hook that passes the instruction limit or the memory limit holds its line too, and goes off until the world connects again. A hook that takes too long also goes off.
+A hook runs inside the pipeline, before an event is final. It can pass, replace or gag a line from the game or an input from the player. It can also refuse an input with a text, which each client shows with the refused line. A hook must finish within a small budget, because the session waits for it. A hook that ends with an error holds its line. A hook that passes the step limit or the memory limit holds its line too, and goes off until the world connects again. A hook that takes too long also goes off.
 
 A handler runs after the event is in the journal. It cannot change the event. It returns commands, for example send a line, echo, notify, emit a custom event, set a variable or start a timer.
 
@@ -65,11 +65,13 @@ A reload applies a changed script to an open session. The server loads the scrip
 - The journal records the login line with the password replaced by `****`.
 - A script can send to its own world. A send to another world needs a trusted layer of the owner, never a shared plugin.
 
-The runtime is the `mlua` crate with Lua vendored, so the host needs no Lua library.
+The runtime is the `mlua` crate, which builds Luau from source, so the host needs no Lua library.
 
 ## Reason
 
-Lua is the scripting language that MU* players already know from MUSHclient. Stock Lua keeps existing habits and libraries.
+Lua is the scripting language that MU* players already know from MUSHclient. MUSHclient scripts are Lua 5.1, and Luau comes from Lua 5.1, so those habits stay.
+
+Luau is made for scripts that the host does not trust. The host can stop a script at each turn of a loop, at each function call and at each step of a pattern match. Luau has no method that runs when the collector frees an object, so no code of a script runs out of the reach of the host. Stock Lua cannot stop a script inside a pattern match, and one slow pattern blocks its world.
 
 Each script has the limits because the session waits for a hook. A loop in a script of the owner stalls a world as a loop in a plugin does. A script that reads a file or the environment can send a secret to a game. One rule for each script also leaves no trusted path that a plugin can get into.
 
@@ -79,4 +81,4 @@ Configuration Lua runs once and returns data, so each value of a world still com
 
 ## Source
 
-The first exploration. The OpenSpec change `project-foundation` recorded it. The Phase 1 exploration added the two uses, the hooks, the events and the trust rules. The OpenSpec change `lua-input-hooks` added the limits on each script, the refusal and the swap at a reload.
+The first exploration. The OpenSpec change `project-foundation` recorded it. The Phase 1 exploration added the two uses, the hooks, the events and the trust rules. The OpenSpec change `lua-input-hooks` added the limits on each script, the refusal and the swap at a reload, and moved the scripts from stock Lua to Luau.

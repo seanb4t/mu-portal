@@ -29,13 +29,13 @@ See proposal.md for the reason and the scope. These facts of the code shape the 
 
 ## Decisions
 
-### D1: `mlua` with Lua 5.4 from source, in `mu-core` only
+### D1: `mlua` with Luau from source, in `mu-core` only
 
-The workspace gets `mlua` with the features `lua54`, `vendored` and `send`. `vendored` builds Lua from C source, as `rusqlite` builds SQLite with `bundled`. `send` makes the Lua state `Send` and `Sync`, which `Hook` asks for. Only `mu-core` depends on it. The boundary test refuses `mlua` in each other crate.
+The workspace gets `mlua` with the features `luau` and `send`. `luau` builds the Luau VM from C++ source, as `rusqlite` builds SQLite with `bundled`. `send` makes the Lua state `Send` and `Sync`, which `Hook` asks for. The dev profile builds `mlua` and `mlua-sys` with optimization. One step of a script is one call into Rust, and a test that runs a script near the step limit must stay far under the time limit of D6. Only `mu-core` depends on it. The boundary test refuses `mlua` in each other crate.
 
 The host is the module `crates/mu-core/src/lua.rs`. The session and the dry run of `mu-cli` call it through `mu-core`.
 
-Rejected: a crate `mu-lua`. It adds a seam between two crates that have one user each. Rejected: Luau or LuaJIT. The decision page chose stock Lua 5.4. Rejected: `piccolo`. It is not complete for Lua 5.4.
+Rejected: a crate `mu-lua`. It adds a seam between two crates that have one user each. Rejected: stock Lua 5.4, the first choice of this change. Its count hook does not run in two places, which D6 names, so a script was able to block its session. The owner chose Luau in Q5 of clarify.md. Rejected: LuaJIT. Its hook has the same gaps. Rejected: `piccolo`. It is not complete.
 
 ### D2: A script is a file of the snapshot and a part of its layer
 
@@ -69,13 +69,13 @@ Each entry of `BUILT_IN_TYPES` in `crates/mu-core/src/world/builtin.rs` gets a l
 
 ### D5: One Lua state for a world, and one environment for each script
 
-`LuaHost::load(world)` makes one state with `Lua::new_with` and the libraries `string`, `table`, `math` and `utf8`. It takes `dump` out of `string`. It then makes a base table from an allow list. The list holds these base names:
+`LuaHost::load(world)` makes one state with `Lua::new_with` and the libraries `string`, `table`, `math` and `utf8`. It then makes a base table from an allow list. The list holds these base names:
 
 - `assert`, `error`, `pcall` and `xpcall`
 - `ipairs`, `next`, `pairs` and `select`
-- `getmetatable`, `setmetatable`, `rawequal`, `rawget`, `rawlen` and `rawset`, where `setmetatable` is the wrapper of D6
+- `getmetatable`, `setmetatable`, `rawequal`, `rawget`, `rawlen` and `rawset`
 - `tonumber`, `tostring`, `type` and `_VERSION`
- A name that is not in the list is not in a script. So `dofile`, `loadfile`, `load`, `collectgarbage` and `warn` are gone with no code that removes each one.
+ A name that is not in the list is not in a script. So `getfenv`, `setfenv`, `loadstring`, `collectgarbage` and `newproxy` are gone with no code that removes each one.
 
 Each script gets its own environment table. Its metatable reads from the base table, and `_G` is the environment. The environment holds its own copy of each of the four library tables, so a name that one script adds to `string` is not in another script. The metatable of the strings has `__metatable = false`, so no script reaches the one table that the string methods read. The metatable has `__metatable = false`, so `getmetatable` gives a script no way to the base table. The environment holds `print` and the table `mu` of that script, so each log line and each registration knows its script. The host loads the text with the mode `ChunkMode::Text`, which refuses bytecode, and with the path of the file as the chunk name.
 
@@ -85,11 +85,11 @@ Rejected: one Lua state for each script. The memory limit is for a world, and a 
 
 ### D6: The limits
 
-The instruction limit uses `Lua::set_hook` with `HookTriggers::every_nth_instruction(1000)`. The host sets a counter to zero before each call and before each load. The hook adds 1000. When the counter passes 1,000,000, the hook returns an error. So a call can run up to 999 instructions more than the limit.
+The step limit uses `Lua::set_interrupt`. Luau calls the interrupt at each turn of a loop, at each call of a function, at each return of a function, and at each try of its pattern matcher. One such call is one step. The host sets a counter to zero before each call and before each load. The interrupt adds 1. When the counter is past 1,000,000, the interrupt returns an error.
 
-A script can catch that error with `pcall`. So the `pcall` of the base table is a wrapper in Lua around the real function. After the real function returns an error, the wrapper asks the host for the state of the counter. If the counter is over the limit, the wrapper raises the error again. Lua calls the handler of a real `xpcall` at the place of the error, inside the hook, where the hook cannot stop it. So the `xpcall` of the base table is written over the wrapper of `pcall`, and calls the handler after the error left the function. The handler then gets no traceback of the failed function. The hook keeps its error on each trigger after the limit, so a handler of `xpcall` or a `__close` method stops too. A script has no coroutine, so no coroutine can hold a second stack.
+A script can catch that error with `pcall`. The counter stays past the limit, so the interrupt gives the error again at the next step. Code with no step is a straight run of instructions, which ends. So the base table holds the real `pcall` and `xpcall`, with no wrapper. The handler of `xpcall` runs with the interrupt on, and stops in the same way. The return of the input function is a step too, so a call that passed the limit always ends with the error. A script has no coroutine, so no coroutine can hold a second stack.
 
-Lua 5.4 turns the count hook off while a `__gc` method runs, so the hook cannot stop a loop there. Lua marks an object for a finalizer only at `setmetatable`. The metatable must hold `__gc` at that time. So the `setmetatable` of the base table is a wrapper that fails for a metatable with a `__gc` field. No script can then give an object a finalizer.
+Luau has no `__gc` method for a table and no `<close>` variable. So no code of a script runs where the interrupt is off. The count hook of Lua 5.4 did not have this property. It is off inside a `__gc` method. `mlua` also resets the stack inside the hook when the hook gives an error, so a `__close` method ran there with no limit. The pattern matcher of Lua 5.4 runs in C with no hook, and one `string.find` ran for more than 20 seconds.
 
 The memory limit is `Lua::set_memory_limit` with 16 MiB. An allocation over it fails with the memory error of Lua. A script can catch that error, and the state stays under the limit.
 
@@ -97,7 +97,7 @@ The time limit follows the guard of `rules.rs`. A private trait `Timer` in `lua.
 
 The host keeps the set of the scripts that are off behind a `Mutex`. `Hook::on_connect` clears it.
 
-Rejected: a hook on each instruction. It costs one call into Rust for each instruction of each script. Rejected: a thread that stops a slow call. Lua has no safe stop from another thread.
+Rejected: a limit of time in place of the steps. Its tests need the clock. Rejected: a thread that arms the interrupt after 250 ms, with `Lua::set_interrupt_oneshot`. It adds a thread and a timer for each call, and the step limit already ends each call.
 
 ### D7: The hook seam gets a refusal, the origin and notes
 
@@ -121,7 +121,7 @@ Rejected: a held line as its own action. A held line is a gag with a note. Rejec
 | the value of `mu.refuse` | refused | on | none |
 | any other value | held | on | `lua-error` |
 | a Lua error | held | on | `lua-error` |
-| over the instruction limit | held | off | `lua-limit` |
+| over the step limit | held | off | `lua-limit` |
 | a memory error that ends the call | held | off | `lua-limit` |
 | more than 250 ms, with any result above | as that result | off | `lua-slow`, after the note of the result |
 
@@ -168,11 +168,12 @@ It does not apply the `line_break` of the world, and it has no rate limit. Both 
 
 ## Risks / Trade-offs
 
-- [One C function of Lua runs long, such as a pattern match that backtracks] → The count hook does not see it. The time check after the call turns the script off. The memory limit bounds `string.rep`.
+- [One C function of Luau runs long with no step, such as `table.sort` on a large table] → The memory limit bounds the size of its input, so it ends. The time check after the call turns the script off. A pattern match has steps.
 - [mlua differs from what D5 and D6 assume] → Task 1.1 reads the documentation of each call before any code, and corrects the design.
-- [The wrappers of `pcall` miss a path that catches the stop] → Invariant I3 has a test for each path that Lua 5.4 gives: `pcall`, `xpcall` with a handler and `__close`. Invariant I9 closes `__gc`.
+- [A script catches the stop and goes on] → The interrupt gives the error again at each later step. Invariant I3 has a test for `pcall`, for the handler of `xpcall` and for a pattern match.
+- [Luau is not Lua 5.4: it has no integer type, no bit operators and no `goto`] → Nothing is released, so no script exists. The guide names the language.
 - [A Lua call blocks the task of the session for 250 ms or more] → The line rules run there today, with the same limit.
-- [The build needs a C compiler] → It needs one today for SQLite.
+- [The build needs a C++ compiler] → It needs a C compiler today for SQLite, and each build host of the project has both.
 - [A bad global script gives one failure for each world] → Each line names its world, so the owner sees the reach.
 
 ## Requirement map
@@ -188,7 +189,7 @@ It does not apply the `line_break` of the world, and it has no rate limit. Both 
 | A script gets only the safe libraries | D5 |
 | Each script has its own global names | D5 |
 | A Lua error holds the line | D8 |
-| A call has an instruction limit | D6, D8 |
+| A call has a step limit | D6, D8 |
 | The Lua state of a world has a memory limit | D6, D8 |
 | A slow call turns the script off | D6, D8 |
 | A script that is off skips its lines until it is on again | D6 |
@@ -236,20 +237,19 @@ It does not apply the `line_break` of the world, and it has no rate limit. Both 
 
 - I1: Only `mu-core` depends on `mlua`. Enforced: `crates/mu-cli/tests/workspace_boundary.rs`. Test: `only_mu_core_names_mlua` in `crates/mu-cli/tests/workspace_boundary.rs`.
 - I2: The environment of a script reaches only the names of the allow list, `print` and `mu`. Enforced: `crates/mu-core/src/lua.rs`. Test: `a_script_reaches_only_the_allow_list` in `crates/mu-core/src/lua.rs`, which walks the environment and the base table from Lua.
-- I3: A call of the host returns, whatever the script does. Enforced: `crates/mu-core/src/lua.rs`. Test: `no_script_runs_past_the_budget` in `crates/mu-core/src/lua.rs`. It puts an endless loop in the function, inside `pcall`, inside the handler of `xpcall` and in a `__close` method.
+- I3: A call of the host returns, whatever the script does. Enforced: `crates/mu-core/src/lua.rs`. Test: `no_script_runs_past_the_budget` in `crates/mu-core/src/lua.rs`. It puts an endless loop in the function, inside `pcall` in a loop, inside the handler of `xpcall` and inside one `pcall` whose error the script catches. It also runs a slow pattern.
 - I4: A script that is off runs no function until `on_connect` or a new load. Enforced: `crates/mu-core/src/lua.rs`. Test: `a_script_that_is_off_runs_no_function` in `crates/mu-core/src/lua.rs`.
 - I5: The table `mu.world` holds exactly five keys, and no value of a secret. Enforced: `crates/mu-core/src/lua.rs`. Test: `the_keys_of_the_world_table` in `crates/mu-cli/tests/world_input.rs`.
 - I6: For any set of layers, the scripts of a world are in the order of the rank of their layer. Inside a layer, they are in the order of their file names. Enforced: `crates/mu-core/src/world/resolve.rs`. Test: the proptest `the_run_order_holds_for_any_layers` in `crates/mu-core/src/world/resolve.rs`.
 - I7: A reload with a script that does not load leaves the hooks of the session as they were. Enforced: `crates/mu-server/src/store.rs`. Test: `a_syntax_error_in_a_changed_script` and `a_good_change_beside_a_bad_one` in `crates/mu-cli/tests/world_reload.rs`.
 - I8: The login line and the keepalive line reach no hook. Enforced: `crates/mu-core/src/session.rs`. Test: `a_script_does_not_see_the_login_line` and `a_script_does_not_see_a_keepalive_line` in `crates/mu-core/tests/scripts.rs`.
-- I9: No object of a script has a finalizer. Enforced: `crates/mu-core/src/lua.rs`. Test: `setmetatable_refuses_a_finalizer` in `crates/mu-core/src/lua.rs`.
 - I10: A script reaches no table that holds the names of another script. Enforced: `crates/mu-core/src/lua.rs`. Test: `a_script_cannot_reach_the_base_table` and `a_script_cannot_change_a_library_of_another_script` in `crates/mu-core/src/lua.rs`.
 - I11: The dry run and the session refuse the same results of the hooks. Enforced: `crates/mu-core/src/script.rs`. Test: `a_function_that_returns_a_line_break` in `crates/mu-core/tests/scripts.rs`, and `a_line_break_in_the_dry_run` in `crates/mu-cli/tests/world_input.rs`.
 
 ## Not covered
 
-- One C function of Lua that runs for a long time. The count hook cannot stop it. The script goes off after the call.
-- A script that changes a field of a library table, such as `string.upper`, or the metatable of the strings. The other scripts of that world see the change. All the scripts of a world belong to its owner.
+- One C function of Luau that runs for a long time with no step, such as `table.sort` on a large table. The memory limit bounds it. The script goes off after the call.
+- The library `bit32`. Luau has no bit operators, so a script has no bit operations.
 - The memory that a script holds after it goes off. It stays until the next load of the scripts.
 - A script that catches the memory error and goes on. The state stays under the limit, and the server records nothing.
 - What a script kept in a variable, across a reconnect. The state stays today, and no requirement says so.

@@ -982,7 +982,7 @@ async fn a_connect_turns_the_script_on_again() {
     let over_the_limit = |portal: &Portal| {
         let errors = of_kind(portal, EventKind::ScriptError);
         let named = |event: &&Event| {
-            event.text.starts_with("script a: ") && event.text.contains("instruction limit")
+            event.text.starts_with("script a: ") && event.text.contains("step limit")
         };
         (errors.iter().filter(named).count(), errors.len())
     };

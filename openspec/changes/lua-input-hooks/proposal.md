@@ -6,13 +6,13 @@ The engine sends each line to the game as the player typed it, and each game fam
 
 ## What Changes
 
-- The server gets a Lua 5.4 runtime. Each world has one Lua state, inside the session of that world. No client runs Lua.
+- The server gets a Luau runtime. Luau is a dialect of Lua that comes from Lua 5.1, and its host can stop a script at any step. Each world has one Lua state, inside the session of that world. No client runs Lua.
 - A script is a Lua file under `scripts/` in the configuration directory, in the directory of its layer: `scripts/global/`, `scripts/types/<name>/`, `scripts/games/<game>/` or `scripts/characters/<game>/<character>/`. The file name without `.lua` is the id of the script. A built-in type can also hold scripts, inside the binary.
 - **BREAKING**: a layer file no longer takes the array `scripts`. A script is a file, not an entry of a TOML file. The array `disable` still removes an inherited script by its id, and a script with the id of an inherited script still replaces it.
 - A script registers one function for the lines of input. On each line that goes to the game, the functions run in this order: the scripts of the character, of the game and of `global.toml`, then the scripts of the type chain, with the built-in type last. Within one layer, the scripts run in the sort order of their file names.
 - The function passes the line, changes it, drops it, or refuses it with a text for the player. A refused line does not reach the game, and the player gets one echo event with the text and the line.
 - A script sees the id of the world, the game, the character, the type chain and the login name, and the origin of each line. It sees no secret, and it does not know which client sent the line.
-- Every script runs with limits, the scripts of the owner too. It gets only the libraries `string`, `table`, `math` and `utf8`. One call gets 1,000,000 Lua instructions and 250 ms, and the Lua state of a world gets 16 MiB.
+- Every script runs with limits, the scripts of the owner too. It gets only the libraries `string`, `table`, `math` and `utf8`. One call gets 1,000,000 steps and 250 ms, and the Lua state of a world gets 16 MiB.
 - A script gets logging and a clock from the engine. `mu.log.warn` and `mu.log.error` make a script error event. `mu.log.debug`, `mu.log.info` and `print` go to the log of the server.
 - A hook that fails holds its line: the line does not reach the game, and one script error names the script and quotes the line. After a Lua error, the script stays on. After a limit, the script is off until it loads again or the world connects again.
 - `mu config reload` applies a changed script to the open session at once, and does not touch the connection. If a changed script does not load, the world keeps all its old scripts, and the reload reports the error.
@@ -31,12 +31,12 @@ The engine sends each line to the game as the player typed it, and each game fam
 - The run order is not the merge order. `global.toml` merges before the types, but its scripts run before the scripts of the types.
 - A script that replaces an inherited script runs in the place of the script that it replaces. So a character file named as the script of a type runs last, where the type script ran.
 - Each script has its own global names. A global of one script is not visible in another script.
-- These functions do not exist in a script: `dofile`, `loadfile`, `load`, `require`, `collectgarbage`, `warn` and `string.dump`. The libraries `io`, `os`, `package`, `debug` and `coroutine` do not exist.
-- A script can catch a Lua error with `pcall`, but not the stop at the instruction limit.
-- A script cannot give an object a `__gc` method. `setmetatable` fails for such a metatable, because Lua does not count the instructions of a finalizer.
-- The instruction limit has steps of 1000, so a call can run up to 999 instructions more.
+- These functions do not exist in a script: `getfenv`, `setfenv`, `loadstring`, `require`, `collectgarbage`, `newproxy` and `gcinfo`. The libraries `os`, `debug`, `coroutine`, `bit32`, `buffer` and `vector` do not exist.
+- A script can catch a Lua error with `pcall`. If it catches the stop at the step limit, its next step stops it again.
+- The language is Luau, not Lua 5.4. Luau has no integer type, no bit operators, no `goto`, no `__gc` method and no `<close>` variable. It adds `continue`, `+=` and optional types.
+- A step is one turn of a loop, one call of a function, one return of a function, or one try of a pattern match. So the limit also stops a slow pattern.
 - The limits are fixed. No field sets them. A call of exactly 250 ms is not slow.
-- A slow call keeps its result: the line goes on, and the script is then off. A call over the instruction limit or the memory limit holds its line.
+- A slow call keeps its result: the line goes on, and the script is then off. A call over the step limit or the memory limit holds its line.
 - A held line and a refused line are gone from the input of the terminal client. The Up key brings the typed text back. #379 puts the line back in the editor and offers a raw send.
 - The echo line and the journal show the text that the game got, after the scripts. The typed text is not recorded.
 - The scripts run on each `Send`, also one from `mu` on the command line. The login line and the keepalive line never reach a script.
@@ -81,8 +81,8 @@ The engine sends each line to the game as the player typed it, and each game fam
 
 ## Impact
 
-- `Cargo.toml` and `crates/mu-core/Cargo.toml`: the crate `mlua`, with Lua 5.4 built from source. If the license check asks for an entry, `deny.toml` also changes.
-- `crates/mu-core/src/lua.rs` (new): the Lua host of a world, its limits, its wrappers and the dry run.
+- `Cargo.toml` and `crates/mu-core/Cargo.toml`: the crate `mlua`, with Luau built from source, which needs a C++ compiler. The dev profile builds `mlua` with optimization.
+- `crates/mu-core/src/lua.rs` (new): the Lua host of a world, its limits and the dry run.
 - `crates/mu-core/src/script.rs`, `crates/mu-core/src/session.rs` and `crates/mu-core/src/portal.rs`: the refusal, the origin of a line, the notes of a hook, and the swap of the scripts.
 - `crates/mu-core/src/world/`: the script files in the snapshot, the layer, the check and the resolver, and the scripts of the built-in types.
 - `crates/mu-server/src/store.rs`, `crates/mu-server/src/host.rs` and `crates/mu-server/src/service.rs`: the load at the start, and the reload that applies and reports the scripts.

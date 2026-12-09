@@ -65,7 +65,7 @@ fn each_holds(errors: &[String], count: usize, texts: &[&str]) {
     }
 }
 
-const LIMIT: &str = "the instruction limit";
+const LIMIT: &str = "the step limit";
 
 #[test]
 fn a_script_changes_a_line() {
@@ -92,7 +92,7 @@ fn a_second_input_function() {
 
 #[test]
 fn a_file_of_bytecode() {
-    let (status, _, errors) = result(&input(&global("bin", "\u{1b}Lua\u{54}"), &["hi"]));
+    let (status, _, errors) = result(&input(&global("bin", "\u{6}\u{3}\u{1}\u{2}mu"), &["hi"]));
     assert_eq!(status, Some(1));
     each_holds(&errors, 1, &["scripts/global/bin.lua"]);
 }
@@ -236,17 +236,19 @@ fn the_origin_of_a_line_from_a_client() {
 fn the_names_that_a_script_has() {
     let tables = ["string", "table", "math", "utf8", "mu"];
     let absent = [
-        "io",
         "os",
-        "package",
         "debug",
         "coroutine",
-        "dofile",
-        "loadfile",
-        "load",
+        "bit32",
+        "buffer",
+        "vector",
+        "getfenv",
+        "setfenv",
+        "loadstring",
         "require",
         "collectgarbage",
-        "string.dump",
+        "newproxy",
+        "gcinfo",
     ];
     let names = tables.iter().chain(&absent);
     let list: Vec<String> = names
@@ -277,7 +279,7 @@ fn a_global_of_another_script() {
 
 #[test]
 fn a_script_cannot_reach_the_names_of_another_script() {
-    let script = "pcall(function() rawset(getmetatable(_ENV).__index, 'seen', 1) end)";
+    let script = "pcall(function() rawset(getmetatable(_G).__index, 'seen', 1) end)";
     assert_eq!(clean(&input(&seen_by_another(script), &["x"])), "nil\n");
 }
 
@@ -335,11 +337,12 @@ fn two_scripts_on_one_line_each_have_the_whole_limit() {
 }
 
 #[test]
-fn a_metatable_with_a_finalizer() {
-    let body = "setmetatable({}, { __gc = function() while true do end end })";
-    let (_, text, errors) = result(&input(&function(body), &["one", "two"]));
-    assert_eq!(text, "");
-    each_holds(&errors, 2, &["script a:", "__gc"]);
+fn a_slow_pattern() {
+    let body = "return tostring(string.find(('a'):rep(40), ('a*'):rep(8) .. 'b'))";
+    let config = function(body).file("scripts/global/b.lua", &adds("!"));
+    let (_, text, errors) = result(&input(&config, &["one", "two"]));
+    assert_eq!(text, "two!\n");
+    each_holds(&errors, 1, &["script a:", LIMIT]);
 }
 
 const BIG_STRING: &str = "('x'):rep(32 * 1024 * 1024)";
@@ -378,8 +381,8 @@ fn a_long_text() {
 
 #[test]
 fn the_time_is_a_number() {
-    let body = "return math.type(mu.time()) .. ' ' .. tostring(mu.time() > 1700000000)";
-    assert_eq!(clean(&input(&function(body), &["x"])), "float true\n");
+    let body = "return type(mu.time()) .. ' ' .. tostring(mu.time() > 1700000000)";
+    assert_eq!(clean(&input(&function(body), &["x"])), "number true\n");
 }
 
 #[test]

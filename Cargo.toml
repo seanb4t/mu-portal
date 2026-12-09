@@ -57,9 +57,8 @@ http = "1.5.0"
 insta = "1.49.0"
 miniz_oxide = "0.9.1"
 mlua = { version = "0.12.3", default-features = false, features = [
-  "lua54",
+  "luau",
   "send",
-  "vendored",
 ] }
 nucleo-matcher = "0.3.1"
 opentelemetry = { version = "0.33.1", default-features = false, features = [
@@ -197,3 +196,11 @@ ratatui-termina = { git = "https://github.com/seanb4t/ratatui", rev = "3c5b9c13c
 ratatui-termwiz = { git = "https://github.com/seanb4t/ratatui", rev = "3c5b9c13c71b1fc9291668328c804c770207f745" }
 ratatui-widgets = { git = "https://github.com/seanb4t/ratatui", rev = "3c5b9c13c71b1fc9291668328c804c770207f745" }
 ratatui-textarea = { git = "https://github.com/seanb4t/ratatui-textarea", rev = "462cce4cdf10ba145f18cc27abadbea240379598" }
+
+# The Luau VM and its binding are optimized in debug builds too. A test that runs a script near
+# the step limit must stay far under the time limit of a call.
+[profile.dev.package.mlua]
+opt-level = 3
+
+[profile.dev.package.mlua-sys]
+opt-level = 3
