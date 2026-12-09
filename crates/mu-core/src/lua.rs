@@ -1018,9 +1018,8 @@ mod tests {
 
     #[test]
     fn bytecode_fails_the_load() {
-        let code = mlua::chunk::Compiler::new()
-            .compile("mu.on_input(function() return 'x' end)")
-            .unwrap();
+        // The bytecode of an empty chunk is UTF-8 text, so the load does not stop at that check.
+        let code = mlua::chunk::Compiler::new().compile("").unwrap();
         let (host, error) = load_error_of(&[file("bin", &code)]);
         assert!(error.starts_with("scripts/global/bin.lua:"), "{error}");
         assert_eq!(send(&host, "hi"), (HookAction::Pass, vec![]));
