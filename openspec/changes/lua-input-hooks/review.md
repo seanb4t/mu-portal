@@ -1,5 +1,5 @@
 ---
-verdict: approve-with-notes
+verdict: approve
 phase: implementation
 reviewed_at: 2026-12-09T16:32:07+00:00
 head: e59431c04a62d96993a599d02a3bd0b028eee161
@@ -27,7 +27,9 @@ None.
 
 ## Accepted
 
-None.
+| id | severity | disposition | reason | ticket |
+|---|---|---|---|---|
+| R-27 | should-fix | deferred | Decide logs these rows: none of them changes the behaviour or meets a requirement of the change | https://github.com/seanb4t/mu-portal/issues/383 |
 
 ## Rounds
 
@@ -446,7 +448,7 @@ None.
 | R-24 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","7. Reviews and the whole check"],"- [ ] 7.3 Run `mise run check` on the branch. Make sure that it passes. Verify with `mise run check`."] | resolved | resolved in round 4 from fixed 2a6b23ec91d04b54938bfa29eb350905dfc4fd8e | 3 |  | severity? should-fix 0.63 | Task 7.3 is not done: apply.json lists it with done false. The controller's run of mise run check exited 0, but the box is open. |
 | R-25 | 3 | 4 | should-fix | in-change | wrong-behaviour | ["path","crates/mu-server/src/store.rs",837] | resolved | resolved in round 4 from fixed 8d8c002e0a73d05b45c20ebc2770bcea87c00eb5 | 3 |  |  | ver-1.2: load_scripts zips every script that the host does not hold with the error texts. A script that loads but registers no input function is not held either, so when it runs before a failed script, the notice of the failure gets the path of the good script. The API sends that wrong path to the client; only the text, which carries the right path, is correct.; ver-3.2: load_scripts counts a script with no input function as failed, because holds sees only scripts with a function, and then zips that list with the error texts. A no-function script that runs before a bad one gets the notice, with its own path and the error of the bad script.; ver-6.2: load_scripts pairs each script that the host does not hold with the error texts by position. A script with no input function loads with no note but is not held, so beside a bad script it takes the first error text: the notice names the wrong path, and the bad script gets no notice. |
 | R-26 | 3 | 3 | blocker | in-change | unmet-requirement | ["artifact",["review","verification-failed"],"Each kind of a Lua script error: crates/mu-cli/tests/telemetry_engine.rs: each_kind_of_a_lua_script_error; crates/mu-core/src/lua.rs: a_lua_error_holds_the_line, a_call_over_the_memory_limit_holds_the"] | refuted | load_error_of is a test helper in crates/mu-core/src/lua.rs and not a test, so its run collected no test. Each test that the row names passes. |  | operator override |  | covered row 'Each kind of a Lua script error' failed its verification run |
-| R-27 | 4 | 4 | should-fix | in-change | next-change | ["path","crates/mu-core/tests/world_config.rs",302] |  |  |  |  |  | The test of the scenario 'Each built-in type reads as quirks' compares every field of a built-in layer but the quirks with the default, scripts included. The requirement says a built-in type can hold scripts, so the first built-in script that #370 ships fails this test. |
+| R-27 | 4 | 4 | should-fix | in-change | next-change | ["path","crates/mu-core/tests/world_config.rs",302] | deferred | ticket: https://github.com/seanb4t/mu-portal/issues/383; reason: Decide logs these rows: none of them changes the behaviour or meets a requirement of the change |  |  |  | The test of the scenario 'Each built-in type reads as quirks' compares every field of a built-in layer but the quirks with the default, scripts included. The requirement says a built-in type can hold scripts, so the first built-in script that #370 ships fails this test. |
 
 ## Reviewed files
 
