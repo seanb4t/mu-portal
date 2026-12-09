@@ -31,8 +31,8 @@ pub enum HookAction {
     },
     /// The line stops here: it makes no event and does not reach the game.
     Gag,
-    /// The line from the player stops here, and the player gets the text. For a line from the
-    /// game, a refusal is a pass.
+    /// The line from the player stops here, and the player gets the text and then the line. For
+    /// a line from the game, a refusal is a pass.
     Refuse {
         /// Why the hook refused the line.
         text: String,
@@ -136,7 +136,7 @@ pub trait Hook: Send + Sync + 'static {
         HookAction::Pass
     }
 
-    /// Runs each time the world connects.
+    /// Runs at the start of each connect of the world, before the connection opens.
     fn on_connect(&self) {}
 }
 
@@ -213,7 +213,7 @@ pub const LINE_BREAK_ERROR: &str =
 pub enum PlayerSend {
     /// The game gets this text.
     Line(String),
-    /// A hook gagged the line: the game gets nothing, and nothing is recorded.
+    /// A hook gagged the line: the game gets nothing, and no event of the line is recorded.
     Gagged,
     /// A hook refused the line.
     Refused {

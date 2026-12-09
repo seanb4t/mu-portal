@@ -142,7 +142,7 @@ pub struct LayerFields {
     /// The entries of `rules`.
     #[serde(skip)]
     pub rules: Vec<toml::Table>,
-    /// The Lua scripts of the layer, which are files and no field of the TOML text.
+    /// The Lua scripts of the layer, which are no field of the TOML text.
     #[serde(skip)]
     pub scripts: Vec<ScriptFile>,
     /// The ids of the inherited rules and scripts that the layer removes.

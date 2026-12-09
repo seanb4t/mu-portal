@@ -30,8 +30,8 @@ pub const LINES_MAX: u16 = 1000;
 const BACKTRACK_LIMIT: usize = 1_000_000;
 
 /// The time of one match above which its rule goes off until [`RuleState::reset`], and the time
-/// of one call of a script above which the script goes off. Nothing stops a match or a call:
-/// the time is measured after it ends.
+/// of one call of a script above which the script goes off. The time stops no match and no call:
+/// it is measured after each one ends.
 pub(crate) const SLOW_CALL: Duration = Duration::from_millis(250);
 
 /// The fields of a rule with an action.

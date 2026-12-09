@@ -468,7 +468,7 @@ pub struct Entry {
 pub struct Script {
     /// The id, unique among the rules and the scripts of a world.
     pub id: String,
-    /// The file of the script, or the built-in type that holds it.
+    /// The origin of the layer that holds the script: its file, a built-in type or a plugin.
     pub origin: LayerOrigin,
     /// The bytes of the script. A script that is not UTF-8 text fails at its load.
     pub text: Vec<u8>,
@@ -520,9 +520,10 @@ pub struct ResolvedWorld {
     /// The rules, in the order that their ids were added. An override keeps its place, and an
     /// id that is disabled and added again moves to the end.
     pub rules: Rules,
-    /// The scripts, in their run order: the character, the game, the global layer, and then
-    /// each type from the type of the game to the last type. Inside a layer, they are in the
-    /// byte order of their file names.
+    /// The scripts, in their run order: the character, a plugin, the game, the global layer,
+    /// and then each type from the type of the game to the last type. Inside a layer, they are
+    /// in the byte order of their file names. A script that replaces an inherited script runs
+    /// in the place of the layer that first held its id.
     pub scripts: Vec<Script>,
     /// The names of the type chain, from the type of the game to the last type.
     pub types: Vec<String>,
@@ -560,8 +561,8 @@ impl ResolvedWorld {
         }
     }
 
-    /// Whether `other` has the same values and the same rules. The scripts do not count:
-    /// [`ResolvedWorld::same_scripts`] compares them. The files that give a value do not
+    /// Whether `other` has the same values and the same rules. The scripts and the type chain
+    /// do not count: [`ResolvedWorld::same_scripts`] compares them. The files that give a value do not
     /// count: neither the source of a field, nor the layer of a rule.
     #[must_use]
     pub fn same_values(&self, other: &Self) -> bool {
