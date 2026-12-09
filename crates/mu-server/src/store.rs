@@ -903,7 +903,8 @@ impl Store {
         server_check: ServerCheck,
         report: NoticeSink,
     ) -> Result<Opened, ConfigError> {
-        let (worlds, global_rules) = resolve_with_global(&[&snapshot])?;
+        let (worlds, global) = resolve_with_global(&[&snapshot])?;
+        let global_rules = global.rules;
         let part = ClientPart::new(&snapshot);
         let notices = part.notices();
         for notice in &notices {

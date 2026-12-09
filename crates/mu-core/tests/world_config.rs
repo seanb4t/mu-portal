@@ -317,8 +317,8 @@ fn built_in_type_extends_only_a_built_in_type() {
             .find(|layer| layer.key == LayerKey::Type(name.to_owned()))
             .map(|layer| layer.extends.clone())
     };
-    for (name, _) in BUILT_IN_TYPES {
-        let mut seen = vec![(*name).to_owned()];
+    for name in BUILT_IN_TYPES.iter().map(|built_in| built_in.name) {
+        let mut seen = vec![name.to_owned()];
         let mut current = parent(name).unwrap();
         while let Some(next) = current {
             assert!(!seen.contains(&next), "{name}: a loop through {next}");

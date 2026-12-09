@@ -14,6 +14,16 @@ use super::error::ConfigError;
 /// The directory of the client layers, at the top of the configuration directory.
 pub const CLIENTS_DIR: &str = "clients";
 
+/// The directory of the Lua scripts of the layers, at the top of the configuration directory.
+pub const SCRIPTS_DIR: &str = "scripts";
+
+/// Whether `name` is the name of a Lua file: it ends in `.lua` in any case, and does not start
+/// with `.`.
+#[must_use]
+pub fn is_lua_name(name: &str) -> bool {
+    !name.starts_with('.') && name.to_ascii_lowercase().ends_with(".lua")
+}
+
 /// What a snapshot holds at one path.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SnapEntry {
@@ -56,8 +66,10 @@ impl SnapEntry {
 
 /// The files of a configuration directory, read once.
 ///
-/// The snapshot keeps every entry under [`CLIENTS_DIR`] that is not a directory, each file outside it whose name ends
-/// in `.toml` in any case, and each entry that the walk could not read. A path has `/` between
+/// The snapshot keeps every entry under [`CLIENTS_DIR`] that is not a directory, and each Lua
+/// file under [`SCRIPTS_DIR`] and no other file of that directory. Outside these two
+/// directories it keeps each file whose name ends in `.toml` in any case. It also keeps each
+/// entry that the walk could not read. A path has `/` between
 /// its parts, and the directory of the client layers is always `clients`, in any case on disk.
 /// The walk follows a link itself, and a link to a directory on the path from the root to the
 /// link is an error of the link. It reads only regular files.
@@ -276,12 +288,15 @@ impl Walker<'_> {
     }
 
     /// Whether the snapshot keeps a file at `parts`: every file under the directory of the
-    /// client layers, and a file whose name ends in `.toml` in any case.
+    /// client layers, a Lua file under the directory of the scripts, and a file outside both
+    /// whose name ends in `.toml` in any case.
     fn kept(parts: &[String]) -> bool {
-        parts.first().is_some_and(|first| first == CLIENTS_DIR)
-            || parts
-                .last()
-                .is_some_and(|name| name.to_ascii_lowercase().ends_with(".toml"))
+        match parts {
+            [first, ..] if first == CLIENTS_DIR => true,
+            [first, .., name] if first == SCRIPTS_DIR => is_lua_name(name),
+            [.., name] => name.to_ascii_lowercase().ends_with(".toml"),
+            [] => false,
+        }
     }
 
     /// Keeps `entry` at `parts`. A top-level entry that is
@@ -357,4 +372,37 @@ fn canonical_top(root: &Path, name: &str) -> io::Result<Option<&'static str>> {
 fn same_entry(a: &Path, b: &Path) -> io::Result<bool> {
     let (a, b) = (fs::symlink_metadata(a)?, fs::symlink_metadata(b)?);
     Ok((a.dev(), a.ino()) == (b.dev(), b.ino()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The paths that a snapshot keeps of a directory with `files` under `scripts/global`.
+    fn kept_of(files: &[&str]) -> Vec<String> {
+        let dir = tempfile::tempdir().expect("a directory");
+        let scripts = dir.path().join("scripts/global");
+        fs::create_dir_all(&scripts).expect("the directories");
+        for file in files {
+            fs::write(scripts.join(file), "").expect("the file");
+        }
+        let snapshot = DirSnapshot::take(dir.path()).expect("the snapshot");
+        snapshot
+            .entries()
+            .map(|(path, _)| path.to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn the_snapshot_keeps_lua_files() {
+        // Each name has its own directory: some file systems hold them as one name.
+        assert_eq!(kept_of(&["a.lua"]), ["scripts/global/a.lua"]);
+        assert_eq!(kept_of(&["A.LUA"]), ["scripts/global/A.LUA"]);
+    }
+
+    #[test]
+    fn the_snapshot_drops_other_files_of_scripts() {
+        let files = ["a.lua~", "notes.txt", "notes.toml", ".#a.lua", ".a.lua.swp"];
+        assert_eq!(kept_of(&files), Vec::<String>::new());
+    }
 }

@@ -452,7 +452,10 @@ fn plan_add(root: &Path, snapshot: &DirSnapshot, request: &AddWorld) -> Result<P
         None
     } else {
         let Some(extends) = request.extends.clone() else {
-            let types: Vec<&str> = BUILT_IN_TYPES.iter().map(|(name, _)| *name).collect();
+            let types: Vec<&str> = BUILT_IN_TYPES
+                .iter()
+                .map(|built_in| built_in.name)
+                .collect();
             return Err(WriteError::Refused(format!(
                 "{game}: a new game needs --type: a built-in type ({}) or a user type",
                 types.join(", ")

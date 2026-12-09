@@ -7,7 +7,7 @@ use std::process::ExitCode;
 
 use clap::{Args, Subcommand};
 use mu_core::rules::RuleState;
-use mu_core::world::{Entry, FIELD_PATHS};
+use mu_core::world::{Entry, FIELD_PATHS, Script};
 use mu_core::{Framer as _, Inbound, LineFramer, Reconnect, ReconnectMode, ResolvedWorld};
 
 use clap::CommandFactory as _;
@@ -283,7 +283,8 @@ fn run_match(world: &ResolvedWorld) -> ExitCode {
 
 /// The world as TOML. Each field ends with a comment that names its source, and each rule
 /// and each script has a comment line with its source above it. The fields come in the order
-/// of [`FIELD_PATHS`]. A field with no recorded source has the comment `unknown`.
+/// of [`FIELD_PATHS`], and the scripts in their run order. A field with no recorded source
+/// has the comment `unknown`.
 ///
 /// # Errors
 ///
@@ -306,13 +307,11 @@ pub fn render(world: &ResolvedWorld) -> Result<String, String> {
             .map_or_else(|| "unknown".to_owned(), ToString::to_string);
         let _ = writeln!(text, "{key} = {value} # {source}");
     }
-    for (array, entries) in [
-        ("rules", world.rules.entries()),
-        ("scripts", &world.scripts),
-    ] {
-        for entry in entries {
-            text.push_str(&render_entry(array, entry)?);
-        }
+    for entry in world.rules.entries() {
+        text.push_str(&render_entry("rules", entry)?);
+    }
+    for script in &world.scripts {
+        text.push_str(&render_entry("scripts", &script_entry(script))?);
     }
     Ok(text)
 }
@@ -352,6 +351,17 @@ fn value_of(world: &ResolvedWorld, path: &str) -> Option<toml::Value> {
         "reconnect.attempts" => i64::from(backoff?.attempts()).into(),
         _ => return None,
     })
+}
+
+/// The entry of `script` in `mu world show`: its id, and its source as the origin.
+fn script_entry(script: &Script) -> Entry {
+    let mut table = toml::Table::new();
+    table.insert("id".to_owned(), script.id.clone().into());
+    Entry {
+        id: script.id.clone(),
+        table,
+        origin: script.origin.clone(),
+    }
 }
 
 /// One entry as its own document, `{ <array> = [entry] }`, under a comment with its source.

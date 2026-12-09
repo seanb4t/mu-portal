@@ -24,18 +24,21 @@ mod parse;
 mod resolve;
 mod snapshot;
 
-pub use builtin::{BUILT_IN_TYPES, built_in_layers, parse_quirks};
+pub use builtin::{BUILT_IN_TYPES, BuiltInType, built_in_layers, parse_quirks};
 pub use dir::{SERVER_FILE, TomlDirSource, WorldLoad};
 pub use error::{ConfigError, FieldError};
 pub use layer::{
     KeepaliveFields, Layer, LayerFields, LayerKey, LayerOrigin, LayerSource, LoginFields,
-    ReconnectFields, TlsFields, Trust,
+    ReconnectFields, ScriptFile, TlsFields, Trust,
 };
 pub use merge::merge_layers;
 pub use new_files::{NewGame, NewLogin, character_path, character_text, game_path};
 pub use parse::{Hidden, parse as parse_toml};
-pub use resolve::{FIELD_PATHS, resolve, resolve_with_global};
-pub use snapshot::{CLIENTS_DIR, DirSnapshot, LINKED_DIRS_MAX, SnapEntry, is_under_clients};
+pub use resolve::{FIELD_PATHS, GlobalLayer, resolve, resolve_with_global};
+pub use snapshot::{
+    CLIENTS_DIR, DirSnapshot, LINKED_DIRS_MAX, SCRIPTS_DIR, SnapEntry, is_lua_name,
+    is_under_clients,
+};
 
 /// The login template of a world whose layers set none.
 pub const DEFAULT_LOGIN_TEMPLATE: &str = "connect {login} {password}";
@@ -449,16 +452,7 @@ impl Reconnect {
     }
 }
 
-/// Whether an entry is a rule or a script.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EntryKind {
-    /// An entry of `rules`.
-    Rule,
-    /// An entry of `scripts`.
-    Script,
-}
-
-/// One rule or script: its id, the rest of its table, and the layer that added it.
+/// One rule: its id, the rest of its table, and the layer that added it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     /// The id, unique among the rules and the scripts of a world.
@@ -467,6 +461,17 @@ pub struct Entry {
     pub table: toml::Table,
     /// The layer that added the entry.
     pub origin: LayerOrigin,
+}
+
+/// One Lua script of a world.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Script {
+    /// The id, unique among the rules and the scripts of a world.
+    pub id: String,
+    /// The file of the script, or the built-in type that holds it.
+    pub origin: LayerOrigin,
+    /// The bytes of the script. A script that is not UTF-8 text fails at its load.
+    pub text: Vec<u8>,
 }
 
 /// The TLS of a world.
@@ -515,8 +520,12 @@ pub struct ResolvedWorld {
     /// The rules, in the order that their ids were added. An override keeps its place, and an
     /// id that is disabled and added again moves to the end.
     pub rules: Rules,
-    /// The scripts, in the same order as the rules.
-    pub scripts: Vec<Entry>,
+    /// The scripts, in their run order: the character, the game, the global layer, and then
+    /// each type from the type of the game to the last type. Inside a layer, they are in the
+    /// byte order of their file names.
+    pub scripts: Vec<Script>,
+    /// The names of the type chain, from the type of the game to the last type.
+    pub types: Vec<String>,
     /// The source of each field that the world has, by its path such as `login.name`.
     pub sources: BTreeMap<String, LayerOrigin>,
 }
@@ -546,12 +555,14 @@ impl ResolvedWorld {
             reconnect: Reconnect::Backoff(defaults.reconnect),
             rules: Rules::default(),
             scripts: Vec::new(),
+            types: Vec::new(),
             sources: BTreeMap::new(),
         }
     }
 
-    /// Whether `other` has the same values. The files that give a value do not count: neither
-    /// the source of a field, nor the layer of a rule or a script.
+    /// Whether `other` has the same values and the same rules. The scripts do not count:
+    /// [`ResolvedWorld::same_scripts`] compares them. The files that give a value do not
+    /// count: neither the source of a field, nor the layer of a rule.
     #[must_use]
     pub fn same_values(&self, other: &Self) -> bool {
         fn tables(entries: &[Entry]) -> impl Iterator<Item = (&str, &toml::Table)> {
@@ -576,7 +587,8 @@ impl ResolvedWorld {
             keepalive,
             reconnect,
             rules,
-            scripts,
+            scripts: _,
+            types: _,
             sources: _,
         } = self;
         *id == other.id
@@ -594,7 +606,24 @@ impl ResolvedWorld {
             && *keepalive == other.keepalive
             && *reconnect == other.reconnect
             && tables(rules.entries()).eq(tables(other.rules.entries()))
-            && tables(scripts).eq(tables(&other.scripts))
+    }
+
+    /// Whether the scripts of `other` are the same and see the same world: the ids and the
+    /// texts in the run order, the type chain and the login name. The file of a script does
+    /// not count. Two worlds with no script are the same.
+    #[must_use]
+    pub fn same_scripts(&self, other: &Self) -> bool {
+        fn texts(world: &ResolvedWorld) -> impl Iterator<Item = (&str, &[u8])> {
+            world
+                .scripts
+                .iter()
+                .map(|script| (script.id.as_str(), script.text.as_slice()))
+        }
+        let login = |world: &Self| world.login.as_ref().map(|login| login.name().to_owned());
+        if self.scripts.is_empty() && other.scripts.is_empty() {
+            return true;
+        }
+        texts(self).eq(texts(other)) && self.types == other.types && login(self) == login(other)
     }
 
     /// A world that logs in with the default template and its character part as the name.
