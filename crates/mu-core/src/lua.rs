@@ -44,7 +44,8 @@ pub const REFUSAL_TEXT_MAX: usize = 1024;
 const LIBRARIES: &[&str] = &["string", "table", "math", "utf8"];
 
 /// The names of the base library that a script gets. Beside them a script has only the tables
-/// of [`LIBRARIES`], and `_G`, `mu` and `print`, which `load_script` sets.
+/// of [`LIBRARIES`], and `_G`, `mu`, `print` and `require`, which `load_script` sets. Beside
+/// them a module has only the tables of [`LIBRARIES`] and `_G`: no `mu`, `print` or `require`.
 const BASE_NAMES: &[&str] = &[
     "assert",
     "error",
@@ -65,6 +66,12 @@ const BASE_NAMES: &[&str] = &[
     "type",
     "_VERSION",
 ];
+
+/// A built-in module: the name that `require` takes, and its Luau text.
+pub type Module = (&'static str, &'static str);
+
+/// The modules that `require` loads. No module comes from a file of the configuration.
+pub const BUILT_IN_MODULES: &[Module] = &[("@mu/mux", include_str!("lua/mux.lua"))];
 
 /// The value of `mu.refuse`. Its user value is the text of the refusal, as a Lua string, so the
 /// text counts against the memory limit.
@@ -229,14 +236,15 @@ impl LuaHost {
     /// script. A log call at a load gives a log note.
     #[must_use]
     pub fn load(world: &ResolvedWorld) -> (Self, Vec<Note>) {
-        Self::load_with(world, Instant::now)
+        Self::load_with(world, BUILT_IN_MODULES, Instant::now)
     }
 
     fn load_with(
         world: &ResolvedWorld,
+        modules: &'static [Module],
         clock: impl Fn() -> Instant + Clone + Send + Sync + 'static,
     ) -> (Self, Vec<Note>) {
-        match Self::build(world, Box::new(clock.clone())) {
+        match Self::build(world, modules, Box::new(clock.clone())) {
             Ok(loaded) => loaded,
             Err(error) => {
                 let text = format!(" the Lua state did not start: {}", message(&error));
@@ -257,7 +265,11 @@ impl LuaHost {
         }
     }
 
-    fn build(world: &ResolvedWorld, clock: Clock) -> mlua::Result<(Self, Vec<Note>)> {
+    fn build(
+        world: &ResolvedWorld,
+        modules: &'static [Module],
+        clock: Clock,
+    ) -> mlua::Result<(Self, Vec<Note>)> {
         let lua = new_state()?;
         let shared = Arc::new(Shared::new(clock));
         let base = base_table(&lua)?;
@@ -272,7 +284,7 @@ impl LuaHost {
             let name = name_of(script);
             let slot = Slot::default();
             shared.start();
-            let result = load_script(&lua, &base, &shared, world, script, &name, &slot);
+            let result = load_script(&lua, &base, modules, &shared, world, script, &name, &slot);
             notes.append(&mut shared.take_notes());
             match result {
                 Ok(()) => {
@@ -564,18 +576,9 @@ fn base_table(lua: &Lua) -> mlua::Result<Table> {
     Ok(base)
 }
 
-/// Runs the text of `script` once in a new environment. `slot` gets its input function.
-fn load_script(
-    lua: &Lua,
-    base: &Table,
-    shared: &Arc<Shared>,
-    world: &ResolvedWorld,
-    script: &Script,
-    name: &str,
-    slot: &Slot,
-) -> mlua::Result<()> {
-    let text = std::str::from_utf8(&script.text)
-        .map_err(|_| mlua::Error::runtime("the file is not UTF-8"))?;
+/// A new environment that reads the names of `base`, with its own `_G` and its own copy of each
+/// table of [`LIBRARIES`].
+fn environment(lua: &Lua, base: &Table) -> mlua::Result<Table> {
     let environment = lua.create_table()?;
     let metatable = lua.create_table()?;
     metatable.set("__index", base)?;
@@ -590,7 +593,62 @@ fn load_script(
         }
         environment.set(*name, copy)?;
     }
+    Ok(environment)
+}
+
+/// The function `require` of one script. It runs the text of a module of `modules` once for
+/// that script, in an environment of its own, and gives the same value at each later call, nil
+/// too. It keeps the value, in a table of one item, only after the text returns, so a module
+/// that fails runs again at the next call.
+fn require_function(lua: &Lua, base: &Table, modules: &'static [Module]) -> mlua::Result<Function> {
+    let (base, cache) = (base.clone(), lua.create_table()?);
+    lua.create_function(move |lua, value: Value| {
+        let Value::String(name) = &value else {
+            let kind = kind_of(&value);
+            let text = format!("require takes the name of a built-in module, but it got {kind}");
+            return Err(caller_error(lua, &text));
+        };
+        let name = name.to_string_lossy();
+        if let Some(kept) = cache.raw_get::<Option<Table>>(name.as_str())? {
+            return kept.raw_get(1);
+        }
+        let Some((_, text)) = modules.iter().find(|(known, _)| *known == name) else {
+            return Err(caller_error(
+                lua,
+                &format!("require: no built-in module {name}"),
+            ));
+        };
+        let value: Value = lua
+            .load(*text)
+            .set_name(format!("={name}"))
+            .set_mode(mlua::chunk::ChunkMode::Text)
+            .set_environment(environment(lua, &base)?)
+            .eval()?;
+        cache.raw_set(name.as_str(), lua.create_sequence_from([&value])?)?;
+        Ok(value)
+    })
+}
+
+/// Runs the text of `script` once in a new environment. `slot` gets its input function.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is a part of the state that the load of one script reads"
+)]
+fn load_script(
+    lua: &Lua,
+    base: &Table,
+    modules: &'static [Module],
+    shared: &Arc<Shared>,
+    world: &ResolvedWorld,
+    script: &Script,
+    name: &str,
+    slot: &Slot,
+) -> mlua::Result<()> {
+    let text = std::str::from_utf8(&script.text)
+        .map_err(|_| mlua::Error::runtime("the file is not UTF-8"))?;
+    let environment = environment(lua, base)?;
     environment.set("mu", mu_table(lua, shared, world, &script.id, slot)?)?;
+    environment.set("require", require_function(lua, base, modules)?)?;
     let print = {
         let (shared, id) = (Arc::clone(shared), script.id.clone());
         let tostring: Function = lua.globals().get("tostring")?;
@@ -790,7 +848,7 @@ mod tests {
             scripts,
             ..ResolvedWorld::new("alpha/aria".parse().unwrap())
         };
-        LuaHost::load_with(&world, ticking()).0
+        LuaHost::load_with(&world, BUILT_IN_MODULES, ticking()).0
     }
 
     fn ticking_function(body: &str) -> LuaHost {
@@ -851,7 +909,7 @@ mod tests {
             scripts: vec![file("a", b"while true do end")],
             ..ResolvedWorld::new("alpha/aria".parse().unwrap())
         };
-        let (host, notes) = LuaHost::load_with(&world, ticking());
+        let (host, notes) = LuaHost::load_with(&world, BUILT_IN_MODULES, ticking());
         assert_eq!(
             (one_error(&notes), host.failed()),
             (
@@ -962,7 +1020,9 @@ mod tests {
              end
              return table.concat(seen, ' ')",
         );
-        let own = ["string", "table", "math", "utf8", "mu", "print", "_G"];
+        let own = [
+            "string", "table", "math", "utf8", "mu", "print", "require", "_G",
+        ];
         let mut hidden: Vec<String> = new_state()
             .unwrap()
             .globals()
@@ -1542,5 +1602,178 @@ mod tests {
     fn a_log_call_at_a_load_gives_a_note() {
         let (_, notes) = LuaHost::load(&world(&[("a", "print('loaded')")]));
         assert_eq!(notes, [log("a", LogLevel::Info, "loaded")]);
+    }
+
+    /// The modules of the tests of `require`.
+    const TEST_MODULES: &[Module] = &[
+        (
+            "@mu/leak",
+            "leaked = 1 return type(mu) .. ' ' .. type(require)",
+        ),
+        ("@mu/loop", "while true do end"),
+        ("@mu/bad", "error('broken')"),
+        ("@mu/none", "for i = 1, 600000 do end"),
+    ];
+
+    /// The host of `scripts` with the modules `modules`, and its load notes.
+    fn host_with(modules: &'static [Module], scripts: &[(&str, &str)]) -> (LuaHost, Vec<Note>) {
+        LuaHost::load_with(&world(scripts), modules, Instant::now)
+    }
+
+    /// The host of the one script `a`, whose input function has the body `body`, with the
+    /// modules `modules`.
+    fn function_with(modules: &'static [Module], body: &str) -> LuaHost {
+        let text = format!("mu.on_input(function(line, origin) {body} end)");
+        let (host, notes) = host_with(modules, &[("a", &text)]);
+        assert_eq!(notes, []);
+        host
+    }
+
+    /// The text of the one script error of `notes`.
+    fn held_of(notes: &[Note]) -> &str {
+        let (kind, text) = one_error(notes);
+        assert_eq!(kind, NoteKind::Error);
+        text
+    }
+
+    #[test]
+    fn the_names_of_a_module() {
+        let host = function_with(
+            TEST_MODULES,
+            "return require('@mu/leak') .. ' ' .. tostring(leaked)",
+        );
+        assert_eq!(send(&host, "x"), (change("nil nil nil"), vec![]));
+    }
+
+    #[test]
+    fn the_steps_of_a_module_count_against_the_load() {
+        let (_, notes) = host_with(TEST_MODULES, &[("a", "require('@mu/loop')")]);
+        let (kind, text) = one_error(&notes);
+        assert_eq!(kind, NoteKind::Load);
+        assert!(text.starts_with("scripts/global/a.lua:"), "{text}");
+        assert!(text.contains("the step limit"), "{text}");
+    }
+
+    #[test]
+    fn the_steps_of_a_module_count_against_a_call() {
+        let (host, notes) = host_with(
+            TEST_MODULES,
+            &[
+                ("a", "mu.on_input(function() require('@mu/loop') end)"),
+                ("b", "mu.on_input(function(line) return line .. '!' end)"),
+            ],
+        );
+        assert_eq!(notes, []);
+        let (action, notes) = send(&host, "one");
+        let text = limit_of(&notes);
+        assert_eq!(action, HookAction::Gag);
+        assert!(
+            text.starts_with("script a:") && text.contains("the step limit"),
+            "{text}"
+        );
+        assert_eq!(send(&host, "two"), (change("two!"), vec![]));
+    }
+
+    #[test]
+    fn an_error_in_a_module() {
+        let host = function_with(TEST_MODULES, "require('@mu/bad')");
+        for line in ["x", "y"] {
+            let (action, notes) = send(&host, line);
+            let text = held_of(&notes);
+            assert_eq!(action, HookAction::Gag);
+            assert!(
+                text.starts_with("script a:") && text.contains("broken"),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_module_that_returns_nothing_runs_once() {
+        let host = function_with(
+            TEST_MODULES,
+            "require('@mu/none') require('@mu/none') return tostring(require('@mu/none'))",
+        );
+        assert_eq!(send(&host, "x"), (change("nil"), vec![]));
+    }
+
+    #[test]
+    fn each_built_in_module_has_a_name_of_mu_and_loads() {
+        for (at, (name, _)) in BUILT_IN_MODULES.iter().enumerate() {
+            assert!(name.starts_with("@mu/"), "{name}");
+            assert!(
+                BUILT_IN_MODULES[..at]
+                    .iter()
+                    .all(|(other, _)| other != name),
+                "{name}"
+            );
+            let body = format!("return type(require('{name}'))");
+            let host = function_with(BUILT_IN_MODULES, &body);
+            assert_eq!(send(&host, "x"), (change("table"), vec![]), "{name}");
+        }
+    }
+
+    /// A module `@mu/count` that runs a loop of `turns` steps, and a script `a` that runs a
+    /// loop of `turns` steps, then requires `@mu/count`, and then adds `!` to the line.
+    macro_rules! counted {
+        ($turns:literal) => {{
+            const MODULES: &[Module] = &[(
+                "@mu/count",
+                concat!("for i = 1, ", $turns, " do end return {}"),
+            )];
+            function_with(
+                MODULES,
+                concat!(
+                    "for i = 1, ",
+                    $turns,
+                    " do end require('@mu/count') return line .. '!'"
+                ),
+            )
+        }};
+    }
+
+    #[test]
+    fn the_steps_of_a_module_and_of_its_call_add_up() {
+        let host = counted!(600_000);
+        let (action, notes) = send(&host, "x");
+        let text = limit_of(&notes);
+        assert_eq!(action, HookAction::Gag);
+        assert!(
+            text.starts_with("script a:") && text.contains("the step limit"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn the_steps_of_a_module_and_of_its_call_under_the_limit() {
+        let host = counted!(300_000);
+        assert_eq!(send(&host, "x"), (change("x!"), vec![]));
+    }
+
+    #[test]
+    fn each_built_in_type_loads_its_scripts() {
+        for built_in in crate::world::BUILT_IN_TYPES {
+            let scripts = built_in
+                .scripts
+                .iter()
+                .map(|(id, text)| Script {
+                    id: (*id).to_owned(),
+                    origin: LayerOrigin::BuiltIn(built_in.name.to_owned()),
+                    text: text.as_bytes().to_vec(),
+                })
+                .collect();
+            let world = ResolvedWorld {
+                scripts,
+                ..ResolvedWorld::new("alpha/aria".parse().unwrap())
+            };
+            let (host, notes) = LuaHost::load(&world);
+            assert_eq!(notes, [], "{}", built_in.name);
+            assert_eq!(
+                host.scripts.len(),
+                built_in.scripts.len(),
+                "{}",
+                built_in.name
+            );
+        }
     }
 }

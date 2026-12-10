@@ -172,7 +172,7 @@ A field takes its value from the last file that sets it. A table, such as `login
 
 ## Types and extends
 
-A game must name its type with `extends`. A type in `types/` names its parent with `extends` too. The chain ends at a built-in type or at a type in `types/` with no `extends`. A built-in type sets only the quirks of its server, for example the encoding, the login template, the keepalive and the line break. It does not set a preference such as `columns`, so a value in `global.toml` reaches each world.
+A game must name its type with `extends`. A type in `types/` names its parent with `extends` too. The chain ends at a built-in type or at a type in `types/` with no `extends`. A built-in type sets only the quirks of its server, for example the encoding, the login template, the keepalive and the line break. It also holds the scripts of [the commands of the built-in types](#the-commands-of-the-built-in-types). It does not set a preference such as `columns`, so a value in `global.toml` reaches each world.
 
 The built-in types are:
 
@@ -335,7 +335,9 @@ The scripts of the character run first, then the scripts of the game, then the s
 
 ### What a script can use
 
-A script gets the Lua libraries `string`, `table`, `math` and `utf8`, and the base functions that read no file and load no code. It does not get `os`, `debug`, `coroutine`, `bit32`, `buffer`, `vector`, `getfenv`, `setfenv`, `loadstring` or `require`. Each script has its own global names, so one script cannot read or change the names of another.
+A script gets the Lua libraries `string`, `table`, `math` and `utf8`, and the base functions that read no file and load no code. It does not get `os`, `debug`, `coroutine`, `bit32`, `buffer`, `vector`, `getfenv`, `setfenv` or `loadstring`. Each script has its own global names, so one script cannot read or change the names of another.
+
+The function `require` takes the name of a built-in module, such as `require("@mu/mux")`, and returns the module. The binary holds each built-in module. `require` does not read a file of the configuration directory. Each script gets its own copy of a module, and the text of a module runs once for that script. A module runs under the limits of the script that loads it.
 
 The table `mu` holds the functions of the server:
 
@@ -373,6 +375,60 @@ If a script does not load at the start of the server, for example because of a s
 $ printf '((brb\nlook\n' | mu world input alpha/aria
 ooc ((brb
 look
+```
+
+### The commands of the built-in types
+
+You type page, whisper, pose and emit in their TinyMUX form on each game. The built-in types hold scripts that rewrite these forms into the forms that their games read:
+
+| Type | Script | What it does |
+|---|---|---|
+| `tinymux` | `mux-emit` | Changes `emit` to `@emit` |
+| `pennmush` | `mux-page` | Joins the names of a page with spaces, and puts a name with a space in double quotes |
+| `rhostmush` | `mux-emit` | Changes one or two `\` to `\\`, and `emit` to `@emit`. It replaces `mux-emit` of `tinymux` |
+| `rhostmush` | `mux-page` | For a page with a comma in its list, joins the names with commas |
+| `aresmush` | `mux-page` | Joins the names of a page with spaces. It refuses a page to a name with a space |
+| `evennia` | `mux-pose` | Changes `;` to `:` before `'`, `,` or `:` |
+| `evennia` | `mux-page` | Writes `page`, the names with commas, ` = ` and the text. It refuses a page with the mark `;` |
+| `evennia` | `mux-whisper` | Writes `whisper`, the names with commas, ` = ` and the text. It refuses a whisper with a pose |
+
+`pennmush` and `rhostmush` extend `tinymux`, so they also get the scripts of `tinymux`. A script rewrites only a clear form, and each other line goes on as you typed it:
+
+- A page is `p` or `page` in any case, one or more spaces, a list of names, `=` and the text. A whisper is the same with `w` or `whisper`. A command word with a switch, such as `page/noeval`, is not a clear form.
+- If the list of names holds a comma, the names are split at each comma. If not, they are split at each run of spaces.
+- If the text starts with `:` or `;` after its spaces, that character is the mark of a pose.
+- A pose starts with `:` or `;`.
+- An emit starts with one or two `\`, or with `emit` or `@emit` in any case and a space.
+
+To turn a script of a type off, put its id in `disable`. To change what it does, add a script with the same id to a layer. Your script runs in its place. A script reads the forms with the module `@mu/mux`:
+
+| Function | What it returns for a clear form |
+|---|---|
+| `mux.page(line)`, `mux.whisper(line)` | A table with `command`, the word as typed, `names`, a list, `mark`, `:`, `;` or `nil`, and `text` |
+| `mux.pose(line)` | A table with `mark` and `text` |
+| `mux.emit(line)` | A table with `form`, which is `\`, `emit` or `@emit`, and `text` |
+| `mux.join(names, separator, quote)` | The names joined by `separator`. If `quote` is true, a name with a space is in double quotes |
+
+For a line that is not a clear form, each of the first four functions returns `nil`.
+
+Some Evennia games read an emit as `\\` and a space. The game `alpha` extends `evennia`, which has no emit script. This game script gives `alpha` one:
+
+```lua
+-- scripts/games/alpha/mux-emit.lua
+local mux = require("@mu/mux")
+
+mu.on_input(function(line)
+    local emit = mux.emit(line)
+    if emit and emit.form == "\\" then
+        return "\\\\ " .. emit.text
+    end
+end)
+```
+
+```text
+$ printf '%s\n' '\hi' 'p Bob Ann=hi' | mu world input alpha/aria
+\\ hi
+page Bob,Ann = hi
 ```
 
 ## See the result

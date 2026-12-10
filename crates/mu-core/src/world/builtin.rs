@@ -22,27 +22,34 @@ pub const BUILT_IN_TYPES: &[BuiltInType] = &[
     BuiltInType {
         name: "aresmush",
         quirks: include_str!("types/aresmush.toml"),
-        scripts: &[],
+        scripts: &[("mux-page", include_str!("types/aresmush/mux-page.lua"))],
     },
     BuiltInType {
         name: "evennia",
         quirks: include_str!("types/evennia.toml"),
-        scripts: &[],
+        scripts: &[
+            ("mux-page", include_str!("types/evennia/mux-page.lua")),
+            ("mux-pose", include_str!("types/evennia/mux-pose.lua")),
+            ("mux-whisper", include_str!("types/evennia/mux-whisper.lua")),
+        ],
     },
     BuiltInType {
         name: "pennmush",
         quirks: include_str!("types/pennmush.toml"),
-        scripts: &[],
+        scripts: &[("mux-page", include_str!("types/pennmush/mux-page.lua"))],
     },
     BuiltInType {
         name: "rhostmush",
         quirks: include_str!("types/rhostmush.toml"),
-        scripts: &[],
+        scripts: &[
+            ("mux-emit", include_str!("types/rhostmush/mux-emit.lua")),
+            ("mux-page", include_str!("types/rhostmush/mux-page.lua")),
+        ],
     },
     BuiltInType {
         name: "tinymux",
         quirks: include_str!("types/tinymux.toml"),
-        scripts: &[],
+        scripts: &[("mux-emit", include_str!("types/tinymux/mux-emit.lua"))],
     },
 ];
 

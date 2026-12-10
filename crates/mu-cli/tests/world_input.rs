@@ -2,7 +2,7 @@
 
 use std::process::Output;
 
-use support::{ConfigDir as Config, mu_stdin, stderr, stdout};
+use support::{BASE_GAME, ConfigDir as Config, mu_stdin, stderr, stdout};
 
 mod support;
 
@@ -245,19 +245,23 @@ fn the_names_that_a_script_has() {
         "getfenv",
         "setfenv",
         "loadstring",
-        "require",
         "collectgarbage",
         "newproxy",
         "gcinfo",
     ];
-    let names = tables.iter().chain(&absent);
+    let names = tables.iter().chain(&["require"]).chain(&absent);
     let list: Vec<String> = names
         .map(|name| format!("'{name}=' .. type({name})"))
         .collect();
     let body = format!("return table.concat({{ {} }}, ' ')", list.join(", "));
     let tables = tables.map(|name| format!("{name}=table"));
     let absent = absent.map(|name| format!("{name}=nil"));
-    let expected = [tables.join(" "), absent.join(" ")].join(" ");
+    let expected = [
+        tables.join(" "),
+        "require=function".to_owned(),
+        absent.join(" "),
+    ]
+    .join(" ");
     assert_eq!(
         clean(&input(&function(&body), &["x"])),
         format!("{expected}\n")
@@ -440,4 +444,400 @@ fn a_global_script_with_no_global_file() {
     let config = global("a", &adds("!"));
     assert!(!config.path().join("global.toml").exists());
     assert_eq!(clean(&input(&config, &["hi"])), "hi!\n");
+}
+
+#[test]
+fn a_script_requires_the_module_mux() {
+    let config = function("return type(require('@mu/mux'))");
+    assert_eq!(clean(&input(&config, &["x"])), "table\n");
+}
+
+#[test]
+fn an_unknown_module_at_the_load() {
+    let (status, _, errors) = result(&input(&global("a", "require('@mu/none')"), &["x"]));
+    assert_eq!(status, Some(1));
+    each_holds(&errors, 1, &["scripts/global/a.lua", "@mu/none"]);
+}
+
+#[test]
+fn a_path_of_the_configuration_directory() {
+    let config = global("a", "require('./lib')").file("scripts/global/lib.lua", "return {}");
+    let (status, _, errors) = result(&input(&config, &["x"]));
+    assert_eq!(status, Some(1));
+    each_holds(&errors, 1, &["scripts/global/a.lua", "./lib"]);
+}
+
+#[test]
+fn an_unknown_module_in_a_call() {
+    let (_, text, errors) = result(&input(&function("require('@mu/none')"), &["x"]));
+    assert_eq!(text, "");
+    each_holds(&errors, 1, &["script a:", "@mu/none", "x"]);
+}
+
+#[test]
+fn a_name_that_is_not_a_string() {
+    let config = function("if line == 'n' then require(7) else require(nil) end");
+    let (_, text, errors) = result(&input(&config, &["n", "z"]));
+    assert_eq!(text, "");
+    each_holds(&errors, 2, &["script a:"]);
+    assert!(errors[0].contains("number"), "{}", errors[0]);
+    assert!(errors[1].contains("nil"), "{}", errors[1]);
+}
+
+#[test]
+fn two_calls_in_one_script() {
+    let config = function("return tostring(require('@mu/mux') == require('@mu/mux'))");
+    assert_eq!(clean(&input(&config, &["x"])), "true\n");
+}
+
+#[test]
+fn a_value_set_in_the_copy_of_another_script() {
+    let config = Config::base()
+        .file(
+            "scripts/characters/alpha/aria/a.lua",
+            "require('@mu/mux').seen = 1",
+        )
+        .file(
+            "scripts/global/b.lua",
+            &on_input("return tostring(require('@mu/mux').seen)"),
+        );
+    assert_eq!(clean(&input(&config, &["x"])), "nil\n");
+}
+
+/// The base directory with the global script `a`, whose input function has the body `body`
+/// after `local mux = require('@mu/mux')`.
+fn with_mux(body: &str) -> Config {
+    function(&format!("local mux = require('@mu/mux') {body}"))
+}
+
+/// The base directory with a script that returns the fields of `mux.<name>(line)`: the
+/// command, the names joined by `|`, the mark and the text, joined by `/`.
+fn fields_of(name: &str) -> Config {
+    with_mux(&format!(
+        "local m = mux.{name}(line)
+         return m.command .. '/' .. table.concat(m.names, '|') .. '/' .. tostring(m.mark) .. '/' .. m.text"
+    ))
+}
+
+/// The stdout of `config` on `lines`, as lines.
+fn lines_of(config: &Config, lines: &[&str]) -> Vec<String> {
+    clean(&input(config, lines))
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn a_page_with_a_pose() {
+    assert_eq!(
+        lines_of(&fields_of("page"), &["P Bob=:waves"]),
+        ["P/Bob/:/waves"]
+    );
+}
+
+#[test]
+fn a_mark_after_spaces() {
+    assert_eq!(
+        lines_of(&fields_of("page"), &["p Bob = ;'s hat"]),
+        ["p/Bob/;/'s hat"]
+    );
+}
+
+#[test]
+fn a_text_with_a_second_equals_sign() {
+    assert_eq!(
+        lines_of(&fields_of("page"), &["page Bob=a=b"]),
+        ["page/Bob/nil/a=b"]
+    );
+}
+
+#[test]
+fn lines_that_are_not_a_page() {
+    let lines = ["p hi", "p =hi", "page/noeval Bob=hi", "pose Bob=hi", "p"];
+    let config = with_mux("return tostring(mux.page(line))");
+    assert_eq!(lines_of(&config, &lines), ["nil"; 5]);
+}
+
+#[test]
+fn names_with_spaces() {
+    let config = with_mux("return table.concat(mux.page(line).names, '|')");
+    let lines = ["p Bob  Ann=hi", "p Jo Ann, Bob=hi", "p ,Bob,=hi"];
+    assert_eq!(lines_of(&config, &lines), ["Bob|Ann", "Jo Ann|Bob", "Bob"]);
+}
+
+#[test]
+fn a_name_with_a_long_run_of_spaces() {
+    let config = with_mux("return table.concat(mux.page(line).names, '|')");
+    let spaces = " ".repeat(5_000);
+    let line = format!("p a{spaces}b,c=hi");
+    assert_eq!(lines_of(&config, &[&line]), [format!("a{spaces}b|c")]);
+}
+
+#[test]
+fn a_list_of_commas() {
+    let config = with_mux("return tostring(mux.page(line))");
+    assert_eq!(lines_of(&config, &["p , ,=hi"]), ["nil"]);
+}
+
+#[test]
+fn names_joined_for_pennmush() {
+    let config = with_mux(r#"return mux.join({"Jo Ann", "Bob"}, " ", true)"#);
+    assert_eq!(lines_of(&config, &["x"]), [r#""Jo Ann" Bob"#]);
+}
+
+#[test]
+fn names_joined_with_commas() {
+    let config = with_mux(r#"return mux.join({"Jo Ann", "Bob"}, ",", false)"#);
+    assert_eq!(lines_of(&config, &["x"]), ["Jo Ann,Bob"]);
+}
+
+#[test]
+fn a_whisper_with_a_pose() {
+    assert_eq!(
+        lines_of(&fields_of("whisper"), &["whisper Bob,Ann=;'s here"]),
+        ["whisper/Bob|Ann/;/'s here"]
+    );
+}
+
+#[test]
+fn a_bare_w() {
+    let config = with_mux("return tostring(mux.whisper(line))");
+    assert_eq!(lines_of(&config, &["w", "w hi"]), ["nil"; 2]);
+}
+
+#[test]
+fn a_pose_with_no_space() {
+    let config = with_mux("local m = mux.pose(line) return m.mark .. '/' .. m.text");
+    assert_eq!(lines_of(&config, &[";'s here"]), [";/'s here"]);
+}
+
+/// The base directory with a script that returns the form and the text of `mux.emit(line)`,
+/// joined by `/`.
+fn emit_fields() -> Config {
+    with_mux("local m = mux.emit(line) return m.form .. '/' .. m.text")
+}
+
+#[test]
+fn the_backslash_forms() {
+    let lines = [r"\hi", r"\ hi", r"\\hi", r"\\ hi"];
+    assert_eq!(lines_of(&emit_fields(), &lines), [r"\/hi"; 4]);
+}
+
+#[test]
+fn the_word_forms() {
+    assert_eq!(
+        lines_of(&emit_fields(), &["EMIT hi", "@emit hi"]),
+        ["emit/hi", "@emit/hi"]
+    );
+}
+
+#[test]
+fn lines_that_are_not_an_emit() {
+    let config = with_mux("return tostring(mux.emit(line))");
+    let lines = ["emit", "emitter hi", "@emit/room hi"];
+    assert_eq!(lines_of(&config, &lines), ["nil"; 3]);
+}
+
+/// The built-in types.
+const TYPES: [&str; 5] = ["tinymux", "pennmush", "rhostmush", "aresmush", "evennia"];
+
+/// The base directory whose game `alpha` extends the built-in type `name`.
+fn of_type(name: &str) -> Config {
+    Config::base().file(
+        "games/alpha.toml",
+        &BASE_GAME.replace("\"tinymux\"", &format!("\"{name}\"")),
+    )
+}
+
+#[test]
+fn emit_on_tinymux() {
+    assert_eq!(
+        lines_of(&of_type("tinymux"), &["emit hi", "@emit hi", r"\hi"]),
+        ["@emit hi", "@emit hi", r"\hi"]
+    );
+}
+
+#[test]
+fn emit_on_pennmush() {
+    assert_eq!(lines_of(&of_type("pennmush"), &["Emit hi"]), ["@emit hi"]);
+}
+
+#[test]
+fn a_list_with_commas_on_pennmush() {
+    assert_eq!(
+        lines_of(
+            &of_type("pennmush"),
+            &["p Jo Ann,Bob=:waves", "page Bob Ann=hi"]
+        ),
+        [r#"p "Jo Ann" Bob=:waves"#, "page Bob Ann=hi"]
+    );
+}
+
+#[test]
+fn emit_on_rhostmush() {
+    assert_eq!(
+        lines_of(&of_type("rhostmush"), &[r"\hi", r"\\hi", "emit hi"]),
+        [r"\\hi", r"\\hi", "@emit hi"]
+    );
+}
+
+#[test]
+fn a_page_on_rhostmush() {
+    assert_eq!(
+        lines_of(&of_type("rhostmush"), &["p Bob, Ann=hi", "p Bob Ann=hi"]),
+        ["p Bob,Ann=hi", "p Bob Ann=hi"]
+    );
+}
+
+#[test]
+fn a_name_with_a_space_on_aresmush() {
+    let lines = ["p Jo Ann,Bob=hi", "look"];
+    let (status, text, errors) = result(&input(&of_type("aresmush"), &lines));
+    assert_eq!((status, text.as_str()), (Some(0), "look\n"));
+    each_holds(&errors, 1, &["AresMUSH has no name with a space."]);
+    assert!(errors[0].contains(lines[0]), "{}", errors[0]);
+}
+
+#[test]
+fn a_list_with_commas_on_aresmush() {
+    let lines = ["p Bob,Ann=;'s here", "emit hi", "@emit hi", "w Bob=hi"];
+    assert_eq!(
+        lines_of(&of_type("aresmush"), &lines),
+        ["p Bob Ann=;'s here", "emit hi", "@emit hi", "w Bob=hi"]
+    );
+}
+
+#[test]
+fn poses_on_evennia() {
+    assert_eq!(
+        lines_of(
+            &of_type("evennia"),
+            &[";'s here", ";,", ";s here", ":waves"]
+        ),
+        [":'s here", ":,", ";s here", ":waves"]
+    );
+}
+
+#[test]
+fn pages_on_evennia() {
+    let lines = ["p Bob Ann=hi", "PAGE Bob=:waves", "p hi", "p"];
+    assert_eq!(
+        lines_of(&of_type("evennia"), &lines),
+        ["page Bob,Ann = hi", "page Bob = :waves", "p hi", "p"]
+    );
+}
+
+#[test]
+fn a_pose_with_no_space_in_a_page_on_evennia() {
+    let lines = ["p Bob=;'s hat", "p Bob= ;'s hat", "look"];
+    let (status, text, errors) = result(&input(&of_type("evennia"), &lines));
+    assert_eq!((status, text.as_str()), (Some(0), "look\n"));
+    each_holds(
+        &errors,
+        2,
+        &["Evennia has no pose with no space in a page."],
+    );
+    assert!(errors[0].contains(lines[0]), "{}", errors[0]);
+    assert!(errors[1].contains(lines[1]), "{}", errors[1]);
+}
+
+#[test]
+fn whispers_on_evennia() {
+    assert_eq!(
+        lines_of(&of_type("evennia"), &["w Bob Ann=hi", "w", "whisper hi"]),
+        ["whisper Bob,Ann = hi", "w", "whisper hi"]
+    );
+}
+
+#[test]
+fn a_pose_in_a_whisper_on_evennia() {
+    let lines = ["w Bob=:waves", "w Bob=;'s hat", "w Bob = :waves"];
+    let (_, text, errors) = result(&input(&of_type("evennia"), &lines));
+    assert_eq!(text, "");
+    each_holds(&errors, 3, &["Evennia has no pose in a whisper."]);
+}
+
+#[test]
+fn emits_on_evennia() {
+    assert_eq!(
+        lines_of(&of_type("evennia"), &[r"\hi", "emit hi", "@emit hi"]),
+        [r"\hi", "emit hi", "@emit hi"]
+    );
+}
+
+#[test]
+fn other_lines_on_each_type() {
+    let lines = [
+        "p",
+        "p hi",
+        "p =hi",
+        "p , ,=hi",
+        "page/noeval Bob=hi",
+        "w hi",
+        "r Bob=hi",
+        "emit",
+        "emitter hi",
+        "@emit/room hi",
+        ";s here",
+        "pose Bob=hi",
+    ];
+    for name in TYPES {
+        assert_eq!(lines_of(&of_type(name), &lines), lines, "{name}");
+    }
+}
+
+#[test]
+fn a_long_line_on_each_type() {
+    let long = "a".repeat(65_536);
+    let page = format!("p Bob={}", &long[6..]);
+    for name in TYPES {
+        let text = clean(&input(&of_type(name), &[&long, &page]));
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 2, "{name}");
+        assert_eq!(lines[0], long, "{name}");
+        let rewritten = format!("page Bob = {}", &long[6..]);
+        let expected = if name == "evennia" { &rewritten } else { &page };
+        assert_eq!(&lines[1], expected, "{name}");
+    }
+}
+
+#[test]
+fn a_game_turns_the_page_script_off() {
+    let config = of_type("evennia").file(
+        "games/alpha.toml",
+        &BASE_GAME.replace("\"tinymux\"", "\"evennia\"\ndisable = [\"mux-page\"]"),
+    );
+    assert_eq!(
+        lines_of(&config, &["p Bob=hi", "w Bob=hi"]),
+        ["p Bob=hi", "whisper Bob = hi"]
+    );
+}
+
+/// The game script that turns each emit in the form `\` into `\\`, a space and the text.
+const BACKSLASH_EMIT: &str = r#"local mux = require("@mu/mux")
+
+mu.on_input(function(line)
+    local emit = mux.emit(line)
+    if emit and emit.form == "\\" then
+        return "\\\\ " .. emit.text
+    end
+end)
+"#;
+
+#[test]
+fn a_game_replaces_the_emit_script() {
+    let config = of_type("evennia").file("scripts/games/alpha/mux-emit.lua", BACKSLASH_EMIT);
+    assert_eq!(
+        lines_of(&config, &[r"\hi", r"\\ hi", "emit hi"]),
+        [r"\\ hi", r"\\ hi", "emit hi"]
+    );
+}
+
+#[test]
+fn a_pennmush_game_replaces_the_emit_script_of_tinymux() {
+    let config = of_type("pennmush").file(
+        "scripts/games/alpha/mux-emit.lua",
+        "mu.on_input(function() end)",
+    );
+    assert_eq!(lines_of(&config, &["emit hi"]), ["emit hi"]);
 }
