@@ -24,7 +24,7 @@ use crate::bootstrap::BootstrapArgs;
 use crate::config::ConfigArgs;
 use crate::config_verb::world_lines;
 use crate::password::{self, PromptError};
-use crate::reached::{Reached, reached};
+use crate::reached::{Reached, reached, store_reached};
 
 /// Arguments of `mu world`.
 #[derive(Clone, Debug, Args)]
@@ -229,10 +229,14 @@ fn new_login(name: String, password: LoginPassword) -> proto::NewLogin {
 
 fn password(id: &WorldId, bootstrap: &BootstrapArgs) -> ExitCode {
     let world = id.to_string();
-    let (server, store) = match Reached::first(bootstrap, async |client| {
-        client.get_secret_store(Some(&world)).await
-    }) {
+    // The server reads the item of the world to answer, so the answer waits as a store call.
+    let (server, ()) = match Reached::first(bootstrap, async |_| Ok(())) {
         Ok(reached) => reached,
+        Err(error) => return fail(&error),
+    };
+    let store = match server.store_call(async |client| client.get_secret_store(Some(&world)).await)
+    {
+        Ok(store) => store,
         Err(error) => return fail(&error),
     };
     if store.store.is_none() {
@@ -270,7 +274,7 @@ fn added(reply: Result<proto::AddWorldResponse, String>) -> ExitCode {
 
 fn remove(id: &WorldId, bootstrap: &BootstrapArgs) -> ExitCode {
     let world = id.to_string();
-    match reached(bootstrap, async |client| client.remove_world(&world).await) {
+    match store_reached(bootstrap, async |client| client.remove_world(&world).await) {
         Ok(reply) => {
             for notice in &reply.failures {
                 crate::warn("world", &notice.text);

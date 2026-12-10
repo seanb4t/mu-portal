@@ -50,6 +50,21 @@ fn late(reach: &Reach, called: bool) -> String {
     }
 }
 
+/// The answer of `call`, a call that reaches a store, on the server of `bootstrap`. If nothing
+/// listens, it starts a server first. The start and the first list share the wait of the
+/// server. The call waits for the time limit of a store and the wait of the server.
+///
+/// # Errors
+///
+/// The text of a failed start, a failed call, or a wait that ended.
+pub fn store_reached<T>(
+    bootstrap: &BootstrapArgs,
+    call: impl AsyncFnOnce(&PortalClient) -> Result<T, ClientError>,
+) -> Result<T, String> {
+    let (server, ()) = Reached::first(bootstrap, async |_| Ok(()))?;
+    server.store_call(call)
+}
+
 /// A server that answered, for a verb that makes more than one call with a prompt between
 /// them.
 pub struct Reached {

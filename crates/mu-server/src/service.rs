@@ -414,7 +414,11 @@ fn write_status(error: &WriteError) -> ConnectError {
 
 /// The status of a failed access to a store. No error text holds a password.
 fn secret_status(error: &secrets::WriteError) -> ConnectError {
-    let text = error.to_string();
+    secret_status_text(error, error.to_string())
+}
+
+/// The status of `error`, with the text `text`.
+fn secret_status_text(error: &secrets::WriteError, text: String) -> ConnectError {
     match error {
         secrets::WriteError::Bad(_) => ConnectError::invalid_argument(text),
         secrets::WriteError::TimedOut { .. } => ConnectError::deadline_exceeded(text),
@@ -960,7 +964,12 @@ impl proto::PortalService for PortalApi {
                             None,
                             Some(secrets::WriteError::NotMade(reference.clone()).to_string()),
                         ),
-                        Err(error) => return Err(secret_status(&error)),
+                        Err(error) => {
+                            return Err(secret_status_text(
+                                &error,
+                                format!("{reference}: {error}"),
+                            ));
+                        }
                     }
                 }
             };

@@ -178,6 +178,38 @@ async fn a_missing_1password_field() {
 }
 
 #[tokio::test]
+async fn a_read_through_op() {
+    let login = format!("connect Aria {PW}\r\n");
+    let (_game, listening) = serve(Script::new().wait_for(&login).send("welcome\r\n")).await;
+    let bin = tempfile::tempdir().unwrap();
+    let op = fake_op(
+        bin.path(),
+        &format!(
+            r#"{{"items": {{"aria": {{"id": "aria", "vault": {{"id": "v1", "name": "MUSH"}},
+            "fields": [{{"label": "password", "value": "{PW}"}}]}}}}}}"#
+        ),
+    );
+    let server = format!(
+        "[secrets.onepassword]\nservice_account_token = \"env:OP_TOKEN\"\nprogram = {:?}\n",
+        op.to_str().unwrap()
+    );
+    let character = "[login]\nname = \"Aria\"\nsecret = \"op://MUSH/aria/password\"\n";
+    let conf =
+        ConfigDir::tcp_world(listening.addr().port(), character).file("server.toml", &server);
+    let mut session = start(&conf, &[("OP_TOKEN", Some("tok"))]).await;
+    session.client.connect("alpha/aria").await.unwrap();
+    // The game sends the line only after it got the login line with the password from op.
+    session.line("alpha/aria", "welcome").await;
+    let runs = std::fs::read_to_string(bin.path().join("op-runs.jsonl")).unwrap();
+    let run: serde_json::Value = serde_json::from_str(runs.lines().next().unwrap()).unwrap();
+    assert_eq!(
+        run["args"],
+        serde_json::json!(["read", "op://MUSH/aria/password"])
+    );
+    assert_eq!(run["env"]["OP_SERVICE_ACCOUNT_TOKEN"], "tok");
+}
+
+#[tokio::test]
 async fn login_line_hides_the_password() {
     let login = format!("connect Aria {PW}\r\n");
     let (_game, listening) = serve(Script::new().wait_for(&login).send("welcome\r\n")).await;

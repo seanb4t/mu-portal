@@ -10,7 +10,7 @@ use mu_server::secrets::check_secret_name;
 
 use crate::bootstrap::BootstrapArgs;
 use crate::password::{self, PromptError};
-use crate::reached::{Reached, reached};
+use crate::reached::{Reached, store_reached};
 
 /// Arguments of `mu secret`.
 #[derive(Clone, Debug, Args)]
@@ -112,7 +112,7 @@ fn set(name: &str, bootstrap: &BootstrapArgs) -> ExitCode {
 }
 
 fn list(bootstrap: &BootstrapArgs) -> ExitCode {
-    match reached(bootstrap, async |client| client.list_server_secrets().await) {
+    match store_reached(bootstrap, async |client| client.list_server_secrets().await) {
         Ok(reply) => {
             let mut names = reply.names;
             names.sort();
@@ -130,7 +130,7 @@ fn remove(name: &str, bootstrap: &BootstrapArgs) -> ExitCode {
     if let Some(code) = bad_name("remove", name) {
         return code;
     }
-    match reached(bootstrap, async |client| {
+    match store_reached(bootstrap, async |client| {
         client.remove_server_secret(name).await
     }) {
         Ok(_) => crate::print("secret", &format!("{name}: removed\n")),
@@ -145,11 +145,9 @@ fn check(reference: &str, bootstrap: &BootstrapArgs) -> ExitCode {
             "the reference takes the form env:<NAME>, keychain:<service>/<account> or op://<vault>/<item>/<field>",
         );
     }
-    let server = match Reached::first(bootstrap, async |_| Ok(())) {
-        Ok((server, ())) => server,
-        Err(error) => return fail(&error),
-    };
-    match server.store_call(async |client| client.check_secret(reference).await) {
+    match store_reached(bootstrap, async |client| {
+        client.check_secret(reference).await
+    }) {
         Ok(_) => crate::print("secret", &format!("{reference}: readable\n")),
         Err(error) => fail(&error),
     }

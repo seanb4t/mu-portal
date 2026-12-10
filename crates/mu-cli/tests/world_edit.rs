@@ -1305,6 +1305,20 @@ async fn a_keychain_item_of_another_world() {
 }
 
 #[tokio::test]
+async fn a_1password_item_with_no_service_account() {
+    let output =
+        password_of("[login]\nname = \"Aria\"\nsecret = \"op://MUSH/aria/password\"\n").await;
+    exits_naming(
+        &output,
+        1,
+        &[
+            "op://MUSH/aria/password",
+            "keychain:mu-server/op-service-account",
+        ],
+    );
+}
+
+#[tokio::test]
 async fn remove_a_world_with_a_stored_password() {
     let dir = ConfigDir::empty();
     let server = serving(dir.path()).start().await;
