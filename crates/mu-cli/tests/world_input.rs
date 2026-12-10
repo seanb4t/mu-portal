@@ -503,3 +503,129 @@ fn a_value_set_in_the_copy_of_another_script() {
         );
     assert_eq!(clean(&input(&config, &["x"])), "nil\n");
 }
+
+/// The base directory with the global script `a`, whose input function has the body `body`
+/// after `local mux = require('@mu/mux')`.
+fn with_mux(body: &str) -> Config {
+    function(&format!("local mux = require('@mu/mux') {body}"))
+}
+
+/// The base directory with a script that returns the fields of `mux.<name>(line)`: the
+/// command, the names joined by `|`, the mark and the text, joined by `/`.
+fn fields_of(name: &str) -> Config {
+    with_mux(&format!(
+        "local m = mux.{name}(line)
+         return m.command .. '/' .. table.concat(m.names, '|') .. '/' .. tostring(m.mark) .. '/' .. m.text"
+    ))
+}
+
+/// The stdout of `config` on `lines`, as lines.
+fn lines_of(config: &Config, lines: &[&str]) -> Vec<String> {
+    clean(&input(config, lines))
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn a_page_with_a_pose() {
+    assert_eq!(
+        lines_of(&fields_of("page"), &["P Bob=:waves"]),
+        ["P/Bob/:/waves"]
+    );
+}
+
+#[test]
+fn a_mark_after_spaces() {
+    assert_eq!(
+        lines_of(&fields_of("page"), &["p Bob = ;'s hat"]),
+        ["p/Bob/;/'s hat"]
+    );
+}
+
+#[test]
+fn a_text_with_a_second_equals_sign() {
+    assert_eq!(
+        lines_of(&fields_of("page"), &["page Bob=a=b"]),
+        ["page/Bob/nil/a=b"]
+    );
+}
+
+#[test]
+fn lines_that_are_not_a_page() {
+    let lines = ["p hi", "p =hi", "page/noeval Bob=hi", "pose Bob=hi", "p"];
+    let config = with_mux("return tostring(mux.page(line))");
+    assert_eq!(lines_of(&config, &lines), ["nil"; 5]);
+}
+
+#[test]
+fn names_with_spaces() {
+    let config = with_mux("return table.concat(mux.page(line).names, '|')");
+    let lines = ["p Bob  Ann=hi", "p Jo Ann, Bob=hi", "p ,Bob,=hi"];
+    assert_eq!(lines_of(&config, &lines), ["Bob|Ann", "Jo Ann|Bob", "Bob"]);
+}
+
+#[test]
+fn a_list_of_commas() {
+    let config = with_mux("return tostring(mux.page(line))");
+    assert_eq!(lines_of(&config, &["p , ,=hi"]), ["nil"]);
+}
+
+#[test]
+fn names_joined_for_pennmush() {
+    let config = with_mux(r#"return mux.join({"Jo Ann", "Bob"}, " ", true)"#);
+    assert_eq!(lines_of(&config, &["x"]), [r#""Jo Ann" Bob"#]);
+}
+
+#[test]
+fn names_joined_with_commas() {
+    let config = with_mux(r#"return mux.join({"Jo Ann", "Bob"}, ",", false)"#);
+    assert_eq!(lines_of(&config, &["x"]), ["Jo Ann,Bob"]);
+}
+
+#[test]
+fn a_whisper_with_a_pose() {
+    assert_eq!(
+        lines_of(&fields_of("whisper"), &["whisper Bob,Ann=;'s here"]),
+        ["whisper/Bob|Ann/;/'s here"]
+    );
+}
+
+#[test]
+fn a_bare_w() {
+    let config = with_mux("return tostring(mux.whisper(line))");
+    assert_eq!(lines_of(&config, &["w", "w hi"]), ["nil"; 2]);
+}
+
+#[test]
+fn a_pose_with_no_space() {
+    let config = with_mux("local m = mux.pose(line) return m.mark .. '/' .. m.text");
+    assert_eq!(lines_of(&config, &[";'s here"]), [";/'s here"]);
+}
+
+/// The base directory with a script that returns the form and the text of `mux.emit(line)`,
+/// joined by `/`.
+fn emit_fields() -> Config {
+    with_mux("local m = mux.emit(line) return m.form .. '/' .. m.text")
+}
+
+#[test]
+fn the_backslash_forms() {
+    let lines = [r"\hi", r"\ hi", r"\\hi", r"\\ hi"];
+    assert_eq!(lines_of(&emit_fields(), &lines), [r"\/hi"; 4]);
+}
+
+#[test]
+fn the_word_forms() {
+    assert_eq!(
+        lines_of(&emit_fields(), &["EMIT hi", "@emit hi"]),
+        ["emit/hi", "@emit/hi"]
+    );
+}
+
+#[test]
+fn lines_that_are_not_an_emit() {
+    let config = with_mux("return tostring(mux.emit(line))");
+    let lines = ["emit", "emitter hi", "@emit/room hi"];
+    assert_eq!(lines_of(&config, &lines), ["nil"; 3]);
+}
