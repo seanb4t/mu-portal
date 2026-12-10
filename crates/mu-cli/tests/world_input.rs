@@ -245,19 +245,23 @@ fn the_names_that_a_script_has() {
         "getfenv",
         "setfenv",
         "loadstring",
-        "require",
         "collectgarbage",
         "newproxy",
         "gcinfo",
     ];
-    let names = tables.iter().chain(&absent);
+    let names = tables.iter().chain(&["require"]).chain(&absent);
     let list: Vec<String> = names
         .map(|name| format!("'{name}=' .. type({name})"))
         .collect();
     let body = format!("return table.concat({{ {} }}, ' ')", list.join(", "));
     let tables = tables.map(|name| format!("{name}=table"));
     let absent = absent.map(|name| format!("{name}=nil"));
-    let expected = [tables.join(" "), absent.join(" ")].join(" ");
+    let expected = [
+        tables.join(" "),
+        "require=function".to_owned(),
+        absent.join(" "),
+    ]
+    .join(" ");
     assert_eq!(
         clean(&input(&function(&body), &["x"])),
         format!("{expected}\n")
@@ -440,4 +444,62 @@ fn a_global_script_with_no_global_file() {
     let config = global("a", &adds("!"));
     assert!(!config.path().join("global.toml").exists());
     assert_eq!(clean(&input(&config, &["hi"])), "hi!\n");
+}
+
+#[test]
+fn a_script_requires_the_module_mux() {
+    let config = function("return type(require('@mu/mux'))");
+    assert_eq!(clean(&input(&config, &["x"])), "table\n");
+}
+
+#[test]
+fn an_unknown_module_at_the_load() {
+    let (status, _, errors) = result(&input(&global("a", "require('@mu/none')"), &["x"]));
+    assert_eq!(status, Some(1));
+    each_holds(&errors, 1, &["scripts/global/a.lua", "@mu/none"]);
+}
+
+#[test]
+fn a_path_of_the_configuration_directory() {
+    let config = global("a", "require('./lib')").file("scripts/global/lib.lua", "return {}");
+    let (status, _, errors) = result(&input(&config, &["x"]));
+    assert_eq!(status, Some(1));
+    each_holds(&errors, 1, &["scripts/global/a.lua", "./lib"]);
+}
+
+#[test]
+fn an_unknown_module_in_a_call() {
+    let (_, text, errors) = result(&input(&function("require('@mu/none')"), &["x"]));
+    assert_eq!(text, "");
+    each_holds(&errors, 1, &["script a:", "@mu/none", "x"]);
+}
+
+#[test]
+fn a_name_that_is_not_a_string() {
+    let config = function("if line == 'n' then require(7) else require(nil) end");
+    let (_, text, errors) = result(&input(&config, &["n", "z"]));
+    assert_eq!(text, "");
+    each_holds(&errors, 2, &["script a:"]);
+    assert!(errors[0].contains("number"), "{}", errors[0]);
+    assert!(errors[1].contains("nil"), "{}", errors[1]);
+}
+
+#[test]
+fn two_calls_in_one_script() {
+    let config = function("return tostring(require('@mu/mux') == require('@mu/mux'))");
+    assert_eq!(clean(&input(&config, &["x"])), "true\n");
+}
+
+#[test]
+fn a_value_set_in_the_copy_of_another_script() {
+    let config = Config::base()
+        .file(
+            "scripts/characters/alpha/aria/a.lua",
+            "require('@mu/mux').seen = 1",
+        )
+        .file(
+            "scripts/global/b.lua",
+            &on_input("return tostring(require('@mu/mux').seen)"),
+        );
+    assert_eq!(clean(&input(&config, &["x"])), "nil\n");
 }
