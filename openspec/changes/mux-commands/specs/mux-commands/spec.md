@@ -148,12 +148,18 @@ WHEN an emit with a backslash reaches the scripts of `rhostmush`, the game SHALL
 - **THEN** stdout is the lines `p Bob,Ann=hi` and `p Bob Ann=hi`
 
 ### Requirement: AresMUSH pages a list with spaces
-WHEN a page reaches the scripts of `aresmush`, the scripts SHALL join its names with spaces. The game SHALL get the command word as typed, a space, the names, `=`, the mark and the text.
+WHEN a page reaches the scripts of `aresmush`, the scripts SHALL join its names with spaces. The game SHALL get the command word as typed, a space, the names, `=`, the mark and the text. IF a name holds a space, THEN the scripts SHALL refuse the line with the text `AresMUSH has no name with a space.`
 
 #### Scenario: A list with commas on AresMUSH
 - **GIVEN** `games/alpha.toml` sets `extends = "aresmush"`
 - **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin lines `p Bob,Ann=;'s here`, `emit hi`, `@emit hi` and `w Bob=hi`
 - **THEN** stdout is the lines `p Bob Ann=;'s here`, `emit hi`, `@emit hi` and `w Bob=hi`
+
+#### Scenario: A name with a space on AresMUSH
+- **GIVEN** `games/alpha.toml` sets `extends = "aresmush"`
+- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin lines `p Jo Ann,Bob=hi` and `look`
+- **THEN** stdout is the line `look`
+- **AND** stderr holds one line that holds `AresMUSH has no name with a space.` and the line `p Jo Ann,Bob=hi`
 
 ### Requirement: Evennia gets a pose with no space only where it has one
 A pose with the mark `;` can reach the scripts of `evennia`. WHEN its text starts with `'`, `,` or `:`, the game SHALL get `:` and the text. Each other pose SHALL pass as typed.

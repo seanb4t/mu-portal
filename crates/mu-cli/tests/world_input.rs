@@ -690,6 +690,15 @@ fn a_page_on_rhostmush() {
 }
 
 #[test]
+fn a_name_with_a_space_on_aresmush() {
+    let lines = ["p Jo Ann,Bob=hi", "look"];
+    let (status, text, errors) = result(&input(&of_type("aresmush"), &lines));
+    assert_eq!((status, text.as_str()), (Some(0), "look\n"));
+    each_holds(&errors, 1, &["AresMUSH has no name with a space."]);
+    assert!(errors[0].contains(lines[0]), "{}", errors[0]);
+}
+
+#[test]
 fn a_list_with_commas_on_aresmush() {
     let lines = ["p Bob,Ann=;'s here", "emit hi", "@emit hi", "w Bob=hi"];
     assert_eq!(

@@ -78,7 +78,7 @@ Enforced by the tests of the module requirements in `crates/mu-cli/tests/world_i
 | `pennmush` | `mux-page` | Names joined by spaces, a name with a space in double quotes |
 | `rhostmush` | `mux-emit` | One or two `\` to `\\`, and `emit` to `@emit`. It replaces `mux-emit` of `tinymux` |
 | `rhostmush` | `mux-page` | A list with a comma: names joined by commas, with no space |
-| `aresmush` | `mux-page` | Names joined by spaces |
+| `aresmush` | `mux-page` | Names joined by spaces. A name with a space is refused |
 | `evennia` | `mux-pose` | `;` to `:` before `'`, `,` or `:` |
 | `evennia` | `mux-page` | `page`, names joined by commas, ` = `, the mark and the text. The mark `;` is refused |
 | `evennia` | `mux-whisper` | `whisper`, names joined by commas, ` = ` and the text. Any mark is refused |
@@ -95,6 +95,8 @@ On Evennia, these are the refusal texts:
 
 - A pose with no space in a page: `Evennia has no pose with no space in a page.`
 - A pose in a whisper: `Evennia has no pose in a whisper.`
+
+On AresMUSH, a name is one word, and the game matches the start of a name. So a page to a name with a space is refused with `AresMUSH has no name with a space.`, and it does not reach two other players.
 
 Each text names the game and the form, so that the player knows what to type instead. The echo event of the refusal already holds the refused line.
 

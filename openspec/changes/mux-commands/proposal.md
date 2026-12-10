@@ -34,6 +34,7 @@ The GitHub issue #370 tracks this change, and the change closes it. The engine s
 - On PennMUSH, a name with a space gets double quotes: `p Jo Ann,Bob=hi` becomes `p "Jo Ann" Bob=hi`.
 - On Evennia, a pose with no space works only before `'`, `,` and `:`. So `;'s hat` becomes `:'s hat`. Any other `;text` passes as typed, and the game answers that the command does not exist.
 - On Evennia, `p Bob=;'s hat` is refused with the text `Evennia has no pose with no space in a page.`, and `w Bob=:waves` with `Evennia has no pose in a whisper.`. Without the refusal, the game sends the text as typed, with no warning.
+- On AresMUSH, a page to a name with a space is refused with the text `AresMUSH has no name with a space.`. AresMUSH names are one word, so the game would read two names.
 - On AresMUSH, a whisper passes as typed, and the game answers that it has no whisper.
 - `r`, a reply to the last page, is not translated. Each game keeps its own reply command.
 - `require` takes only a name that starts with `@mu/`. An unknown name is a Lua error that names it. A module gets the libraries and the base names of a script, and gets neither `mu` nor `require`.

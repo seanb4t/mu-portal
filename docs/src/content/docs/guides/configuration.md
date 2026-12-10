@@ -387,7 +387,7 @@ You type page, whisper, pose and emit in their TinyMUX form on each game. The bu
 | `pennmush` | `mux-page` | Joins the names of a page with spaces, and puts a name with a space in double quotes |
 | `rhostmush` | `mux-emit` | Changes one or two `\` to `\\`, and `emit` to `@emit`. It replaces `mux-emit` of `tinymux` |
 | `rhostmush` | `mux-page` | For a page with a comma in its list, joins the names with commas |
-| `aresmush` | `mux-page` | Joins the names of a page with spaces |
+| `aresmush` | `mux-page` | Joins the names of a page with spaces. It refuses a page to a name with a space |
 | `evennia` | `mux-pose` | Changes `;` to `:` before `'`, `,` or `:` |
 | `evennia` | `mux-page` | Writes `page`, the names with commas, ` = ` and the text. It refuses a page with the mark `;` |
 | `evennia` | `mux-whisper` | Writes `whisper`, the names with commas, ` = ` and the text. It refuses a whisper with a pose |
