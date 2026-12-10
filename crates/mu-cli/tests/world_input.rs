@@ -566,6 +566,14 @@ fn names_with_spaces() {
 }
 
 #[test]
+fn a_name_with_a_long_run_of_spaces() {
+    let config = with_mux("return table.concat(mux.page(line).names, '|')");
+    let spaces = " ".repeat(5_000);
+    let line = format!("p a{spaces}b,c=hi");
+    assert_eq!(lines_of(&config, &[&line]), [format!("a{spaces}b|c")]);
+}
+
+#[test]
 fn a_list_of_commas() {
     let config = with_mux("return tostring(mux.page(line))");
     assert_eq!(lines_of(&config, &["p , ,=hi"]), ["nil"]);

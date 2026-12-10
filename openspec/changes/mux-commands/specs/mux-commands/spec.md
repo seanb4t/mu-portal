@@ -37,6 +37,12 @@ IF the list of names of a page or a whisper holds a comma, THEN the module SHALL
 - **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin lines `p Bob  Ann=hi`, `p Jo Ann, Bob=hi` and `p ,Bob,=hi`
 - **THEN** stdout is the lines `Bob|Ann`, `Jo Ann|Bob` and `Bob`
 
+#### Scenario: A name with a long run of spaces
+- **GIVEN** a script that returns the names of `mux.page(line)` joined by `|`
+- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin line `p a`, 5,000 spaces, `b,c=hi`
+- **THEN** stdout is the line `a`, 5,000 spaces, `b|c`
+- **AND** stderr is empty
+
 #### Scenario: A list of commas
 - **GIVEN** a script that returns `tostring(mux.page(line))`
 - **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin line `p , ,=hi`

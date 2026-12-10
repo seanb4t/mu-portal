@@ -4,8 +4,22 @@
 
 local mux = {}
 
+local function is_space(byte)
+	return byte == 32 or (byte >= 9 and byte <= 13)
+end
+
+-- `text` without its leading and trailing spaces. A pattern `%s+$` tries each run of spaces from
+-- each of its starts, so the end is found with a loop from the last byte.
 local function trim(text)
-	return (string.gsub(string.gsub(text, "^%s+", ""), "%s+$", ""))
+	local first = string.find(text, "%S")
+	if first == nil then
+		return ""
+	end
+	local last = #text
+	while is_space(string.byte(text, last)) do
+		last -= 1
+	end
+	return string.sub(text, first, last)
 end
 
 -- The names of a list: split at each comma if the list holds one, else at each run of spaces.
