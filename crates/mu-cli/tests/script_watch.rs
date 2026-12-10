@@ -76,12 +76,20 @@ async fn connected(game: &ScriptedGame, count: usize) {
     wait_until(BOUND, "connect of the game", game.wait_for_connects(count)).await;
 }
 
+/// Reads to the connect event of `world`. The session takes a line only after it.
+async fn up(session: &mut Session, world: &str) {
+    session
+        .kind(world, EventKind::EVENT_KIND_CONNECTED, 0)
+        .await;
+}
+
 /// A connected `alpha/aria` on a fake game, with `scripts/global/a.lua` of `script`.
 async fn aria_with(script: &str) -> (ScriptedGame, Listening, ConfigDir, Session) {
     let (game, listening) = game().await;
     let dir = ConfigDir::tcp_world(listening.addr().port(), ON).file(A, script);
-    let session = started(watching(dir.path())).await;
+    let mut session = started(watching(dir.path())).await;
     connected(&game, 1).await;
+    up(&mut session, ARIA).await;
     (game, listening, dir, session)
 }
 
@@ -238,9 +246,11 @@ async fn aria_and_bea(
     for (path, text) in extra {
         dir = dir.file(path, text);
     }
-    let session = started(watching(dir.path())).await;
+    let mut session = started(watching(dir.path())).await;
     connected(&game_a, 1).await;
     connected(&game_b, 1).await;
+    up(&mut session, ARIA).await;
+    up(&mut session, BEA).await;
     (game_a, game_b, [listening_a, listening_b], dir, session)
 }
 
@@ -264,6 +274,7 @@ async fn a_world_that_is_not_connected() {
     applied(&mut session, ARIA).await;
     session.client.connect(ARIA).await.unwrap();
     connected(&game, 1).await;
+    up(&mut session, ARIA).await;
     assert_eq!(game_gets(&session, &game, ARIA, "hi").await, "hi?");
 }
 
@@ -288,6 +299,7 @@ async fn a_configuration_directory_behind_a_link() {
     std::os::unix::fs::symlink(dir.path(), &link).unwrap();
     let mut session = started(watching(&link)).await;
     connected(&game, 1).await;
+    up(&mut session, ARIA).await;
     save(&dir, A, &adds("?"));
     applied(&mut session, ARIA).await;
     assert_eq!(game_gets(&session, &game, ARIA, "hi").await, "hi?");
@@ -320,10 +332,13 @@ async fn a_syntax_error_in_a_saved_script() {
     let (game, _listening, _dir, mut session) = bad_pass().await;
     assert_eq!(game_gets(&session, &game, ARIA, "hi").await, "hi!");
     event_of(&mut session, ARIA, "hi!").await;
+    // Each pass records the error again, and one save can give more than one pass.
     let errors = script_errors(&session, ARIA);
-    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_ne!(errors, Vec::<&str>::new());
     assert!(
-        errors[0].starts_with("scripts/global/a.lua:2: "),
+        errors
+            .iter()
+            .all(|error| error.starts_with("scripts/global/a.lua:2: ")),
         "{errors:?}"
     );
     assert_eq!(system_lines(&session, ARIA), 0);
@@ -374,6 +389,7 @@ async fn a_disable_of_the_toml_file_applies_with_the_saved_script() {
         .file("scripts/global/b.lua", &adds("."));
     let mut session = started(watching(dir.path())).await;
     connected(&game, 1).await;
+    up(&mut session, ARIA).await;
     let dir = dir.file(
         "characters/alpha/aria.toml",
         &format!("{ON}disable = [\"a\"]\n"),
@@ -441,6 +457,7 @@ async fn a_fake_world_beside_a_configured_world() {
     let mut session = started(builder).await;
     session.welcome(fake).await;
     connected(&game, 1).await;
+    up(&mut session, ARIA).await;
     save(&dir, A, &adds("?"));
     applied(&mut session, ARIA).await;
     session.client.send(fake, "hi").await.unwrap();
