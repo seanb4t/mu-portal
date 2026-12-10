@@ -1,0 +1,3 @@
+schema: spec-driven-reviewed
+created: 2026-12-10
+goal: "I want to pull up the keychain/op secret integration work, I don't really feel like trying to get world secrets into env vars :/"
