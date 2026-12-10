@@ -24,7 +24,7 @@ See proposal.md for the motivation. The store in `crates/mu-server/src/store.rs`
 
 ### D1: The watcher is `notify` with `notify-debouncer-mini`, in a new module of `mu-server`
 
-The module `crates/mu-server/src/watch.rs` starts a recursive watch of the configuration directory with `notify-debouncer-mini` and a timeout of 300 ms. The debouncer runs on its own thread. Its handler sends a message to a `tokio` channel, and one task of the server reads the channel and runs the pass. The watch covers the whole directory, so a `scripts/` directory that appears after the start is seen. The server makes the path of the directory canonical once, and it watches that canonical path. So the events and the rule of D2 use the same root, also for a `--config` that is a link or a relative path.
+The module `crates/mu-server/src/watch.rs` starts a recursive watch of the configuration directory with `notify-debouncer-mini` and a timeout of 300 ms. The debouncer runs on its own thread. It sends a changed path once that path had no event for 300 ms. In its default batch mode, a batch can wait up to 600 ms, and a burst over two paths can give two batches. The second pass then finds no changed script and does nothing (D3). Its handler sends a message to a `tokio` channel, and one task of the server reads the channel and runs the pass. The watch covers the whole directory, so a `scripts/` directory that appears after the start is seen. The server makes the path of the directory canonical once, and it watches that canonical path. So the events and the rule of D2 use the same root, also for a `--config` that is a link or a relative path.
 
 The handler starts a pass for a batch that holds a path under `scripts/` (D2). It also starts a pass for a rescan batch, which says that the system missed changes. An error of the handler goes to the log as a warning, and the watch goes on.
 
@@ -78,7 +78,8 @@ The part "Lua scripts" of the guide `docs/src/content/docs/guides/configuration.
 
 - [The system misses a change on a network disk or a container mount] → The guide says to run `mu config reload` there. A reload swaps the same scripts.
 - [FSEvents limits the number of roots of the process] → The server watches one root. If the server hits the limit, the warning of D5 names the cause.
-- [A link under `scripts/` to a directory outside the configuration directory] → `Config::with_follow_symlinks` decides whether a recursive watch follows it. Task 1.1 reads its default. The guide says that a change behind such a link can need `mu config reload`.
+- [A link under `scripts/` to a directory outside the configuration directory] → `Config::with_follow_symlinks` is on by default, but only inotify, kqueue and the poll watcher use it. FSEvents on macOS does not follow the link. The guide says that a change behind such a link can need `mu config reload`.
+- [Docker under emulation on macOS has no native watch] → The watch fails to start, and the warning of D5 names the error. `mu config reload` still applies the scripts.
 - [A script that does not load records a script error at each pass] → A reload does the same. The owner sees the error in the client.
 - [A pass reads the whole directory at each save] → A configuration directory is small, and `DirSnapshot::take` already runs at each reload.
 

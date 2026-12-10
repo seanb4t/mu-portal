@@ -2,7 +2,7 @@
 
 ## 1. The documentation that the work depends on
 
-- [ ] 1.1 Load the `rust-best-practices` skill. Read the documentation of `notify` 9 and `notify-debouncer-mini` 0.8 with `ctx7`, and their README parts on known problems. Answer four questions. Does the mini debouncer wait until no event came for the timeout, or does it send a batch at each tick? What is the default of `Config::with_follow_symlinks`, and does FSEvents follow a link in a recursive watch? What does the watcher do on a network disk and on a container mount? Which error does a watch of a missing path give? If an answer differs from D1, D2, D5 or the risks of design.md, change design.md and the delta spec before the work goes on. Make sure that design.md matches the documentation. Verify with `openspec validate lua-script-watcher --strict`. Covers: none
+- [x] 1.1 Load the `rust-best-practices` skill. Read the documentation of `notify` 9 and `notify-debouncer-mini` 0.8 with `ctx7`, and their README parts on known problems. Answer four questions. Does the mini debouncer wait until no event came for the timeout, or does it send a batch at each tick? What is the default of `Config::with_follow_symlinks`, and does FSEvents follow a link in a recursive watch? What does the watcher do on a network disk and on a container mount? Which error does a watch of a missing path give? If an answer differs from D1, D2, D5 or the risks of design.md, change design.md and the delta spec before the work goes on. Make sure that design.md matches the documentation. Verify with `openspec validate lua-script-watcher --strict`. Covers: none
 
 ## 2. The system line of a swap
 

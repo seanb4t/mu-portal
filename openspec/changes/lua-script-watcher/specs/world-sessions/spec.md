@@ -55,7 +55,7 @@ WHEN a reload finds that the scripts of a world changed, the server SHALL load t
 ## ADDED Requirements
 
 ### Requirement: A saved script applies with no reload
-WHEN a file under `scripts/` of the configuration directory changes, the server SHALL make one pass after no file there changed for 300 ms. A pass SHALL swap the scripts of each world whose scripts changed, as a reload does, and the connection SHALL stay open. For each swapped world, the journal SHALL hold exactly one echo event with the source system and the text `scripts changed, applied`. A world whose scripts did not change SHALL record nothing.
+WHEN a file under `scripts/` of the configuration directory changes, the server SHALL make a pass after that path had no change for 300 ms. A pass SHALL swap the scripts of each world whose scripts changed, as a reload does, and the connection SHALL stay open. For each swapped world, the journal SHALL hold exactly one echo event with the source system and the text `scripts changed, applied`. A world whose scripts did not change SHALL record nothing.
 
 #### Scenario: A saved script with no reconnect
 - **GIVEN** `alpha/aria` is connected to a fake game, and `scripts/global/a.lua` adds `!` to each line of input

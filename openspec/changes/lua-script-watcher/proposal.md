@@ -6,7 +6,7 @@ The GitHub issue #380 tracks this change, and the change closes it. Since #375, 
 
 ## What Changes
 
-- The server watches the configuration directory for changes under `scripts/`. A file watcher is a library that the operating system tells of each change to a file. The server waits 300 ms after the last change, and then makes one pass.
+- The server watches the configuration directory for changes under `scripts/`. A file watcher is a library that the operating system tells of each change to a file. The server waits until a changed path had no change for 300 ms, and then makes a pass.
 - A pass reads the configuration directory and resolves each world that the server applied from the files. It swaps the scripts of each world whose scripts changed. The swap is the swap of `mu config reload`: a new Lua state, the connection stays open, and a script that does not load keeps the old scripts and records one script error.
 - A pass changes only the scripts. It does not add or remove a world, apply another value of a world, change the client part, or report a change to `server.toml`. Those still need `mu config reload`.
 - A change of a TOML file alone starts no pass.
