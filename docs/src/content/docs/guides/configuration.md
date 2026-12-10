@@ -335,7 +335,9 @@ The scripts of the character run first, then the scripts of the game, then the s
 
 ### What a script can use
 
-A script gets the Lua libraries `string`, `table`, `math` and `utf8`, and the base functions that read no file and load no code. It does not get `os`, `debug`, `coroutine`, `bit32`, `buffer`, `vector`, `getfenv`, `setfenv`, `loadstring` or `require`. Each script has its own global names, so one script cannot read or change the names of another.
+A script gets the Lua libraries `string`, `table`, `math` and `utf8`, and the base functions that read no file and load no code. It does not get `os`, `debug`, `coroutine`, `bit32`, `buffer`, `vector`, `getfenv`, `setfenv` or `loadstring`. Each script has its own global names, so one script cannot read or change the names of another.
+
+The function `require` takes the name of a built-in module, such as `require("@mu/mux")`, and returns the module. The binary holds each built-in module. `require` does not read a file of the configuration directory. Each script gets its own copy of a module, and the text of a module runs once for that script. A module runs under the limits of the script that loads it.
 
 The table `mu` holds the functions of the server:
 

@@ -7,7 +7,7 @@ sidebar:
 
 ## Decision
 
-Scripts use Luau, a dialect of Lua that comes from Lua 5.1. Each script runs with limits, and a script of the owner has them too. A script gets only the libraries `string`, `table`, `math` and `utf8`. It has no file access, no process access, no module loading and no bytecode. It has a memory limit, a step limit and a time check. It reaches the server only through the table `mu`, which holds the log, the clock and the values of its world.
+Scripts use Luau, a dialect of Lua that comes from Lua 5.1. Each script runs with limits, and a script of the owner has them too. A script gets only the libraries `string`, `table`, `math` and `utf8`. It has no file access, no process access and no bytecode. It loads only the built-in modules of the binary. It has a memory limit, a step limit and a time check. It reaches the server only through the table `mu`, which holds the log, the clock and the values of its world.
 
 Simple triggers and highlights do not need a script. A rule file in TOML states them. The rules use the priority and fall-through model of TinyFugue.
 
@@ -76,6 +76,8 @@ Luau is made for scripts that the host does not trust. The host can stop a scrip
 Each script has the limits because the session waits for a hook. A loop in a script of the owner stalls a world as a loop in a plugin does. A script that reads a file or the environment can send a secret to a game. One rule for each script also leaves no trusted path that a plugin can get into.
 
 A script changes often while its owner writes it, so a reload applies it with no reconnect. The old state stays after a failed load, because a session with one script less sends lines to the game in the wrong form.
+
+A script loads only the modules that the binary holds, because the scripts of the built-in types share one parser. A module from the configuration directory needs its own decision first. Each script gets its own copy of a module, so no script changes the module of another script.
 
 Configuration Lua runs once and returns data, so each value of a world still comes from one file. Behavior Lua acts only through commands, so a test can feed events in and check the commands that come out. One state for each world keeps the worlds apart. A password that never enters Lua cannot leak from a script.
 
