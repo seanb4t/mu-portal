@@ -11,7 +11,7 @@ The GitHub issue #380 tracks this change, and the change closes it. Since #375, 
 - A pass changes only the scripts. It does not add or remove a world, apply another value of a world, change the client part, or report a change to `server.toml`. Those still need `mu config reload`.
 - A change of a TOML file alone starts no pass.
 - Each swap of the scripts of a world records one system line in the journal of that world: `scripts changed, applied`. This holds for a swap from a pass and for a swap from `mu config reload`. Each client shows the line in the panes of the world.
-- The server also writes the line `<world>: scripts changed, applied` to its log for a swap from a pass. A script that does not load goes to the log as at a reload.
+- A good swap from a pass writes no line to the stderr of the server. A script that does not load writes a warning there, as at a reload.
 - `notify` and `notify-debouncer-mini` become dependencies of `mu-server`. `deny.toml` gets an exception for the license of `notify`.
 
 ## Capabilities
@@ -31,7 +31,7 @@ None.
 - The script set of a world comes from the files as they are at the pass. So a saved script also brings in an edit of `extends`, `disable` or the login name of a TOML file, for the scripts only. The other values of that edit wait for `mu config reload`. The owner chose this over the TOML of the last reload.
 - A world whose files do not resolve at a pass keeps its scripts. The pass records nothing for that world. `mu config reload` names the bad file.
 - A fake world keeps its scripts, as at a reload.
-- A good swap shows the system line `scripts changed, applied` in each client. The owner chose this over a line in the server log only. `mu config reload` now records the same line for each world whose scripts it swapped.
+- A good swap shows the system line `scripts changed, applied` in each client, and nothing on the stderr of the server. The owner chose this over a line in the server log. `mu config reload` now records the same line for each world whose scripts it swapped.
 - A swap gives the world a new Lua state, so what a script kept in a variable is gone. This was already so at a reload.
 - A script that still does not load records one more script error at each pass, because the pass tries it again. A save of any script under `scripts/` starts a pass.
 - If the watcher cannot start, for example at the limit of watches of the system, the server logs one warning and runs on. `mu config reload` still applies the scripts.

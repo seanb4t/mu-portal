@@ -47,10 +47,15 @@ WHEN a reload finds that the scripts of a world changed, the server SHALL load t
 - **WHEN** the user adds a comment line to `characters/alpha/aria.toml` and runs `mu config reload`
 - **THEN** the journal of `alpha/aria` holds no event with the text `scripts changed, applied`
 
+#### Scenario: A reload that adds a world records no system line
+- **GIVEN** a running server, and `scripts/global/a.lua` adds `!` to each line of input
+- **WHEN** the user adds the files of the world `beta/ben` and runs `mu config reload`
+- **THEN** the journal of `beta/ben` holds no event with the text `scripts changed, applied`
+
 ## ADDED Requirements
 
 ### Requirement: A saved script applies with no reload
-WHEN a file under `scripts/` of the configuration directory changes, the server SHALL make one pass after no file there changed for 300 ms. A pass SHALL swap the scripts of each world whose scripts changed, as a reload does, and the connection SHALL stay open. For each swapped world, the journal SHALL hold one echo event with the source system and the text `scripts changed, applied`. The server log SHALL hold the line `<world>: scripts changed, applied`.
+WHEN a file under `scripts/` of the configuration directory changes, the server SHALL make one pass after no file there changed for 300 ms. A pass SHALL swap the scripts of each world whose scripts changed, as a reload does, and the connection SHALL stay open. For each swapped world, the journal SHALL hold exactly one echo event with the source system and the text `scripts changed, applied`. A world whose scripts did not change SHALL record nothing.
 
 #### Scenario: A saved script with no reconnect
 - **GIVEN** `alpha/aria` is connected to a fake game, and `scripts/global/a.lua` adds `!` to each line of input
@@ -58,7 +63,7 @@ WHEN a file under `scripts/` of the configuration directory changes, the server 
 - **AND** the journal of `alpha/aria` holds the echo event `scripts changed, applied`, and a client sends `hi`
 - **THEN** the game gets the line `hi?`
 - **AND** the game got one connection in all
-- **AND** stderr of the server holds the line `alpha/aria: scripts changed, applied`
+- **AND** the journal of `alpha/aria` holds exactly one event with the text `scripts changed, applied`
 
 #### Scenario: A new script and a removed script
 - **GIVEN** `alpha/aria` is connected to a fake game, and `scripts/global/a.lua` adds `!` to each line of input
@@ -85,6 +90,20 @@ WHEN a file under `scripts/` of the configuration directory changes, the server 
 - **AND** the journal of `alpha/aria` holds the echo event `scripts changed, applied`, and the user connects `alpha/aria` and sends `hi`
 - **THEN** the game gets the line `hi?`
 
+#### Scenario: A world whose scripts did not change keeps its state
+- **GIVEN** `alpha/aria` and `alpha/bea` are connected to fake games, `scripts/characters/alpha/aria/a.lua` adds a count of its calls to each line, and a client sent `x` to `alpha/aria`
+- **WHEN** the user adds `scripts/characters/alpha/bea/b.lua` that adds `?`
+- **AND** the journal of `alpha/bea` holds the echo event `scripts changed, applied`, and a client sends `x` to `alpha/aria`
+- **THEN** the game of `alpha/aria` gets the line `x2`
+- **AND** the journal of `alpha/aria` holds no event with the text `scripts changed, applied`
+
+#### Scenario: A configuration directory behind a link
+- **GIVEN** `<link>` is a symbolic link to the configuration directory, and a server runs with `--config <link>`
+- **AND** `alpha/aria` is connected to a fake game
+- **WHEN** the user writes a script that adds `?` to `scripts/global/a.lua` in the directory
+- **AND** the journal of `alpha/aria` holds the echo event `scripts changed, applied`, and a client sends `hi`
+- **THEN** the game gets the line `hi?`
+
 #### Scenario: A reload after a pass finds no change of a script
 - **GIVEN** a pass applied a new `scripts/global/a.lua` to `alpha/aria`
 - **WHEN** the user runs `mu config reload`
@@ -99,7 +118,8 @@ IF a script of a world does not load at a pass, THEN the session of that world S
 - **AND** the journal of `alpha/aria` holds a script error, and a client sends `hi`
 - **THEN** the game gets the line `hi!`
 - **AND** the script error names `scripts/global/a.lua` and the line 2
-- **AND** stderr of the server holds a line that names `alpha/aria` and `scripts/global/a.lua`
+- **AND** stderr of the server holds a warning that names `alpha/aria` and `scripts/global/a.lua`
+- **AND** the journal of `alpha/aria` holds no event with the text `scripts changed, applied`
 
 #### Scenario: The script loads after a fix
 - **GIVEN** the pass of the scenario "A syntax error in a saved script" ran
@@ -145,6 +165,12 @@ IF the files of a world do not resolve at a pass, THEN that world SHALL keep its
 - **WHEN** the user writes an unknown field to `characters/alpha/aria.toml`, and then writes a script that adds `?` to `scripts/global/a.lua`
 - **AND** the journal of `alpha/bea` holds the echo event `scripts changed, applied`, and a client sends `hi` to each world
 - **THEN** the game of `alpha/aria` gets the line `hi!`, and the game of `alpha/bea` gets the line `hi?`
+- **AND** stderr of the server holds no line that names `characters/alpha/aria.toml`
+
+#### Scenario: A world that did not resolve takes its scripts at the next reload
+- **GIVEN** the pass of the scenario "A bad character file beside a saved global script" ran
+- **WHEN** the user removes the unknown field from `characters/alpha/aria.toml`, runs `mu config reload`, and sends `hi` to `alpha/aria`
+- **THEN** the game of `alpha/aria` gets the line `hi?`
 
 ### Requirement: A pass leaves a fake world alone
 A pass SHALL NOT change the scripts of a fake world.
@@ -163,3 +189,9 @@ IF the watcher cannot start, THEN the server SHALL write one warning that names 
 - **WHEN** a server starts with `--config <dir>`, and `<dir>` does not exist
 - **THEN** stderr of the server holds one warning that names the watcher of the scripts
 - **AND** the server serves `ListWorlds`
+
+#### Scenario: A reload still applies a script with no watcher
+- **GIVEN** a server started with `--config <dir>`, and `<dir>` did not exist at the start
+- **WHEN** the user makes `<dir>` with the files of `alpha/aria` and `scripts/global/a.lua` that adds `!`, and runs `mu config reload`
+- **AND** the user changes the script to add `?` and runs `mu config reload`
+- **THEN** stdout of the second reload holds the line `alpha/aria: scripts changed, applied`

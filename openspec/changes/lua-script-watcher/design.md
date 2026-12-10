@@ -24,7 +24,7 @@ See proposal.md for the motivation. The store in `crates/mu-server/src/store.rs`
 
 ### D1: The watcher is `notify` with `notify-debouncer-mini`, in a new module of `mu-server`
 
-The module `crates/mu-server/src/watch.rs` starts a recursive watch of the configuration directory with `notify-debouncer-mini` and a timeout of 300 ms. The debouncer runs on its own thread. Its handler sends a message to a `tokio` channel, and one task of the server reads the channel and runs the pass. The watch covers the whole directory, so a `scripts/` directory that appears after the start is seen.
+The module `crates/mu-server/src/watch.rs` starts a recursive watch of the configuration directory with `notify-debouncer-mini` and a timeout of 300 ms. The debouncer runs on its own thread. Its handler sends a message to a `tokio` channel, and one task of the server reads the channel and runs the pass. The watch covers the whole directory, so a `scripts/` directory that appears after the start is seen. The server makes the path of the directory canonical once, and it watches that canonical path. So the events and the rule of D2 use the same root, also for a `--config` that is a link or a relative path.
 
 The handler starts a pass for a batch that holds a path under `scripts/` (D2). It also starts a pass for a rescan batch, which says that the system missed changes. An error of the handler goes to the log as a warning, and the watch goes on.
 
@@ -32,13 +32,13 @@ Alternatives: `notify` alone with a wait written over a `tokio` timer. Rejected:
 
 ### D2: A path starts a pass if it is under `scripts/`
 
-The function that decides takes the canonical path of the configuration directory and the path of one event. It strips the directory from the path. If the first part of the rest is `scripts`, it gives true. It does not look at the name of the file, so a temporary file of an editor starts a pass too. A pass that finds no changed script does nothing (D3). The server makes the path of the directory canonical once, at the start of the watch. FSEvents on macOS reports the real path, for example under `/private/var` for `/var`.
+The function that decides takes the canonical path of the configuration directory and the path of one event. It strips the directory from the path. If the first part of the rest is `scripts`, it gives true. It does not look at the name of the file, so a temporary file of an editor starts a pass too. A pass that finds no changed script does nothing (D3). The root is the canonical path of D1, which is also the path that the watch got. An event path outside that root starts no pass.
 
 Alternative: only Lua names start a pass. Rejected: an editor that saves through a rename can give an event of the temporary name only. A removed directory gives an event of the directory only.
 
 ### D3: A pass is a new function of the store that reuses the swap of a reload
 
-`Store::apply_scripts(&self, portal: &Portal)` takes the lock `reload`, so a pass never runs beside a reload or a write of a world. It reads a `DirSnapshot` as `reload_locked` does, but it does not call `reload_from`: the client part, the notices of the world files and the check of `server.toml` stay as they are. It resolves the worlds of the snapshot with `WorldLoad::of`, and keeps each one whose id is in the applied set under the lock. A world that does not resolve is not in the result of `WorldLoad`, so it keeps its scripts. It then calls `Store::swap_scripts` with that map, and reports each notice through the `NoticeSink` of the store.
+`Store::apply_scripts(&self, portal: &Portal)` takes the lock `reload`, so a pass never runs beside a reload or a write of a world. It reads a `DirSnapshot` as `reload_locked` does, but it does not call `reload_from`: the client part, the notices of the world files and the check of `server.toml` stay as they are. It resolves the worlds of the snapshot with `WorldLoad::of`, and keeps each one whose id is in the applied set under the lock. A world that does not resolve is not in the result of `WorldLoad`, so it keeps its scripts and its `Served` entry. It then calls `Store::swap_scripts_of` for each world of that map, and reports each notice through the `NoticeSink` of the store. It does not call `Store::swap_scripts`, because that function drops the `Served` entry of each world outside its map. Then a world that does not resolve loses its entry. No later reload or pass swaps its scripts again.
 
 The pass does not write the applied set. That set holds the values of the files at the last reload, so the next `mu config reload` still finds each changed value. The `Served` value of a world holds the resolved world of the pass, so the next reload finds the same scripts and swaps nothing.
 
@@ -50,13 +50,15 @@ Alternative: keep the TOML of the last reload and read only the Lua files at a p
 
 `Portal::set_hooks` takes the hooks, the notes and a flag `applied`. If the flag is set and the hooks are some, the session records one event after it takes the hooks and records the notes. The event has the kind `Echo`, the origin `System` and the text `scripts changed, applied`. `Served::swap` sets the flag for a load that succeeded, so a reload and a pass both record the line. The add of a world, which also calls `set_hooks`, does not set it.
 
-The client shows an event of the source system as a system row (`on_event` in `crates/mu-tui/src/update.rs`), so the client needs no change. The pass also writes `<world>: scripts changed, applied` to the log through `tracing::info!`, with the words of `world_lines` in `crates/mu-cli/src/config_verb.rs`. A reload prints that line already, so it writes no log line.
+The client shows an event of the source system as a system row (`on_event` in `crates/mu-tui/src/update.rs`), so the client needs no change. The text is one constant, `SCRIPTS_APPLIED`, in `crates/mu-core/src/session.rs`. The session uses it, and `world_lines` in `crates/mu-cli/src/config_verb.rs` uses it in place of its own literal. `mu-cli` already depends on `mu-core`.
+
+A good swap from a pass writes no line to stderr. The stderr layer of `mu server` keeps only `WARN` and above, and a good swap is no warning. The journal line is the record of the swap. A script that does not load gives a notice through the `NoticeSink`, which `mu server` writes as a warning, as at a reload.
 
 Alternatives: a new event kind. Rejected: it changes the schema, and every client and the journal file must know it. A new variant of `Note`: rejected, because a note is something that a script made, and the dry run of `mu world input` handles notes too.
 
 ### D5: The watcher starts in `serve` and stops with it
 
-If the store has a directory, `serve::serve` starts the watcher after `Portal::start`. The task that runs the passes ends at the shutdown signal. The drop of the debouncer stops it. If the watch cannot start, for example because the directory does not exist or the system has no watch left, the server writes one warning: `<dir>: the watcher of the scripts cannot start: <error>`. The server then serves with no watcher. A restart of the server starts a new watcher.
+If the store has a directory, `serve::serve` starts the watcher after `Portal::start`, with a clone of the `Arc` of the store before `PortalApi::new` takes it. The task that runs the passes holds a receiver of the `stopping` channel of `serve::serve`. The task ends at the first `true` on that channel. The drop of the debouncer stops it. If the watch cannot start, for example because the directory does not exist or the system has no watch left, the server writes one warning: `<dir>: the watcher of the scripts cannot start: <error>`. The server then serves with no watcher. A restart of the server starts a new watcher.
 
 ### D6: The license of `notify`
 
@@ -95,8 +97,9 @@ The part "Lua scripts" of the guide `docs/src/content/docs/guides/configuration.
 
 ## Reuse
 
-- `crates/mu-server/src/watch.rs` (new): the watcher and the path rule. It follows the background tasks of `crates/mu-server/src/serve.rs`, which end on the shutdown signal.
-- `Store::apply_scripts` in `crates/mu-server/src/store.rs`: reuses `Store::swap_scripts`, `WorldLoad::of` and the snapshot read of `reload_locked`.
+- `crates/mu-server/src/watch.rs` (new): the watcher and the path rule. Its task ends on the `stopping` channel of `crates/mu-server/src/serve.rs`, as `PortalApi` does.
+- `Store::apply_scripts` in `crates/mu-server/src/store.rs`: reuses `Store::swap_scripts_of`, `WorldLoad::of` and the snapshot read of `reload_locked`.
+- `SCRIPTS_APPLIED` in `crates/mu-core/src/session.rs`: replaces the literal of `world_lines` in `crates/mu-cli/src/config_verb.rs`.
 - The flag `applied` of `Portal::set_hooks` in `crates/mu-core/src/portal.rs` and its handling in `crates/mu-core/src/session.rs`: follows `Session::on_hooks`, which records the notes of a load.
 - The log line: the words of `world_lines` in `crates/mu-cli/src/config_verb.rs`.
 - `crates/mu-cli/tests/script_watch.rs` (new): follows `crates/mu-cli/tests/world_reload.rs` and the helpers of `crates/mu-cli/tests/support/process.rs`.
@@ -105,9 +108,11 @@ The part "Lua scripts" of the guide `docs/src/content/docs/guides/configuration.
 ## Invariants
 
 - I1: A pass and a reload never run at the same time. Enforced: `crates/mu-server/src/store.rs`, the lock `reload`. Test: none: an overlap depends on the timing of threads, and the lock is the whole guard. Review covers it.
-- I2: A pass never changes the applied set, the client part or the connection of a world. Enforced: `crates/mu-server/src/store.rs`. Test: the scenarios "A changed field waits for the reload" and "A new world waits for the reload" in `crates/mu-cli/tests/script_watch.rs`.
+- I2: A pass never changes the applied set, the client part or the connection of a world. Enforced: `crates/mu-server/src/store.rs`. Test: the scenarios "A changed field waits for the reload", "A new world waits for the reload" and "A bad character file beside a saved global script" in `crates/mu-cli/tests/script_watch.rs`. If a pass calls `reload_from`, the last one fails. That function reports the bad file and sets the notices of the client part in the same call.
 - I3: Only a path under `scripts/` of the configuration directory starts a pass, for any path that the system gives. Enforced: `crates/mu-server/src/watch.rs`. Test: a property test in `crates/mu-server/src/watch.rs` over paths made of random parts, beside the unit test of the scenario.
-- I4: A swap records the system line for each load that succeeded, and for no other call of `set_hooks`. Enforced: `crates/mu-server/src/store.rs` and `crates/mu-core/src/session.rs`. Test: the scenarios "A reload that swaps the scripts records a system line", "A reload with no change of a script records no system line" and "A syntax error in a saved script".
+- I4: A swap records the system line for each load that succeeded, and for no other call of `set_hooks`. Enforced: `crates/mu-server/src/store.rs` and `crates/mu-core/src/session.rs`. Test: the scenarios of the system line in `crates/mu-cli/tests/world_reload.rs` and `crates/mu-cli/tests/script_watch.rs`. These include "A reload that adds a world records no system line" and "A syntax error in a saved script".
+- I5: A pass records nothing for a world whose scripts did not change. Enforced: `crates/mu-server/src/store.rs`, `ResolvedWorld::same_scripts` in `Served::swap`. Test: the scenario "A world whose scripts did not change keeps its state".
+- I6: An applied world that a pass leaves out keeps its `Served` entry. Enforced: `crates/mu-server/src/store.rs`, `Store::apply_scripts` through `Store::swap_scripts_of`. Test: the scenario "A world that did not resolve takes its scripts at the next reload".
 
 ## Not covered
 
