@@ -1,0 +1,62 @@
+# Proposal
+
+## Why
+
+The GitHub issue #380 tracks this change, and the change closes it. Since #375, a changed Lua script reaches the open session of a world only after `mu config reload`. The owner wants Lua to be fully dynamic: the server sees a saved script by itself, applies it once it loads, and does not touch the connection. A script changes often while its owner writes it, so one command less on each save matters.
+
+## What Changes
+
+- The server watches the configuration directory for changes under `scripts/`. A file watcher is a library that the operating system tells of each change to a file. The server waits 300 ms after the last change, and then makes one pass.
+- A pass reads the configuration directory and resolves each world that the server applied from the files. It swaps the scripts of each world whose scripts changed. The swap is the swap of `mu config reload`: a new Lua state, the connection stays open, and a script that does not load keeps the old scripts and records one script error.
+- A pass changes only the scripts. It does not add or remove a world, apply another value of a world, change the client part, or report a change to `server.toml`. Those still need `mu config reload`.
+- A change of a TOML file alone starts no pass.
+- Each swap of the scripts of a world records one system line in the journal of that world: `scripts changed, applied`. This holds for a swap from a pass and for a swap from `mu config reload`. Each client shows the line in the panes of the world.
+- The server also writes the line `<world>: scripts changed, applied` to its log for a swap from a pass. A script that does not load goes to the log as at a reload.
+- `notify` and `notify-debouncer-mini` become dependencies of `mu-server`. `deny.toml` gets an exception for the license of `notify`.
+
+## Capabilities
+
+### New Capabilities
+
+None.
+
+### Modified Capabilities
+
+- `world-sessions`: the server applies a saved script with no reload, a pass changes only the scripts, and each swap of scripts records a system line.
+
+## Choices the owner will notice
+
+- If the server has a configuration directory, the watcher is always on. No field turns it off, and no field sets the wait.
+- The wait is 300 ms after the last change under `scripts/`. A save that an editor makes in two steps gives one pass.
+- The script set of a world comes from the files as they are at the pass. So a saved script also brings in an edit of `extends`, `disable` or the login name of a TOML file, for the scripts only. The other values of that edit wait for `mu config reload`. The owner chose this over the TOML of the last reload.
+- A world whose files do not resolve at a pass keeps its scripts. The pass records nothing for that world. `mu config reload` names the bad file.
+- A fake world keeps its scripts, as at a reload.
+- A good swap shows the system line `scripts changed, applied` in each client. The owner chose this over a line in the server log only. `mu config reload` now records the same line for each world whose scripts it swapped.
+- A swap gives the world a new Lua state, so what a script kept in a variable is gone. This was already so at a reload.
+- A script that still does not load records one more script error at each pass, because the pass tries it again. A save of any script under `scripts/` starts a pass.
+- If the watcher cannot start, for example at the limit of watches of the system, the server logs one warning and runs on. `mu config reload` still applies the scripts.
+- The license of `notify` is CC0-1.0, a public domain dedication. `deny.toml` allows it for that one crate, as it allows MPL-2.0 for `nucleo-matcher`.
+- Untested: the wait of 300 ms. The tests do not time the writes of an editor. Review covers the wait.
+- Untested: a configuration directory on a network disk or on a container mount, where the system can miss a change. There, `mu config reload` still applies the scripts.
+- Untested: a link under `scripts/` to a directory outside the configuration directory. Whether the watcher sees a change behind the link depends on the watcher backend.
+
+## Where this differs from the convention of the field
+
+- MUSHclient, Mudlet and TinyFugue load a script again only on a command of the player. Here a save is enough.
+- A hot reload of code often keeps the state of the code. Here each swap starts a new Lua state, as at a reload.
+
+## What is not in this change
+
+- A watcher for the TOML files or the client layers. A change of a TOML file still needs `mu config reload`.
+- A save of a script through the API. The design leaves room for it: a write of the server starts a pass that changes nothing.
+- A poll of the directory for a disk where the system sends no change.
+- A field in `server.toml` for the watcher or the wait.
+- The scripts of a fake world. A fake world takes `scripts/global/` at the start only.
+
+## Impact
+
+- `crates/mu-server`: a new module for the watcher, a script pass in the store, and its start in the host. The system line goes through `Portal::set_hooks`.
+- `crates/mu-core`: if a request for new hooks asks for the system line, the session records it.
+- `Cargo.toml`, `deny.toml` and `crates/mu-cli/tests/workspace_boundary.rs`: the two new crates.
+- `crates/mu-cli/tests/`: tests of the pass on the built binary.
+- `docs/`: the guide of the configuration and the decision page of the Lua scripts.
