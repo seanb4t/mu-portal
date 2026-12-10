@@ -44,7 +44,7 @@ pub use script::{
 pub use secret::{
     EnvSecretStore, Secret, SecretError, SecretRef, SecretSource, SecretStore, load_password,
 };
-pub use session::{WorldState, WorldStatus};
+pub use session::{SCRIPTS_APPLIED, WorldState, WorldStatus};
 pub use transport::{ByteStream, TcpTransport, Transport};
 pub use ulid::Ulid;
 pub use world::{

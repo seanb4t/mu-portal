@@ -827,13 +827,13 @@ impl Served {
         let load = load_scripts(world);
         // A world that left the list in the meantime takes no request.
         if load.notices.is_empty() {
-            let _ = portal.set_hooks(&world.id, Some(load.hooks.clone()), load.notes);
+            let _ = portal.set_hooks(&world.id, Some(load.hooks.clone()), load.notes, true);
             *self = Self {
                 world: world.clone(),
                 hooks: load.hooks,
             };
         } else {
-            let _ = portal.set_hooks(&world.id, None, load.notes);
+            let _ = portal.set_hooks(&world.id, None, load.notes, false);
         }
         Some(load.notices)
     }
@@ -944,7 +944,7 @@ impl WorldEdit {
                 let connected = portal.add(setup).await;
                 // A listed world that was to leave has an open session, which takes the hooks
                 // now. A world that left in the meantime takes none.
-                let _ = portal.set_hooks(&id, Some(hooks), Vec::new());
+                let _ = portal.set_hooks(&id, Some(hooks), Vec::new(), false);
                 (Some(WorldChange::Added), connected.err())
             }
             Self::Change(world, connect) => {
