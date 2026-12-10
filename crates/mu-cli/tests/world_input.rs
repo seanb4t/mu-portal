@@ -2,7 +2,7 @@
 
 use std::process::Output;
 
-use support::{ConfigDir as Config, mu_stdin, stderr, stdout};
+use support::{BASE_GAME, ConfigDir as Config, mu_stdin, stderr, stdout};
 
 mod support;
 
@@ -628,4 +628,198 @@ fn lines_that_are_not_an_emit() {
     let config = with_mux("return tostring(mux.emit(line))");
     let lines = ["emit", "emitter hi", "@emit/room hi"];
     assert_eq!(lines_of(&config, &lines), ["nil"; 3]);
+}
+
+/// The built-in types.
+const TYPES: [&str; 5] = ["tinymux", "pennmush", "rhostmush", "aresmush", "evennia"];
+
+/// The base directory whose game `alpha` extends the built-in type `name`.
+fn of_type(name: &str) -> Config {
+    Config::base().file(
+        "games/alpha.toml",
+        &BASE_GAME.replace("\"tinymux\"", &format!("\"{name}\"")),
+    )
+}
+
+#[test]
+fn emit_on_tinymux() {
+    assert_eq!(
+        lines_of(&of_type("tinymux"), &["emit hi", "@emit hi", r"\hi"]),
+        ["@emit hi", "@emit hi", r"\hi"]
+    );
+}
+
+#[test]
+fn emit_on_pennmush() {
+    assert_eq!(lines_of(&of_type("pennmush"), &["Emit hi"]), ["@emit hi"]);
+}
+
+#[test]
+fn a_list_with_commas_on_pennmush() {
+    assert_eq!(
+        lines_of(
+            &of_type("pennmush"),
+            &["p Jo Ann,Bob=:waves", "page Bob Ann=hi"]
+        ),
+        [r#"p "Jo Ann" Bob=:waves"#, "page Bob Ann=hi"]
+    );
+}
+
+#[test]
+fn emit_on_rhostmush() {
+    assert_eq!(
+        lines_of(&of_type("rhostmush"), &[r"\hi", r"\\hi", "emit hi"]),
+        [r"\\hi", r"\\hi", "@emit hi"]
+    );
+}
+
+#[test]
+fn a_page_on_rhostmush() {
+    assert_eq!(
+        lines_of(&of_type("rhostmush"), &["p Bob, Ann=hi", "p Bob Ann=hi"]),
+        ["p Bob,Ann=hi", "p Bob Ann=hi"]
+    );
+}
+
+#[test]
+fn a_list_with_commas_on_aresmush() {
+    let lines = ["p Bob,Ann=;'s here", "emit hi", "@emit hi", "w Bob=hi"];
+    assert_eq!(
+        lines_of(&of_type("aresmush"), &lines),
+        ["p Bob Ann=;'s here", "emit hi", "@emit hi", "w Bob=hi"]
+    );
+}
+
+#[test]
+fn poses_on_evennia() {
+    assert_eq!(
+        lines_of(
+            &of_type("evennia"),
+            &[";'s here", ";,", ";s here", ":waves"]
+        ),
+        [":'s here", ":,", ";s here", ":waves"]
+    );
+}
+
+#[test]
+fn pages_on_evennia() {
+    let lines = ["p Bob Ann=hi", "PAGE Bob=:waves", "p hi", "p"];
+    assert_eq!(
+        lines_of(&of_type("evennia"), &lines),
+        ["page Bob,Ann = hi", "page Bob = :waves", "p hi", "p"]
+    );
+}
+
+#[test]
+fn a_pose_with_no_space_in_a_page_on_evennia() {
+    let lines = ["p Bob=;'s hat", "p Bob= ;'s hat", "look"];
+    let (status, text, errors) = result(&input(&of_type("evennia"), &lines));
+    assert_eq!((status, text.as_str()), (Some(0), "look\n"));
+    each_holds(
+        &errors,
+        2,
+        &["Evennia has no pose with no space in a page."],
+    );
+    assert!(errors[0].contains(lines[0]), "{}", errors[0]);
+    assert!(errors[1].contains(lines[1]), "{}", errors[1]);
+}
+
+#[test]
+fn whispers_on_evennia() {
+    assert_eq!(
+        lines_of(&of_type("evennia"), &["w Bob Ann=hi", "w", "whisper hi"]),
+        ["whisper Bob,Ann = hi", "w", "whisper hi"]
+    );
+}
+
+#[test]
+fn a_pose_in_a_whisper_on_evennia() {
+    let lines = ["w Bob=:waves", "w Bob=;'s hat", "w Bob = :waves"];
+    let (_, text, errors) = result(&input(&of_type("evennia"), &lines));
+    assert_eq!(text, "");
+    each_holds(&errors, 3, &["Evennia has no pose in a whisper."]);
+}
+
+#[test]
+fn emits_on_evennia() {
+    assert_eq!(
+        lines_of(&of_type("evennia"), &[r"\hi", "emit hi", "@emit hi"]),
+        [r"\hi", "emit hi", "@emit hi"]
+    );
+}
+
+#[test]
+fn other_lines_on_each_type() {
+    let lines = [
+        "p",
+        "p hi",
+        "p =hi",
+        "p , ,=hi",
+        "page/noeval Bob=hi",
+        "w hi",
+        "r Bob=hi",
+        "emit",
+        "emitter hi",
+        "@emit/room hi",
+        ";s here",
+        "pose Bob=hi",
+    ];
+    for name in TYPES {
+        assert_eq!(lines_of(&of_type(name), &lines), lines, "{name}");
+    }
+}
+
+#[test]
+fn a_long_line_on_each_type() {
+    let long = "a".repeat(65_536);
+    let page = format!("p Bob={}", &long[6..]);
+    for name in TYPES {
+        let text = clean(&input(&of_type(name), &[&long, &page]));
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 2, "{name}");
+        assert_eq!(lines[0], long, "{name}");
+        let rewritten = format!("page Bob = {}", &long[6..]);
+        assert!(lines[1] == page || lines[1] == rewritten, "{name}");
+    }
+}
+
+#[test]
+fn a_game_turns_the_page_script_off() {
+    let config = of_type("evennia").file(
+        "games/alpha.toml",
+        &BASE_GAME.replace("\"tinymux\"", "\"evennia\"\ndisable = [\"mux-page\"]"),
+    );
+    assert_eq!(
+        lines_of(&config, &["p Bob=hi", "w Bob=hi"]),
+        ["p Bob=hi", "whisper Bob = hi"]
+    );
+}
+
+/// The game script that turns each emit in the form `\` into `\\`, a space and the text.
+const BACKSLASH_EMIT: &str = r#"local mux = require("@mu/mux")
+
+mu.on_input(function(line)
+	local emit = mux.emit(line)
+	if emit and emit.form == "\\" then
+		return "\\\\ " .. emit.text
+	end
+end)
+"#;
+
+#[test]
+fn a_game_replaces_the_emit_script() {
+    let config = of_type("evennia").file("scripts/games/alpha/mux-emit.lua", BACKSLASH_EMIT);
+    assert_eq!(
+        lines_of(&config, &[r"\hi", r"\\ hi", "emit hi"]),
+        [r"\\ hi", r"\\ hi", "emit hi"]
+    );
+}
+
+#[test]
+fn a_pennmush_game_replaces_the_emit_script_of_tinymux() {
+    let config = of_type("pennmush").file(
+        "scripts/games/alpha/mux-emit.lua",
+        "mu.on_input(function() end)",
+    );
+    assert_eq!(lines_of(&config, &["emit hi"]), ["emit hi"]);
 }

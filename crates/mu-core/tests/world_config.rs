@@ -293,6 +293,7 @@ fn built_in_types_hold_only_quirks() {
         rest.charset = None;
         rest.line_break = None;
         rest.keepalive = None;
+        rest.scripts.clear();
         if let Some(login) = &mut rest.login {
             login.template = None;
         }

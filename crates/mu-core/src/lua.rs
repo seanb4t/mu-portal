@@ -1724,4 +1724,31 @@ mod tests {
         let host = counted!(300_000);
         assert_eq!(send(&host, "x"), (change("x!"), vec![]));
     }
+
+    #[test]
+    fn each_built_in_type_loads_its_scripts() {
+        for built_in in crate::world::BUILT_IN_TYPES {
+            let scripts = built_in
+                .scripts
+                .iter()
+                .map(|(id, text)| Script {
+                    id: (*id).to_owned(),
+                    origin: LayerOrigin::BuiltIn(built_in.name.to_owned()),
+                    text: text.as_bytes().to_vec(),
+                })
+                .collect();
+            let world = ResolvedWorld {
+                scripts,
+                ..ResolvedWorld::new("alpha/aria".parse().unwrap())
+            };
+            let (host, notes) = LuaHost::load(&world);
+            assert_eq!(notes, [], "{}", built_in.name);
+            assert_eq!(
+                host.scripts.len(),
+                built_in.scripts.len(),
+                "{}",
+                built_in.name
+            );
+        }
+    }
 }

@@ -8,7 +8,7 @@ The scripts of the global layer SHALL be the files `scripts/global/<id>.lua`. Th
 #### Scenario: A script of each layer
 - **GIVEN** the game `alpha` extends the user type `rp`, and the files `scripts/global/o.lua`, `scripts/types/rp/t.lua`, `scripts/games/alpha/g.lua` and `scripts/characters/alpha/aria/c.lua`
 - **WHEN** the user runs `mu world show alpha/aria --config <dir>`
-- **THEN** stdout lists the scripts `c`, `g`, `o` and `t`
+- **THEN** stdout lists the scripts `c`, `g`, `o` and `t`, and `mux-emit` of the built-in type `tinymux`
 
 #### Scenario: A global script with no global file
 - **GIVEN** a directory with no `global.toml`, and `scripts/global/a.lua` that adds `!` to each line of input

@@ -1185,13 +1185,13 @@ fn a_script_of_each_layer() {
     let text = succeeds(&a_script_in_each_layer().show("alpha/aria"));
     let mut scripts = ids(&text, "scripts");
     scripts.sort();
-    assert_eq!(scripts, ["c", "g", "o", "t"]);
+    assert_eq!(scripts, ["c", "g", "mux-emit", "o", "t"]);
 }
 
 #[test]
 fn the_run_order_and_the_sources() {
     let text = succeeds(&a_script_in_each_layer().show("alpha/aria"));
-    assert_eq!(ids(&text, "scripts"), ["c", "g", "o", "t"]);
+    assert_eq!(ids(&text, "scripts"), ["c", "g", "o", "t", "mux-emit"]);
     let entry = text
         .split("\n\n")
         .find(|entry| entry.contains("id = \"g\""))
@@ -1206,7 +1206,10 @@ fn files_that_are_not_lua_files() {
         config = config.file(&format!("scripts/global/{name}"), "");
     }
     let text = succeeds(&config.show("alpha/aria"));
-    assert_eq!(ids(&text, "scripts"), Vec::<String>::new());
+    assert_eq!(
+        scripts_of(&text),
+        [("mux-emit".to_owned(), "built-in tinymux".to_owned())]
+    );
 }
 
 #[test]
@@ -1253,17 +1256,61 @@ fn a_lua_file_for_a_built_in_type() {
     fails_naming(&Config::base().file(path, "").list(), &[path]);
 }
 
+// Built-in types.
+
+/// The id and the source of each script in the output of `show`. The source is the comment
+/// line before the entry.
+fn scripts_of(text: &str) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    let (mut source, mut entry) = ("", false);
+    for line in text.lines() {
+        if let Some(comment) = line.strip_prefix("# ") {
+            source = comment;
+        } else if line == "[[scripts]]" {
+            entry = true;
+        } else if let (true, Some(id)) = (entry, line.strip_prefix("id = ")) {
+            found.push((id.trim_matches('"').to_owned(), source.to_owned()));
+            entry = false;
+        }
+    }
+    found
+}
+
+/// The ids of the scripts that `mu world show` lists for a game that extends `name`.
+fn script_ids_of_type(name: &str) -> Vec<String> {
+    let config = Config::base().file(
+        "games/alpha.toml",
+        &game(&["extends"], &format!("extends = \"{name}\"\n")),
+    );
+    ids(&succeeds(&config.show("alpha/aria")), "scripts")
+}
+
 #[test]
-fn no_built_in_type_ships_a_script() {
+fn the_scripts_of_a_pennmush_world() {
+    assert_eq!(script_ids_of_type("pennmush"), ["mux-page", "mux-emit"]);
+}
+
+#[test]
+fn the_scripts_of_a_rhostmush_world() {
+    assert_eq!(script_ids_of_type("rhostmush"), ["mux-page", "mux-emit"]);
+}
+
+#[test]
+fn the_shipped_scripts_of_a_built_in_type() {
     let config = Config::base().file(
         "games/alpha.toml",
         &game(&["extends"], "extends = \"rhostmush\"\n"),
     );
-    let text = succeeds(&config.show("alpha/aria"));
-    assert_eq!(ids(&text, "scripts"), Vec::<String>::new());
+    assert!(!config.path().join("scripts").exists());
+    let source = "built-in rhostmush".to_owned();
+    assert_eq!(
+        scripts_of(&succeeds(&config.show("alpha/aria"))),
+        [
+            ("mux-page".to_owned(), source.clone()),
+            ("mux-emit".to_owned(), source)
+        ]
+    );
 }
-
-// Built-in types.
 
 #[test]
 fn global_preference_is_not_hidden_by_a_type() {

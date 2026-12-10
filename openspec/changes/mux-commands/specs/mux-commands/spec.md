@@ -206,7 +206,7 @@ WHEN a line that is not a clear form reaches the scripts of a built-in type, the
 
 #### Scenario: A long line on each type
 - **GIVEN** the same five configurations
-- **AND** the stdin lines are 65,536 letters `a`, and `p Bob=` and 65,536 letters `a`
+- **AND** the stdin lines are 65,536 letters `a`, and `p Bob=` and letters `a` to a length of 65,536 characters
 - **WHEN** the user runs `mu world input alpha/aria --config <dir>` with those lines on each configuration
 - **THEN** stdout holds the first line as typed, and the second line as typed or as the type rewrites a page
 - **AND** stderr is empty
