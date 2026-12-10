@@ -18,8 +18,8 @@ use mu_core::world::{
     resolve,
 };
 use mu_core::{
-    Event, EventKind, Framer as _, Inbound, MemoryJournal, Portal, Seq, Subscription, TelnetFramer,
-    TelnetSettings, WorldId,
+    Event, EventKind, Framer as _, Inbound, LuaHost, MemoryJournal, Portal, Seq, Subscription,
+    TelnetFramer, TelnetSettings, WorldId,
 };
 use mu_server::{Secrets, WorldRecipe};
 use testcontainers::bollard::models::PortBinding;
@@ -64,7 +64,27 @@ struct Game {
     echo: &'static str,
     /// The part of the line that comes back.
     echoed: &'static str,
+    /// The commands in their `TinyMUX` form, which the scripts of the type rewrite.
+    commands: &'static [Command],
+    /// A command that the scripts of the type refuse, and the command after it.
+    refused: Option<Refused>,
     quit: &'static str,
+}
+
+/// A line to send, and a part of the line from the game that answers it. Each line holds a mark
+/// that no other line holds.
+struct Command {
+    line: &'static str,
+    shows: &'static str,
+}
+
+/// A line that the scripts refuse, the text of the refusal, and a command after it.
+struct Refused {
+    line: &'static str,
+    /// The mark of `line`, which no line from the game holds.
+    mark: &'static str,
+    reason: &'static str,
+    then: Command,
 }
 
 /// A file in the container and a line that the game writes to it when it is ready.
@@ -84,6 +104,25 @@ const TINYMUX: Game = Game {
     echo: "think",
     // TinyMUX gets each character outside ISO-8859-1 as `?`, and 日本 is two characters.
     echoed: "café ? ?? ?",
+    commands: &[
+        Command {
+            line: "emit mux-emit-1",
+            shows: "mux-emit-1",
+        },
+        Command {
+            line: "@emit mux-emit-2",
+            shows: "mux-emit-2",
+        },
+        Command {
+            line: ":mux-pose-3",
+            shows: "mux-pose-3",
+        },
+        Command {
+            line: "p wizard=:mux-page-4",
+            shows: "mux-page-4",
+        },
+    ],
+    refused: None,
     quit: "QUIT",
 };
 
@@ -98,6 +137,27 @@ const ARESMUSH: Game = Game {
     room: "Welcome Room",
     echo: "emit",
     echoed: "café ✓ 日本 😀",
+    commands: &[
+        Command {
+            line: "emit mux-emit-1",
+            shows: "mux-emit-1",
+        },
+        Command {
+            line: "@emit mux-emit-2",
+            shows: "mux-emit-2",
+        },
+        Command {
+            line: ":mux-pose-3",
+            shows: "mux-pose-3",
+        },
+        // AresMUSH refuses a page to the sender alone. It reads a list with commas as one name,
+        // so this answer shows that the script joined the names with spaces.
+        Command {
+            line: "p Headwiz,Headwiz=:mux-page-4",
+            shows: "You can't PM just yourself.",
+        },
+    ],
+    refused: None,
     quit: "quit",
 };
 
@@ -116,6 +176,33 @@ const EVENNIA: Game = Game {
     room: "Limbo(#2)",
     echo: "say",
     echoed: "café ✓ 日本 😀",
+    commands: &[
+        Command {
+            line: "emit mux-emit-1",
+            shows: "mux-emit-1",
+        },
+        Command {
+            line: "@emit mux-emit-2",
+            shows: "mux-emit-2",
+        },
+        Command {
+            line: ";'s mux-pose-3",
+            shows: "mux-pose-3",
+        },
+        Command {
+            line: "p admin=:mux-page-4",
+            shows: "mux-page-4",
+        },
+    ],
+    refused: Some(Refused {
+        line: "p admin=;'s mux-refused-5",
+        mark: "mux-refused-5",
+        reason: "Evennia has no pose with no space in a page.",
+        then: Command {
+            line: ":mux-pose-6",
+            shows: "mux-pose-6",
+        },
+    }),
     quit: "quit",
 };
 
@@ -162,12 +249,14 @@ async fn play(game: &Game) {
     let secrets: Secrets = Arc::new(EnvSecretStore::with_lookup(move |name: &str| {
         (name == PASSWORD_VAR).then(|| OsString::from(password))
     }));
+    let (host, notes) = LuaHost::load(&world);
+    assert_eq!(notes, [], "{}: the scripts load", game.family);
+    let setup = WorldRecipe::new(secrets)
+        .setup(world)
+        .with_hook(Arc::new(host))
+        .with_notes(notes);
     let journal = Arc::new(MemoryJournal::new(DEFAULT_CAPACITY).expect("the capacity is valid"));
-    let portal = Portal::start(
-        journal,
-        vec![WorldRecipe::new(secrets).setup(world)],
-        Vec::new(),
-    );
+    let portal = Portal::start(journal, vec![setup], Vec::new());
     let mut watch = Watch::new(&portal, game.family, id.clone());
     portal
         .connect(&id)
@@ -202,6 +291,7 @@ async fn play(game: &Game) {
             event.kind == EventKind::Line && visible(&event.text).contains(game.echoed)
         })
         .await;
+    commands(&portal, &mut watch, game, &id).await;
     let quit = send(&portal, game.family, &id, game.quit).await;
     watch
         .wait("the close after the quit", quit, |event| {
@@ -230,6 +320,47 @@ async fn send(portal: &Portal, family: &str, id: &WorldId, text: &str) -> Seq {
         .await
         .unwrap_or_else(|error| panic!("{family}: {text:?} is not sent: {error}"))
         .unwrap_or_else(|| panic!("{family}: {text:?} has no input event"))
+}
+
+/// Sends the commands of `game` and waits for the answer to each one. Then it sends the refused
+/// line of `game` and the command after it, and checks that only the refusal answers that line.
+async fn commands(portal: &Portal, watch: &mut Watch, game: &Game, id: &WorldId) {
+    let shows = |part: &'static str| {
+        move |event: &Event| event.kind == EventKind::Line && visible(&event.text).contains(part)
+    };
+    for command in game.commands {
+        let sent = send(portal, game.family, id, command.line).await;
+        watch.wait(command.line, sent, shows(command.shows)).await;
+    }
+    if let Some(refused) = &game.refused {
+        send_refused(portal, game.family, id, refused.line).await;
+        let then = &refused.then;
+        let sent = send(portal, game.family, id, then.line).await;
+        let answer = watch.wait(then.line, sent, shows(then.shows)).await;
+        let before = watch.seen.iter().filter(|event| event.seq < answer.seq);
+        let echoes = before
+            .clone()
+            .filter(|event| event.kind == EventKind::Echo && event.text.contains(refused.reason))
+            .count();
+        assert_eq!(echoes, 1, "{}: one refusal\n{}", game.family, watch.tail());
+        assert!(
+            !before
+                .filter(|event| event.kind == EventKind::Line)
+                .any(|event| visible(&event.text).contains(refused.mark)),
+            "{}: the game got the refused line\n{}",
+            game.family,
+            watch.tail()
+        );
+    }
+}
+
+/// Sends `text` to the world, which the scripts of the world refuse, so it has no input event.
+async fn send_refused(portal: &Portal, family: &str, id: &WorldId, text: &str) {
+    let sent = portal
+        .send(id, text)
+        .await
+        .unwrap_or_else(|error| panic!("{family}: {text:?} is not sent: {error}"));
+    assert_eq!(sent, None, "{family}: {text:?} has an input event");
 }
 
 /// A source with the fixed layers of a test.

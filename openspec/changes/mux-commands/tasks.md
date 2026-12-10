@@ -20,7 +20,7 @@
 
 ## 4. The live checks
 
-- [ ] 4.1 In `crates/mu-server/tests/live_games.rs`, load the scripts of the world with `LuaHost::load`, and attach them with `WorldSetup::with_hook` and `WorldSetup::with_notes`, as D7 says. Fail the test on a load note. Add the command lines of D7 to each `Game`, and send them after the text check. Add the refused page for Evennia, with a send that expects no input event, and the pose after it. Make sure that the live test of each family passes on a host with Docker. Verify with `mise run test:games`. Covers: The commands in their TinyMUX form work on each live game
+- [x] 4.1 In `crates/mu-server/tests/live_games.rs`, load the scripts of the world with `LuaHost::load`, and attach them with `WorldSetup::with_hook` and `WorldSetup::with_notes`, as D7 says. Fail the test on a load note. Add the command lines of D7 to each `Game`, and send them after the text check. Add the refused page for Evennia, with a send that expects no input event, and the pose after it. Make sure that the live test of each family passes on a host with Docker. Verify with `mise run test:games`. Covers: The commands in their TinyMUX form work on each live game
 
 ## 5. Reviews and the whole check
 
