@@ -6,8 +6,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mu_core::Portal;
-use notify::{RecommendedWatcher, RecursiveMode};
-use notify_debouncer_mini::{DebounceEventResult, DebouncedEventBatch, Debouncer, new_debouncer};
+use notify::{EventKindMask, RecommendedWatcher, RecursiveMode};
+use notify_debouncer_mini::{
+    Config, DebounceEventResult, DebouncedEventBatch, Debouncer, new_debouncer_opt,
+};
 use tokio::sync::{Notify, watch};
 
 use crate::store::Store;
@@ -18,10 +20,11 @@ const SCRIPTS: &str = "scripts";
 /// The time with no change of a path before the watcher reports it.
 const WAIT: Duration = Duration::from_millis(300);
 
-/// Starts the watcher of the scripts of the directory of `store`, if it has one. Each change
-/// under `scripts/` starts a pass of [`Store::apply_scripts`] in `portal`. The watcher stops at
-/// the first `true` of `stop`. If the watch cannot start, the server writes one warning and
-/// serves with no watcher.
+/// Starts the watcher of the scripts of the directory of `store`, if it has one. A change under
+/// `scripts/`, a rescan or an error of the watch starts a pass of [`Store::apply_scripts`] in
+/// `portal`, in a task of its own, so a pass that panics leaves the watcher on. The watcher
+/// stops at the first `true` of `stop`. If the watch cannot start, the server writes one
+/// warning and serves with no watcher.
 pub(crate) fn start(store: Arc<Store>, portal: Portal, mut stop: watch::Receiver<bool>) {
     let Some(dir) = store.root().map(Path::to_path_buf) else {
         return;
@@ -45,32 +48,55 @@ pub(crate) fn start(store: Arc<Store>, portal: Portal, mut stop: watch::Receiver
                 biased;
                 // A closed channel ends the watcher too.
                 () = async { drop(stop.wait_for(|stopping| *stopping).await) } => break,
-                () = wake.notified() => store.apply_scripts(&portal).await,
+                () = wake.notified() => {
+                    let (store, portal) = (Arc::clone(&store), portal.clone());
+                    let pass = tokio::spawn(async move { store.apply_scripts(&portal).await });
+                    if let Err(error) = pass.await {
+                        tracing::error!("{}: the pass of the scripts failed: {error}", dir.display());
+                    }
+                }
             }
         }
     });
 }
 
-/// A recursive watch of the canonical path of `dir`. A batch that holds a path under
-/// `scripts/`, or that says the system missed changes, wakes `wake`. A pass reads the whole
-/// directory, so the wakes of several batches can make one pass.
+/// A recursive watch of the canonical path of `dir`, which does not follow a link under it. The
+/// watch is on `dir`, not on `scripts/`, so a `scripts/` that is made or replaced later is
+/// seen. A batch that holds a path under `scripts/`, a batch that says the system missed
+/// changes, or an error wakes `wake`. A pass reads the whole directory, so the wakes of several
+/// batches can make one pass.
 fn watcher(dir: &Path, wake: Arc<Notify>) -> notify::Result<Debouncer<RecommendedWatcher>> {
     let root = dir.canonicalize().map_err(notify::Error::io)?;
     let shown = dir.to_path_buf();
     let watched = root.clone();
-    let mut debouncer = new_debouncer(WAIT, move |result: DebounceEventResult| match result {
-        Ok(DebouncedEventBatch::Events(events)) => {
-            if events
-                .iter()
-                .any(|event| starts_pass(&watched, &event.path))
-            {
+    let config = Config::default().with_timeout(WAIT).with_notify_config(
+        notify::Config::default()
+            .with_event_kinds(EventKindMask::CORE)
+            .with_follow_symlinks(false),
+    );
+    let mut debouncer = new_debouncer_opt(
+        config,
+        move |result: DebounceEventResult| match result {
+            Ok(DebouncedEventBatch::Events(events)) => {
+                if events
+                    .iter()
+                    .any(|event| starts_pass(&watched, &event.path))
+                {
+                    wake.notify_one();
+                }
+            }
+            // A rescan, or a batch of a later version. A pass swaps nothing for a world whose
+            // scripts did not change, and skips scripts that did not load at the last try.
+            Ok(_) => wake.notify_one(),
+            Err(error) => {
+                tracing::warn!(
+                    "{}: the watcher of the scripts: {error}; it can miss a change, so run `mu config reload` after a save",
+                    shown.display()
+                );
                 wake.notify_one();
             }
-        }
-        // A rescan, or a batch of a later version: a pass that finds no change does nothing.
-        Ok(_) => wake.notify_one(),
-        Err(error) => tracing::warn!("{}: the watcher of the scripts: {error}", shown.display()),
-    })?;
+        },
+    )?;
     debouncer.watcher().watch(&root, RecursiveMode::Recursive)?;
     Ok(debouncer)
 }
@@ -129,7 +155,7 @@ mod tests {
             Just("characters".to_owned()),
             Just("clients".to_owned()),
             Just("mu".to_owned()),
-            "[a-z.~_-]{1,8}",
+            "[a-z~_-][a-z.~_-]{0,7}",
         ]
     }
 

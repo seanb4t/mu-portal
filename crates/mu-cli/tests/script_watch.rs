@@ -332,13 +332,10 @@ async fn a_syntax_error_in_a_saved_script() {
     let (game, _listening, _dir, mut session) = bad_pass().await;
     assert_eq!(game_gets(&session, &game, ARIA, "hi").await, "hi!");
     event_of(&mut session, ARIA, "hi!").await;
-    // Each pass records the error again, and one save can give more than one pass.
     let errors = script_errors(&session, ARIA);
-    assert_ne!(errors, Vec::<&str>::new());
+    assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(
-        errors
-            .iter()
-            .all(|error| error.starts_with("scripts/global/a.lua:2: ")),
+        errors[0].starts_with("scripts/global/a.lua:2: "),
         "{errors:?}"
     );
     assert_eq!(system_lines(&session, ARIA), 0);
@@ -354,6 +351,39 @@ async fn the_script_loads_after_a_fix() {
     save(&dir, A, &adds("?"));
     applied(&mut session, ARIA).await;
     assert_eq!(game_gets(&session, &game, ARIA, "hi").await, "hi?");
+}
+
+// A pass reports each error once.
+
+#[tokio::test]
+async fn a_save_of_the_script_of_another_world_records_no_error_again() {
+    let (game_a, _game_b, _listening, dir, mut session) = aria_and_bea(&[]).await;
+    save(&dir, "scripts/characters/alpha/aria/a.lua", BAD);
+    script_error(&mut session, ARIA).await;
+    save(&dir, "scripts/characters/alpha/bea/b.lua", &adds("?"));
+    applied(&mut session, BEA).await;
+    assert_eq!(game_gets(&session, &game_a, ARIA, "hi").await, "hi");
+    event_of(&mut session, ARIA, "hi").await;
+    let errors = script_errors(&session, ARIA);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+}
+
+#[tokio::test]
+async fn a_script_with_a_name_that_is_not_valid() {
+    let bad = "scripts/characters/alpha/aria/Greet.lua";
+    let (_game_a, _game_b, _listening, dir, mut session) = aria_and_bea(&[]).await;
+    save(&dir, bad, &adds("?"));
+    let named = session.server.wait_stderr(|line| line.contains(bad));
+    assert!(
+        wait_until(BOUND, "the line of the bad name", named)
+            .await
+            .is_some()
+    );
+    save(&dir, "scripts/characters/alpha/bea/b.lua", &adds("?"));
+    applied(&mut session, BEA).await;
+    let stderr = all_stderr(session.server).await;
+    let named: Vec<&String> = stderr.iter().filter(|line| line.contains(bad)).collect();
+    assert_eq!(named.len(), 1, "{stderr:?}");
 }
 
 // A pass changes only the scripts.
@@ -444,6 +474,20 @@ async fn a_world_that_did_not_resolve_takes_its_scripts_at_the_next_reload() {
     let _dir = dir.file("characters/alpha/aria.toml", ON);
     reload(session.server.socket()).await;
     assert_eq!(game_gets(&session, &game_a, ARIA, "hi").await, "hi?");
+}
+
+#[tokio::test]
+async fn a_reload_that_keeps_a_world_after_a_pass() {
+    let (game, _listening, dir, mut session) = aria_with(&adds("!")).await;
+    save(&dir, A, &adds("?"));
+    applied(&mut session, ARIA).await;
+    let _dir = dir.file("characters/alpha/aria.toml", &format!("{ON}bogus = 1\n"));
+    let lines = reload_lines(&session.server).await;
+    assert!(
+        !lines.contains(&"alpha/aria: scripts changed, applied".to_owned()),
+        "{lines:?}"
+    );
+    assert_eq!(game_gets(&session, &game, ARIA, "hi").await, "hi?");
 }
 
 // A pass leaves a fake world alone.

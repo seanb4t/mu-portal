@@ -66,7 +66,7 @@ pub enum ScriptWatch {
     /// A saved script applies with no reload.
     #[default]
     On,
-    /// Only `mu config reload` applies a changed script.
+    /// A changed script applies at the next `mu config reload`.
     Off,
 }
 

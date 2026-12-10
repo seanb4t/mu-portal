@@ -296,11 +296,13 @@ pub(crate) struct NewHooks {
     pub(crate) hooks: Option<Vec<Arc<dyn Hook>>>,
     /// The notes of the load, which the session records.
     pub(crate) notes: Vec<Note>,
-    /// With some hooks, the session also records the system line [`SCRIPTS_APPLIED`].
+    /// If true and `hooks` is some, the session also records the system line
+    /// [`SCRIPTS_APPLIED`].
     pub(crate) applied: bool,
 }
 
 /// The text of the system line that a session records when it takes the hooks of a swap.
+/// `mu config reload` writes the same text for each world whose scripts it swapped.
 pub const SCRIPTS_APPLIED: &str = "scripts changed, applied";
 
 /// The time that a connect of the transport can take.
@@ -872,7 +874,7 @@ impl Session {
             self.settings.hooks = hooks;
         }
         self.load_notes(notes).await;
-        if applied && swapped {
+        if applied && swapped && self.halted.is_none() {
             // A journal that failed for too long set the halt, which the loop of `run` reads.
             let _ = self
                 .record(EventKind::Echo, Origin::System, SCRIPTS_APPLIED, 0)
