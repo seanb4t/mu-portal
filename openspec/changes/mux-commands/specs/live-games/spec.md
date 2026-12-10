@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: The commands in their TinyMUX form work on each live game
-For each family, the test SHALL send an emit, an `@emit`, a pose and a page in their TinyMUX form. Each line SHALL go through the scripts of the built-in type. The page SHALL go to the account of the world. Each line SHALL hold a text that no other line holds. For each line, a line from the game SHALL hold that text.
+For each family, the test SHALL send an emit, an `@emit`, a pose and a page in their TinyMUX form. Each line SHALL go through the scripts of the built-in type. The page SHALL go to the account of the world. Each line SHALL hold a text that no other line holds. For each line, a line from the game SHALL hold that text. AresMUSH refuses a page to the sender alone, so its check SHALL find the answer of the game to the page instead.
 
 #### Scenario: The commands on TinyMUX
 - **GIVEN** a world of type `tinymux` that logged in
@@ -12,8 +12,9 @@ For each family, the test SHALL send an emit, an `@emit`, a pose and a page in t
 
 #### Scenario: The commands on AresMUSH
 - **GIVEN** a world of type `aresmush` that logged in
-- **WHEN** the world sends `emit` with a text, `@emit` with a second text, `:` with a third text, and `p Headwiz=:` with a fourth text
-- **THEN** for each text, a line from the game holds it
+- **WHEN** the world sends `emit` with a text, `@emit` with a second text, `:` with a third text, and `p Headwiz,Headwiz=:` with a fourth text
+- **THEN** for each of the first three texts, a line from the game holds it
+- **AND** a line from the game holds `You can't PM just yourself.`
 
 #### Scenario: The commands on Evennia
 - **GIVEN** a world of type `evennia` that logged in

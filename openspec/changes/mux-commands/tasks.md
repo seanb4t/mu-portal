@@ -2,8 +2,8 @@
 
 ## 1. The documentation that the work depends on
 
-- [ ] 1.1 Load the `rust-best-practices` skill. Read the documentation of `mlua` at the version that `Cargo.toml` pins, with `ctx7`: the `Require` trait, `Lua::create_require_function`, `Chunk::set_environment` and `Lua::create_function`. Answer two questions. Can a `Require` serve Luau text from memory? Can its cache be for one environment and not for the state? If both answers are yes, change D1 of design.md to use the trait. Make sure that design.md matches the documentation. Verify with `openspec validate mux-commands --strict`. Covers: none
-- [ ] 1.2 Read the help text and the source of each game for the forms that D5 rewrites. For Evennia, read `page` and `whisper`. Check a list of names with commas, ` = `, and the `:` of a pose in a page. For AresMUSH, read `page` with several names. For PennMUSH, read `page` with a name in double quotes. For RhostMUSH, read `\\` and `page` with commas. For TinyMUX, AresMUSH and Evennia, find out whether a player can page their own account. If a fact differs from D5 or D7, change design.md and the delta specs before the work goes on. Make sure that design.md and the specs match the games. Verify with `openspec validate mux-commands --strict`. Covers: none
+- [x] 1.1 Load the `rust-best-practices` skill. Read the documentation of `mlua` at the version that `Cargo.toml` pins, with `ctx7`: the `Require` trait, `Lua::create_require_function`, `Chunk::set_environment` and `Lua::create_function`. Answer two questions. Can a `Require` serve Luau text from memory? Can its cache be for one environment and not for the state? If both answers are yes, change D1 of design.md to use the trait. Make sure that design.md matches the documentation. Verify with `openspec validate mux-commands --strict`. Covers: none
+- [x] 1.2 Read the help text and the source of each game for the forms that D5 rewrites. For Evennia, read `page` and `whisper`. Check a list of names with commas, ` = `, and the `:` of a pose in a page. For AresMUSH, read `page` with several names. For PennMUSH, read `page` with a name in double quotes. For RhostMUSH, read `\\` and `page` with commas. For TinyMUX, AresMUSH and Evennia, find out whether a player can page their own account. If a fact differs from D5 or D7, change design.md and the delta specs before the work goes on. Make sure that design.md and the specs match the games. Verify with `openspec validate mux-commands --strict`. Covers: none
 
 ## 2. `require` and the built-in modules
 
@@ -20,7 +20,7 @@
 
 ## 4. The live checks
 
-- [ ] 4.1 In `crates/mu-server/tests/live_games.rs`, load the scripts of the world with `LuaHost::load`, and attach them with `WorldSetup::with_hook` and `WorldSetup::with_notes`, as D7 says. Fail the test on a load note. Add the command lines of D7 to each `Game`, and send them after the text check. Add the refused page for Evennia, with a send that expects no input event, and the pose after it. If a game refuses a page to its own account, change D7 and the scenario first, as D7 says. Make sure that the live test of each family passes on a host with Docker. Verify with `mise run test:games`. Covers: The commands in their TinyMUX form work on each live game
+- [ ] 4.1 In `crates/mu-server/tests/live_games.rs`, load the scripts of the world with `LuaHost::load`, and attach them with `WorldSetup::with_hook` and `WorldSetup::with_notes`, as D7 says. Fail the test on a load note. Add the command lines of D7 to each `Game`, and send them after the text check. Add the refused page for Evennia, with a send that expects no input event, and the pose after it. Make sure that the live test of each family passes on a host with Docker. Verify with `mise run test:games`. Covers: The commands in their TinyMUX form work on each live game
 
 ## 5. Reviews and the whole check
 

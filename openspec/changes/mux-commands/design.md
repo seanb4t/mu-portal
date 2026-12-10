@@ -108,7 +108,7 @@ The live test builds its world with `WorldRecipe::setup`, which attaches no hook
 
 For the refused page on Evennia, the test sends the refused line and then a pose with a second mark. The helper `send` of the file fails when `Portal::send` gives no input event, and a refused line gives none. So the test sends the refused line with a second helper that expects no input event. It waits for the second mark, and then checks that no line from the game before it holds the first mark. So the test needs no wait for something that does not come.
 
-Task 4.1 finds out whether a game refuses a page to the account itself. If one does, the check uses the answer of the game to that page instead. The plan then changes the scenario before the work goes on.
+Task 1.2 read the page code of each game. TinyMUX and Evennia send a page to the sender. AresMUSH refuses it with `You can't PM just yourself.` So on AresMUSH the test sends `p Headwiz,Headwiz=:` and a mark, and waits for that answer. Without the rewrite of the commas, the game answers that `Headwiz,Headwiz` is not someone you can PM.
 
 Enforced by the live tests, in the games workflow. No required check runs them.
 
