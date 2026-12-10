@@ -58,9 +58,9 @@ vault = "MUSH"
 | Field | Meaning |
 |---|---|
 | `store` | `keychain` or `onepassword`. On macOS, the default is `keychain`. On Linux, the server has no default store |
-| `onepassword.vault` | The vault of each new item. `store = "onepassword"` needs it |
+| `onepassword.vault` | The vault of each new item, a name with no `/`. `store = "onepassword"` needs it |
 | `onepassword.service_account_token` | A reference to the token of the service account, with `env:` or `keychain:`. The default is `keychain:mu-server/op-service-account` |
-| `onepassword.program` | The path of `op`. By default, the server finds `op` on `PATH` |
+| `onepassword.program` | The absolute path of `op`. By default, the server finds `op` on `PATH` |
 
 The token cannot be an `op://` reference, because 1Password needs the token to read it. If the server cannot read the token, each read and each write of 1Password fails, and the server does not run `op`. The error names `[secrets.onepassword]` and the reference of the token.
 
@@ -90,7 +90,7 @@ The server gives `op` only `HOME`, `PATH` and the token, and turns off the unloc
 
 ## The secrets of the server
 
-`mu secret` keeps the secrets of the server itself, such as the token of 1Password. Each one is a Keychain item with the service `mu-server`. No item of a world uses that service.
+`mu secret` keeps the secrets of the server itself, such as the token of 1Password. Each one is a Keychain item with the service `mu-server`. The `login.secret` of a world cannot name an item of that service. The server refuses such a world, so that no game gets a secret of the server.
 
 | Command | What it does |
 |---|---|

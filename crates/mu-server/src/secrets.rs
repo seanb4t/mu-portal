@@ -23,8 +23,7 @@ use self::onepassword::OnePassword;
 /// The Keychain service of the item of each world.
 pub const WORLD_SERVICE: &str = "mu";
 
-/// The Keychain service of each secret of the server itself.
-pub const SERVER_SERVICE: &str = "mu-server";
+pub use mu_core::secret::SERVER_SERVICE;
 
 /// The default reference of the token of the 1Password service account.
 pub const DEFAULT_TOKEN: &str = "keychain:mu-server/op-service-account";
@@ -137,8 +136,8 @@ pub enum WriteError {
         /// What failed.
         cause: String,
     },
-    /// The store did not answer in [`READ_LIMIT`].
-    #[error("{store}: the time ran out")]
+    /// The store did not answer in [`READ_LIMIT`]. The write can still end in the store.
+    #[error("{store}: the time ran out, and the store can still make the change")]
     TimedOut {
         /// The name of the store.
         store: &'static str,
@@ -1143,9 +1142,11 @@ mod write_tests {
             .unwrap();
         assert_ne!(pid, "");
         tokio::time::pause();
-        assert_eq!(
-            write.await.unwrap(),
-            Err(WriteError::TimedOut { store: "1Password" })
+        let error = write.await.unwrap().unwrap_err();
+        assert_eq!(error, WriteError::TimedOut { store: "1Password" });
+        assert!(
+            error.to_string().contains("can still make the change"),
+            "{error}"
         );
         // The lock of `op` is free only when its process has ended.
         let lock = fs::File::open(fake.path().join("op.lock")).unwrap();

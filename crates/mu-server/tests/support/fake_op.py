@@ -2,15 +2,16 @@
 """A fake `op`, the 1Password CLI, for the tests of mu.
 
 The tests copy this file as `op` into an empty folder. It answers from `op-state.json`
-in that folder and adds one JSON line for each run to `op-runs.jsonl`. It reads no
-variable of its own, because the server gives `op` a cleared environment.
+in that folder and adds one JSON line for each run to `op-runs.jsonl`. Of the
+environment, it reads only `OP_SERVICE_ACCOUNT_TOKEN`.
 
 `op-state.json` holds:
 - `mode`: `answer` (the default), `fail` (write `stderr` and exit 1), `echo-stdin`
   (quote the field values of the JSON on stdin in the first line of stderr, then write
-  stdin, and exit 1) or `hang` (never exit).
+  stdin, and exit 1), `fail-early` (write `stderr` and exit 1 before it reads stdin), `hang`
+  (never exit) or `wait` (read the FIFO `op.go` to its end, then answer).
 - `values`: the value of each reference that `op read` knows.
-- `items`: each item that `op item create` made, by id.
+- `items`: each item that the fake knows, by id: from the test, or made by `op item create`.
 - `next_id`: the id of the next item that `op item create` makes, instead of `item<n>`.
 """
 
@@ -116,8 +117,11 @@ def answer(state, args, stdin):
 
 def main():
     args = sys.argv[1:]
-    stdin = sys.stdin.read() if sys.stdin is not None else ""
     state = json.loads(STATE.read_text()) if STATE.exists() else {}
+    if state.get("mode") == "fail-early":
+        sys.stderr.write(state.get("stderr", ""))
+        return 1
+    stdin = sys.stdin.read() if sys.stdin is not None else ""
     record = {
         "args": args,
         "env": {name: value for name, value in os.environ.items() if name not in ADDED_HERE},
@@ -134,6 +138,8 @@ def main():
     if mode == "fail":
         sys.stderr.write(state.get("stderr", ""))
         return 1
+    if mode == "wait":
+        (HERE / "op.go").read_text()
     if mode == "echo-stdin":
         values = [entry.get("value") for entry in json.loads(stdin).get("fields", [])]
         sys.stderr.write(f"[ERROR] bad values {json.dumps(values)}\n{stdin}")

@@ -9,6 +9,9 @@ pub enum PromptError {
     /// Stdin is empty, or its first line is.
     #[error("stdin gave no {0}")]
     Empty(&'static str),
+    /// The two answers on the terminal are empty.
+    #[error("no {0} was typed")]
+    NoAnswer(&'static str),
     /// The two answers on the terminal differ.
     #[error("the two answers differ")]
     Differ,
@@ -22,7 +25,7 @@ pub enum PromptError {
     },
 }
 
-/// Asks for `what`, such as `password for alpha/aria`. On a terminal, it asks twice on stderr
+/// Asks for `what` for `subject`, such as `password` for `alpha/aria`. On a terminal, it asks twice on stderr
 /// and reads the answers from the terminal with no echo. Otherwise it reads one line of stdin
 /// and takes off its line end.
 ///
@@ -45,7 +48,7 @@ pub fn ask(what: &'static str, subject: &str) -> Result<String, PromptError> {
         return Err(PromptError::Differ);
     }
     if first.is_empty() {
-        return Err(PromptError::Empty(what));
+        return Err(PromptError::NoAnswer(what));
     }
     Ok(first)
 }

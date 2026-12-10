@@ -120,7 +120,18 @@ pub fn secrets(
         onepassword.token = token;
     }
     if let Some(program) = &table.program {
+        if !program.is_absolute() {
+            return Err(field("onepassword.program", "must be an absolute path"));
+        }
         onepassword.program = program.clone().into_os_string();
+    }
+    if let Some(vault) = &table.vault
+        && (vault.is_empty() || vault.contains('/') || vault.chars().any(char::is_control))
+    {
+        return Err(field(
+            "onepassword.vault",
+            "must be a name with no / and no control character",
+        ));
     }
     onepassword.vault.clone_from(&table.vault);
     if store == Some(StoreKind::OnePassword) && onepassword.vault.is_none() {

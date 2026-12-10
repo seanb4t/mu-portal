@@ -253,6 +253,10 @@ fn load(
 /// the login Keychain on macOS, and no Keychain elsewhere.
 fn router(settings: &SecretsSettings) -> Result<Arc<SecretRouter>, String> {
     let keychain = if settings.memory_keychain {
+        crate::warn(
+            "server",
+            &"MU_KEYCHAIN=memory: the Keychain is in memory, so each password that the server stores is gone when it stops",
+        );
         Some(Arc::new(MemoryKeychain::new()) as Arc<dyn Keychain>)
     } else {
         system_keychain()?

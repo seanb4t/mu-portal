@@ -210,6 +210,38 @@ async fn a_read_through_op() {
 }
 
 #[tokio::test]
+async fn a_read_at_the_start_holds_back_no_call() {
+    let (_game, listening) = serve(Script::new()).await;
+    let bin = tempfile::tempdir().unwrap();
+    let op = fake_op(bin.path(), r#"{"mode": "wait"}"#);
+    let go = bin.path().join("op.go");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&go)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let server = format!(
+        "[secrets.onepassword]\nservice_account_token = \"env:OP_TOKEN\"\nprogram = {:?}\n",
+        op.to_str().unwrap()
+    );
+    let character =
+        "autoconnect = true\n[login]\nname = \"Aria\"\nsecret = \"op://MUSH/aria/password\"\n";
+    let conf =
+        ConfigDir::tcp_world(listening.addr().port(), character).file("server.toml", &server);
+    // The read of alpha/aria waits on the FIFO, and the fake world and the API still answer.
+    let session = start(&conf, &[("OP_TOKEN", Some("tok"))]).await;
+    let worlds = session.client.list_worlds().await.unwrap();
+    assert_eq!(worlds.len(), 2);
+    // The open waits for the fake op, which then ends.
+    tokio::task::spawn_blocking(move || std::fs::write(go, ""))
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
 async fn login_line_hides_the_password() {
     let login = format!("connect Aria {PW}\r\n");
     let (_game, listening) = serve(Script::new().wait_for(&login).send("welcome\r\n")).await;

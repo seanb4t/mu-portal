@@ -133,6 +133,8 @@ The guide of the configuration gets the forms of `login.secret`, `[secrets]`, an
 - [A rebuilt unsigned `mu` loses the trust of its Keychain items] → The read fails with a clear error. `mu world password` or `mu secret set` writes the item again. Signed builds (#257) end this.
 - [At an add, the lock of the store waits up to 60 s for a slow store] → Only an add, a remove and `mu world password` hold it during a store call. A reload waits, and its client waits with it. An add is rare.
 - [A crash after a store and before the file write leaves an orphan item] → For the Keychain, the next add of the world replaces it. For 1Password, the item stays, and its tag `mu` and field `mu.world` show what it was.
+- [A store write that runs out of time can still end in the store] → The Keychain call runs on in its thread, and `op` can make the item before the server stops it. The error says that the store can still make the change. An orphan item of an add stays as after a crash.
+- [A world names a secret of the server, and its game gets the token of 1Password] → The check of a layer and the resolve of a world refuse a `login.secret` under the Keychain service `mu-server`.
 - [The 1Password limits on calls] → Each connect makes one call. A reconnect stops after its attempts, so a loop of calls has an end.
 - [`op` changes its output] → The JSON of `op item create` and `op item get` is the stable format of `op`. A failed parse gives a `Store` error that names the call.
 

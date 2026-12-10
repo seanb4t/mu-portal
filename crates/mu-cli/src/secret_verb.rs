@@ -93,11 +93,13 @@ fn set(name: &str, bootstrap: &BootstrapArgs) -> ExitCode {
     }
     // A server with no Keychain fails the list, so the verb asks for no value that it cannot
     // store.
-    let server = match Reached::first(bootstrap, async |client| client.list_server_secrets().await)
-    {
-        Ok((server, _)) => server,
+    let server = match Reached::first(bootstrap, async |_| Ok(())) {
+        Ok((server, ())) => server,
         Err(error) => return fail(&error),
     };
+    if let Err(error) = server.store_call(async |client| client.list_server_secrets().await) {
+        return fail(&error);
+    }
     let value = match password::ask("value", name) {
         Ok(value) => value,
         Err(PromptError::Empty(_)) => {

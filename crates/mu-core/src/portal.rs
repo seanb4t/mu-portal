@@ -478,12 +478,16 @@ impl Portal {
         .await;
     }
 
-    /// Connects each world with `autoconnect`, as the server, in the order of the ids.
+    /// Connects each world with `autoconnect`, as the server, all at once. Each world reads its
+    /// secret before it connects, so one slow read holds back no other world.
     pub async fn connect_at_start(&self) {
-        for world in self.at_start.iter() {
-            // The log holds a refusal.
-            let _ = self.connect_as_server(world).await;
-        }
+        // The log holds a refusal.
+        futures::future::join_all(
+            self.at_start
+                .iter()
+                .map(|world| self.connect_as_server(world)),
+        )
+        .await;
     }
 
     /// Connects `world`, as the server. A connect that the world refuses goes to the log at

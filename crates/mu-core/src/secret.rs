@@ -35,6 +35,9 @@ pub enum SecretRef {
     OnePassword(String),
 }
 
+/// The Keychain service of each secret of the server itself. No world names an item of it.
+pub const SERVER_SERVICE: &str = "mu-server";
+
 /// A text that is not a secret reference. It does not hold the text, which can be a password
 /// that the user pasted in the wrong place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
@@ -46,6 +49,14 @@ pub struct BadSecretRef;
 
 fn is_part(text: &str) -> bool {
     !text.is_empty() && !text.chars().any(char::is_control)
+}
+
+impl SecretRef {
+    /// Whether the reference names a secret of the server itself, under [`SERVER_SERVICE`].
+    #[must_use]
+    pub fn is_of_the_server(&self) -> bool {
+        matches!(self, Self::Keychain { service, .. } if service == SERVER_SERVICE)
+    }
 }
 
 impl FromStr for SecretRef {

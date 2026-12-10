@@ -159,7 +159,11 @@ pub(crate) async fn serve(
         secrets,
     } = parts;
     let portal = Portal::start(journal, worlds, handlers);
-    portal.connect_at_start().await;
+    // The API serves while the worlds of the start read their secrets and connect.
+    tokio::spawn({
+        let portal = portal.clone();
+        async move { portal.connect_at_start().await }
+    });
 
     let (stopping, stop_receiver) = watch::channel(false);
     // The warning of a watcher that cannot start goes out before the socket serves.

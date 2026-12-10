@@ -306,6 +306,16 @@ fn a_fake_id_that_is_configured_reads_no_secret() {
     );
 }
 
+#[tokio::test]
+async fn the_keychain_in_memory_is_named_at_the_start() {
+    let server = ServerBuilder::new().start().await;
+    let lines = server.stderr();
+    assert!(
+        lines.iter().any(|line| line.contains("MU_KEYCHAIN=memory")),
+        "{lines:?}"
+    );
+}
+
 /// Runs a server on `conf` with `server` as its `server.toml`, to its exit.
 async fn refused(server: &str) -> std::process::Output {
     let conf = ConfigDir::empty().with_base().file("server.toml", server);
@@ -320,6 +330,18 @@ async fn refused(server: &str) -> std::process::Output {
 async fn a_bad_store() {
     let output = refused("[secrets]\nstore = \"vault\"\n").await;
     fails_naming(&output, &["server.toml", "secrets.store"]);
+}
+
+#[tokio::test]
+async fn a_vault_with_a_slash() {
+    let output = refused("[secrets.onepassword]\nvault = \"Team/MUSH\"\n").await;
+    fails_naming(&output, &["server.toml", "secrets.onepassword.vault"]);
+}
+
+#[tokio::test]
+async fn a_relative_op_program() {
+    let output = refused("[secrets.onepassword]\nprogram = \"bin/op\"\n").await;
+    fails_naming(&output, &["server.toml", "secrets.onepassword.program"]);
 }
 
 #[tokio::test]

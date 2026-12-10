@@ -57,7 +57,12 @@ impl OnePassword {
         command.wrap(ProcessSession).wrap(KillOnDrop);
         let mut child = command.spawn()?;
         if let (Some(bytes), Some(mut pipe)) = (stdin, child.stdin().take()) {
-            pipe.write_all(bytes).await?;
+            match pipe.write_all(bytes).await {
+                Ok(()) => {}
+                // `op` ended before it read stdin, and its stderr says why.
+                Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {}
+                Err(error) => return Err(error),
+            }
         }
         Box::into_pin(child.wait_with_output()).await
     }
@@ -293,6 +298,20 @@ pub(crate) mod tests {
             error.to_string().contains("op://MUSH/aria/password"),
             "{error}"
         );
+    }
+
+    #[tokio::test]
+    async fn an_op_that_ends_before_it_reads_stdin() {
+        let fake = FakeOp::new(&serde_json::json!({"mode": "fail-early", "stderr": "bad token\n"}));
+        let op = OnePassword::new(fake.program().into_os_string());
+        let token = Secret::new("tok".to_owned());
+        // More than a pipe holds, so the write ends only when `op` has ended.
+        let stdin = vec![b'x'; 1 << 20];
+        let output = op
+            .run(&token, &["item", "create"], Some(&stdin))
+            .await
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stderr), "bad token\n");
     }
 
     #[test]

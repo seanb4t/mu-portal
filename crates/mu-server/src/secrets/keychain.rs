@@ -134,6 +134,25 @@ impl Keychain for MemoryKeychain {
     }
 }
 
+/// Writes `new` with `add`, after the old item is deleted. If that write fails, it writes `old`
+/// back, so a failed replace keeps the old password.
+#[cfg(any(target_os = "macos", test))]
+fn add_or_restore(
+    old: Option<&[u8]>,
+    new: &[u8],
+    add: impl Fn(&[u8]) -> Result<(), KeychainError>,
+) -> Result<(), KeychainError> {
+    let Err(failed) = add(new) else {
+        return Ok(());
+    };
+    match old.map(&add) {
+        Some(Err(lost)) => Err(KeychainError::Other(format!(
+            "{failed}; the old item is deleted, and its write back failed: {lost}"
+        ))),
+        _ => Err(failed),
+    }
+}
+
 #[cfg(target_os = "macos")]
 pub use apple::AppleKeychain;
 
@@ -210,16 +229,24 @@ mod apple {
             item: &NewItem<'_>,
         ) -> Result<(), KeychainError> {
             no_interaction()?;
+            let old =
+                match generic_password(PasswordOptions::new_generic_password(service, account)) {
+                    Ok(bytes) => Some(bytes),
+                    Err(found) if found.code() == ITEM_NOT_FOUND => None,
+                    Err(other) => return Err(error(other)),
+                };
             // The update path of the crate matches the label and the comment too, so an item
             // with another label is not found. The old item goes first.
             match delete_generic_password(service, account).map_err(error) {
                 Ok(()) | Err(KeychainError::Missing) => {}
                 Err(other) => return Err(other),
             }
-            let mut options = PasswordOptions::new_generic_password(service, account);
-            options.set_label(item.label);
-            options.set_comment(item.comment);
-            set_generic_password_options(item.password.as_bytes(), options).map_err(error)
+            super::add_or_restore(old.as_deref(), item.password.as_bytes(), |password| {
+                let mut options = PasswordOptions::new_generic_password(service, account);
+                options.set_label(item.label);
+                options.set_comment(item.comment);
+                set_generic_password_options(password, options).map_err(error)
+            })
         }
 
         fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError> {
@@ -253,7 +280,46 @@ mod apple {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+
     use super::*;
+
+    /// The writes of [`add_or_restore`], where a write of `refused` fails.
+    fn writes(old: Option<&[u8]>, refused: &[&[u8]]) -> (Result<(), KeychainError>, Vec<Vec<u8>>) {
+        let written = RefCell::new(Vec::new());
+        let result = add_or_restore(old, b"new", |password| {
+            written.borrow_mut().push(password.to_vec());
+            if refused.contains(&password) {
+                Err(KeychainError::Other("refused".to_owned()))
+            } else {
+                Ok(())
+            }
+        });
+        (result, written.into_inner())
+    }
+
+    #[test]
+    fn a_failed_replace_writes_the_old_item_back() {
+        let (result, written) = writes(Some(b"old"), &[b"new"]);
+        assert_eq!(result, Err(KeychainError::Other("refused".to_owned())));
+        assert_eq!(written, [b"new".to_vec(), b"old".to_vec()]);
+    }
+
+    #[test]
+    fn a_failed_write_back_says_that_the_old_item_is_gone() {
+        let (result, _) = writes(Some(b"old"), &[b"new", b"old"]);
+        let Err(KeychainError::Other(text)) = result else {
+            panic!("{result:?}");
+        };
+        assert!(text.contains("the old item is deleted"), "{text}");
+    }
+
+    #[test]
+    fn a_replace_that_works_writes_once() {
+        let (result, written) = writes(Some(b"old"), &[]);
+        assert_eq!(result, Ok(()));
+        assert_eq!(written, [b"new".to_vec()]);
+    }
 
     /// The contract of [`Keychain`]: set, get, replace, delete, names. `service` is a service
     /// that holds no item.

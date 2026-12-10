@@ -70,7 +70,8 @@ enum WorldCommand {
         #[command(flatten)]
         bootstrap: BootstrapArgs,
     },
-    /// Ask the server to delete the character file of a world, and the scripts of its character
+    /// Ask the server to delete the character file of a world, the scripts of its character, and
+    /// the item of the password that the server made for it
     Remove {
         /// The id of the world, `<game>/<character>`
         id: WorldId,

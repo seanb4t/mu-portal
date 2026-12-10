@@ -1108,6 +1108,18 @@ async fn a_1password_reference() {
 }
 
 #[tokio::test]
+async fn a_secret_of_the_server_is_refused() {
+    let dir = ConfigDir::empty();
+    let server = serving(dir.path()).start().await;
+    let mut flags = aria_login();
+    flags.extend(["--secret", "keychain:mu-server/op-service-account"]);
+    let output = add(&server, "alpha/aria", &flags).await;
+    assert_ne!(output.status.code(), Some(0));
+    assert!(stderr(&output).contains("mu-server"), "{}", stderr(&output));
+    assert!(!exists(dir.path(), "characters/alpha/aria.toml"));
+}
+
+#[tokio::test]
 async fn a_password_on_stdin() {
     let dir = ConfigDir::empty();
     let mut session = Session::start(serving(dir.path())).await;
@@ -1157,6 +1169,20 @@ async fn two_answers_that_differ() {
     verb.answer("password for alpha/aria: ", "s3cret-pw").await;
     verb.answer("password again: ", "s3cret-px").await;
     assert_eq!(verb.exit_code().await, 1);
+    assert!(!exists(dir.path(), "characters/alpha/aria.toml"));
+}
+
+#[tokio::test]
+async fn two_empty_answers() {
+    let dir = ConfigDir::empty();
+    let server = serving(dir.path()).start().await;
+    let mut verb = add_on_a_terminal(&server);
+    verb.answer("password for alpha/aria: ", "").await;
+    verb.answer("password again: ", "").await;
+    assert_eq!(verb.exit_code().await, 1);
+    let output = String::from_utf8_lossy(&verb.output()).into_owned();
+    assert!(output.contains("no password was typed"), "{output}");
+    assert!(!output.contains("stdin"), "{output}");
     assert!(!exists(dir.path(), "characters/alpha/aria.toml"));
 }
 
@@ -1232,11 +1258,31 @@ async fn replace_an_item() {
 
 #[tokio::test]
 async fn a_world_of_the_game_server() {
-    let dir = ConfigDir::empty();
+    let bin = tempfile::tempdir().unwrap();
+    let op = bin.path().join("op");
+    fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../mu-server/tests/support/fake_op.py"
+        ),
+        &op,
+    )
+    .unwrap();
+    fs::write(
+        bin.path().join("op-state.json"),
+        r#"{"values": {"op://MUSH/aria/password": "pw"}}"#,
+    )
+    .unwrap();
+    let dir = ConfigDir::empty().file(
+        "server.toml",
+        &format!(
+            "[secrets.onepassword]\nprogram = {:?}\n",
+            op.to_str().unwrap()
+        ),
+    );
     let mut session = Session::start(serving(dir.path())).await;
-    session
-        .server
-        .client()
+    let client = session.server.client();
+    client
         .set_server_secret("op-service-account", "t0ken".to_owned())
         .await
         .unwrap();
@@ -1250,13 +1296,14 @@ async fn a_world_of_the_game_server() {
     )
     .await;
     ok(&output);
-    reads(
-        &mut session,
-        "reader",
-        "keychain:mu-server/op-service-account",
-        "t0ken",
-    )
-    .await;
+    // The token of the server is still the one that op gets.
+    client
+        .check_secret("op://MUSH/aria/password")
+        .await
+        .unwrap();
+    let runs = fs::read_to_string(bin.path().join("op-runs.jsonl")).unwrap();
+    let run: serde_json::Value = serde_json::from_str(runs.lines().last().unwrap()).unwrap();
+    assert_eq!(run["env"]["OP_SERVICE_ACCOUNT_TOKEN"], "t0ken");
     reads(
         &mut session,
         "other",
