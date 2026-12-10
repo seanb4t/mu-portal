@@ -407,6 +407,7 @@ impl Host {
                 journal: shown_journal,
             },
             script_watch: self.script_watch,
+            secrets: self.secrets,
         };
         serve::serve(socket, parts, Arc::new(control), shutdown).await
     }

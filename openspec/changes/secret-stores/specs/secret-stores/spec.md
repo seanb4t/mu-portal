@@ -174,7 +174,7 @@ WHEN the server stores the password of a world in 1Password, it SHALL create a L
 - **AND** a fake `op` records its arguments and stdin, and prints an item with the id `abc123`
 - **WHEN** the user adds `alpha/aria` on `mux.example.org` port 4201 with TLS, the type `tinymux`, the login name `Aria` and the password `s3cret-pw`
 - **THEN** the arguments name the vault `MUSH`, and no argument contains `s3cret-pw`
-- **AND** the template has the category Login, the title `alpha/aria`, the username `Aria` and the password `s3cret-pw`
+- **AND** the template has the category Login, the title `mu alpha/aria`, the username `Aria` and the password `s3cret-pw`
 - **AND** the template has the URL `telnets://mux.example.org:4201`, the tag `mu`, and the fields `mu.world = alpha/aria` and `mu.type = tinymux`
 - **AND** `characters/alpha/aria.toml` holds `secret = "op://MUSH/abc123/password"`
 

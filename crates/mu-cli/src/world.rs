@@ -1,6 +1,7 @@
 //! The verb `mu world`: the configured worlds, read from the files with no server, and the
 //! add and the remove of a world through the server.
 
+use mu_proto::__buffa::oneof::new_login::Password as LoginPassword;
 use std::fmt::Write as _;
 use std::io::Read as _;
 use std::process::ExitCode;
@@ -176,7 +177,7 @@ fn add(args: &AddArgs) -> ExitCode {
             .zip(args.secret.clone())
             .map(|(name, secret)| proto::NewLogin {
                 name,
-                secret,
+                password: Some(LoginPassword::Secret(secret)),
                 ..Default::default()
             })
             .into(),

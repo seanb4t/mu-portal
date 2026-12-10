@@ -1,5 +1,7 @@
 //! The configuration store: the client resolution, the revision and the reload.
 
+use mu_proto::__buffa::oneof::new_login::Password;
+use mu_server::secrets::{PasswordStore, SecretRouter};
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
@@ -1124,6 +1126,11 @@ fn engine() -> (mu_core::Portal, Arc<mu_server::WorldRecipe>) {
     (portal, Arc::new(mu_server::WorldRecipe::offline()))
 }
 
+/// A write side with no store, as on a server with no Keychain and no `[secrets]`.
+fn no_store() -> Arc<dyn PasswordStore> {
+    Arc::new(SecretRouter::env_only())
+}
+
 fn add_of(world: &str, extends: Option<&str>) -> AddWorld {
     AddWorld::new(
         world.parse().unwrap(),
@@ -1142,7 +1149,7 @@ fn the_api_refuses_a_password_without_its_value() {
         world: "alpha/aria".to_owned(),
         login: Some(mu_proto::NewLogin {
             name: "Aria".to_owned(),
-            secret: "hunter2-not-a-ref".to_owned(),
+            password: Some(Password::Secret("hunter2-not-a-ref".to_owned())),
             ..Default::default()
         })
         .into(),
@@ -1187,12 +1194,13 @@ async fn a_world_write_with_no_root_is_refused() {
         .add_world(
             portal.clone(),
             Arc::clone(&new_world),
+            no_store(),
             add_of("alpha/aria", Some("tinymux")),
         )
         .await
         .unwrap_err();
     let remove = store
-        .remove_world(portal, new_world, "alpha/aria".parse().unwrap())
+        .remove_world(portal, new_world, no_store(), "alpha/aria".parse().unwrap())
         .await
         .unwrap_err();
     for error in [add, remove] {
@@ -1220,6 +1228,7 @@ async fn a_character_write_that_fails_deletes_the_new_game() {
         .add_world(
             portal.clone(),
             new_world,
+            no_store(),
             add_of("beta/bryn", Some("tinymux")),
         )
         .await
@@ -1254,7 +1263,7 @@ async fn a_remove_drops_the_notice_of_its_file() {
         ["characters/alpha/bad.toml", "characters/alpha/odd.toml"]
     );
     store
-        .remove_world(portal, new_world, "alpha/bad".parse().unwrap())
+        .remove_world(portal, new_world, no_store(), "alpha/bad".parse().unwrap())
         .await
         .unwrap();
     assert_eq!(paths(&store), ["characters/alpha/odd.toml"]);

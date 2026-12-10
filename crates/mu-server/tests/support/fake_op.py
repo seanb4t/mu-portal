@@ -7,7 +7,8 @@ variable of its own, because the server gives `op` a cleared environment.
 
 `op-state.json` holds:
 - `mode`: `answer` (the default), `fail` (write `stderr` and exit 1), `echo-stdin`
-  (write stdin to stderr and exit 1) or `hang` (never exit).
+  (quote the field values of the JSON on stdin in the first line of stderr, then write
+  stdin, and exit 1) or `hang` (never exit).
 - `values`: the value of each reference that `op read` knows.
 - `items`: each item that `op item create` made, by id.
 """
@@ -133,7 +134,8 @@ def main():
         sys.stderr.write(state.get("stderr", ""))
         return 1
     if mode == "echo-stdin":
-        sys.stderr.write(stdin)
+        values = [entry.get("value") for entry in json.loads(stdin).get("fields", [])]
+        sys.stderr.write(f"[ERROR] bad values {json.dumps(values)}\n{stdin}")
         return 1
     return answer(state, args, stdin)
 

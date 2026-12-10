@@ -61,7 +61,7 @@ Alternative: run `/usr/bin/security`. Rejected: it takes a password as an argume
 
 ### D5: A write side of the store, with room for a made password
 
-A trait `PasswordStore` in `crates/mu-server/src/secrets.rs` (new) has `store(&self, item: &ItemInfo, password: NewPassword) -> BoxFuture<Result<SecretRef, SecretError>>`, `delete(&self, reference, world)` and `owns(&self, reference, world) -> bool`. `ItemInfo` holds the world id, the type, the login name, the host, the port and TLS. `NewPassword` is an enum with one variant, `Given(Secret)`. The change #401 adds `Generate`. `SecretRouter` routes a write to the store of `[secrets].store`. `SecretRouter` wraps `store`, `owns` and `delete` in `tokio::time::timeout(READ_LIMIT, ..)`, as `load_password` wraps a read.
+A trait `PasswordStore` in `crates/mu-server/src/secrets.rs` (new) has `store(&self, item: &ItemInfo, password: NewPassword) -> BoxFuture<Result<SecretRef, WriteError>>`, `owns(&self, reference, world) -> bool`, `replace(&self, reference, item, password)` and `delete(&self, reference, world)`. `replace` writes a new password over an item that the server made, so the reference stays the same. `WriteError` names the store and the cause, never a reference that does not exist yet: a refused password, no store, a failed store, the time limit, or an item that the server did not make. `ItemInfo` holds the world id, the type, the login name, the host, the port and TLS. `NewPassword` is an enum with one variant, `Given(Secret)`. The change #401 adds `Generate`. `SecretRouter` routes a write to the store of `[secrets].store`. `SecretRouter` wraps `store`, `owns` and `delete` in `tokio::time::timeout(READ_LIMIT, ..)`, as `load_password` wraps a read.
 
 `crates/mu-core/src/secret.rs` exports `check_new_password(&str)`, which needs no reference. It refuses an empty password first, with its own error, then a line break, then one to four stars. `check_password` calls it, so a read and a write share one rule. The server runs it before each store.
 
@@ -83,14 +83,14 @@ Clearing the environment also answers which credential `op` uses: only the token
 
 ### D8: The API
 
-`NewLogin` gets `oneof password { string secret = 2; string password = 3; }`. The number 4 is reserved for a made password (#401). Field 2 keeps its number, so the old form stays on the wire. New calls:
+`NewLogin` gets `oneof password { string secret = 2; string given = 3; }`. A field cannot have the name of its oneof, so the password is `given`. The number 4 is reserved for a made password (#401). Field 2 keeps its number, so the old form stays on the wire. New calls:
 
-- `GetSecretStore`: the kind of the store of `[secrets].store`, or none with the reason.
+- `GetSecretStore`: the kind of the store of `[secrets].store`, or none with the reason. With a world, it names the store of the item that the server made for that world, or none with the reason, such as a reference that the server did not make. So `mu world password` asks nothing for such a world.
 - `SetWorldPassword`: a world id and a password.
 - `SetServerSecret`, `ListServerSecrets`, `RemoveServerSecret`: a name, and a value for the set.
 - `CheckSecret`: a reference. The answer is success, or the error.
 
-No answer holds a value. The generated code gives each message a `Debug` that prints each field. So each field that holds a password or a secret value gets the option `[debug_redact = true]`: `NewLogin.password`, and the value fields of `SetWorldPassword` and `SetServerSecret`. A test checks that the `Debug` text of each of these requests holds no value. The tracing of the service records only the call name.
+No answer holds a value. The generated code gives each message a `Debug` that prints each field. So each field that holds a password or a secret value gets the option `[debug_redact = true]`: `NewLogin.given`, and the value fields of `SetWorldPassword` and `SetServerSecret`. A test checks that the `Debug` text of each of these requests holds no value. The tracing of the service records only the call name.
 
 ### D9: The add stores the password after the checks, and undoes it on a failed write
 
@@ -117,7 +117,7 @@ For the Keychain, `owns` is true only for the reference `keychain:mu/<game>/<cha
 - Contract tests of `SecretStore` in `crates/mu-core/src/secret.rs`: a function that takes any store, a reference that it holds, its value, and a reference that it lacks. It checks the value, an error that names the missing reference, and that no error text holds the value. They run for `EnvSecretStore`, `SecretRouter` with `MemoryKeychain`, `OnePassword` with a fake `op`, and `AppleKeychain` on macOS only.
 - Contract tests of `Keychain` in `crates/mu-server/src/secrets/keychain.rs`: set, get, replace, delete, names. They run for `MemoryKeychain` everywhere, and for `AppleKeychain` on macOS only, with a service name that holds the id of the test run.
 - Contract tests of `PasswordStore`: store, then read the reference, then `owns`, then delete. They run for the Keychain side with `MemoryKeychain` and for `OnePassword` with a fake `op`.
-- The fake `op` is a Python script with no dependency outside the standard library: `crates/mu-server/tests/support/fake_op.py` (new). It answers `read`, `item create`, `item get`, `item edit` and `item delete` from a JSON file. It records its arguments, its environment, its stdin, its process id, whether it leads its session, and whether `/dev/tty` opens. A test runner does not always have a terminal, so the unit test checks that `op` leads a new session, which has no controlling terminal by definition. A mode writes its stdin to stderr and exits 1, and a mode never exits.
+- The fake `op` is a Python script with no dependency outside the standard library: `crates/mu-server/tests/support/fake_op.py` (new). It answers `read`, `item create`, `item get`, `item edit` and `item delete` from a JSON file. It records its arguments, its environment, its stdin, its process id, whether it leads its session, and whether `/dev/tty` opens. A test runner does not always have a terminal, so the unit test checks that `op` leads a new session, which has no controlling terminal by definition. A mode quotes the field values of the JSON on its stdin in the first line of stderr, as an error of `op` can, and exits 1. A mode never exits.
 - The tests on the built binary set `MU_KEYCHAIN=memory`, and put the fake `op` first on `PATH` or in `program`.
 - The terminal scenarios run `mu world add` in a pty through `portable-pty`, as `crates/mu-cli/tests/support/process.rs` does for the client.
 - The time limit is tested on a paused clock. With `tokio::time::pause`, the timeout fires as soon as the runtime has nothing else to do. The test does not wait for the wall clock. In the mode that never exits, the fake `op` holds a lock on a file and then opens a FIFO, so the test pauses the clock only after `op` runs. After the error, the test takes the lock, which is free only when the process of `op` ended.

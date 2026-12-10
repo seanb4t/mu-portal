@@ -6,6 +6,7 @@ use std::process::{Output, Stdio};
 
 use mu_core::{Secret, SecretError, SecretRef};
 use process_wrap::tokio::{CommandWrap, KillOnDrop, ProcessSession};
+use serde_json::Value;
 use tokio::io::AsyncWriteExt as _;
 
 /// The longest part of the stderr of `op` that an error keeps, in characters.
@@ -92,8 +93,100 @@ impl OnePassword {
     fn not_run(&self, reference: &SecretRef, error: &io::Error) -> SecretError {
         SecretError::Store {
             reference: reference.clone(),
-            cause: format!("cannot run {}: {error}", self.program.to_string_lossy()),
+            cause: self.not_run_cause(error),
         }
+    }
+
+    fn not_run_cause(&self, error: &io::Error) -> String {
+        format!("cannot run {}: {error}", self.program.to_string_lossy())
+    }
+
+    /// Runs `op` with `args` and `stdin`, and gives its stdout. The error is the first line of
+    /// stderr, with `password` masked.
+    async fn call(
+        &self,
+        token: &Secret,
+        args: &[&str],
+        stdin: Option<&[u8]>,
+        password: Option<&Secret>,
+    ) -> Result<Vec<u8>, String> {
+        let output = self
+            .run(token, args, stdin)
+            .await
+            .map_err(|error| self.not_run_cause(&error))?;
+        if output.status.success() {
+            Ok(output.stdout)
+        } else {
+            Err(cause(&output.stderr, password)
+                .unwrap_or_else(|| format!("op ended with {}", output.status)))
+        }
+    }
+
+    /// Creates an item in `vault` from `template`, which holds `password`, and gives its id.
+    ///
+    /// # Errors
+    ///
+    /// The cause, with the password masked.
+    pub async fn create(
+        &self,
+        token: &Secret,
+        vault: &str,
+        template: &Value,
+        password: &Secret,
+    ) -> Result<String, String> {
+        let stdin = template.to_string();
+        let args = ["item", "create", "--vault", vault, "--format", "json", "-"];
+        let stdout = self
+            .call(token, &args, Some(stdin.as_bytes()), Some(password))
+            .await?;
+        let item: Value = serde_json::from_slice(&stdout)
+            .map_err(|error| format!("op printed no item: {error}"))?;
+        item.get("id")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .ok_or_else(|| "op printed an item with no id".to_owned())
+    }
+
+    /// The item `id` of `vault`, as `op item get --format json` prints it. It can hold a
+    /// password, so the caller keeps it in memory only.
+    ///
+    /// # Errors
+    ///
+    /// The cause.
+    pub async fn item(&self, token: &Secret, vault: &str, id: &str) -> Result<Value, String> {
+        let args = ["item", "get", id, "--vault", vault, "--format", "json"];
+        let stdout = self.call(token, &args, None, None).await?;
+        serde_json::from_slice(&stdout).map_err(|error| format!("op printed no item: {error}"))
+    }
+
+    /// Writes `item`, which holds `password`, over the item `id` of `vault`.
+    ///
+    /// # Errors
+    ///
+    /// The cause, with the password masked.
+    pub async fn edit(
+        &self,
+        token: &Secret,
+        vault: &str,
+        id: &str,
+        item: &Value,
+        password: &Secret,
+    ) -> Result<(), String> {
+        let stdin = item.to_string();
+        let args = ["item", "edit", id, "--vault", vault, "--format", "json"];
+        self.call(token, &args, Some(stdin.as_bytes()), Some(password))
+            .await
+            .map(drop)
+    }
+
+    /// Deletes the item `id` of `vault`.
+    ///
+    /// # Errors
+    ///
+    /// The cause.
+    pub async fn delete(&self, token: &Secret, vault: &str, id: &str) -> Result<(), String> {
+        let args = ["item", "delete", id, "--vault", vault];
+        self.call(token, &args, None, None).await.map(drop)
     }
 }
 
@@ -111,10 +204,19 @@ pub(crate) fn failure(
 }
 
 /// The first line of `stderr`, masked and cut to [`CAUSE_LIMIT`] characters. None if it is empty.
+/// The mask covers the password as it is and as JSON writes it, because `op` can quote the
+/// template that it got.
 fn cause(stderr: &[u8], password: Option<&Secret>) -> Option<String> {
     let text = String::from_utf8_lossy(stderr);
     let line = text.lines().next().unwrap_or_default().trim();
-    let line = password.map_or_else(|| line.to_owned(), |password| password.mask(line));
+    let line = password.map_or_else(
+        || line.to_owned(),
+        |password| {
+            let quoted = Value::from(password.expose()).to_string();
+            let escaped = Secret::new(quoted[1..quoted.len() - 1].to_owned());
+            escaped.mask(&password.mask(line))
+        },
+    );
     let cut: String = line.chars().take(CAUSE_LIMIT).collect();
     (!cut.is_empty()).then_some(cut)
 }
@@ -199,6 +301,14 @@ pub(crate) mod tests {
         let password = Secret::new("s3cret-pw".to_owned());
         let error = failure(&reference, &output("bad s3cret-pw\nmore"), Some(&password));
         assert!(!error.to_string().contains("s3cret-pw"), "{error}");
+    }
+
+    #[test]
+    fn a_failure_masks_the_password_as_json_writes_it() {
+        let password = Secret::new("pw\"x\\y".to_owned());
+        let line = format!("bad {}", Value::from(password.expose()));
+        let cause = cause(line.as_bytes(), Some(&password)).unwrap();
+        assert!(!cause.contains(r#"pw\"x\\y"#), "{cause}");
     }
 
     #[tokio::test]

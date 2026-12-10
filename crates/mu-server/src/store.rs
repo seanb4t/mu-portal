@@ -1173,6 +1173,11 @@ impl Store {
         self.root.as_deref()
     }
 
+    /// The world `id` as the engine has it from the directory, if it has it.
+    pub async fn applied_world(&self, id: &WorldId) -> Option<ResolvedWorld> {
+        self.reload.lock().await.get(id).cloned()
+    }
+
     /// A pass of the watcher of the scripts. It reads the directory, and swaps the scripts of
     /// each applied world whose scripts changed, as a reload does. It changes nothing else: not
     /// the applied set, the client part, a connection, or the notices of a world file. A world

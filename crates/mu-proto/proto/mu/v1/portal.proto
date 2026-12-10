@@ -59,8 +59,28 @@ service PortalService {
   rpc AddWorld(AddWorldRequest) returns (AddWorldResponse);
 
   // Deletes the character file of a world and the scripts of its character, then applies the
-  // removal of that world alone.
+  // removal of that world alone. It also deletes the item of the password that the server
+  // made for the world.
   rpc RemoveWorld(RemoveWorldRequest) returns (RemoveWorldResponse);
+
+  // Names the store of the passwords that the server gets, or the reason that it has none. A
+  // client asks before it asks the user for a password.
+  rpc GetSecretStore(GetSecretStoreRequest) returns (GetSecretStoreResponse);
+
+  // Writes a new password over the item that the server made for a world.
+  rpc SetWorldPassword(SetWorldPasswordRequest) returns (SetWorldPasswordResponse);
+
+  // Stores a secret of the server in the Keychain, as the item `mu-server` / `<name>`.
+  rpc SetServerSecret(SetServerSecretRequest) returns (SetServerSecretResponse);
+
+  // Names each secret of the server, never a value.
+  rpc ListServerSecrets(ListServerSecretsRequest) returns (ListServerSecretsResponse);
+
+  // Deletes a secret of the server.
+  rpc RemoveServerSecret(RemoveServerSecretRequest) returns (RemoveServerSecretResponse);
+
+  // Reads a secret reference as a connect reads it. The answer holds no value.
+  rpc CheckSecret(CheckSecretRequest) returns (CheckSecretResponse);
 }
 
 // `from_seq` is the first sequence number that the client wants. 0 and 1
@@ -471,8 +491,15 @@ message AddWorldRequest {
 message NewLogin {
   // The login name.
   string name = 1;
-  // A secret reference of the form `env:<NAME>`, never a password.
-  string secret = 2;
+  oneof password {
+    // A secret reference: `env:`, `keychain:` or `op://`. The server does not read it.
+    string secret = 2;
+    // A password. The server stores it in the store of `[secrets].store`, and writes the
+    // reference that the store gives.
+    string given = 3 [debug_redact = true];
+  }
+  // A password that the store makes.
+  reserved 4;
 }
 
 message AddWorldResponse {
@@ -503,3 +530,57 @@ message RemoveWorldResponse {
   // server could not read again after the delete.
   repeated Notice failures = 2;
 }
+
+message GetSecretStoreRequest {
+  // A world whose password the client wants to change. The answer then names the store of the
+  // item that the server made for it.
+  optional string world = 1;
+}
+
+message GetSecretStoreResponse {
+  // `keychain` or `onepassword`. It is not set when the server cannot store the password.
+  optional string store = 1;
+  // Why the server cannot store the password, when `store` is not set.
+  optional string reason = 2;
+}
+
+message SetWorldPasswordRequest {
+  // The id of the world, `<game>/<character>`.
+  string world = 1;
+  string password = 2 [debug_redact = true];
+}
+
+message SetWorldPasswordResponse {
+  // The reference of the item, which does not change.
+  string reference = 1;
+}
+
+message SetServerSecretRequest {
+  // 1 to 64 letters, digits, `-` and `_`.
+  string name = 1;
+  string value = 2 [debug_redact = true];
+}
+
+message SetServerSecretResponse {
+  // `keychain:mu-server/<name>`.
+  string reference = 1;
+}
+
+message ListServerSecretsRequest {}
+
+message ListServerSecretsResponse {
+  // The names, in name order.
+  repeated string names = 1;
+}
+
+message RemoveServerSecretRequest {
+  string name = 1;
+}
+
+message RemoveServerSecretResponse {}
+
+message CheckSecretRequest {
+  string reference = 1;
+}
+
+message CheckSecretResponse {}

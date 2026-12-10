@@ -11,10 +11,11 @@ use mu_core::world::{
     BUILT_IN_TYPES, DirSnapshot, NewGame, NewLogin, WorldLoad, character_path,
     character_scripts_path, character_text, game_path,
 };
-use mu_core::{Portal, ResolvedWorld, WorldId, WorldState};
+use mu_core::{Portal, ResolvedWorld, Secret, WorldId, WorldState};
 
 use super::{Notice, Retry, Store, WorldChange, WorldEdit, WorldNotices, WriteError};
 use crate::host::WorldRecipe;
+use crate::secrets::{self, ItemInfo, NewPassword, PasswordStore};
 use crate::write;
 
 /// A request to add a world. For a new game, the values are the fields of its game file. For a
@@ -28,6 +29,7 @@ pub struct AddWorld {
     tls: Option<bool>,
     extends: Option<String>,
     login: Option<NewLogin>,
+    password: Option<Secret>,
 }
 
 impl AddWorld {
@@ -57,7 +59,16 @@ impl AddWorld {
             tls,
             extends,
             login,
+            password: None,
         })
+    }
+
+    /// The same request, with `password` for the login. The add stores it, and writes the
+    /// reference that the store gives in place of the secret of the login.
+    #[must_use]
+    pub fn with_password(mut self, password: Secret) -> Self {
+        self.password = Some(password);
+        self
     }
 
     /// The id of the world.
@@ -141,6 +152,8 @@ struct Plan {
     character_dir: String,
     /// The character file.
     character: NewFile,
+    /// The world as the files resolve it after the add.
+    world: ResolvedWorld,
 }
 
 impl Store {
@@ -164,7 +177,8 @@ impl Store {
         self: &Arc<Self>,
         portal: Portal,
         recipe: Arc<WorldRecipe>,
-        request: AddWorld,
+        passwords: Arc<dyn PasswordStore>,
+        mut request: AddWorld,
     ) -> Result<WorldAdded, WriteError> {
         let store = Arc::clone(self);
         let shown = request.id.clone();
@@ -172,13 +186,42 @@ impl Store {
             let mut applied = store.reload.lock().await;
             let root = store.world_root(&request.id)?;
             let id = request.id.clone();
-            let written = blocking(move || {
-                let snapshot = DirSnapshot::take(&root)
+            let password = request.password.take();
+            let login = request.login.clone();
+            let checked = root.clone();
+            let mut plan = blocking(move || {
+                let snapshot = DirSnapshot::take(&checked)
                     .map_err(|error| WriteError::Failed(error.to_string()))?;
-                let plan = plan_add(&root, &snapshot, &request)?;
-                write_plan(&root, plan)
+                plan_add(&checked, &snapshot, &request)
             })
             .await?;
+            // The password goes to the store only after the checks, and the files name the
+            // reference that the store gave.
+            let stored = match (password, login) {
+                (Some(password), Some(login)) => {
+                    let reference =
+                        store_password(passwords.as_ref(), &plan.world, &login, password).await?;
+                    let login = NewLogin::new(login.name().to_owned(), reference.clone())
+                        .map_err(|error| WriteError::Failed(error.to_string()))?;
+                    plan.character.text = character_text(Some(&login));
+                    Some(reference)
+                }
+                _ => None,
+            };
+            let written = match blocking(move || write_plan(&root, plan)).await {
+                Ok(written) => written,
+                Err(error) => {
+                    let Some(reference) = stored else {
+                        return Err(error);
+                    };
+                    return Err(match passwords.delete(&reference, &id).await {
+                        Ok(()) => error,
+                        Err(undo) => WriteError::Failed(format!(
+                            "{error}; the server could not delete the item of {reference} that it stored: {undo}"
+                        )),
+                    });
+                }
+            };
             let (change, failures) = store.apply_added(&mut applied, &portal, &recipe, &id).await;
             Ok(WorldAdded {
                 written,
@@ -206,46 +249,22 @@ impl Store {
         self: &Arc<Self>,
         portal: Portal,
         recipe: Arc<WorldRecipe>,
+        passwords: Arc<dyn PasswordStore>,
         id: WorldId,
     ) -> Result<WorldRemoved, WriteError> {
         let store = Arc::clone(self);
         let task_id = id.clone();
         tokio::spawn(async move {
             let mut applied = store.reload.lock().await;
+            let secret = applied
+                .get(&id)
+                .and_then(|world| world.login.as_ref())
+                .map(|login| login.secret().clone());
             let root = store.world_root(&id)?;
             let path = character_path(&id);
-            let shown = id.clone();
             let applied_has = applied.contains_key(&id);
-            let deleted = path.clone();
-            let scripts = character_scripts_path(&id);
-            blocking(move || {
-                let target = root.join(&deleted);
-                let found = match fs::symlink_metadata(&target) {
-                    Ok(found) if found.is_dir() => {
-                        return Err(WriteError::Refused(format!(
-                            "{shown}: {deleted} is a directory, not a character file"
-                        )));
-                    }
-                    Ok(_) => true,
-                    Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                        return Err(WriteError::Failed(format!("{deleted}: {error}")));
-                    }
-                    Err(_) if applied_has => false,
-                    Err(_) => {
-                        return Err(WriteError::Refused(format!(
-                            "{shown}: no configured world has this id: {deleted} does not exist"
-                        )));
-                    }
-                };
-                // The scripts go first: a script whose character has no file is an error of the
-                // directory, and a character file with no script is not.
-                remove_scripts(&root, &scripts)?;
-                if found {
-                    fs::remove_file(&target)
-                        .map_err(|error| WriteError::Failed(format!("{deleted}: {error}")))?;
-                }
-                Ok(())
-            })
+            let deleted = id.clone();
+            blocking(move || delete_character(&root, &deleted, applied_has))
             .await?;
             // The client part reads the directory again, as after any write. The world leaves
             // the engine under the same lock as the delete, whatever the other files hold.
@@ -309,6 +328,9 @@ impl Store {
                         reasons(&reloaded)
                     ),
                 ));
+            }
+            if let Some(reference) = secret {
+                failures.extend(delete_made_item(passwords.as_ref(), &reference, &id).await);
             }
             Ok(WorldRemoved { change, failures })
         })
@@ -422,6 +444,87 @@ fn remove_scripts(root: &Path, scripts: &str) -> Result<(), WriteError> {
     removed.map_err(|error| WriteError::Failed(format!("{scripts}: {error}")))
 }
 
+/// Deletes the scripts of the character of `id` under `root`, then its character file. A
+/// missing file is no error when `applied_has` is set, because the engine still has the world.
+fn delete_character(root: &Path, id: &WorldId, applied_has: bool) -> Result<(), WriteError> {
+    let deleted = character_path(id);
+    let target = root.join(&deleted);
+    let found = match fs::symlink_metadata(&target) {
+        Ok(found) if found.is_dir() => {
+            return Err(WriteError::Refused(format!(
+                "{id}: {deleted} is a directory, not a character file"
+            )));
+        }
+        Ok(_) => true,
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+            return Err(WriteError::Failed(format!("{deleted}: {error}")));
+        }
+        Err(_) if applied_has => false,
+        Err(_) => {
+            return Err(WriteError::Refused(format!(
+                "{id}: no configured world has this id: {deleted} does not exist"
+            )));
+        }
+    };
+    // The scripts go first: a script whose character has no file is an error of the
+    // directory, and a character file with no script is not.
+    remove_scripts(root, &character_scripts_path(id))?;
+    if found {
+        fs::remove_file(&target)
+            .map_err(|error| WriteError::Failed(format!("{deleted}: {error}")))?;
+    }
+    Ok(())
+}
+
+/// Deletes the item of `reference` if the server made it for `id`. A notice if the delete
+/// failed.
+async fn delete_made_item(
+    passwords: &dyn PasswordStore,
+    reference: &mu_core::SecretRef,
+    id: &WorldId,
+) -> Option<Notice> {
+    let deleted = match passwords.owns(reference, id).await {
+        Ok(false) => Ok(()),
+        Ok(true) => passwords.delete(reference, id).await,
+        Err(error) => Err(error),
+    };
+    deleted.err().map(|error| {
+        Notice::whole(
+            &id.to_string(),
+            &format!(
+                "{id}: the file is gone, but the server could not delete the item of {reference}: {error}"
+            ),
+        )
+    })
+}
+
+/// Stores `password` for the login `login` of `world`, and gives the reference of the item. A
+/// bad password and a server with no store refuse the add.
+async fn store_password(
+    passwords: &dyn PasswordStore,
+    world: &ResolvedWorld,
+    login: &NewLogin,
+    password: Secret,
+) -> Result<mu_core::SecretRef, WriteError> {
+    let item = ItemInfo {
+        world: world.id.clone(),
+        kind: world.types.first().cloned().unwrap_or_default(),
+        login: login.name().to_owned(),
+        host: world.host.clone(),
+        port: world.port,
+        tls: world.tls.enabled,
+    };
+    passwords
+        .store(&item, NewPassword::Given(password))
+        .await
+        .map_err(|error| match error {
+            secrets::WriteError::Bad(_) | secrets::WriteError::NoStore => {
+                WriteError::Refused(error.to_string())
+            }
+            _ => WriteError::Failed(error.to_string()),
+        })
+}
+
 /// The texts of the notices of `reloaded`, joined.
 fn reasons(reloaded: &super::Reloaded) -> String {
     let texts: Vec<&str> = reloaded
@@ -519,11 +622,12 @@ fn plan_add(root: &Path, snapshot: &DirSnapshot, request: &AddWorld) -> Result<P
         .map(|extends| format!("types/{extends}.toml"));
     let mut paths = vec![game.as_str(), character.path.as_str()];
     paths.extend(type_file.as_deref());
-    resolved(&full, id, &paths)?;
+    let world = resolved(&full, id, &paths)?;
     Ok(Plan {
         game: new_game,
         character_dir,
         character,
+        world,
     })
 }
 
@@ -659,6 +763,7 @@ fn write_plan(root: &Path, plan: Plan) -> Result<Vec<String>, WriteError> {
         game,
         character_dir,
         character,
+        world: _,
     } = plan;
     let mut written = Vec::new();
     write::ensure_dir(root, &root.display().to_string()).map_err(dir_failed)?;
