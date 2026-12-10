@@ -13,7 +13,7 @@ The GitHub issue #380 tracks this change, and the change closes it. Since #375, 
 - Each swap of the scripts of a world records one system line in the journal of that world: `scripts changed, applied`. This holds for a swap from a pass and for a swap from `mu config reload`. Each client shows the line in the panes of the world.
 - A good swap from a pass writes no line to the stderr of the server. A script that does not load writes a warning there, as at a reload.
 - `mu server` takes the setting `--script-watch <on|off>` and the variable `MU_SCRIPT_WATCH`. The default is on. With off, the server starts no watcher.
-- `notify` and `notify-debouncer-mini` become dependencies of `mu-server`. `deny.toml` gets an exception for the license of `notify`.
+- `notify` and `notify-debouncer-mini` become dependencies of `mu-server`. `deny.toml` gets an exception for the licenses of `notify` and `xxhash-rust`.
 
 ## Capabilities
 
@@ -36,7 +36,7 @@ None.
 - A swap gives the world a new Lua state, so what a script kept in a variable is gone. This was already so at a reload.
 - A script that still does not load records one more script error at each pass, because the pass tries it again. A save of any script under `scripts/` starts a pass.
 - If the watcher cannot start, for example at the limit of watches of the system, the server logs one warning and runs on. `mu config reload` still applies the scripts.
-- The license of `notify` is CC0-1.0, a public domain dedication. `deny.toml` allows it for that one crate, as it allows MPL-2.0 for `nucleo-matcher`.
+- The license of `notify` is CC0-1.0, a public domain dedication. `deny.toml` allows it for that one crate, as it allows MPL-2.0 for `nucleo-matcher`. `notify` needs `xxhash-rust`, whose license is BSL-1.0, the Boost Software License. `deny.toml` allows it for that one crate too.
 - Untested: the wait of 300 ms. The tests do not time the writes of an editor. Review covers the wait.
 - Untested: a configuration directory on a network disk or on a container mount, where the system can miss a change. There, `mu config reload` still applies the scripts.
 - Untested: a link under `scripts/` to a directory outside the configuration directory. Whether the watcher sees a change behind the link depends on the watcher backend.

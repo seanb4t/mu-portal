@@ -62,7 +62,7 @@ If the setting of D9 is on and the store has a directory, `serve::serve` starts 
 
 ### D6: The license of `notify`
 
-`notify` has the license CC0-1.0. `deny.toml` gets the exception `{ crate = "notify", allow = ["CC0-1.0"] }`, beside the one of `nucleo-matcher`. The allow list stays as it is, so no other crate can bring CC0-1.0 in without a review. `notify-debouncer-mini` and `notify-types` have the licenses MIT or Apache-2.0, which the list allows. Both crates enter through `[workspace.dependencies]` and the list `ALLOWED_CRATES` of `crates/mu-cli/tests/workspace_boundary.rs` for `mu-server`.
+`notify` has the license CC0-1.0. `deny.toml` gets the exception `{ crate = "notify", allow = ["CC0-1.0"] }`, beside the one of `nucleo-matcher`. The allow list stays as it is, so no other crate can bring CC0-1.0 in without a review. `notify` also depends on `xxhash-rust`, which is not optional and has the license BSL-1.0, the Boost Software License. That license is permissive and OSI approved. `deny.toml` gets the exception `{ crate = "xxhash-rust", allow = ["BSL-1.0"] }` too. `notify-debouncer-mini` and `notify-types` have the licenses MIT or Apache-2.0, which the list allows. Both crates enter through `[workspace.dependencies]` and the list `ALLOWED_CRATES` of `crates/mu-cli/tests/workspace_boundary.rs` for `mu-server`.
 
 ### D7: The tests wait for an event, never for a time
 
