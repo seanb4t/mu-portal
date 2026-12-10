@@ -44,8 +44,8 @@ pub const REFUSAL_TEXT_MAX: usize = 1024;
 const LIBRARIES: &[&str] = &["string", "table", "math", "utf8"];
 
 /// The names of the base library that a script gets. Beside them a script has only the tables
-/// of [`LIBRARIES`], and `_G`, `mu`, `print` and `require`, which `load_script` sets. A module
-/// has the tables of [`LIBRARIES`] and `_G`.
+/// of [`LIBRARIES`], and `_G`, `mu`, `print` and `require`, which `load_script` sets. Beside
+/// them a module has only the tables of [`LIBRARIES`] and `_G`: no `mu`, `print` or `require`.
 const BASE_NAMES: &[&str] = &[
     "assert",
     "error",
@@ -597,9 +597,9 @@ fn environment(lua: &Lua, base: &Table) -> mlua::Result<Table> {
 }
 
 /// The function `require` of one script. It runs the text of a module of `modules` once for
-/// that script, in an environment of its own, and gives the same value at each later call. It
-/// keeps a value only after the text returns, so a module that fails runs again at the next
-/// call.
+/// that script, in an environment of its own, and gives the same value at each later call, nil
+/// too. It keeps the value, in a table of one item, only after the text returns, so a module
+/// that fails runs again at the next call.
 fn require_function(lua: &Lua, base: &Table, modules: &'static [Module]) -> mlua::Result<Function> {
     let (base, cache) = (base.clone(), lua.create_table()?);
     lua.create_function(move |lua, value: Value| {
@@ -609,9 +609,8 @@ fn require_function(lua: &Lua, base: &Table, modules: &'static [Module]) -> mlua
             return Err(caller_error(lua, &text));
         };
         let name = name.to_string_lossy();
-        let kept: Value = cache.raw_get(name.as_str())?;
-        if !kept.is_nil() {
-            return Ok(kept);
+        if let Some(kept) = cache.raw_get::<Option<Table>>(name.as_str())? {
+            return kept.raw_get(1);
         }
         let Some((_, text)) = modules.iter().find(|(known, _)| *known == name) else {
             return Err(caller_error(
@@ -625,7 +624,7 @@ fn require_function(lua: &Lua, base: &Table, modules: &'static [Module]) -> mlua
             .set_mode(mlua::chunk::ChunkMode::Text)
             .set_environment(environment(lua, &base)?)
             .eval()?;
-        cache.raw_set(name.as_str(), &value)?;
+        cache.raw_set(name.as_str(), lua.create_sequence_from([&value])?)?;
         Ok(value)
     })
 }
@@ -1613,6 +1612,7 @@ mod tests {
         ),
         ("@mu/loop", "while true do end"),
         ("@mu/bad", "error('broken')"),
+        ("@mu/none", "for i = 1, 600000 do end"),
     ];
 
     /// The host of `scripts` with the modules `modules`, and its load notes.
@@ -1685,6 +1685,31 @@ mod tests {
                 text.starts_with("script a:") && text.contains("broken"),
                 "{text}"
             );
+        }
+    }
+
+    #[test]
+    fn a_module_that_returns_nothing_runs_once() {
+        let host = function_with(
+            TEST_MODULES,
+            "require('@mu/none') require('@mu/none') return tostring(require('@mu/none'))",
+        );
+        assert_eq!(send(&host, "x"), (change("nil"), vec![]));
+    }
+
+    #[test]
+    fn each_built_in_module_has_a_name_of_mu_and_loads() {
+        for (at, (name, _)) in BUILT_IN_MODULES.iter().enumerate() {
+            assert!(name.starts_with("@mu/"), "{name}");
+            assert!(
+                BUILT_IN_MODULES[..at]
+                    .iter()
+                    .all(|(other, _)| other != name),
+                "{name}"
+            );
+            let body = format!("return type(require('{name}'))");
+            let host = function_with(BUILT_IN_MODULES, &body);
+            assert_eq!(send(&host, "x"), (change("table"), vec![]), "{name}");
         }
     }
 

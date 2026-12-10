@@ -787,7 +787,8 @@ fn a_long_line_on_each_type() {
         assert_eq!(lines.len(), 2, "{name}");
         assert_eq!(lines[0], long, "{name}");
         let rewritten = format!("page Bob = {}", &long[6..]);
-        assert!(lines[1] == page || lines[1] == rewritten, "{name}");
+        let expected = if name == "evennia" { &rewritten } else { &page };
+        assert_eq!(&lines[1], expected, "{name}");
     }
 }
 

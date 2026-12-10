@@ -172,7 +172,7 @@ A field takes its value from the last file that sets it. A table, such as `login
 
 ## Types and extends
 
-A game must name its type with `extends`. A type in `types/` names its parent with `extends` too. The chain ends at a built-in type or at a type in `types/` with no `extends`. A built-in type sets only the quirks of its server, for example the encoding, the login template, the keepalive and the line break. It does not set a preference such as `columns`, so a value in `global.toml` reaches each world.
+A game must name its type with `extends`. A type in `types/` names its parent with `extends` too. The chain ends at a built-in type or at a type in `types/` with no `extends`. A built-in type sets only the quirks of its server, for example the encoding, the login template, the keepalive and the line break. It also holds the scripts of [the commands of the built-in types](#the-commands-of-the-built-in-types). It does not set a preference such as `columns`, so a value in `global.toml` reaches each world.
 
 The built-in types are:
 
@@ -411,7 +411,7 @@ To turn a script of a type off, put its id in `disable`. To change what it does,
 
 For a line that is not a clear form, each of the first four functions returns `nil`.
 
-Some Evennia games read an emit as `\\` and a space. This game script replaces the emit script for the game `alpha`:
+Some Evennia games read an emit as `\\` and a space. The game `alpha` extends `evennia`, which has no emit script. This game script gives `alpha` one:
 
 ```lua
 -- scripts/games/alpha/mux-emit.lua

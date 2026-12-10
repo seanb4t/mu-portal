@@ -13,6 +13,8 @@ on:
       - crates/mu-core/src/telnet/**
       - crates/mu-core/src/telnet.rs
       - crates/mu-core/src/framer.rs
+      - crates/mu-core/src/lua.rs
+      - crates/mu-core/src/lua/**
       - crates/mu-core/src/world/types/**
       - crates/mu-core/src/world/builtin.rs
       - crates/mu-core/src/world/resolve.rs

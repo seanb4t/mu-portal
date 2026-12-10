@@ -1,6 +1,6 @@
 -- The parser of the TinyMUX forms of page, whisper, pose and emit.
 -- Each pattern is anchored at the start of the line, or runs once over the line, so the steps
--- of a call grow with the length of the line.
+-- of a call grow linearly with the length of the line.
 
 local mux = {}
 

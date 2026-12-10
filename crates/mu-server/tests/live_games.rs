@@ -64,7 +64,8 @@ struct Game {
     echo: &'static str,
     /// The part of the line that comes back.
     echoed: &'static str,
-    /// The commands in their `TinyMUX` form, which the scripts of the type rewrite.
+    /// The commands in their `TinyMUX` form, which the game answers after the scripts of the type
+    /// run.
     commands: &'static [Command],
     /// A command that the scripts of the type refuse, and the command after it.
     refused: Option<Refused>,
@@ -82,7 +83,7 @@ struct Command {
 /// A line that the scripts refuse, the text of the refusal, and a command after it.
 struct Refused {
     line: &'static str,
-    /// The mark of `line`, which no line from the game holds.
+    /// A part of `line`. No line from the game holds it if the game never got `line`.
     mark: &'static str,
     reason: &'static str,
     then: Command,
@@ -339,6 +340,7 @@ async fn commands(portal: &Portal, watch: &mut Watch, game: &Game, id: &WorldId)
         watch.wait(command.line, sent, answers(command)).await;
     }
     if let Some(refused) = &game.refused {
+        assert!(refused.line.contains(refused.mark), "{}", game.family);
         send_refused(portal, game.family, id, refused.line).await;
         let then = &refused.then;
         let sent = send(portal, game.family, id, then.line).await;
