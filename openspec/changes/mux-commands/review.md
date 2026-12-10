@@ -57,7 +57,10 @@ None.
 
 ## Accepted
 
-None.
+| id | severity | disposition | reason | ticket |
+|---|---|---|---|---|
+| R-2 | blocker | accepted | Documentation prose is covered by review alone under openspec/config.yaml; D8 and tasks 2.3 and 3.4 produce it. |  |
+| R-3 | blocker | accepted | Documentation prose is covered by review alone under openspec/config.yaml; D8 and tasks 2.3 and 3.4 produce it. |  |
 
 ## Rounds
 
@@ -113,8 +116,8 @@ None.
 | id | first | last | severity | scope | consequence | location | disposition | basis | fixed_after | override | judge | claim |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | R-1 | 1 | 1 | blocker | in-change | unmet-requirement | ["artifact",["specs/live-games/spec.md","Requirement: The commands in their TinyMUX form work on each live game"],"Each line SHALL go through the scripts of the built-in type."] |  |  |  |  |  | The live test builds its world with WorldRecipe::setup, which attaches no hook, so the lines never go through the type scripts; D7 and task 4.1 add no step that loads the Lua host into the live world. |
-| R-2 | 1 | 1 | blocker | in-change | unmet-requirement | ["artifact",["proposal.md","What Changes"],"The guide shows the commands of each built-in type, `require`, and an example script for one game that rewrites `\\\\text` to `\\\\\\\\ text`."] |  |  |  |  | severity? should-fix 0.62 | The What Changes item on the guide maps to no requirement. Only D8 and tasks 2.3 and 3.4 produce it, and the project's config says review alone covers documentation prose. |
-| R-3 | 1 | 1 | blocker | in-change | unmet-requirement | ["artifact",["proposal.md","What Changes"],"The decision page on Lua scripting allows built-in modules."] |  |  |  |  |  | The What Changes item on the decision page maps to no requirement. Only D8 and task 2.3 produce it, and the change is a documentation page that review alone covers. |
+| R-2 | 1 | 1 | blocker | in-change | unmet-requirement | ["artifact",["proposal.md","What Changes"],"The guide shows the commands of each built-in type, `require`, and an example script for one game that rewrites `\\\\text` to `\\\\\\\\ text`."] | accepted | ticket: none; reason: Documentation prose is covered by review alone under openspec/config.yaml; D8 and tasks 2.3 and 3.4 produce it. |  | operator override | severity? should-fix 0.62 | The What Changes item on the guide maps to no requirement. Only D8 and tasks 2.3 and 3.4 produce it, and the project's config says review alone covers documentation prose. |
+| R-3 | 1 | 1 | blocker | in-change | unmet-requirement | ["artifact",["proposal.md","What Changes"],"The decision page on Lua scripting allows built-in modules."] | accepted | ticket: none; reason: Documentation prose is covered by review alone under openspec/config.yaml; D8 and tasks 2.3 and 3.4 produce it. |  | operator override |  | The What Changes item on the decision page maps to no requirement. Only D8 and task 2.3 produce it, and the change is a documentation page that review alone covers. |
 | R-4 | 1 | 1 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","3. The module `@mu/mux` and the scripts of the types"],"Remove the test `no_built_in_type_ships_a_script` of `crates/mu-cli/tests/world_config.rs`."] |  |  |  |  | severity? should-fix 0.68 | Task 3.2 deletes the test of the world-config scenario 'No built-in type ships a script', and no delta spec modifies that requirement, so the archived spec keeps a scenario the change makes false. |
 | R-5 | 1 | 1 | blocker | in-change | unmet-requirement | ["path","openspec/specs/world-config/spec.md",6] |  |  |  |  | severity? should-fix 0.71 | The world-config scenario 'Files that are not Lua files' runs on the base world, which extends tinymux, and says stdout lists no script; after the change that world lists mux-emit, and task 3.2 only corrects the test, not the scenario. |
 | R-6 | 1 | 1 | should-fix | in-change | false-test | ["artifact",["tasks.md","3. The module `@mu/mux` and the scripts of the types"],"Verify with `cargo nextest run -p mu-cli --test world_input --locked -E 'test(/page\|whisper\|pose\|emit\|names\|commas/)'`"] |  |  |  |  |  | The Verify filter of task 3.1 matches no test named after the scenarios 'A text with a second equals sign', 'A bare w', 'The backslash forms' and 'The word forms', so the task passes with those THEN steps unproven. |

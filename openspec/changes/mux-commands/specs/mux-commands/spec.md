@@ -7,12 +7,17 @@ The player types page, whisper, pose and emit in their TinyMUX form on every gam
 ## ADDED Requirements
 
 ### Requirement: The module mux reads a page
-A page is `p` or `page` in any case, one or more spaces, a list of names, `=` and a text. WHEN `mux.page(line)` gets a page, it SHALL return a table with the fields `command`, `names`, `mark` and `text`. `command` SHALL be the command word as typed. IF the text starts with `:` or `;`, THEN `mark` SHALL be that character and `text` the rest. Otherwise `mark` SHALL be `nil`. For each other line, `mux.page` SHALL return `nil`.
+A page is `p` or `page` in any case, one or more spaces, a list of names, `=` and a text. WHEN `mux.page(line)` gets a page, it SHALL return a table with the fields `command`, `names`, `mark` and `text`. `command` SHALL be the command word as typed. IF the text starts with `:` or `;` after its leading spaces, THEN `mark` SHALL be that character and `text` the rest. Otherwise `mark` SHALL be `nil`. For each other line, `mux.page` SHALL return `nil`.
 
 #### Scenario: A page with a pose
 - **GIVEN** a script that returns, for `mux.page(line)`, the fields `command`, the names joined by `|`, `mark` and `text`, joined by `/`
 - **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin line `P Bob=:waves`
 - **THEN** stdout is the line `P/Bob/:/waves`
+
+#### Scenario: A mark after spaces
+- **GIVEN** the same script
+- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin line `p Bob = ;'s hat`
+- **THEN** stdout is the line `p/Bob/;/'s hat`
 
 #### Scenario: A text with a second equals sign
 - **GIVEN** the same script
@@ -36,6 +41,19 @@ IF the list of names of a page or a whisper holds a comma, THEN the module SHALL
 - **GIVEN** a script that returns `tostring(mux.page(line))`
 - **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin line `p , ,=hi`
 - **THEN** stdout is the line `nil`
+
+### Requirement: The module mux joins a list of names
+`mux.join(names, separator, quote)` SHALL return the names joined by the separator. WHERE `quote` is true, each name that holds a space SHALL be in double quotes.
+
+#### Scenario: Names joined for PennMUSH
+- **GIVEN** a script that returns `mux.join({"Jo Ann", "Bob"}, " ", true)`
+- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin line `x`
+- **THEN** stdout is the line `"Jo Ann" Bob`
+
+#### Scenario: Names joined with commas
+- **GIVEN** a script that returns `mux.join({"Jo Ann", "Bob"}, ",", false)`
+- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin line `x`
+- **THEN** stdout is the line `Jo Ann,Bob`
 
 ### Requirement: The module mux reads a whisper
 `mux.whisper(line)` SHALL read `w` and `whisper` in any case as `mux.page` reads `p` and `page`, and SHALL return a table with the same fields. For each other line, it SHALL return `nil`.
@@ -87,7 +105,7 @@ Each built-in type SHALL hold these scripts, with these ids: `tinymux` holds `mu
 #### Scenario: The scripts of a RhostMUSH world
 - **GIVEN** `games/alpha.toml` sets `extends = "rhostmush"`
 - **WHEN** the user runs `mu world show alpha/aria --config <dir>`
-- **THEN** stdout lists the scripts `mux-emit` and `mux-page`, and `mux-emit` once
+- **THEN** stdout lists the scripts `mux-page` and `mux-emit`, in that order, and `mux-emit` once
 
 ### Requirement: TinyMUX and its children turn emit into @emit
 This requirement holds for the types `tinymux`, `pennmush` and `rhostmush`. WHEN an emit in the form `emit` reaches their scripts, the game SHALL get `@emit`, a space and the text. A line in the form `@emit` SHALL pass as typed.
@@ -149,9 +167,10 @@ WHEN a page reaches the scripts of `evennia`, the scripts SHALL join its names w
 
 #### Scenario: A pose with no space in a page on Evennia
 - **GIVEN** `games/alpha.toml` sets `extends = "evennia"`
-- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin lines `p Bob=;'s hat` and `look`
+- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin lines `p Bob=;'s hat`, `p Bob= ;'s hat` and `look`
 - **THEN** stdout is the one line `look`
-- **AND** stderr holds one line that holds `Evennia has no pose with no space in a page.` and `p Bob=;'s hat`
+- **AND** stderr holds two lines that each hold `Evennia has no pose with no space in a page.`
+- **AND** the first holds `p Bob=;'s hat`, and the second holds `p Bob= ;'s hat`
 
 ### Requirement: Evennia gets the whisper command it reads
 WHEN a whisper reaches the scripts of `evennia`, the scripts SHALL join its names with commas. The game SHALL get `whisper`, a space, the names, ` = ` and the text. IF the text has a mark, THEN the scripts SHALL refuse the line with the text `Evennia has no pose in a whisper.`
@@ -163,9 +182,9 @@ WHEN a whisper reaches the scripts of `evennia`, the scripts SHALL join its name
 
 #### Scenario: A pose in a whisper on Evennia
 - **GIVEN** `games/alpha.toml` sets `extends = "evennia"`
-- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin lines `w Bob=:waves` and `w Bob=;'s hat`
+- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin lines `w Bob=:waves`, `w Bob=;'s hat` and `w Bob = :waves`
 - **THEN** stdout is empty
-- **AND** stderr holds two lines, and each one holds `Evennia has no pose in a whisper.`
+- **AND** stderr holds three lines, and each one holds `Evennia has no pose in a whisper.`
 
 ### Requirement: Evennia leaves the emit forms as typed
 The scripts of `evennia` SHALL pass an emit in each form as typed.
@@ -174,6 +193,23 @@ The scripts of `evennia` SHALL pass an emit in each form as typed.
 - **GIVEN** `games/alpha.toml` sets `extends = "evennia"`
 - **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin lines `\hi`, `emit hi` and `@emit hi`
 - **THEN** stdout is the lines `\hi`, `emit hi` and `@emit hi`
+
+### Requirement: A line that is not a clear form passes each type
+WHEN a line that is not a clear form reaches the scripts of a built-in type, the game SHALL get the line as typed. No script error SHALL come from the scripts of the type. This SHALL hold for a line of any length that `mu world input` takes.
+
+#### Scenario: Other lines on each type
+- **GIVEN** five configurations, where `games/alpha.toml` sets `extends` to `tinymux`, `pennmush`, `rhostmush`, `aresmush` or `evennia`
+- **AND** the stdin lines are: `p`, `p hi`, `p =hi`, `p , ,=hi`, `page/noeval Bob=hi`, `w hi`, `r Bob=hi`, `emit`, `emitter hi`, `@emit/room hi`, `;s here` and `pose Bob=hi`
+- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with those lines on each configuration
+- **THEN** stdout is each line as typed, in the same order
+- **AND** stderr is empty
+
+#### Scenario: A long line on each type
+- **GIVEN** the same five configurations
+- **AND** the stdin lines are 65,536 letters `a`, and `p Bob=` and 65,536 letters `a`
+- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with those lines on each configuration
+- **THEN** stdout holds the first line as typed, and the second line as typed or as the type rewrites a page
+- **AND** stderr is empty
 
 ### Requirement: A layer turns a command script off or replaces it
 WHERE a layer puts the id of a command script in `disable`, the scripts SHALL pass the lines of that command as typed. WHERE a layer holds a script with the id of a command script, that script SHALL run in its place. The command script SHALL NOT run.

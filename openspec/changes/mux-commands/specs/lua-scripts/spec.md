@@ -41,10 +41,11 @@ WHEN a script calls `require` with the name of a built-in module, `require` SHAL
 - **AND** stderr holds one line that names `a` and `@mu/none`, and holds `x`
 
 #### Scenario: A name that is not a string
-- **GIVEN** `scripts/global/a.lua` calls `require(7)` in its input function
-- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin line `x`
+- **GIVEN** `scripts/global/a.lua` calls `require(7)` for the line `n`, and `require(nil)` for the line `z`, in its input function
+- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin lines `n` and `z`
 - **THEN** stdout is empty
-- **AND** stderr holds one line that names `a`
+- **AND** stderr holds two lines that each name `a`
+- **AND** the first line holds `number`, and the second line holds `nil`
 
 ### Requirement: Each script gets its own copy of a module
 WHEN a script calls `require` for a module the first time, the server SHALL run the text of the module once for that script. A later call of `require` with the same name in the same script SHALL return the same value. Another script SHALL get its own copy. A value that one script sets in its copy SHALL NOT be visible in another script.
@@ -88,6 +89,18 @@ The text of a module SHALL run under the limits of the call or the load that req
 #### Scenario: An error in a module
 - **GIVEN** a test module `@mu/bad` that runs `error("broken")`
 - **AND** a world whose script `a` requires `@mu/bad` in its input function
+- **WHEN** the lines `x` and `y` go through the scripts
+- **THEN** both lines are held
+- **AND** two script errors each name `a` and hold `broken`
+
+#### Scenario: The steps of a module and of its call add up
+- **GIVEN** a test module `@mu/count` that runs a loop of 600,000 steps
+- **AND** a world whose script `a` runs a loop of 600,000 steps, and then requires `@mu/count`, in its input function
 - **WHEN** the line `x` goes through the scripts
-- **THEN** the line is held
-- **AND** one script error names `a` and holds `broken`
+- **THEN** the line is held, and one script error names `a` and the step limit
+
+#### Scenario: The steps of a module and of its call under the limit
+- **GIVEN** a test module `@mu/count` that runs a loop of 300,000 steps
+- **AND** a world whose script `a` runs a loop of 300,000 steps, then requires `@mu/count`, and then adds `!` to the line
+- **WHEN** the line `x` goes through the scripts
+- **THEN** the result is `x!`

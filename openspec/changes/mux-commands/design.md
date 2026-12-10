@@ -30,7 +30,7 @@ The exploration found the forms of each family in the survey of #370. The facts 
 
 Each script environment gets its own function `require`. The host builds it from a fixed table of built-in modules: pairs of a name, such as `@mu/mux`, and a Luau text. The function takes one string. If the name is in the table, the function loads the text of the module once for that environment. It keeps the value, and gives the same value at each later call. If the name is not in the table, the function ends with a Lua error that holds the name. If the value is not a string, the error holds its type.
 
-The cache is a table that the function holds, so it lives as long as the environment. Two environments never share an entry. The host never reads a file for a module. The step limit and the time limit cover the load of a module with no new code. The load runs inside the call or the load of the script, and the interrupt counts its steps. The counter is not reset. The memory limit covers it because the module lives in the same state.
+The cache is a table that the function holds, so it lives as long as the environment. Two environments never share an entry. The host never reads a file for a module. The step limit and the time limit cover the load of a module with no new code. The load runs inside the call or the load of the script, and the interrupt counts its steps. The counter is not reset. The memory limit covers it because the module lives in the same state. The function stores a value in the cache only after the text of the module returns. So a module that fails leaves no entry, and the next call runs its text again and fails again.
 
 `LuaHost::build` takes the table of modules as an argument. The server passes the table of the binary. The unit tests in `lua.rs` pass test modules, such as `@mu/loop`, `@mu/bad` and `@mu/leak`, which the binary does not hold.
 
@@ -62,8 +62,11 @@ The module returns a table with four functions: `page`, `whisper`, `pose` and `e
 - The text of a page or a whisper is everything after the first `=`.
 - If the list of names holds a comma, it splits at each comma. Otherwise it splits at each run of spaces. Each name is trimmed, and an empty name is left out.
 - An emit with backslashes takes one or two `\`, and then drops one space.
+- The parser skips the leading spaces of the text of a page or a whisper. The mark is the first character after them, as TinyMUX reads `p Bob= :waves`.
 
-Each type script calls the parser, and builds the line that its game reads. A type script holds no pattern of its own.
+The module also returns `join(names, separator, quote)`, which joins a list of names. If `quote` is true, it puts a name with a space in double quotes. Each type script calls the parser and `join`. It then puts the command word, the names and the text in the order that its game reads. A type script holds no pattern of its own.
+
+Each pattern of the parser is anchored at the start of the line, or runs once over the line. So the steps of a call grow with the length of the line, and a line of 64 KiB stays far under the step limit.
 
 Enforced by the tests of the module requirements in `crates/mu-cli/tests/world_input.rs`.
 
@@ -99,9 +102,11 @@ Enforced by the tests of the scenarios that refuse a line.
 
 ### D7: The live checks
 
+The live test builds its world with `WorldRecipe::setup`, which attaches no hook. So the test loads the scripts of the world with `LuaHost::load`. It attaches the host with `WorldSetup::with_hook` and the load notes with `WorldSetup::with_notes`. If the load gives a note, the test fails.
+
 `crates/mu-server/tests/live_games.rs` gets, for each `Game`, a list of the command lines to send and the text that each one must show. Each line holds a mark text that the test makes unique, such as `mux-emit-1`. The test sends each line after the text check, and waits for a line from the game that holds the mark. The page goes to the account of the world, so the test needs no second player.
 
-For the refused page on Evennia, the test sends the refused line and then a pose with a second mark. It waits for the second mark, and then checks that no line from the game before it holds the first mark. So the test needs no wait for something that does not come.
+For the refused page on Evennia, the test sends the refused line and then a pose with a second mark. The helper `send` of the file fails when `Portal::send` gives no input event, and a refused line gives none. So the test sends the refused line with a second helper that expects no input event. It waits for the second mark, and then checks that no line from the game before it holds the first mark. So the test needs no wait for something that does not come.
 
 Task 4.1 finds out whether a game refuses a page to the account itself. If one does, the check uses the answer of the game to that page instead. The plan then changes the scenario before the work goes on.
 
@@ -118,7 +123,7 @@ Enforced by review alone: no test reads the prose of a page.
 ## Risks / Trade-offs
 
 - [No live game checks the rules for PennMUSH and RhostMUSH. They come from help text and source.] → The proposal lists them as untested. A game layer can `disable` a script or replace it.
-- [A built-in script changes a line that a configuration sent as typed before.] → No release is published yet, so no configuration needs a migration. `disable` turns a script off.
+- [A built-in script changes a line that a configuration sent as typed before.] → No release is published yet. So no configuration needs a migration. `disable` turns a script off.
 - [Each script that requires `@mu/mux` holds its own copy.] → The module is a few functions, and the 16 MiB limit covers the world. A world with many scripts that each require it reaches the limit sooner.
 - [A game can change its prefix setting. It can also add a softcode command that a script rewrites.] → A game layer replaces or disables the script. The guide says so.
 - [The rewrite runs after the scripts of the owner.] → This is the run order of #375. A script of the owner sees the line as typed, and the type script rewrites the result.
@@ -147,6 +152,10 @@ Enforced by review alone: no test reads the prose of a page.
 | Evennia gets the whisper command it reads | D5, D6 |
 | Evennia leaves the emit forms as typed | D5 |
 | A layer turns a command script off or replaces it | D5 |
+| The module mux joins a list of names | D4 |
+| A line that is not a clear form passes each type | D4, D5 |
+| A script is a file in the directory of its layer | D5 |
+| A built-in type holds scripts | D3, D5 |
 | The commands in their TinyMUX form work on each live game | D7 |
 
 ## Reuse
@@ -170,7 +179,9 @@ Enforced by review alone: no test reads the prose of a page.
 - I1: A value that one script sets in a module never reaches another script. Enforced: `crates/mu-core/src/lua.rs`. Test: the scenario "A value set in the copy of another script" in `crates/mu-cli/tests/world_input.rs`.
 - I2: `require` never reads a file. Enforced: `crates/mu-core/src/lua.rs`. Test: the scenario "A path of the configuration directory" in `crates/mu-cli/tests/world_input.rs`.
 - I3: Each built-in module and each script of each built-in type loads with no error. Enforced: `crates/mu-core/src/world/builtin.rs`. Test: a unit test in `crates/mu-core/src/lua.rs` that loads a world of each built-in type and finds no load note.
-- I4: A line that is not a clear form passes each built-in type as typed. Enforced: `crates/mu-core/src/lua/mux.lua`. Test: a test in `crates/mu-cli/tests/world_input.rs` that sends a fixed list of other lines to a world of each built-in type. Each line comes back as typed.
+- I4: A line that is not a clear form passes each built-in type as typed, at any length. Enforced: `crates/mu-core/src/lua/mux.lua`. Test: `other_lines_on_each_type` and `a_long_line_on_each_type` in `crates/mu-cli/tests/world_input.rs`.
+- I5: A module that fails to load leaves no entry in the cache of its script. Enforced: `crates/mu-core/src/lua.rs`. Test: `an_error_in_a_module` in `crates/mu-core/src/lua.rs`.
+- I6: The steps of a module load add to the steps of its call, with no reset. Enforced: `crates/mu-core/src/lua.rs`. Test: `the_steps_of_a_module_and_of_its_call_add_up` in `crates/mu-core/src/lua.rs`.
 
 ## Not covered
 
