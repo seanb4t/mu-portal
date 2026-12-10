@@ -799,10 +799,10 @@ fn a_game_turns_the_page_script_off() {
 const BACKSLASH_EMIT: &str = r#"local mux = require("@mu/mux")
 
 mu.on_input(function(line)
-	local emit = mux.emit(line)
-	if emit and emit.form == "\\" then
-		return "\\\\ " .. emit.text
-	end
+    local emit = mux.emit(line)
+    if emit and emit.form == "\\" then
+        return "\\\\ " .. emit.text
+    end
 end)
 "#;
 

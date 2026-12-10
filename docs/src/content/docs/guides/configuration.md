@@ -377,6 +377,60 @@ ooc ((brb
 look
 ```
 
+### The commands of the built-in types
+
+You type page, whisper, pose and emit in their TinyMUX form on each game. The built-in types hold scripts that rewrite these forms into the forms that their games read:
+
+| Type | Script | What it does |
+|---|---|---|
+| `tinymux` | `mux-emit` | Changes `emit` to `@emit` |
+| `pennmush` | `mux-page` | Joins the names of a page with spaces, and puts a name with a space in double quotes |
+| `rhostmush` | `mux-emit` | Changes one or two `\` to `\\`, and `emit` to `@emit`. It replaces `mux-emit` of `tinymux` |
+| `rhostmush` | `mux-page` | For a page with a comma in its list, joins the names with commas |
+| `aresmush` | `mux-page` | Joins the names of a page with spaces |
+| `evennia` | `mux-pose` | Changes `;` to `:` before `'`, `,` or `:` |
+| `evennia` | `mux-page` | Writes `page`, the names with commas, ` = ` and the text. It refuses a page with the mark `;` |
+| `evennia` | `mux-whisper` | Writes `whisper`, the names with commas, ` = ` and the text. It refuses a whisper with a pose |
+
+`pennmush` and `rhostmush` extend `tinymux`, so they also get the scripts of `tinymux`. A script rewrites only a clear form, and each other line goes on as you typed it:
+
+- A page is `p` or `page` in any case, one or more spaces, a list of names, `=` and the text. A whisper is the same with `w` or `whisper`. A command word with a switch, such as `page/noeval`, is not a clear form.
+- If the list of names holds a comma, the names are split at each comma. If not, they are split at each run of spaces.
+- If the text starts with `:` or `;` after its spaces, that character is the mark of a pose.
+- A pose starts with `:` or `;`.
+- An emit starts with one or two `\`, or with `emit` or `@emit` in any case and a space.
+
+To turn a script of a type off, put its id in `disable`. To change what it does, add a script with the same id to a layer. Your script runs in its place. A script reads the forms with the module `@mu/mux`:
+
+| Function | What it returns for a clear form |
+|---|---|
+| `mux.page(line)`, `mux.whisper(line)` | A table with `command`, the word as typed, `names`, a list, `mark`, `:`, `;` or `nil`, and `text` |
+| `mux.pose(line)` | A table with `mark` and `text` |
+| `mux.emit(line)` | A table with `form`, which is `\`, `emit` or `@emit`, and `text` |
+| `mux.join(names, separator, quote)` | The names joined by `separator`. If `quote` is true, a name with a space is in double quotes |
+
+For a line that is not a clear form, each of the first four functions returns `nil`.
+
+Some Evennia games read an emit as `\\` and a space. This game script replaces the emit script for the game `alpha`:
+
+```lua
+-- scripts/games/alpha/mux-emit.lua
+local mux = require("@mu/mux")
+
+mu.on_input(function(line)
+    local emit = mux.emit(line)
+    if emit and emit.form == "\\" then
+        return "\\\\ " .. emit.text
+    end
+end)
+```
+
+```text
+$ printf '%s\n' '\hi' 'p Bob Ann=hi' | mu world input alpha/aria
+\\ hi
+page Bob,Ann = hi
+```
+
 ## See the result
 
 To list the configured worlds, run:
