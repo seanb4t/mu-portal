@@ -77,7 +77,7 @@ WHEN an add gives a password, the server SHALL check the world first, as for eac
 - **WHEN** the user runs `mu world add alpha/aria` with `--host mux.example.org --port 4201 --login-name Aria`, with no `--type`, and the stdin `s3cret-pw`
 - **THEN** the exit status is 1, and the Keychain in memory holds no item `mu` / `alpha/aria`
 
-#### Scenario: A character directory that refuses the write
+#### Scenario: A refused write keeps no password
 - **GIVEN** the test runs as a user that is not root, `<dir>/conf/characters/alpha` has mode 0500, and a server with the Keychain in memory serves `<dir>/conf`
 - **WHEN** the user runs `mu world add alpha/aria` with `--host mux.example.org --port 4201 --type tinymux --login-name Aria` and the stdin `s3cret-pw`
 - **THEN** the exit status is 1, and the Keychain in memory holds no item `mu` / `alpha/aria`

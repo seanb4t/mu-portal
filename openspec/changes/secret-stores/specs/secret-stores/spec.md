@@ -62,7 +62,7 @@ The server SHALL read an `op://` reference with `op read <reference>`. It SHALL 
 - **THEN** stderr contains `op://MUSH/aria/password` and `item not found`, and the exit status is 1
 
 ### Requirement: op never asks a person
-The server SHALL run `op` with stdin closed and with no terminal. The environment of `op` SHALL hold only `HOME`, `PATH` and `OP_SERVICE_ACCOUNT_TOKEN`. So `op` cannot use the desktop app or a session of the user.
+The server SHALL run `op` with stdin closed, in a new session with no controlling terminal. The environment of `op` SHALL hold only `HOME`, `PATH` and `OP_SERVICE_ACCOUNT_TOKEN`. So `op` cannot use the desktop app or a session of the user.
 
 #### Scenario: The environment of op
 - **GIVEN** a server whose environment holds `OP_SESSION_x = leak` and `OTHER = leak`, and a fake `op` that records its environment and its stdin
@@ -70,14 +70,19 @@ The server SHALL run `op` with stdin closed and with no terminal. The environmen
 - **THEN** the recorded environment holds only `HOME`, `PATH` and `OP_SERVICE_ACCOUNT_TOKEN`
 - **AND** the recorded stdin is empty
 
+#### Scenario: op has no terminal
+- **GIVEN** a server that a test started on a terminal, and a fake `op` that tries to open `/dev/tty` and records the result
+- **WHEN** the user runs `mu secret check op://MUSH/aria/password`
+- **THEN** the record says that `/dev/tty` did not open
+
 ### Requirement: 1Password needs a service account
 IF the server cannot read the token of the service account, THEN each access to 1Password SHALL fail, and the server SHALL NOT run `op`. The error SHALL name `[secrets.onepassword]` and the reference of the token.
 
 #### Scenario: No token
-- **GIVEN** a server with the Keychain in memory, with no item `mu` / `server/op-service-account`
+- **GIVEN** a server with the Keychain in memory, with no item `mu-server` / `op-service-account`
 - **AND** a fake `op` that writes a file at each run
 - **WHEN** the user runs `mu secret check op://MUSH/aria/password`
-- **THEN** stderr names `[secrets.onepassword]` and `keychain:mu/server/op-service-account`, and the exit status is 1
+- **THEN** stderr names `[secrets.onepassword]` and `keychain:mu-server/op-service-account`, and the exit status is 1
 - **AND** the fake `op` wrote no file
 
 ### Requirement: The Keychain never asks a person
@@ -93,8 +98,8 @@ WHERE the environment of the server sets `MU_KEYCHAIN=memory`, the server SHALL 
 
 #### Scenario: A test Keychain
 - **GIVEN** a server on Linux with `MU_KEYCHAIN=memory`
-- **WHEN** the user runs `mu secret set tok` with `t0ken` on stdin, then `mu secret check keychain:mu/server/tok`
-- **THEN** stdout of the check is `keychain:mu/server/tok: readable` and a line end
+- **WHEN** the user runs `mu secret set tok` with `t0ken` on stdin, then `mu secret check keychain:mu-server/tok`
+- **THEN** stdout of the check is `keychain:mu-server/tok: readable` and a line end
 
 ### Requirement: The table [secrets] of server.toml
 `server.toml` SHALL accept the table `[secrets]` with the field `store`, whose value is `keychain` or `onepassword`. It names the store of each password that the server gets through the API. WHERE no layer sets `store`, it SHALL be `keychain` on macOS and on a server with the Keychain in memory, and none elsewhere. A bad value SHALL stop the start with an error that names `server.toml` and `secrets.store`.
@@ -105,7 +110,13 @@ WHERE the environment of the server sets `MU_KEYCHAIN=memory`, the server SHALL 
 - **THEN** stderr names `server.toml` and `secrets.store`, and the exit status is 1
 
 ### Requirement: The table [secrets.onepassword] of server.toml
-The table `[secrets.onepassword]` SHALL accept `vault`, `service_account_token` and `program`. `vault` names the vault of each item that the server writes. `service_account_token` is a reference of the form `env:` or `keychain:`, and its default SHALL be `keychain:mu/server/op-service-account`. `program` names the `op` program, and its default SHALL be `op` on the `PATH` of the server.
+The table `[secrets.onepassword]` SHALL accept `vault`, `service_account_token` and `program`. `vault` names the vault of each item that the server writes. `service_account_token` is a reference of the form `env:` or `keychain:`, and its default SHALL be `keychain:mu-server/op-service-account`. `program` names the `op` program, and its default SHALL be `op` on the `PATH` of the server.
+
+#### Scenario: A raw token is not printed
+- **GIVEN** `server.toml` sets `service_account_token = "ops_hunter2"` under `[secrets.onepassword]`
+- **WHEN** the user runs `mu server --config <dir>`
+- **THEN** stderr names `server.toml` and `secrets.onepassword.service_account_token`, and does not contain `ops_hunter2`
+- **AND** the exit status is 1
 
 #### Scenario: A token in 1Password
 - **GIVEN** `server.toml` sets `service_account_token = "op://MUSH/sa/token"` under `[secrets.onepassword]`
@@ -123,13 +134,24 @@ The table `[secrets.onepassword]` SHALL accept `vault`, `service_account_token` 
 - **THEN** the fake `op` at `<dir>/bin/op` ran
 
 ### Requirement: The server checks a password before it stores it
-IF a password is empty, holds a CR or an LF, or is one to four stars, THEN the server SHALL store nothing. The call SHALL fail with an error that names the cause and not the value.
+IF a password is empty, holds a CR or an LF, or is one to four stars, THEN the server SHALL store nothing. The call SHALL fail with an error that names the cause and not the value. Each of the three causes SHALL have its own error.
 
 #### Scenario: A password with a line break
 - **GIVEN** a server with the Keychain in memory
 - **WHEN** the user runs `mu secret set tok` with stdin `a` and a CR and `b`, and a line end
 - **THEN** stderr says that the password holds a line break, and the exit status is 1
 - **AND** `mu secret list` prints no line
+
+#### Scenario: Four stars and five stars
+- **GIVEN** a server with the Keychain in memory
+- **WHEN** the user runs `mu secret set tok` with the stdin `****`, then with the stdin `*****`
+- **THEN** the first exits with status 1, and stderr says that the mask cannot hide the password
+- **AND** the second exits with status 0
+
+#### Scenario: An empty password through the API
+- **GIVEN** a server with the Keychain in memory
+- **WHEN** a client calls `SetServerSecret` with the name `tok` and an empty value
+- **THEN** the call fails, its message says that the password is empty, and no item `mu-server` / `tok` exists
 
 ### Requirement: The server writes a password to the Keychain
 WHEN the server stores the password of a world in the Keychain, the item SHALL have the service `mu` and the account `<game>/<character>`. The label SHALL be `mu: <game>/<character>`, and the comment SHALL hold the host and the port. An item with that service and account SHALL be replaced. The reference SHALL be `keychain:mu/<game>/<character>`.
@@ -138,6 +160,11 @@ WHEN the server stores the password of a world in the Keychain, the item SHALL h
 - **GIVEN** a server with the Keychain in memory that holds the item `mu` / `alpha/aria`
 - **WHEN** the user adds `alpha/aria` with the password `new-pw`
 - **THEN** a read of `keychain:mu/alpha/aria` gives `new-pw`
+
+#### Scenario: A world of the game server
+- **GIVEN** a server with the Keychain in memory, and the server secret `op-service-account` with the value `t0ken`
+- **WHEN** the user adds `server/op-service-account` with the password `s3cret-pw`
+- **THEN** a read of `keychain:mu-server/op-service-account` gives `t0ken`
 
 ### Requirement: The server writes a password to 1Password
 WHEN the server stores the password of a world in 1Password, it SHALL create a Login item in the vault of `[secrets.onepassword]` with `op item create`. The item SHALL be as the scenario lists. The password SHALL reach `op` in a JSON template on stdin, and no argument SHALL hold it. The reference SHALL be `op://<vault>/<item id>/password`.
@@ -152,16 +179,26 @@ WHEN the server stores the password of a world in 1Password, it SHALL create a L
 - **AND** `characters/alpha/aria.toml` holds `secret = "op://MUSH/abc123/password"`
 
 ### Requirement: mu secret set stores a secret of the server
-`mu secret set <name>` SHALL ask for a value as `mu world add` asks for a password. The server SHALL store the value in the Keychain item with the service `mu` and the account `server/<name>`. It SHALL replace an item with that name. The command SHALL print the reference `keychain:mu/server/<name>` and exit with status 0. A name SHALL hold 1 to 64 letters, digits, `-` and `_`. Another name SHALL exit with status 2.
+`mu secret set <name>` SHALL ask for a value as `mu world add` asks for a password. The server SHALL store the value in the Keychain item with the service `mu-server` and the account `<name>`. It SHALL replace an item with that name. No item of a world SHALL use the service `mu-server`. The command SHALL print the reference `keychain:mu-server/<name>` and exit with status 0. A name SHALL hold 1 to 64 letters, digits, `-` and `_`. Another name SHALL exit with status 2.
 
 #### Scenario: Set the token of 1Password
 - **GIVEN** a server with the Keychain in memory
 - **WHEN** the user runs `mu secret set op-service-account` with `t0ken` on stdin
-- **THEN** stdout is `keychain:mu/server/op-service-account` and a line end, and the exit status is 0
+- **THEN** stdout is `keychain:mu-server/op-service-account` and a line end, and the exit status is 0
 
 #### Scenario: A bad name
 - **WHEN** the user runs `mu secret set ../tok`
 - **THEN** stderr names the name, and the exit status is 2
+
+#### Scenario: A name at the limit
+- **GIVEN** a server with the Keychain in memory
+- **WHEN** the user runs `mu secret set` with a name of 64 letters, then of 65 letters, then an empty name
+- **THEN** the first exits with status 0, and the others exit with status 2
+
+#### Scenario: The server checks the name
+- **GIVEN** a server with the Keychain in memory
+- **WHEN** a client calls `SetServerSecret` with the name `a/b`
+- **THEN** the call fails with `invalid_argument`, and the server stores nothing
 
 #### Scenario: No Keychain
 - **GIVEN** a server on Linux with no `MU_KEYCHAIN`
@@ -177,6 +214,11 @@ WHEN the server stores the password of a world in 1Password, it SHALL create a L
 - **THEN** the first stdout is `a-tok` and `b-tok`, each with a line end
 - **AND** the remove prints `a-tok: removed`
 - **AND** the last stdout is `b-tok` and a line end
+
+#### Scenario: A world item is no server secret
+- **GIVEN** a server with the Keychain in memory, the server secret `b-tok`, and the world `alpha/aria` that an add gave a password
+- **WHEN** the user runs `mu secret list`
+- **THEN** stdout is `b-tok` and a line end
 
 #### Scenario: Remove an unknown name
 - **GIVEN** a server with the Keychain in memory and no secret

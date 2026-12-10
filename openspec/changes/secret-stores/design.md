@@ -38,9 +38,11 @@ Alternative: read inside the connect future. Rejected: the `Connect` call then s
 
 ### D3: One routed store in `mu-server`, with a backend for each form
 
-`crates/mu-server/src/secrets.rs` (new) holds `Secrets`, which implements `SecretStore` and the write trait of D5. It sends `env:` to `EnvSecretStore`, `keychain:` to a `Keychain` backend (D4), and `op://` to `OnePassword` (D6). `mu-cli` builds it from `[secrets]` and the environment, and gives it to `Host` through the builder method `secrets`, which exists. The recipe of each world keeps one `Arc` of it.
+`crates/mu-server/src/secrets.rs` (new) holds `SecretRouter`, which implements `SecretStore` and the write trait of D5. It sends `env:` to `EnvSecretStore`, `keychain:` to a `Keychain` backend (D4), and `op://` to `OnePassword` (D6). `mu-cli` builds it from `[secrets]` and the environment. The builder method `secrets` of `Host` changes to take `Arc<SecretRouter>`, the concrete type. `Host` keeps that `Arc`, and gives `Store` and the service the write side through it. The recipe of each world gets a clone, which coerces to the read alias `Secrets` of `crates/mu-server/src/host.rs`. The new type has another name than that alias, so the two do not clash.
 
-The token of the service account is a `SecretRef`. `OnePassword` reads it through the same `Secrets`, which refuses an `op://` token. So a token never leads to a loop.
+Server secrets use the Keychain service `mu-server`, and world items use the service `mu`. So a world such as `server/op-service-account` never shares an item with a server secret, and `names` of the service `mu-server` lists only server secrets.
+
+The token of the service account is a `SecretRef`. `OnePassword` reads it through the same `SecretRouter`, which refuses an `op://` token. So a token never leads to a loop.
 
 ### D4: The Keychain backend
 
@@ -57,15 +59,15 @@ Alternative: run `/usr/bin/security`. Rejected: it takes a password as an argume
 
 ### D5: A write side of the store, with room for a made password
 
-A trait `PasswordStore` in `crates/mu-server/src/secrets.rs` (new) has `store(&self, item: &ItemInfo, password: NewPassword) -> BoxFuture<Result<SecretRef, SecretError>>`, `delete(&self, reference, world)` and `owns(&self, reference, world) -> bool`. `ItemInfo` holds the world id, the type, the login name, the host, the port and TLS. `NewPassword` is an enum with one variant, `Given(Secret)`. The change #401 adds `Generate`. `Secrets` routes a write to the store of `[secrets].store`. Each write runs under `READ_LIMIT` too.
+A trait `PasswordStore` in `crates/mu-server/src/secrets.rs` (new) has `store(&self, item: &ItemInfo, password: NewPassword) -> BoxFuture<Result<SecretRef, SecretError>>`, `delete(&self, reference, world)` and `owns(&self, reference, world) -> bool`. `ItemInfo` holds the world id, the type, the login name, the host, the port and TLS. `NewPassword` is an enum with one variant, `Given(Secret)`. The change #401 adds `Generate`. `SecretRouter` routes a write to the store of `[secrets].store`. `SecretRouter` wraps `store`, `owns` and `delete` in `tokio::time::timeout(READ_LIMIT, ..)`, as `load_password` wraps a read.
 
-The server checks a password with the checks of `check_password` in `crates/mu-core/src/secret.rs` before it stores it.
+`crates/mu-core/src/secret.rs` exports `check_new_password(&str)`, which needs no reference. It refuses an empty password first, with its own error, then a line break, then one to four stars. `check_password` calls it, so a read and a write share one rule. The server runs it before each store.
 
 ### D6: The 1Password backend runs `op` with a cleared environment
 
-`crates/mu-server/src/secrets/onepassword.rs` (new) runs the program of `[secrets.onepassword].program` with `tokio::process::Command`. Each run calls `env_clear`, then sets `HOME`, `PATH` and `OP_SERVICE_ACCOUNT_TOKEN`, and sets `kill_on_drop(true)`. So the timeout of D1 ends the process. A read sets stdin to null. A write pipes a JSON template to stdin and closes it.
+`crates/mu-server/src/secrets/onepassword.rs` (new) runs the program of `[secrets.onepassword].program` with `tokio::process::Command`. Each run calls `env_clear`, then sets `HOME`, `PATH` and `OP_SERVICE_ACCOUNT_TOKEN`, and sets `kill_on_drop(true)`. So the timeout of D1 ends the process. Each run also calls `setsid` in `pre_exec`, through `rustix`, which the workspace already has. So `op` runs in a new session with no controlling terminal, even when the server still has one. A read sets stdin to null. A write pipes a JSON template to stdin and closes it.
 
-- Read: `op read <reference>`. The value is stdout with one line end taken off. A non-zero exit gives a `Store` error with the first line of stderr, cut to 200 characters.
+- Read: `op read <reference>`. The value is stdout with one line end taken off. A non-zero exit gives a `Store` error with the first line of stderr, cut to 200 characters on a character boundary, never on a byte. For a write, the server first masks the password in that line with `Secret::mask`.
 - Write: `op item create --vault <vault> --format json -` with the template of a Login item. The id comes from the JSON on stdout. The reference is `op://<vault>/<id>/password`.
 - Owns: `op item get <id> --vault <vault> --format json`, then a check of the tag `mu` and the field `mu.world`.
 - Delete: `op item delete <id> --vault <vault>`, after `owns`.
@@ -86,7 +88,7 @@ Clearing the environment also answers which credential `op` uses: only the token
 - `SetServerSecret`, `ListServerSecrets`, `RemoveServerSecret`: a name, and a value for the set.
 - `CheckSecret`: a reference. The answer is success, or the error.
 
-No answer holds a value. A request that holds a password is never logged: the request types implement no `Debug` that prints the field, and the tracing of the service records only the call name.
+No answer holds a value. The generated code gives each message a `Debug` that prints each field. So each field that holds a password or a secret value gets the option `[debug_redact = true]`: `NewLogin.password`, and the value fields of `SetWorldPassword` and `SetServerSecret`. A test checks that the `Debug` text of each of these requests holds no value. The tracing of the service records only the call name.
 
 ### D9: The add stores the password after the checks, and undoes it on a failed write
 
@@ -96,7 +98,7 @@ No answer holds a value. A request that holds a password is never logged: the re
 
 ### D10: The prompt and the verbs in `mu-cli`
 
-`crates/mu-cli/src/password.rs` (new) asks for a password. On a terminal, it uses the crate `rpassword` to read twice from the terminal with no echo, and compares the answers. Otherwise it reads one line from stdin and takes off its line end. `mu world add` and `mu world password` call `GetSecretStore` before they ask. `mu secret set` asks the same way.
+`crates/mu-cli/src/password.rs` (new) asks for a password. On a terminal, it uses the crate `rpassword` to read twice from the terminal with no echo, and compares the answers. Otherwise it reads one line from stdin and takes off its line end. `mu world add` and `mu world password` call `GetSecretStore` before they ask. `mu secret set` asks the same way. The prompt runs between two calls: first `GetSecretStore` through `reached`, then the prompt, then the write call. The wait of `reached` (the server wait, 5 s by default) bounds the start and the first call only. A call that reaches a store waits `READ_LIMIT` plus the server wait, so a slow store is not cut at 5 s. So does `mu secret check`.
 
 `crates/mu-cli/src/secret_verb.rs` (new) holds `mu secret` with `set`, `list`, `remove` and `check`. It reaches the server through the `reached` helper of `crates/mu-cli/src/world.rs`, which moves to a shared module so that both verbs use it. A name of a server secret is checked in the verb and again in the server.
 
@@ -110,10 +112,10 @@ For the Keychain, `owns` is true only for the reference `keychain:mu/<game>/<cha
 
 ### D13: The tests
 
-- Contract tests of `SecretStore` in `crates/mu-core/src/secret.rs`: a function that takes any store, a reference that it holds, its value, and a reference that it lacks. It checks the value, an error that names the missing reference, and that no error text holds the value. They run for `EnvSecretStore`, `Secrets` with `MemoryKeychain`, `OnePassword` with a fake `op`, and `AppleKeychain` on macOS only.
+- Contract tests of `SecretStore` in `crates/mu-core/src/secret.rs`: a function that takes any store, a reference that it holds, its value, and a reference that it lacks. It checks the value, an error that names the missing reference, and that no error text holds the value. They run for `EnvSecretStore`, `SecretRouter` with `MemoryKeychain`, `OnePassword` with a fake `op`, and `AppleKeychain` on macOS only.
 - Contract tests of `Keychain` in `crates/mu-server/src/secrets/keychain.rs`: set, get, replace, delete, names. They run for `MemoryKeychain` everywhere, and for `AppleKeychain` on macOS only, with a service name that holds the id of the test run.
 - Contract tests of `PasswordStore`: store, then read the reference, then `owns`, then delete. They run for the Keychain side with `MemoryKeychain` and for `OnePassword` with a fake `op`.
-- The fake `op` is a Python script with no dependency outside the standard library: `crates/mu-server/tests/support/fake_op.py` (new). It answers `read`, `item create`, `item get` and `item delete` from a JSON file. It records its arguments, its environment and its stdin.
+- The fake `op` is a Python script with no dependency outside the standard library: `crates/mu-server/tests/support/fake_op.py` (new). It answers `read`, `item create`, `item get` and `item delete` from a JSON file. It records its arguments, its environment, its stdin, its process id, and whether `/dev/tty` opens. A mode writes its stdin to stderr and exits 1, and a mode never exits.
 - The tests on the built binary set `MU_KEYCHAIN=memory`, and put the fake `op` first on `PATH` or in `program`.
 - The terminal scenarios run `mu world add` in a pty through `portable-pty`, as `crates/mu-cli/tests/support/process.rs` does for the client.
 - The time limit is tested on a paused clock. With `tokio::time::pause`, the timeout fires as soon as the runtime has nothing else to do. The test does not wait for the wall clock.
@@ -171,7 +173,7 @@ The guide of the configuration gets the forms of `login.secret`, `[secrets]`, an
 - `crates/mu-core/src/session.rs`: the read stays in `connect`, which becomes async.
 - `crates/mu-server/src/secrets.rs` (new): follows the `Arc<dyn ..>` seams of `crates/mu-server/src/host.rs`.
 - `crates/mu-server/src/secrets/keychain.rs` (new): the crate `keyring-core` and its store `apple-native-keyring-store`, the cross-platform Keychain library.
-- `crates/mu-server/src/secrets/onepassword.rs` (new): the child process with a bounded wait follows `crates/mu-server/src/control.rs`, which runs the check mode of a restart.
+- `crates/mu-server/src/secrets/onepassword.rs` (new): the child process with `kill_on_drop` and a bounded wait follows the check run of a restart in `crates/mu-cli/src/server.rs`.
 - `crates/mu-server/src/store.rs`: the add and the remove keep their order of checks and writes.
 - `crates/mu-server/src/service.rs`: the new calls follow `add_world` and `remove_world`.
 - `crates/mu-proto/proto/mu/v1/portal.proto`: the new calls follow `AddWorld`.
@@ -184,13 +186,14 @@ The guide of the configuration gets the forms of `login.secret`, `[secrets]`, an
 
 ## Invariants
 
-- I1: No error, log line, event or answer of the API holds the value of a secret. Enforced: `crates/mu-core/src/secret.rs`. Test: the contract test of `SecretStore` that checks each error text.
+- I1: No error, log line, event or answer of the API holds the value of a secret. Enforced: `crates/mu-core/src/secret.rs`, `crates/mu-server/src/secrets/onepassword.rs` and the option `debug_redact` of `crates/mu-proto/proto/mu/v1/portal.proto`. Test: the contract test of `SecretStore` that checks each error text, the contract run of `PasswordStore` with a fake `op` that echoes its stdin to stderr, and the test of the `Debug` text of the requests.
 - I2: No argument of a run of `op` holds a password. Enforced: `crates/mu-server/src/secrets/onepassword.rs`. Test: the scenario "The item of a world".
 - I3: `op` runs with only `HOME`, `PATH` and `OP_SERVICE_ACCOUNT_TOKEN` in its environment, and stdin null or the template. Enforced: `crates/mu-server/src/secrets/onepassword.rs`. Test: the scenario "The environment of op".
-- I4: Each read and write of a store ends in at most 60 seconds. Enforced: `crates/mu-core/src/secret.rs`. Test: the scenario "A 1Password read that does not end" on a paused clock.
-- I5: A refused add leaves no item, and an add whose file write fails deletes its item. Enforced: `crates/mu-server/src/store.rs`. Test: the scenarios "A world that does not resolve stores nothing" and "A character directory that refuses the write".
-- I6: The server deletes and replaces only the items that it made. Enforced: `crates/mu-server/src/secrets.rs`. Test: the scenarios "Keep an item of the user", "Keep a 1Password item of the user" and "A Keychain item of another world".
+- I4: Each read and write of a store ends in at most 60 seconds. Enforced: `load_password` in `crates/mu-core/src/secret.rs` for a read, and `SecretRouter` in `crates/mu-server/src/secrets.rs` for a write. Test: the scenario "A 1Password read that does not end" and the test `a_1password_write_that_does_not_end`, both on a paused clock.
+- I5: A refused add leaves no item, and an add whose file write fails deletes its item. Enforced: `crates/mu-server/src/store.rs`. Test: the scenarios "A world that does not resolve stores nothing" and "A refused write keeps no password".
+- I6: The server deletes and replaces only the items that it made. Enforced: `crates/mu-server/src/secrets.rs`. Test: the scenarios "Keep an item of the user", "Keep a 1Password item of the user", "A Keychain item of another world" and "A world of the game server".
 - I7: The token of the service account is never an `op://` reference. Enforced: `crates/mu-cli/src/server_config.rs` and `crates/mu-server/src/secrets.rs`. Test: the scenario "A token in 1Password".
+- I9: `op` runs in a new session with no controlling terminal. Enforced: `crates/mu-server/src/secrets/onepassword.rs`. Test: the scenario "op has no terminal".
 - I8: The Keychain backend never shows a dialog. Enforced: `crates/mu-server/src/secrets/keychain.rs`. Test: none: no test can see a dialog of macOS. Review covers it.
 
 ## Not covered
