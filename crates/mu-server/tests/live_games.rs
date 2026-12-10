@@ -72,7 +72,8 @@ struct Game {
 }
 
 /// A line to send, and a part of the line from the game that answers it. Each line holds a mark
-/// that no other line holds.
+/// that no other line holds. A game can quote a line that it does not know, so the answer is a
+/// line that does not hold the line as sent.
 struct Command {
     line: &'static str,
     shows: &'static str,
@@ -185,13 +186,14 @@ const EVENNIA: Game = Game {
             line: "@emit mux-emit-2",
             shows: "mux-emit-2",
         },
+        // Evennia has no command `;` or `p`, so only the rewrites give the name before the text.
         Command {
             line: ";'s mux-pose-3",
-            shows: "mux-pose-3",
+            shows: "admin's mux-pose-3",
         },
         Command {
             line: "p admin=:mux-page-4",
-            shows: "mux-page-4",
+            shows: "admin mux-page-4",
         },
     ],
     refused: Some(Refused {
@@ -325,18 +327,22 @@ async fn send(portal: &Portal, family: &str, id: &WorldId, text: &str) -> Seq {
 /// Sends the commands of `game` and waits for the answer to each one. Then it sends the refused
 /// line of `game` and the command after it, and checks that only the refusal answers that line.
 async fn commands(portal: &Portal, watch: &mut Watch, game: &Game, id: &WorldId) {
-    let shows = |part: &'static str| {
-        move |event: &Event| event.kind == EventKind::Line && visible(&event.text).contains(part)
+    let answers = |command: &Command| {
+        let (shows, line) = (command.shows, command.line);
+        move |event: &Event| {
+            let text = visible(&event.text);
+            event.kind == EventKind::Line && text.contains(shows) && !text.contains(line)
+        }
     };
     for command in game.commands {
         let sent = send(portal, game.family, id, command.line).await;
-        watch.wait(command.line, sent, shows(command.shows)).await;
+        watch.wait(command.line, sent, answers(command)).await;
     }
     if let Some(refused) = &game.refused {
         send_refused(portal, game.family, id, refused.line).await;
         let then = &refused.then;
         let sent = send(portal, game.family, id, then.line).await;
-        let answer = watch.wait(then.line, sent, shows(then.shows)).await;
+        let answer = watch.wait(then.line, sent, answers(then)).await;
         let before = watch.seen.iter().filter(|event| event.seq < answer.seq);
         let echoes = before
             .clone()
