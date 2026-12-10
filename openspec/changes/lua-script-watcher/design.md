@@ -58,7 +58,7 @@ Alternatives: a new event kind. Rejected: it changes the schema, and every clien
 
 ### D5: The watcher starts in `serve` and stops with it
 
-If the store has a directory, `serve::serve` starts the watcher after `Portal::start`, with a clone of the `Arc` of the store before `PortalApi::new` takes it. The task that runs the passes holds a receiver of the `stopping` channel of `serve::serve`. The task ends at the first `true` on that channel. The drop of the debouncer stops it. If the watch cannot start, for example because the directory does not exist or the system has no watch left, the server writes one warning: `<dir>: the watcher of the scripts cannot start: <error>`. The server then serves with no watcher. A restart of the server starts a new watcher.
+If the setting of D9 is on and the store has a directory, `serve::serve` starts the watcher after `Portal::start`, with a clone of the `Arc` of the store before `PortalApi::new` takes it. The task that runs the passes holds a receiver of the `stopping` channel of `serve::serve`. The task ends at the first `true` on that channel. The drop of the debouncer stops it. If the watch cannot start, for example because the directory does not exist or the system has no watch left, the server writes one warning: `<dir>: the watcher of the scripts cannot start: <error>`. The server writes the warning before its socket serves, so a client that got an answer of `ListWorlds` can read it on stderr. The server then serves with no watcher. A restart of the server starts a new watcher.
 
 ### D6: The license of `notify`
 
@@ -70,9 +70,17 @@ A test of a pass writes a script with a write to a temporary file outside `scrip
 
 The scenario "The paths that start a pass" is a unit test of the function of D2 in `crates/mu-server/src/watch.rs`. The 300 ms wait has no test: it is a setting of the debouncer, and a test of it tests `notify-debouncer-mini`. Review alone covers it.
 
+### D9: The setting of the watcher
+
+`mu server` in `crates/mu-cli/src/server.rs` takes `--script-watch <on|off>`, a clap value enum with `env = "MU_SCRIPT_WATCH"` and the default `on`, as `--journal-kind` does with `MU_JOURNAL_KIND`. Clap makes the flag win over the variable, and gives exit status 2 for another value. The server passes the setting through the builder of `Host` to `serve::serve`. With `off`, `serve` starts no watcher and writes no warning, so `mu config reload` is the one path that swaps scripts.
+
+The test environment of `crates/mu-cli/tests/support/mod.rs` (`test_env`) sets `MU_SCRIPT_WATCH=off`. So a test that writes a script and then runs `mu config reload` never races a pass. Each server of `crates/mu-cli/tests/script_watch.rs` starts with `--script-watch on`.
+
+Alternative: no setting, and tests of a reload that accept either order. Rejected: a check such as "exactly one script error" then fails at random. The owner wants the setting.
+
 ### D8: The docs
 
-The part "Lua scripts" of the guide `docs/src/content/docs/guides/configuration.md` says that the server applies a saved script by itself. It gives the 300 ms wait, the system line, what a pass does not change, and what to do on a network disk. The decision page `docs/src/content/docs/decisions/lua-scripting.md` changes its part "A reload" to cover the pass, and names this change in its source. No page names the issue.
+The part "Lua scripts" of the guide `docs/src/content/docs/guides/configuration.md` says that the server applies a saved script by itself. It gives the 300 ms wait, the system line, what a pass does not change, and what to do on a network disk. The table of flags of `docs/src/content/docs/guides/server.md` gets a row for `--script-watch` and `MU_SCRIPT_WATCH`. The decision page `docs/src/content/docs/decisions/lua-scripting.md` changes its part "A reload" to cover the pass, and names this change in its source. No page names the issue.
 
 ## Risks / Trade-offs
 
@@ -95,6 +103,7 @@ The part "Lua scripts" of the guide `docs/src/content/docs/guides/configuration.
 | A world that does not resolve at a pass keeps its scripts | D3 |
 | A pass leaves a fake world alone | D3 |
 | A server whose watcher cannot start runs on | D5 |
+| The watcher of the scripts has a setting | D5, D9 |
 
 ## Reuse
 

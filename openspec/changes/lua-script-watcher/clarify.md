@@ -14,4 +14,6 @@ The ask is the `goal` of `.openspec.yaml`, in the requester's words. The issue #
 
 ### Q3: How does the owner configure the watcher?
 
-**Answer:** No configuration. The watcher is on whenever the server has a configuration directory, with a fixed wait of 300 ms. If the watcher cannot start, the server logs a warning, and `mu config reload` still works.
+**Answer:** A setting that is on by default: `mu server --script-watch <on|off>` and the variable `MU_SCRIPT_WATCH`. The flag wins over the variable, as for `--journal-kind`. The wait stays fixed at 300 ms. If the watcher cannot start, the server logs a warning, and `mu config reload` still works.
+
+The first answer said no configuration. The owner corrected it during the work: the question was how the watcher turns on, and a setting is wanted, with on as the default.

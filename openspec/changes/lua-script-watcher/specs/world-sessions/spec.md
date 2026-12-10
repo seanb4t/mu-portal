@@ -195,3 +195,24 @@ IF the watcher cannot start, THEN the server SHALL write one warning that names 
 - **WHEN** the user makes `<dir>` with the files of `alpha/aria` and `scripts/global/a.lua` that adds `!`, and runs `mu config reload`
 - **AND** the user changes the script to add `?` and runs `mu config reload`
 - **THEN** stdout of the second reload holds the line `alpha/aria: scripts changed, applied`
+
+### Requirement: The watcher of the scripts has a setting
+`mu server` SHALL take the flag `--script-watch <on|off>` and the variable `MU_SCRIPT_WATCH`. The default SHALL be on, and the flag SHALL win over the variable. IF the setting is off, THEN the server SHALL start no watcher and write no warning about one, and `mu config reload` SHALL still apply a changed script. Any other value SHALL be a usage error with exit status 2.
+
+#### Scenario: The setting off starts no watcher
+- **WHEN** a server starts with `--script-watch off` and `--config <dir>`, and `<dir>` does not exist
+- **THEN** the server serves `ListWorlds`
+- **AND** stderr of the server holds no line that names the watcher of the scripts
+
+#### Scenario: The variable turns the watcher off
+- **WHEN** a server starts with `MU_SCRIPT_WATCH=off` and `--config <dir>`, and `<dir>` does not exist
+- **THEN** the server serves `ListWorlds`
+- **AND** stderr of the server holds no line that names the watcher of the scripts
+
+#### Scenario: The flag wins over the variable
+- **WHEN** a server starts with `MU_SCRIPT_WATCH=off`, `--script-watch on` and `--config <dir>`, and `<dir>` does not exist
+- **THEN** stderr of the server holds one warning that names the watcher of the scripts
+
+#### Scenario: A bad value of the setting
+- **WHEN** the user runs `mu server --script-watch maybe`
+- **THEN** the command exits with status 2
