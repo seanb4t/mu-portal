@@ -127,6 +127,22 @@ IF a script of a world does not load at a pass, THEN the session of that world S
 - **AND** the journal of `alpha/aria` holds the echo event `scripts changed, applied`, and a client sends `hi`
 - **THEN** the game gets the line `hi?`
 
+### Requirement: A pass reports each error once
+A pass SHALL NOT load again the scripts of a world that did not load at the last try, if they have the same text. A reload SHALL load them again. A pass SHALL write each error of a file under `scripts/` to the server log, such as a script name that is not valid, if the last pass did not write the same error.
+
+#### Scenario: A save of the script of another world records no error again
+- **GIVEN** `alpha/aria` and `alpha/bea` are connected to fake games
+- **WHEN** the user writes a syntax error to `scripts/characters/alpha/aria/a.lua`, and the journal of `alpha/aria` holds a script error
+- **AND** the user writes a script that adds `?` to `scripts/characters/alpha/bea/b.lua`, and the journal of `alpha/bea` holds the echo event `scripts changed, applied`
+- **AND** a client sends `hi` to `alpha/aria`
+- **THEN** the journal of `alpha/aria` holds one script error
+
+#### Scenario: A script with a name that is not valid
+- **GIVEN** `alpha/aria` and `alpha/bea` are connected to fake games
+- **WHEN** the user writes `scripts/characters/alpha/aria/Greet.lua`, and stderr of the server holds a line that names it
+- **AND** the user writes a script that adds `?` to `scripts/characters/alpha/bea/b.lua`, and the journal of `alpha/bea` holds the echo event `scripts changed, applied`
+- **THEN** stderr of the server holds one line that names `scripts/characters/alpha/aria/Greet.lua`
+
 ### Requirement: A pass changes only the scripts
 A pass SHALL NOT add, remove, connect or disconnect a world. It SHALL NOT change a value of a world other than its scripts. It SHALL NOT change the configuration of a client or report a change of `server.toml`. The scripts of a world SHALL come from the files at the pass. The type chain, the `disable` lists and the login name of those files SHALL apply to the scripts.
 
@@ -158,7 +174,7 @@ A change of a file outside `scripts/` of the configuration directory SHALL start
 - **THEN** only the three paths under `scripts/` start a pass
 
 ### Requirement: A world that does not resolve at a pass keeps its scripts
-IF the files of a world do not resolve at a pass, THEN that world SHALL keep its Lua state. The pass SHALL record nothing in its journal. The other worlds SHALL take their changed scripts.
+IF the files of a world do not resolve at a pass, THEN that world SHALL keep its Lua state. The pass SHALL record nothing in its journal. The other worlds SHALL take their changed scripts. A reload that keeps the last good values of a world SHALL keep the scripts that a pass applied to it.
 
 #### Scenario: A bad character file beside a saved global script
 - **GIVEN** `alpha/aria` and `alpha/bea` are connected to fake games, and `scripts/global/a.lua` adds `!` to each line of input
@@ -172,6 +188,13 @@ IF the files of a world do not resolve at a pass, THEN that world SHALL keep its
 - **GIVEN** the pass of the scenario "A bad character file beside a saved global script" ran
 - **WHEN** the user removes the unknown field from `characters/alpha/aria.toml`, runs `mu config reload`, and sends `hi` to `alpha/aria`
 - **THEN** the game of `alpha/aria` gets the line `hi?`
+
+#### Scenario: A reload that keeps a world after a pass
+- **GIVEN** `alpha/aria` is connected to a fake game, and `scripts/global/a.lua` adds `!` to each line of input
+- **WHEN** the user writes a script that adds `?` to `scripts/global/a.lua`, and the journal of `alpha/aria` holds the echo event `scripts changed, applied`
+- **AND** the user writes an unknown field to `characters/alpha/aria.toml`, runs `mu config reload`, and sends `hi` to `alpha/aria`
+- **THEN** stdout of the reload holds no line `alpha/aria: scripts changed, applied`
+- **AND** the game gets the line `hi?`
 
 ### Requirement: A pass leaves a fake world alone
 A pass SHALL NOT change the scripts of a fake world.

@@ -387,9 +387,9 @@ If a script does not load, the world keeps each script as it was. The world reco
 
 A pass changes only the scripts. The scripts come from the files as they are at the pass, so a changed `extends`, `disable` or login name applies to the scripts too. A pass does not add or remove a world, or apply another value of a world. It does not change the configuration of a client, or report a change of `server.toml`. Those changes wait for `mu config reload`. If the files of a world are bad at a pass, the world keeps its scripts. The next `mu config reload` names the bad file. A pass does not change a fake world.
 
-A change of a TOML file starts no pass. A save of any file under `scripts/` starts one, also a temporary file of an editor. A pass that finds no changed script does nothing.
+A change of a TOML file starts no pass. A save of any file under `scripts/` starts one, also a temporary file of an editor. A pass that finds no changed script does nothing. A script that does not load records its error once: a pass does not load the same text again, but `mu config reload` does. If a file under `scripts/` is bad, for example a script name that is not valid, a pass writes the error to the server log once.
 
-The system can miss a change on a network disk or in a container mount. It can also miss a change behind a symbolic link under `scripts/` to a place outside the configuration directory. If you work there, run `mu config reload` after a save. If the watcher cannot start, for example because the configuration directory does not exist, the server writes one warning and serves on. `mu config reload` then still applies a changed script. To turn the watcher off, start the server with `--script-watch off`, as [The server process](/guides/server/) tells.
+The system can miss a change on a network disk or in a container mount. It does not see a change behind a symbolic link under `scripts/`. If you work there, run `mu config reload` after a save. If the watcher cannot start, for example because the configuration directory does not exist, the server writes one warning and serves on. `mu config reload` then still applies a changed script. To turn the watcher off, start the server with `--script-watch off`, as [The server process](/guides/server/) tells.
 
 ### The commands of the built-in types
 

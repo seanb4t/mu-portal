@@ -85,4 +85,4 @@ Configuration Lua runs once and returns data, so each value of a world still com
 
 ## Source
 
-The first exploration. The OpenSpec change `project-foundation` recorded it. The Phase 1 exploration added the two uses, the hooks, the events and the trust rules. The OpenSpec change `lua-input-hooks` added the limits on each script, the refusal and the swap at a reload, and moved the scripts from stock Lua to Luau. The OpenSpec change `lua-script-watcher` added the watcher of the scripts and the system line of a swap.
+The first exploration. The OpenSpec change `project-foundation` recorded it. The Phase 1 exploration added the two uses, the hooks, the events and the trust rules. The OpenSpec change `lua-input-hooks` added the limits on each script, the refusal and the swap at a reload. It also moved the scripts from stock Lua to Luau. The OpenSpec change `lua-script-watcher` added the watcher of the scripts and the system line of a swap.

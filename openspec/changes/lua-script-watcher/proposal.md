@@ -34,12 +34,14 @@ None.
 - A fake world keeps its scripts, as at a reload.
 - A good swap shows the system line `scripts changed, applied` in each client, and nothing on the stderr of the server. The owner chose this over a line in the server log. `mu config reload` now records the same line for each world whose scripts it swapped.
 - A swap gives the world a new Lua state, so what a script kept in a variable is gone. This was already so at a reload.
-- A script that still does not load records one more script error at each pass, because the pass tries it again. A save of any script under `scripts/` starts a pass.
+- A script that still does not load records its error once. A pass does not load the same text again, and a reload does. A pass writes an error of a file under `scripts/`, such as a script name that is not valid, once to the server log.
 - If the watcher cannot start, for example at the limit of watches of the system, the server logs one warning and runs on. `mu config reload` still applies the scripts.
 - The license of `notify` is CC0-1.0, a public domain dedication. `deny.toml` allows it for that one crate, as it allows MPL-2.0 for `nucleo-matcher`. `notify` needs `xxhash-rust`, whose license is BSL-1.0, the Boost Software License. `deny.toml` allows it for that one crate too.
 - Untested: the wait of 300 ms. The tests do not time the writes of an editor. Review covers the wait.
 - Untested: a configuration directory on a network disk or on a container mount, where the system can miss a change. There, `mu config reload` still applies the scripts.
-- Untested: a link under `scripts/` to a directory outside the configuration directory. Whether the watcher sees a change behind the link depends on the watcher backend.
+- The watcher does not follow a link under the configuration directory. A change behind a link under `scripts/` needs `mu config reload`.
+- A reload keeps the scripts that a pass applied to a world whose files the reload keeps.
+- The scenarios of `config-store` for the line `scripts changed, applied` run with the watcher off: a pass that applied a script first gives that line no reason.
 
 ## Where this differs from the convention of the field
 
