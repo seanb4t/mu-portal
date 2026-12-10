@@ -25,7 +25,7 @@ use crate::store::{NoticeSink, Opened, ServerCheck, Store, load_scripts, with_ho
 pub const MEMORY: &str = "memory";
 
 /// A secret store that the recipe and the fake worlds of a host share.
-pub type Secrets = Arc<dyn SecretStore + Send + Sync>;
+pub type Secrets = Arc<dyn SecretStore>;
 
 /// The setup of each configured world: the one recipe that the start, a reload and an add use.
 #[derive(Clone)]

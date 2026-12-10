@@ -132,7 +132,7 @@ async fn missing_secret_variable_at_connect() {
     let mut session = start(&conf, &[("ARIA_PW", None)]).await;
     let error = session.client.connect("alpha/aria").await.unwrap_err();
     assert_eq!(error.code, "failed_precondition");
-    assert!(error.message.contains("ARIA_PW"), "{}", error.message);
+    assert!(error.message.contains("env:ARIA_PW"), "{}", error.message);
     no_event_since_start(&mut session).await;
     assert_eq!(game.connects(), 0);
 }

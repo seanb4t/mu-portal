@@ -423,6 +423,28 @@ async fn short_connection_keeps_the_count() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_missing_variable_fails_the_call() {
+    let store = EnvSecretStore::with_lookup(|_| None);
+    let reference: SecretRef = "env:PW".parse().unwrap();
+    let world = ResolvedWorld {
+        reconnect: Reconnect::Off,
+        ..ResolvedWorld::with_default_login(id("alpha/aria"), reference.clone())
+    };
+    let game = ScriptedGame::new(Script::new());
+    let setup = WorldSetup::new(world, None, Arc::new(game.clone()))
+        .with_secret_source(SecretSource::Store(reference, Arc::new(store)));
+    let portal = portal(vec![setup], Vec::new());
+    let refused = portal.connect(&id("alpha/aria")).await.unwrap_err();
+    assert!(
+        matches!(&refused, PortalError::NoSecret(_, reason) if reason.contains("env:PW")),
+        "{refused:?}"
+    );
+    idle(&portal).await;
+    assert!(events(&portal).is_empty(), "{:#?}", events(&portal));
+    assert_eq!(game.connects(), 0);
+}
+
+#[tokio::test(start_paused = true)]
 async fn secret_gone_at_reconnect_stops() {
     let values = Mutex::new(vec![None, Some(OsString::from(PW))]);
     let store = EnvSecretStore::with_lookup(move |_| values.lock().unwrap().pop().flatten());

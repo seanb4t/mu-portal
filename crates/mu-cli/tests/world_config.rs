@@ -724,6 +724,70 @@ fn show_does_not_read_the_secret() {
 }
 
 #[test]
+fn show_does_not_read_a_keychain_item() {
+    let config = Config::base().file(
+        "characters/alpha/aria.toml",
+        "[login]\nname = \"Aria\"\nsecret = \"keychain:mu/alpha/aria\"\n",
+    );
+    let output = mu_with(
+        &["world", "show", "alpha/aria", "--config", config.arg()],
+        &[("MU_KEYCHAIN", None)],
+    );
+    assert!(succeeds(&output).contains("keychain:mu/alpha/aria"));
+}
+
+#[test]
+fn each_form_is_a_reference() {
+    let config = Config::base()
+        .file(
+            "characters/alpha/aria.toml",
+            "[login]\nname = \"Aria\"\nsecret = \"env:ARIA_PW\"\n",
+        )
+        .file(
+            "characters/alpha/bea.toml",
+            "[login]\nname = \"Bea\"\nsecret = \"keychain:mu/alpha/bea\"\n",
+        )
+        .file(
+            "characters/alpha/cyd.toml",
+            "[login]\nname = \"Cyd\"\nsecret = \"op://MUSH/cyd/password\"\n",
+        );
+    succeeds(&config.list());
+}
+
+#[test]
+fn a_section_in_a_1password_reference() {
+    let config = Config::base().file(
+        "characters/alpha/aria.toml",
+        "[login]\nname = \"Aria\"\nsecret = \"op://MUSH/aria/login/password\"\n",
+    );
+    assert!(succeeds(&config.show("alpha/aria")).contains("op://MUSH/aria/login/password"));
+}
+
+#[test]
+fn a_keychain_reference_with_no_account() {
+    let config = Config::base().file(
+        "characters/alpha/aria.toml",
+        "[login]\nname = \"Aria\"\nsecret = \"keychain:mu\"\n",
+    );
+    fails_naming(
+        &config.list(),
+        &["characters/alpha/aria.toml", "login.secret"],
+    );
+}
+
+#[test]
+fn a_1password_reference_with_no_field() {
+    let config = Config::base().file(
+        "characters/alpha/aria.toml",
+        "[login]\nname = \"Aria\"\nsecret = \"op://MUSH/aria\"\n",
+    );
+    fails_naming(
+        &config.list(),
+        &["characters/alpha/aria.toml", "login.secret"],
+    );
+}
+
+#[test]
 fn show_spells_the_modes_as_the_configuration() {
     for (table, mode) in [
         ("keepalive", "interval"),

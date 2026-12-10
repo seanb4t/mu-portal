@@ -565,7 +565,7 @@ pub(crate) async fn run(parts: SessionParts, settings: Settings) {
                 let span = session.conn.span();
                 session.on_keepalive(at).instrument(span).await;
             }
-            Step::Timer(Timer::Attempt, _) => session.on_attempt(),
+            Step::Timer(Timer::Attempt, _) => session.on_attempt().await,
         }
         if let Some(halt) = session.halted.take() {
             session.halt(&halt);
@@ -1021,8 +1021,8 @@ impl Session {
 
     /// Starts the next attempt to connect. A refused attempt, for a failed read of the secret or
     /// a stop, ends the wait in `Down`.
-    fn on_attempt(&mut self) {
-        if let Err(error) = self.connect(0, true) {
+    async fn on_attempt(&mut self) {
+        if let Err(error) = self.connect(0, true).await {
             self.conn = Conn::Down;
             self.set_state(WorldState::Disconnected);
             self.record_once(
@@ -1114,7 +1114,7 @@ impl Session {
     /// `world.connection` span, and starts the connect of the transport under
     /// [`CONNECT_TIMEOUT`]. A refusal or a failed read starts nothing. A
     /// connect that is not an `attempt` sets the count of failed attempts to 0.
-    fn connect(&mut self, depth: u8, attempt: bool) -> Result<(), PortalError> {
+    async fn connect(&mut self, depth: u8, attempt: bool) -> Result<(), PortalError> {
         if self.parts.stopped.load(Ordering::Acquire) {
             return Err(PortalError::Stopped);
         }
@@ -1125,7 +1125,7 @@ impl Session {
         let Some(transport) = self.settings.transport.clone() else {
             return Err(PortalError::NoTransport(self.world().clone()));
         };
-        if let Some(password) = self.read_secret()? {
+        if let Some(password) = self.read_secret().await? {
             self.password = Some(password);
         }
         self.route.reset();
@@ -1162,18 +1162,26 @@ impl Session {
     }
 
     /// The password of a connect, read from its source. None for a world with no login.
-    fn read_secret(&self) -> Result<Option<Secret>, PortalError> {
-        if self.settings.login.is_none() {
-            return Ok(None);
+    /// The read borrows nothing of the session, so the actor stays `Send` across it.
+    fn read_secret(&self) -> impl Future<Output = Result<Option<Secret>, PortalError>> + use<> {
+        let world = self.world().clone();
+        let source = self
+            .settings
+            .login
+            .as_ref()
+            .map(|_| self.settings.secret.clone());
+        async move {
+            let no_secret = |reason: String| PortalError::NoSecret(world, reason);
+            match source {
+                None => Ok(None),
+                Some(None) => Err(no_secret("the world has no secret".to_owned())),
+                Some(Some(source)) => source
+                    .read()
+                    .await
+                    .map(Some)
+                    .map_err(|error| no_secret(error.to_string())),
+            }
         }
-        let no_secret = |reason: String| PortalError::NoSecret(self.world().clone(), reason);
-        let Some(source) = &self.settings.secret else {
-            return Err(no_secret("the world has no secret".to_owned()));
-        };
-        source
-            .read()
-            .map(Some)
-            .map_err(|error| no_secret(error.to_string()))
     }
 
     async fn login(&mut self, depth: u8) -> Reply {
@@ -1459,7 +1467,7 @@ impl Session {
             }
             Command::Connect { .. } => {
                 if matches!(self.conn, Conn::Down | Conn::Waiting { .. }) {
-                    self.connect(depth, false)?;
+                    self.connect(depth, false).await?;
                 }
                 Ok(None)
             }

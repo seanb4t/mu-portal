@@ -290,8 +290,15 @@ fn load_worlds(
     // The record of a restart says which worlds connect at this start.
     host.autoconnect(restart_record(std::env::var_os(RESTART_ENV)));
     let line_break = LineBreak::new("%r").map_err(|error| error.to_string())?;
+    // The worlds load before the runtime of `serve_worlds` starts, and a read of a store needs
+    // the timer and the process driver of a runtime.
+    let reads = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| error.to_string())?;
     for fake in &args.fake_worlds {
-        let password = load_password(host.secrets().as_ref(), &fake.secret)
+        let password = reads
+            .block_on(load_password(host.secrets().as_ref(), &fake.secret))
             .map_err(|error| format!("{}: {error}", fake.id))?;
         let transport = FakeTransport::with_secret(fake.id.character(), &password);
         let world = ResolvedWorld {
