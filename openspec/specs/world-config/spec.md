@@ -592,7 +592,7 @@ The scripts of the global layer SHALL be the files `scripts/global/<id>.lua`. Th
 #### Scenario: A script of each layer
 - **GIVEN** the game `alpha` extends the user type `rp`, and the files `scripts/global/o.lua`, `scripts/types/rp/t.lua`, `scripts/games/alpha/g.lua` and `scripts/characters/alpha/aria/c.lua`
 - **WHEN** the user runs `mu world show alpha/aria --config <dir>`
-- **THEN** stdout lists the scripts `c`, `g`, `o` and `t`
+- **THEN** stdout lists the scripts `c`, `g`, `o` and `t`, and `mux-emit` of the built-in type `tinymux`
 
 #### Scenario: A global script with no global file
 - **GIVEN** a directory with no `global.toml`, and `scripts/global/a.lua` that adds `!` to each line of input
@@ -600,9 +600,10 @@ The scripts of the global layer SHALL be the files `scripts/global/<id>.lua`. Th
 - **THEN** stdout is the line `hi!`
 
 #### Scenario: Files that are not Lua files
-- **GIVEN** the directory `scripts/global` holds `a.lua~`, `notes.txt`, `notes.toml`, `.#a.lua` and `.a.lua.swp`
+- **GIVEN** the game `alpha` extends `tinymux`
+- **AND** the directory `scripts/global` holds `a.lua~`, `notes.txt`, `notes.toml`, `.#a.lua` and `.a.lua.swp`
 - **WHEN** the user runs `mu world show alpha/aria --config <dir>`
-- **THEN** stdout lists no script
+- **THEN** stdout lists one script, `mux-emit`, with the source `built-in tinymux`
 - **AND** the exit status is 0
 
 #### Scenario: The edges of an id
@@ -646,8 +647,8 @@ A Lua file is a file under `scripts` whose name ends in `.lua`, in any case of t
 - **THEN** stdout parses as TOML, and its `scripts` hold the ids `c`, `g`, `o` and `t`, in that order
 - **AND** the entry of `g` names `scripts/games/alpha/g.lua`
 
-### Requirement: A built-in type can hold scripts
-A built-in type SHALL be able to hold scripts, inside the binary. A world SHALL get the scripts of each built-in type of its type chain, as it gets the scripts of a user type. `mu world show` SHALL name the source `built-in <type>` for such a script. A layer SHALL be able to disable or replace such a script by its id.
+### Requirement: A built-in type holds scripts
+A built-in type SHALL hold scripts, inside the binary. A world SHALL get the scripts of each built-in type of its type chain, as it gets the scripts of a user type. `mu world show` SHALL name the source `built-in <type>` for such a script. A layer SHALL be able to disable or replace such a script by its id.
 
 #### Scenario: A script of a built-in type
 - **GIVEN** a test gives the resolver the built-in type `tinymux` with the script `t`, and the game `alpha` extends `tinymux`
@@ -659,7 +660,7 @@ A built-in type SHALL be able to hold scripts, inside the binary. A world SHALL 
 - **WHEN** the test resolves the world `alpha/aria`
 - **THEN** the world holds no script
 
-#### Scenario: No built-in type ships a script
+#### Scenario: The shipped scripts of a built-in type
 - **GIVEN** the game `alpha` extends `rhostmush`, and the directory has no `scripts`
 - **WHEN** the user runs `mu world show alpha/aria --config <dir>`
-- **THEN** stdout lists no script
+- **THEN** stdout lists the scripts `mux-page` and `mux-emit`, each with the source `built-in rhostmush`, and no other script
