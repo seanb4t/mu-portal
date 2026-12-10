@@ -18,6 +18,7 @@ The GitHub issue #370 tracks this change, and the change closes it. The engine s
   | `aresmush` | `mux-page` | A list of names with commas becomes a list with spaces |
   | `evennia` | `mux-pose`, `mux-page`, `mux-whisper` | `;'s` becomes `:'s`. `p a b=hi` becomes `page a,b = hi`. `w a=hi` becomes `whisper a = hi`. A pose with no space in a page, and any pose in a whisper, is refused |
 
+- **BREAKING**: the built-in types now ship scripts, so a page, a whisper, a pose or an emit no longer reaches every game as typed. The world-config requirement "A built-in type can hold scripts" gives way to "A built-in type holds scripts".
 - A layer can turn off one of these scripts with `disable = ["mux-page"]`, or replace it with a script of the same id.
 - The live tests of TinyMUX, AresMUSH and Evennia send an emit, an `@emit`, a pose and a page in the TinyMUX form. Each test checks what the game shows.
 - The guide shows the commands of each built-in type, `require`, and an example script for one game that rewrites `\text` to `\\ text`.
@@ -66,6 +67,7 @@ The GitHub issue #370 tracks this change, and the change closes it. The engine s
 
 - `lua-scripts`: a script gets `require` for the built-in modules, and the list of names that a script does not get loses `require`.
 - `live-games`: the live test of each family sends the commands in their TinyMUX form.
+- `world-config`: a built-in type ships scripts, so `mu world show` of a world of a built-in type lists them.
 
 ## Impact
 
