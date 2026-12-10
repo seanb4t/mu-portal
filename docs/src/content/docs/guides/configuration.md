@@ -66,13 +66,13 @@ secret = "env:ARIA_PW"
 | `match_kib` | How much of a line the line rules see, in KiB: 8 to 32. The default is 8 |
 | `login.template` | The login line, with `{login}` and `{password}` in it |
 | `login.name` | The login name |
-| `login.secret` | A reference to the password, such as `env:ARIA_PW` |
+| `login.secret` | A reference to the password: `env:`, `keychain:` or `op://` |
 | `keepalive.mode`, `keepalive.command`, `keepalive.seconds` | When to send a line that keeps the connection open, the line, and its seconds |
 | `reconnect.mode`, `reconnect.initial`, `reconnect.max`, `reconnect.attempts` | Whether the world connects again after a drop, and how long it waits |
 | `rules` | The line rules, each with an `id` |
 | `disable` | The ids of inherited rules and scripts to remove |
 
-A password is never a value in a file. `login.secret` names a place that holds it. Each world must set a host and a port. `login.name` and `login.secret` go together. A world with neither of them logs in by hand.
+A password is never a value in a file. `login.secret` names a place that holds it. The guide [Secrets and passwords](/guides/secrets/) tells the forms of a reference. Each world must set a host and a port. `login.name` and `login.secret` go together. A world with neither of them logs in by hand.
 
 ## Connect, keepalive and reconnect
 
@@ -468,14 +468,14 @@ If a file has an error, `mu world list`, `mu world show` and `mu server` print t
 To add a world, run `mu world add` with its id. For a new game, give the host, the port and the type:
 
 ```bash
-mu world add alpha/aria --host mux.example.org --port 4201 --type tinymux --login-name Aria --secret env:ARIA_PW
+mu world add alpha/aria --host mux.example.org --port 4201 --type tinymux --login-name Aria
 ```
 
 The server checks the new world with every check of `mu world list` before it writes. Then it writes `games/alpha.toml` and `characters/alpha/aria.toml`, and applies the new world at once. The command prints each path that it wrote, then `alpha/aria: added`. If a check fails, the server writes no file, and the command prints the file and the field and exits with status 1. The add never writes over a file that is there.
 
 If the game file exists, the add does not change it, and a second character needs no game flag. If you give a game flag, it must equal the value that the world already gets. To change a value of a game, edit its file.
 
-`--tls` writes `enabled = true` in the table `tls` of a new game, and `--tls=false` writes `enabled = false`. `--login-name` and `--secret` go together. `--secret` takes only a secret reference such as `env:ARIA_PW`, never the password. A world with neither of them logs in by hand.
+`--tls` writes `enabled = true` in the table `tls` of a new game, and `--tls=false` writes `enabled = false`. With `--login-name` and no `--secret`, the command asks for the password, and the server stores it. `--secret` takes a secret reference such as `env:ARIA_PW`, never the password, and the command then asks nothing. `--secret` needs `--login-name`. A world with neither of them logs in by hand. The guide [Secrets and passwords](/guides/secrets/) tells where the server stores a password.
 
 To remove a world, run:
 
@@ -483,7 +483,7 @@ To remove a world, run:
 mu world remove alpha/aria
 ```
 
-The server deletes `characters/alpha/aria.toml`, and keeps the game file. If the character file is a link, the server deletes the link and keeps the file that it names. The server also deletes the directory `scripts/characters/alpha/aria` with each script in it. If that directory is a link, the server deletes the link and keeps the directory that it names. To keep the scripts of a character, copy them before the remove. The command prints a line of the table of the next section.
+The server deletes `characters/alpha/aria.toml`, and keeps the game file. It also deletes the item of the password that it stored for the world. If the character file is a link, the server deletes the link and keeps the file that it names. The server also deletes the directory `scripts/characters/alpha/aria` with each script in it. If that directory is a link, the server deletes the link and keeps the directory that it names. To keep the scripts of a character, copy them before the remove. The command prints a line of the table of the next section.
 
 If nothing listens on the socket, both commands start a server, as `mu client` does. An add or a remove applies only its own world. A change of another file waits for `mu config reload`. Neither command can add or remove a fake world. If the files changed but the server cannot apply the world, the command writes the notice to stderr and exits with status 1.
 

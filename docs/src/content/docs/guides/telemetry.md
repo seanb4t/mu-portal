@@ -2,7 +2,7 @@
 title: The server file and telemetry
 description: Send the traces and metrics of mu server to an OpenTelemetry collector with server.toml or the standard OTEL variables.
 sidebar:
-  order: 3
+  order: 4
 ---
 
 This guide shows how to send the traces and metrics of `mu server` to a collector. A collector is a service that receives OpenTelemetry data over OTLP, the OpenTelemetry protocol. Without a collector, the server sends nothing and writes no line about telemetry.

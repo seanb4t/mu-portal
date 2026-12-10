@@ -2,7 +2,7 @@
 title: The layout of the client
 description: Arrange the screen of mu client with blocks, short sentences and named layouts.
 sidebar:
-  order: 5
+  order: 6
 ---
 
 This guide shows how to choose and write the layout of `mu client`. The layout says which parts of the screen show, and where.

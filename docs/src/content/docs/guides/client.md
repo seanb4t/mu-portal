@@ -2,7 +2,7 @@
 title: The client configuration
 description: Choose the server and the device of mu client, and change its keys, its echo line, its tab label and its statusline with the client layers of the server.
 sidebar:
-  order: 4
+  order: 5
 ---
 
 This guide shows how `mu client` finds its server and how long it waits for it. It also shows how to change the keys, the echo line and the tab label of the client. The guide [Layouts](/guides/layouts/) shows how to change the screen. The echo line is the row that shows each text that you send, after `> `.

@@ -29,7 +29,7 @@
 
 ## 5. Documentation
 
-- [ ] 5.1 Write `docs/src/content/docs/guides/secrets.md`, as D14 says: the three forms, `[secrets]`, the setup of a service account with `mu secret set`, `mu world password`, and what a rebuilt unsigned `mu` does to the Keychain. Edit the part on the login of `docs/src/content/docs/guides/configuration.md`, the table of flags of `docs/src/content/docs/guides/server.md`, and `docs/src/content/docs/decisions/where-the-server-runs.md`. Make sure that no page names a GitHub issue. Verify with `mise run docs:check`. Covers: none
+- [x] 5.1 Write `docs/src/content/docs/guides/secrets.md`, as D14 says: the three forms, `[secrets]`, the setup of a service account with `mu secret set`, `mu world password`, and what a rebuilt unsigned `mu` does to the Keychain. Edit the part on the login of `docs/src/content/docs/guides/configuration.md`, the table of flags of `docs/src/content/docs/guides/server.md`, and `docs/src/content/docs/decisions/where-the-server-runs.md`. Make sure that no page names a GitHub issue. Verify with `mise run docs:check`. Covers: none
 
 ## 6. Reviews and the whole check
 
