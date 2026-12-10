@@ -6,6 +6,7 @@ pub mod host;
 pub mod serve;
 pub mod service;
 pub mod store;
+mod watch;
 pub mod write;
 
 pub use control::{Control, Ending, Identity, Preflight};

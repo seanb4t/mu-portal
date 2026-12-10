@@ -801,3 +801,62 @@ async fn a_fake_world_with_a_script() {
     session.client.send(WORLD, "hi").await.unwrap();
     session.line(WORLD, "You say, \"hi!\"").await;
 }
+
+/// The echo events of the source system with the text of a swap, of `world`, in `events`.
+fn system_lines<'a>(events: &'a [mu_proto::Event], world: &str) -> Vec<&'a mu_proto::Event> {
+    events
+        .iter()
+        .filter(|event| {
+            event.world == world
+                && event.kind == EventKind::EVENT_KIND_ECHO
+                && event.source == mu_proto::Source::SOURCE_SYSTEM
+                && event.text == mu_core::SCRIPTS_APPLIED
+        })
+        .collect()
+}
+
+/// Every event of the server up to the event of `world` with the text `text`.
+async fn events_until(server: ServerProcess, world: &str, text: &str) -> Vec<mu_proto::Event> {
+    let mut session = Session::on(server);
+    session
+        .until(text, |event| event.world == world && event.text == text)
+        .await;
+    session.seen().to_vec()
+}
+
+#[tokio::test]
+async fn a_reload_that_swaps_the_scripts_records_a_system_line() {
+    let (game, _listening, dir, server) = connected_with(&adds("!")).await;
+    let dir = dir.file(A, &adds("?"));
+    reload(server.socket()).await;
+    assert_eq!(game_gets(&server, &game, "hi").await, "hi?");
+    let events = events_until(server, WORLD, "hi?").await;
+    assert_eq!(system_lines(&events, WORLD).len(), 1, "{events:?}");
+    drop(dir);
+}
+
+#[tokio::test]
+async fn a_reload_with_no_change_of_a_script_records_no_system_line() {
+    let (game, _listening, dir, server) = connected_with(&adds("!")).await;
+    let dir = dir.file("characters/alpha/aria.toml", &format!("{ON}# a comment\n"));
+    reload(server.socket()).await;
+    assert_eq!(game_gets(&server, &game, "hi").await, "hi!");
+    let events = events_until(server, WORLD, "hi!").await;
+    assert_eq!(system_lines(&events, WORLD).len(), 0, "{events:?}");
+    drop(dir);
+}
+
+#[tokio::test]
+async fn a_reload_that_adds_a_world_records_no_system_line() {
+    let (_game, _listening, dir, server) = connected_with(&adds("!")).await;
+    let (game_b, listening_b) = game().await;
+    let dir = dir
+        .file("games/beta.toml", &game_file(listening_b.addr().port()))
+        .file("characters/beta/ben.toml", ON);
+    reload(server.socket()).await;
+    connected(&game_b, 1).await;
+    server.client().send("beta/ben", "hi").await.unwrap();
+    let events = events_until(server, "beta/ben", "hi!").await;
+    assert_eq!(system_lines(&events, "beta/ben").len(), 0, "{events:?}");
+    drop(dir);
+}

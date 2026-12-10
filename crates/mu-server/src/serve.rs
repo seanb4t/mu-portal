@@ -106,10 +106,13 @@ pub(crate) struct Parts {
     pub handlers: Vec<Arc<dyn Handler>>,
     /// The texts that the API reports.
     pub shown: Shown,
+    /// Whether the watcher of the scripts runs.
+    pub script_watch: bool,
 }
 
 /// Runs steps 3 to 7 of the server: lock, clear, bind with mode 0600, write the line on
-/// stderr, build the `Portal` and connect each world. The configuration calls of the API read
+/// stderr, build the `Portal`, connect each world, and start the watcher of the scripts if
+/// `script_watch` is set. The configuration calls of the API read
 /// `store`, and a reload or an add makes the setup of a world with `recipe`. It serves until
 /// `shutdown` resolves or the API accepts a stop or a restart through `control`, and returns
 /// which ending that is.
@@ -149,11 +152,16 @@ pub(crate) async fn serve(
         journal,
         handlers,
         shown,
+        script_watch,
     } = parts;
     let portal = Portal::start(journal, worlds, handlers);
     portal.connect_at_start().await;
 
     let (stopping, stop_receiver) = watch::channel(false);
+    // The warning of a watcher that cannot start goes out before the socket serves.
+    if script_watch {
+        crate::watch::start(Arc::clone(&store), portal.clone(), stop_receiver.clone());
+    }
     let api = PortalApi::new(
         portal.clone(),
         uuid::Uuid::new_v4().to_string(),

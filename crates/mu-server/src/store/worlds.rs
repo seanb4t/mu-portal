@@ -13,7 +13,7 @@ use mu_core::world::{
 };
 use mu_core::{Portal, ResolvedWorld, WorldId, WorldState};
 
-use super::{Notice, Store, WorldChange, WorldEdit, WorldNotices, WriteError};
+use super::{Notice, Retry, Store, WorldChange, WorldEdit, WorldNotices, WriteError};
 use crate::host::WorldRecipe;
 use crate::write;
 
@@ -379,7 +379,7 @@ impl Store {
         let old = applied.insert(id.clone(), world.clone());
         // The store serves the scripts of the old world, which the session runs.
         let scripts = if old.is_some() {
-            self.swap_scripts_of(world, portal)
+            self.swap_scripts_of(world, portal, Retry::Again)
         } else {
             Vec::new()
         };

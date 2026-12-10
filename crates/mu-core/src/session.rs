@@ -118,11 +118,7 @@ pub(crate) enum Request {
     /// a connect. A drop decides its reconnect with them.
     Replace(Box<Settings>),
     /// New hooks, which the session uses from its next line on, with an open connection too.
-    /// With no hooks, the session keeps the ones that it has. It records the notes.
-    Hooks {
-        hooks: Option<Vec<Arc<dyn Hook>>>,
-        notes: Vec<Note>,
-    },
+    Hooks(NewHooks),
     /// The world left the configuration. The answer tells whether the world is still listed:
     /// it is connected, or a replace ended the retire.
     Retire(oneshot::Sender<bool>),
@@ -293,6 +289,21 @@ pub(crate) struct SessionParts {
     /// Set by [`crate::Portal::stop`]. After it, the session refuses each connect.
     pub(crate) stopped: Arc<AtomicBool>,
 }
+
+/// A request for new hooks.
+pub(crate) struct NewHooks {
+    /// The hooks. With none, the session keeps the ones that it has.
+    pub(crate) hooks: Option<Vec<Arc<dyn Hook>>>,
+    /// The notes of the load, which the session records.
+    pub(crate) notes: Vec<Note>,
+    /// If true and `hooks` is some, the session also records the system line
+    /// [`SCRIPTS_APPLIED`].
+    pub(crate) applied: bool,
+}
+
+/// The text of the system line that a session records when it takes the hooks of a swap.
+/// `mu config reload` writes the same text for each world whose scripts it swapped.
+pub const SCRIPTS_APPLIED: &str = "scripts changed, applied";
 
 /// The time that a connect of the transport can take.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -520,9 +531,7 @@ pub(crate) async fn run(parts: SessionParts, settings: Settings) {
             }
             Step::Request(Some(Request::Frame(frame))) => session.on_frame(frame).await,
             Step::Request(Some(Request::Replace(settings))) => session.on_replace(settings).await,
-            Step::Request(Some(Request::Hooks { hooks, notes })) => {
-                session.on_hooks(hooks, notes).await;
-            }
+            Step::Request(Some(Request::Hooks(new))) => session.on_hooks(new).await,
             Step::Request(Some(Request::Retire(reply))) => {
                 session.on_retire();
                 // The world leaves the list before the answer.
@@ -849,8 +858,15 @@ impl Session {
     }
 
     /// Takes new hooks for the next line, in the settings that wait too, and records the notes
-    /// of their load. With no hooks, the session keeps the ones that it has.
-    async fn on_hooks(&mut self, hooks: Option<Vec<Arc<dyn Hook>>>, notes: Vec<Note>) {
+    /// of their load. With no hooks, the session keeps the ones that it has. With `applied` and
+    /// some hooks, it then records the system line [`SCRIPTS_APPLIED`].
+    async fn on_hooks(&mut self, new: NewHooks) {
+        let NewHooks {
+            hooks,
+            notes,
+            applied,
+        } = new;
+        let swapped = hooks.is_some();
         if let Some(hooks) = hooks {
             if let Some(pending) = &mut self.pending {
                 pending.hooks.clone_from(&hooks);
@@ -858,6 +874,12 @@ impl Session {
             self.settings.hooks = hooks;
         }
         self.load_notes(notes).await;
+        if applied && swapped && self.halted.is_none() {
+            // A journal that failed for too long set the halt, which the loop of `run` reads.
+            let _ = self
+                .record(EventKind::Echo, Origin::System, SCRIPTS_APPLIED, 0)
+                .await;
+        }
     }
 
     /// Handles the notes of the hooks: an error note is a script error, a `debug` or `info`

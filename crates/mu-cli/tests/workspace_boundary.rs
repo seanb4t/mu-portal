@@ -107,6 +107,8 @@ const ALLOWED_CRATES: &[(&str, &[&str])] = &[
             "buffa",
             "connectrpc",
             "futures",
+            "notify",
+            "notify-debouncer-mini",
             "proptest",
             "sha2",
             "tempfile",

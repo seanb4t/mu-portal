@@ -7,7 +7,7 @@ use tokio::sync::{mpsc, watch};
 
 use crate::id::WorldId;
 use crate::script::{Hook, Note};
-use crate::session::{Request, Settings, WorldStatus};
+use crate::session::{NewHooks, Request, Settings, WorldStatus};
 use crate::world::LineBreak;
 
 /// What the engine holds of one listed world.
@@ -30,9 +30,14 @@ impl Entry {
     }
 
     /// Gives the session `hooks` for its next line, or with none only the `notes` to record.
-    pub(crate) fn hooks(&self, hooks: Option<Vec<Arc<dyn Hook>>>, notes: Vec<Note>) {
+    /// With `applied` and some hooks, the session also records the system line of a swap.
+    pub(crate) fn hooks(&self, hooks: Option<Vec<Arc<dyn Hook>>>, notes: Vec<Note>, applied: bool) {
         // As in `take`, the channel is open while the world is listed.
-        let _ = self.requests.send(Request::Hooks { hooks, notes });
+        let _ = self.requests.send(Request::Hooks(NewHooks {
+            hooks,
+            notes,
+            applied,
+        }));
     }
 }
 

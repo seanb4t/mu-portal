@@ -287,7 +287,8 @@ impl Portal {
 
     /// Gives `world` new hooks. Its session uses them from its next line on, with an open
     /// connection too. With no hooks, the session keeps the ones that it has. The session
-    /// records `notes`.
+    /// records `notes`. If `applied` is set and the hooks are some, the session then records the
+    /// system line [`SCRIPTS_APPLIED`](crate::SCRIPTS_APPLIED).
     ///
     /// # Errors
     ///
@@ -297,12 +298,13 @@ impl Portal {
         world: &WorldId,
         hooks: Option<Vec<Arc<dyn Hook>>>,
         notes: Vec<Note>,
+        applied: bool,
     ) -> Result<(), PortalError> {
         let entries = self.router.read();
         let entry = entries
             .get(world)
             .ok_or_else(|| PortalError::UnknownWorld(world.clone()))?;
-        entry.hooks(hooks, notes);
+        entry.hooks(hooks, notes, applied);
         Ok(())
     }
 

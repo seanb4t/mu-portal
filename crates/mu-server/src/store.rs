@@ -17,8 +17,8 @@ use mu_config::{
 };
 use mu_core::rules::Rules;
 use mu_core::world::{
-    CLIENTS_DIR, ConfigError, DirSnapshot, Hidden, Script, SnapEntry, WorldLoad, merge_layers,
-    parse_toml, resolve_with_global,
+    CLIENTS_DIR, ConfigError, DirSnapshot, Hidden, SCRIPTS_DIR, Script, SnapEntry, WorldLoad,
+    merge_layers, parse_toml, resolve_with_global,
 };
 use mu_core::{
     Hook, LuaHost, Note, Portal, PortalError, ResolvedWorld, Retired, WorldSetup, WorldState,
@@ -812,28 +812,61 @@ struct Served {
     world: ResolvedWorld,
     /// The hooks that run them. A world with no script has none.
     hooks: Vec<Arc<dyn Hook>>,
+    /// The world whose scripts did not load at the last try, while these scripts stay.
+    failed: Option<ResolvedWorld>,
+}
+
+/// Whether a load of scripts that did not load at the last try loads them again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Retry {
+    /// A reload or an add loads them again, and records each error again.
+    Again,
+    /// A pass of the watcher skips them, so one change records each error once.
+    Skip,
 }
 
 impl Served {
+    /// The scripts of `world`, which `hooks` run.
+    fn new(world: ResolvedWorld, hooks: Vec<Arc<dyn Hook>>) -> Self {
+        Self {
+            world,
+            hooks,
+            failed: None,
+        }
+    }
+
     /// Loads the scripts of `world` if they differ from these scripts. None when they are the
-    /// same. If each script loads, the session of the world in `portal` takes the new hooks, and
+    /// same, or with [`Retry::Skip`] when they are the scripts that did not load at the last
+    /// try. If each script loads, the session of the world in `portal` takes the new hooks, and
     /// these scripts become the scripts of `world`. If not, the session keeps its hooks and
     /// records the failed scripts, and these scripts stay. It gives one notice for each script
     /// that did not load.
-    fn swap(&mut self, world: &ResolvedWorld, portal: &Portal) -> Option<Vec<Notice>> {
+    fn swap(
+        &mut self,
+        world: &ResolvedWorld,
+        portal: &Portal,
+        retry: Retry,
+    ) -> Option<Vec<Notice>> {
         if self.world.same_scripts(world) {
+            self.failed = None;
+            return None;
+        }
+        if retry == Retry::Skip
+            && self
+                .failed
+                .as_ref()
+                .is_some_and(|failed| failed.same_scripts(world))
+        {
             return None;
         }
         let load = load_scripts(world);
         // A world that left the list in the meantime takes no request.
         if load.notices.is_empty() {
-            let _ = portal.set_hooks(&world.id, Some(load.hooks.clone()), load.notes);
-            *self = Self {
-                world: world.clone(),
-                hooks: load.hooks,
-            };
+            let _ = portal.set_hooks(&world.id, Some(load.hooks.clone()), load.notes, true);
+            *self = Self::new(world.clone(), load.hooks);
         } else {
-            let _ = portal.set_hooks(&world.id, None, load.notes);
+            let _ = portal.set_hooks(&world.id, None, load.notes, false);
+            self.failed = Some(world.clone());
         }
         Some(load.notices)
     }
@@ -944,7 +977,7 @@ impl WorldEdit {
                 let connected = portal.add(setup).await;
                 // A listed world that was to leave has an open session, which takes the hooks
                 // now. A world that left in the meantime takes none.
-                let _ = portal.set_hooks(&id, Some(hooks), Vec::new());
+                let _ = portal.set_hooks(&id, Some(hooks), Vec::new(), false);
                 (Some(WorldChange::Added), connected.err())
             }
             Self::Change(world, connect) => {
@@ -991,8 +1024,8 @@ pub struct Store {
     root: Option<PathBuf>,
     start: DirSnapshot,
     client: watch::Sender<Arc<ClientPart>>,
-    /// The lock of the reloads and the writes. It holds the worlds that the engine has from the
-    /// directory, with the values of the files.
+    /// The lock of the reloads, the writes and the passes of the watcher of the scripts. It
+    /// holds the worlds that the engine has from the directory, with the values of the files.
     reload: Mutex<BTreeMap<WorldId, ResolvedWorld>>,
     /// The values of each world that a remove or a reload took out of the applied set while the
     /// engine keeps it until it disconnects. An entry can stay after the disconnect, so a reader
@@ -1001,6 +1034,9 @@ pub struct Store {
     /// The scripts that the store serves for each world of the engine from the directory. After
     /// the start, only a holder of the `reload` lock changes it.
     scripts: std::sync::Mutex<BTreeMap<WorldId, Served>>,
+    /// The texts of the errors of the files under `scripts/` that the last pass of the watcher
+    /// reported. Only a holder of the `reload` lock changes it.
+    script_file_errors: std::sync::Mutex<BTreeSet<String>>,
     /// The ids of the fake worlds, which no configured world can take.
     fake_worlds: BTreeSet<WorldId>,
     server_check: ServerCheck,
@@ -1038,6 +1074,7 @@ impl Store {
             reload: Mutex::new(applied),
             leaving: std::sync::Mutex::default(),
             scripts: std::sync::Mutex::default(),
+            script_file_errors: std::sync::Mutex::default(),
             fake_worlds: BTreeSet::new(),
             server_check,
             report,
@@ -1071,10 +1108,7 @@ impl Store {
         world: ResolvedWorld,
     ) -> (WorldSetup, Vec<Arc<dyn Hook>>, Vec<Notice>) {
         let load = load_scripts(&world);
-        let served = Served {
-            world: world.clone(),
-            hooks: load.hooks.clone(),
-        };
+        let served = Served::new(world.clone(), load.hooks.clone());
         self.served().insert(world.id.clone(), served);
         let setup = with_hooks(recipe.setup(world), load.hooks.clone(), load.notes);
         (setup, load.hooks, load.notices)
@@ -1093,23 +1127,28 @@ impl Store {
         self.scripts.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Loads the scripts of each world of `applied` whose scripts differ from the scripts that
-    /// the store serves for it. If each script loads, the session of the world in `portal`
-    /// takes the new hooks, and the store serves them. If not, the session keeps its hooks and
-    /// records the failed scripts, and the store keeps the old scripts, so the next reload loads
-    /// again. It gives the worlds with new hooks, and one notice for each script that did not
-    /// load.
+    /// Loads the scripts of each world of `applied` that `load` resolved, if they differ from
+    /// the scripts that the store serves for it. A world that `load` keeps keeps the scripts
+    /// that the store serves, which a pass can have swapped. If each script loads, the session
+    /// of the world in `portal` takes the new hooks, and the store serves them. If not, the
+    /// session keeps its hooks and records the failed scripts, and the store keeps the old
+    /// scripts, so the next reload loads them again. It gives the worlds with new hooks, and
+    /// one notice for each script that did not load.
     fn swap_scripts(
         &self,
         applied: &BTreeMap<WorldId, ResolvedWorld>,
+        load: &WorldLoad,
         portal: &Portal,
     ) -> (Vec<WorldId>, Vec<Notice>) {
         let mut served = self.served();
         served.retain(|id, _| applied.contains_key(id));
         let mut swapped = Vec::new();
         let mut notices = Vec::new();
-        for (id, world) in applied {
-            match served.get_mut(id).and_then(|old| old.swap(world, portal)) {
+        for (id, world) in applied.iter().filter(|(id, _)| !load.keeps(id)) {
+            match served
+                .get_mut(id)
+                .and_then(|old| old.swap(world, portal, Retry::Again))
+            {
                 None => {}
                 Some(failed) if failed.is_empty() => swapped.push(id.clone()),
                 Some(failed) => notices.extend(failed),
@@ -1118,13 +1157,71 @@ impl Store {
         (swapped, notices)
     }
 
-    /// Does for the one world `world` what [`Self::swap_scripts`] does for each world. It gives
-    /// one notice for each script that did not load.
-    fn swap_scripts_of(&self, world: &ResolvedWorld, portal: &Portal) -> Vec<Notice> {
+    /// Does for the one world `world` what [`Self::swap_scripts`] does for each world, with
+    /// `retry` for scripts that did not load at the last try. It gives one notice for each
+    /// script that did not load.
+    fn swap_scripts_of(&self, world: &ResolvedWorld, portal: &Portal, retry: Retry) -> Vec<Notice> {
         self.served()
             .get_mut(&world.id)
-            .and_then(|old| old.swap(world, portal))
+            .and_then(|old| old.swap(world, portal, retry))
             .unwrap_or_default()
+    }
+
+    /// The configuration directory, if the store has one.
+    #[must_use]
+    pub fn root(&self) -> Option<&Path> {
+        self.root.as_deref()
+    }
+
+    /// A pass of the watcher of the scripts. It reads the directory, and swaps the scripts of
+    /// each applied world whose scripts changed, as a reload does. It changes nothing else: not
+    /// the applied set, the client part, a connection, or the notices of a world file. A world
+    /// whose files do not resolve keeps its scripts. Scripts that did not load at the last try
+    /// do not load again. It gives the sink of the store each notice of a script that did not
+    /// load, and each error of a file under `scripts/` that the last pass did not give.
+    pub async fn apply_scripts(&self, portal: &Portal) {
+        let applied = self.reload.lock().await;
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        let shown = root.display().to_string();
+        let snapshot = match tokio::task::spawn_blocking(move || DirSnapshot::take(&root)).await {
+            Ok(Ok(snapshot)) => snapshot,
+            Ok(Err(error)) => {
+                tracing::warn!("{shown}: the watcher of the scripts cannot read: {error}");
+                return;
+            }
+            Err(error) => {
+                tracing::error!("{shown}: the pass of the scripts failed: {error}");
+                return;
+            }
+        };
+        let load = WorldLoad::of(&snapshot);
+        let file_errors: Vec<Notice> = load
+            .errors()
+            .iter()
+            .filter(|error| Path::new(error.path()).starts_with(SCRIPTS_DIR))
+            .map(|error| Notice::whole(error.path(), &error.to_string()))
+            .collect();
+        {
+            let mut reported = self
+                .script_file_errors
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            for notice in file_errors.iter().filter(|n| !reported.contains(&n.text)) {
+                (self.report)(notice);
+            }
+            *reported = file_errors.into_iter().map(|notice| notice.text).collect();
+        }
+        let notices: Vec<Notice> = load
+            .worlds()
+            .iter()
+            .filter(|world| applied.contains_key(&world.id))
+            .flat_map(|world| self.swap_scripts_of(world, portal, Retry::Skip))
+            .collect();
+        for notice in &notices {
+            (self.report)(notice);
+        }
     }
 
     /// Keeps each id of `ids`, the fake worlds of the server, from the configured worlds.
@@ -1167,12 +1264,13 @@ impl Store {
             let Some(snapshot) = snapshot else {
                 return reloaded;
             };
-            let (edits, notices, mut gone) = store.world_edits(&mut applied, &snapshot);
+            let load = WorldLoad::of(&snapshot);
+            let (edits, notices, mut gone) = store.world_edits(&mut applied, &load);
             for notice in &notices {
                 (store.report)(notice);
             }
             reloaded.notices.extend(notices);
-            let (swapped, mut script_notices) = store.swap_scripts(&applied, &portal);
+            let (swapped, mut script_notices) = store.swap_scripts(&applied, &load, &portal);
             let swapped = swapped.into_iter();
             reloaded
                 .worlds
@@ -1215,13 +1313,12 @@ impl Store {
     fn world_edits(
         &self,
         applied: &mut BTreeMap<WorldId, ResolvedWorld>,
-        snapshot: &DirSnapshot,
+        load: &WorldLoad,
     ) -> (
         Vec<WorldEdit>,
         Vec<Notice>,
         BTreeMap<WorldId, ResolvedWorld>,
     ) {
-        let load = WorldLoad::of(snapshot);
         let mut edits = Vec::new();
         let mut notices = Vec::new();
         let gone: Vec<WorldId> = applied

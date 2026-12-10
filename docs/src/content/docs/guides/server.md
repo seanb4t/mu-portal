@@ -57,6 +57,16 @@ The server does not start, and exits with status 1, in these cases. The error na
 
 The server does not change a file that it refuses, or its `-wal` file. If you do not need the old events, move the file away and start the server again. The [journal storage decision](/decisions/journal-storage/) describes the file and its hash chain.
 
+## The watcher of the scripts
+
+The server applies a saved Lua script with no reload. The section [A saved script](/guides/configuration/#a-saved-script) of the configuration guide tells what a pass does.
+
+| Flag | Variable | What it does |
+|---|---|---|
+| `--script-watch <on\|off>` | `MU_SCRIPT_WATCH` | Turns the watcher of `scripts/` on or off. `on` is the default. With `off`, only `mu config reload` applies a changed script |
+
+A flag wins over its variable. Another value is a usage error with status 2.
+
 ## Stop and restart live worlds
 
 A live world is in any state but disconnected: connected, connecting or waiting to reconnect. If a world is live, `stop` and `restart` change nothing, name each live world and exit with status 1.

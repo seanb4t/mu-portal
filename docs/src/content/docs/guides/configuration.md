@@ -377,6 +377,20 @@ ooc ((brb
 look
 ```
 
+### A saved script
+
+The server watches `scripts/` of the configuration directory. When you save a script, the server waits until the file had no change for 300 ms. It then makes a pass. A pass reads the directory and loads the scripts of each world whose scripts changed, as `mu config reload` does. You do not run a command. The connection stays open, and each script starts new, so a value that a script kept is gone.
+
+Each world whose scripts a pass applies records one system line in its journal: `scripts changed, applied`. Each client shows the line in the panes of the world. `mu config reload` records the same line for each world whose scripts it applies. A world whose scripts did not change records nothing, and keeps the values of its scripts.
+
+If a script does not load, the world keeps each script as it was. The world records a script error that names the file and the line, and the server writes a warning to its log. The world records no system line. After you fix the script and save it, the next pass applies it.
+
+A pass changes only the scripts. The scripts come from the files as they are at the pass, so a changed `extends`, `disable` or login name applies to the scripts too. A pass does not add or remove a world, or apply another value of a world. It does not change the configuration of a client, or report a change of `server.toml`. Those changes wait for `mu config reload`. If the files of a world are bad at a pass, the world keeps its scripts. The next `mu config reload` names the bad file. A pass does not change a fake world.
+
+A change of a TOML file starts no pass. A save of any file under `scripts/` starts one, also a temporary file of an editor. A pass that finds no changed script does nothing. A script that does not load records its error once: a pass does not load the same text again, but `mu config reload` does. If a file under `scripts/` is bad, for example a script name that is not valid, a pass writes the error to the server log once.
+
+The system can miss a change on a network disk or in a container mount. It does not see a change behind a symbolic link under `scripts/`. If you work there, run `mu config reload` after a save. If the watcher cannot start, for example because the configuration directory does not exist, the server writes one warning and serves on. `mu config reload` then still applies a changed script. To turn the watcher off, start the server with `--script-watch off`, as [The server process](/guides/server/) tells.
+
 ### The commands of the built-in types
 
 You type page, whisper, pose and emit in their TinyMUX form on each game. The built-in types hold scripts that rewrite these forms into the forms that their games read:
@@ -493,7 +507,7 @@ The command applies the client layers and the worlds. It prints one line on stdo
 
 A world with the same values and the same scripts gets no line. A value that moves to another file of the same world is no change.
 
-A changed script does not wait for a connect. The server loads the scripts of the world again, and each script starts new, so a value that a script kept is gone. If one script does not load, the world keeps each script as it was. The command writes one line to stderr that names the world, the file and the line of the error, and exits with status 1. The world also records a script error, and the other changes of the reload apply. A new world with a script that does not load starts without that script, and the command reports it in the same way.
+A changed script does not wait for a connect, and with the watcher on, a saved script needs no reload. The section [A saved script](#a-saved-script) tells how. The server loads the scripts of the world again, and each script starts new, so a value that a script kept is gone. If one script does not load, the world keeps each script as it was. The command writes one line to stderr that names the world, the file and the line of the error, and exits with status 1. The world also records a script error, and the other changes of the reload apply. A new world with a script that does not load starts without that script, and the command reports it in the same way.
 
 A reload never closes a session. It connects a disconnected world only when a new world sets `autoconnect = true`, or when a change turns `autoconnect` from off to on. So a world that you disconnected by hand stays disconnected.
 

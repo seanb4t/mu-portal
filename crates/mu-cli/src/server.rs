@@ -9,8 +9,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use clap::Args;
 use clap::CommandFactory as _;
+use clap::{Args, ValueEnum};
 use mu_core::world::DirSnapshot;
 use mu_core::{LineBreak, Reconnect, ResolvedWorld, SecretRef, WorldId, load_password};
 use mu_fake_server::FakeTransport;
@@ -44,6 +44,10 @@ pub struct ServerArgs {
     #[command(flatten)]
     journal: JournalArgs,
 
+    /// Whether the server applies a saved script under `scripts/` with no reload: `on` or `off`.
+    #[arg(long, env = SCRIPT_WATCH_ENV, value_enum, default_value_t)]
+    script_watch: ScriptWatch,
+
     /// A fake world for tests: `<id>=env:<NAME>`. The flag can repeat.
     #[arg(long = "fake-world", hide = true, value_name = "ID=env:NAME", value_parser = parse_fake_world)]
     fake_worlds: Vec<FakeWorld>,
@@ -51,6 +55,19 @@ pub struct ServerArgs {
     /// Load the start, then exit: the check of a restart.
     #[arg(long, hide = true)]
     check: bool,
+}
+
+/// The variable that turns the watcher of the scripts on or off.
+pub const SCRIPT_WATCH_ENV: &str = "MU_SCRIPT_WATCH";
+
+/// Whether the server watches the scripts of its configuration directory.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum ScriptWatch {
+    /// A saved script applies with no reload.
+    #[default]
+    On,
+    /// A changed script applies at the next `mu config reload`.
+    Off,
 }
 
 /// One `--fake-world` value.
@@ -250,7 +267,8 @@ fn load_worlds(
     let mut builder = HostBuilder::new(dir, snapshot)
         .server_check(check)
         .notices(Box::new(|notice| crate::warn("server", notice)))
-        .fake_ids(args.fake_worlds.iter().map(|fake| fake.id.clone()));
+        .fake_ids(args.fake_worlds.iter().map(|fake| fake.id.clone()))
+        .script_watch(args.script_watch == ScriptWatch::On);
     if let Some(shown) = dir.map(shown_dir) {
         builder = builder.shown_dir(shown);
     }
