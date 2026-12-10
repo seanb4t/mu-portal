@@ -176,6 +176,11 @@ async fn script_error(session: &mut Session, world: &str) {
         .await;
 }
 
+/// The stdout line of `mu config reload` for a swap of the scripts of `world`.
+fn applied_line(world: &str) -> String {
+    format!("{world}: {}", mu_core::SCRIPTS_APPLIED)
+}
+
 /// The stdout lines of `mu config reload` on `server`.
 async fn reload_lines(server: &ServerProcess) -> Vec<String> {
     stdout(&reload(server.socket()).await)
@@ -311,10 +316,7 @@ async fn a_reload_after_a_pass_finds_no_change_of_a_script() {
     save(&dir, A, &adds("?"));
     applied(&mut session, ARIA).await;
     let lines = reload_lines(&session.server).await;
-    assert!(
-        !lines.contains(&"alpha/aria: scripts changed, applied".to_owned()),
-        "{lines:?}"
-    );
+    assert!(!lines.contains(&applied_line(ARIA)), "{lines:?}");
 }
 
 // A saved script that does not load keeps the old scripts.
@@ -483,10 +485,7 @@ async fn a_reload_that_keeps_a_world_after_a_pass() {
     applied(&mut session, ARIA).await;
     let _dir = dir.file("characters/alpha/aria.toml", &format!("{ON}bogus = 1\n"));
     let lines = reload_lines(&session.server).await;
-    assert!(
-        !lines.contains(&"alpha/aria: scripts changed, applied".to_owned()),
-        "{lines:?}"
-    );
+    assert!(!lines.contains(&applied_line(ARIA)), "{lines:?}");
     assert_eq!(game_gets(&session, &game, ARIA, "hi").await, "hi?");
 }
 
@@ -539,7 +538,7 @@ async fn a_reload_still_applies_a_script_with_no_watcher() {
     reload(session.server.socket()).await;
     let _dir = dir.file(A, &adds("?"));
     let lines = reload_lines(&session.server).await;
-    assert_eq!(lines, ["alpha/aria: scripts changed, applied"]);
+    assert_eq!(lines, [applied_line(ARIA)]);
 }
 
 // The watcher of the scripts has a setting.
