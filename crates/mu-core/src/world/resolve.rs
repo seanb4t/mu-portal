@@ -10,7 +10,7 @@ use crate::secret::SecretRef;
 use crate::tls::FingerprintError;
 
 use super::builtin::built_in_layers;
-use super::check::{check_first_wait, check_layer};
+use super::check::{SERVER_SECRET, check_first_wait, check_layer};
 use super::error::ConfigError;
 use super::layer::{
     KeepaliveFields, Layer, LayerFields, LayerKey, LayerOrigin, LayerSource, LoginFields,
@@ -450,6 +450,9 @@ fn finish(
             let secret = secret.parse::<SecretRef>().map_err(|_| {
                 ConfigError::field(&id, "login.secret", "is not a secret reference")
             })?;
+            if secret.is_of_the_server() {
+                return Err(ConfigError::field(&id, "login.secret", SERVER_SECRET));
+            }
             Some(
                 Login::new(template, name, secret)
                     .map_err(|error| ConfigError::of_field(&id, &error))?,

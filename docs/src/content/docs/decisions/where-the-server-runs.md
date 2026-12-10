@@ -9,7 +9,7 @@ sidebar:
 
 The server runs on Linux and on macOS, in a container or as a plain process. It can run on a laptop, on a home machine or on a cloud container service. The cloud service must keep one instance running at all times.
 
-The server reads secrets through one interface. The stores behind it include the macOS Keychain, the Linux Secret Service, an encrypted file and environment variables.
+The server reads and writes secrets through one interface. The stores behind it are environment variables, the macOS Keychain and 1Password with a service account. The server never asks a person for a secret, because a person can be far from the machine of the server.
 
 ## Reason
 

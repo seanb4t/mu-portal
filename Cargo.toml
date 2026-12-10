@@ -93,6 +93,11 @@ opentelemetry_sdk = { version = "0.33.1", default-features = false, features = [
 ] }
 portable-pty = "0.9.0"
 proc-macro2 = "1.0.107"
+process-wrap = { version = "11.1.0", default-features = false, features = [
+  "kill-on-drop",
+  "process-session",
+  "tokio1",
+] }
 proptest = "1.12.0"
 prost = "0.14.6"
 pulldown-cmark = { version = "0.13.6", default-features = false }
@@ -111,11 +116,12 @@ reqwest = { version = "0.13.5", default-features = false, features = [
   "rustls-no-provider",
 ] }
 rand_core = "0.10.1"
+rpassword = "7.5.5"
 rusqlite = { version = "0.43.0", default-features = false, features = [
   "bundled",
   "cache",
 ] }
-rustix = { version = "1.1.6", features = ["fs", "process", "pty", "system"] }
+rustix = { version = "1.1.6", features = ["fs", "process", "pty", "system", "termios"] }
 rustls = { version = "0.23.46", default-features = false, features = [
   "aws_lc_rs",
   "prefer-post-quantum",
@@ -128,6 +134,7 @@ rustls-webpki = { version = "0.103.17", default-features = false, features = [
   "std",
 ] }
 secrecy = "0.10.3"
+security-framework = "3.7.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde-saphyr = "2.1.1"
 serde_json = "1.0.154"

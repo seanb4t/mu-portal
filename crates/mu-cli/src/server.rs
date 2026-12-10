@@ -14,6 +14,8 @@ use clap::{Args, ValueEnum};
 use mu_core::world::DirSnapshot;
 use mu_core::{LineBreak, Reconnect, ResolvedWorld, SecretRef, WorldId, load_password};
 use mu_fake_server::FakeTransport;
+use mu_server::secrets::SecretRouter;
+use mu_server::secrets::keychain::{Keychain, MemoryKeychain};
 use mu_server::{Control, Ending, Host, HostBuilder, Identity, Preflight, ServerCheck};
 use tokio::runtime::Runtime;
 use tokio::sync::watch;
@@ -23,7 +25,7 @@ use crate::build_info::{binary_mark, version_line};
 use crate::config::{ConfigArgs, shown_dir};
 use crate::journal::{Choice, JournalArgs, check_journal, journal_path, open_journal};
 use crate::restart::{self, RESTART_ENV};
-use crate::server_config;
+use crate::server_config::{self, SecretsSettings};
 use crate::server_control::{self, Action};
 use crate::socket::SocketArgs;
 use crate::telemetry::{self, Export, Providers, STOP_BOUND, SdkDisabled};
@@ -238,12 +240,46 @@ fn load(
         .transpose()
         .map_err(|error| error.to_string())?
         .unwrap_or_default();
-    let export = server_config::check(dir.as_deref(), snapshot.server_file(), |name| {
+    let checked = server_config::check(dir.as_deref(), snapshot.server_file(), |name| {
         std::env::var_os(name)
     })
     .map_err(|error| error.to_string())?;
-    telemetry(export.as_ref())?;
-    load_worlds(args, journal, dir.as_deref(), snapshot)
+    telemetry(checked.export.as_ref())?;
+    let secrets = router(&checked.secrets)?;
+    load_worlds(args, journal, dir.as_deref(), snapshot, secrets)
+}
+
+/// The store of the secrets of the server: the Keychain in memory with `MU_KEYCHAIN=memory`,
+/// the login Keychain on macOS, and no Keychain elsewhere.
+fn router(settings: &SecretsSettings) -> Result<Arc<SecretRouter>, String> {
+    let keychain = if settings.memory_keychain {
+        crate::warn(
+            "server",
+            &"MU_KEYCHAIN=memory: the Keychain is in memory, so each password that the server stores is gone when it stops",
+        );
+        Some(Arc::new(MemoryKeychain::new()) as Arc<dyn Keychain>)
+    } else {
+        system_keychain()?
+    };
+    let router = SecretRouter::new(keychain, settings.onepassword.clone())
+        .map_err(|error| format!("{}: {error}", server_config::SERVER_FILE))?;
+    Ok(Arc::new(router.with_store(settings.store)))
+}
+
+#[cfg(target_os = "macos")]
+fn system_keychain() -> Result<Option<Arc<dyn Keychain>>, String> {
+    let keychain = mu_server::secrets::keychain::AppleKeychain::new()
+        .map_err(|error| format!("the Keychain: {error}"))?;
+    Ok(Some(Arc::new(keychain)))
+}
+
+#[cfg(not(target_os = "macos"))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the same signature as the macOS function, whose Keychain can fail"
+)]
+fn system_keychain() -> Result<Option<Arc<dyn Keychain>>, String> {
+    Ok(None)
 }
 
 /// Opens the journal of `journal` and the host over `snapshot`, the snapshot of `dir`, gives the
@@ -255,6 +291,7 @@ fn load_worlds(
     journal: &Choice,
     dir: Option<&Path>,
     snapshot: DirSnapshot,
+    secrets: Arc<SecretRouter>,
 ) -> Result<Loaded, String> {
     // The worlds resolve in `open`, before the socket opens, so a bad world file stops the
     // start before the server serves. A journal file opens before them.
@@ -265,6 +302,7 @@ fn load_worlds(
             .map_err(|error| error.to_string())
     });
     let mut builder = HostBuilder::new(dir, snapshot)
+        .secrets(secrets)
         .server_check(check)
         .notices(Box::new(|notice| crate::warn("server", notice)))
         .fake_ids(args.fake_worlds.iter().map(|fake| fake.id.clone()))
@@ -290,8 +328,15 @@ fn load_worlds(
     // The record of a restart says which worlds connect at this start.
     host.autoconnect(restart_record(std::env::var_os(RESTART_ENV)));
     let line_break = LineBreak::new("%r").map_err(|error| error.to_string())?;
+    // The worlds load before the runtime of `serve_worlds` starts, and a read of a store needs
+    // the timer and the process driver of a runtime.
+    let reads = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| error.to_string())?;
     for fake in &args.fake_worlds {
-        let password = load_password(host.secrets().as_ref(), &fake.secret)
+        let password = reads
+            .block_on(load_password(host.secrets().as_ref(), &fake.secret))
             .map_err(|error| format!("{}: {error}", fake.id))?;
         let transport = FakeTransport::with_secret(fake.id.character(), &password);
         let world = ResolvedWorld {

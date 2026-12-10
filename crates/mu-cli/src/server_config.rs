@@ -3,8 +3,10 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use mu_core::SecretRef;
 pub use mu_core::world::SERVER_FILE;
 use mu_core::world::{Hidden, SnapEntry, parse_toml};
+use mu_server::secrets::{OnePasswordSettings, StoreKind};
 use serde::Deserialize;
 
 pub use crate::config_file::FileError as ServerFileError;
@@ -18,6 +20,131 @@ pub struct ServerFile {
     /// The table `[telemetry]`. A missing table is the default, the same as an empty one.
     #[serde(default)]
     pub telemetry: TelemetryTable,
+    /// The table `[secrets]`. A missing table is the default, the same as an empty one.
+    #[serde(default)]
+    pub secrets: SecretsTable,
+}
+
+/// The table `[secrets]`: the store of each password that the server gets through the API.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecretsTable {
+    /// `keychain` or `onepassword`.
+    pub store: Option<String>,
+    /// The table `[secrets.onepassword]`.
+    #[serde(default)]
+    pub onepassword: OnePasswordTable,
+}
+
+/// The table `[secrets.onepassword]`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OnePasswordTable {
+    /// The vault of each item that the server writes.
+    pub vault: Option<String>,
+    /// The reference of the token of the service account: `env:` or `keychain:`.
+    pub service_account_token: Option<String>,
+    /// The program `op`.
+    pub program: Option<PathBuf>,
+}
+
+/// The secrets of the server, as `server.toml` and `MU_KEYCHAIN` set them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SecretsSettings {
+    /// Whether the Keychain is in the memory of the server.
+    pub memory_keychain: bool,
+    /// The store of each password that the server gets, if it has one.
+    pub store: Option<StoreKind>,
+    /// The settings of 1Password.
+    pub onepassword: OnePasswordSettings,
+}
+
+/// A bad value of `[secrets]`, or of `MU_KEYCHAIN`. The error quotes no value, because a value
+/// can be a token that the user pasted in the wrong place.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum SecretsError {
+    /// A bad field of `[secrets]`.
+    #[error("{SERVER_FILE}: secrets.{field}: {message}")]
+    Field {
+        /// The path of the field under `[secrets]`.
+        field: &'static str,
+        /// What is wrong.
+        message: &'static str,
+    },
+    /// A value of `MU_KEYCHAIN` other than `memory`.
+    #[error("{MU_KEYCHAIN}: the only value is memory")]
+    Keychain,
+}
+
+/// The variable that puts the Keychain of the server in its memory, for tests.
+pub const MU_KEYCHAIN: &str = "MU_KEYCHAIN";
+
+/// The secrets of `table`, with the Keychain that `var` selects through [`MU_KEYCHAIN`].
+///
+/// # Errors
+///
+/// A [`SecretsError`] that names the field or the variable.
+pub fn secrets(
+    table: &SecretsTable,
+    var: impl Fn(&str) -> Option<OsString>,
+) -> Result<SecretsSettings, SecretsError> {
+    let field = |field, message| SecretsError::Field { field, message };
+    let memory_keychain = match var(MU_KEYCHAIN) {
+        None => false,
+        Some(value) if value == "memory" => true,
+        Some(_) => return Err(SecretsError::Keychain),
+    };
+    let keychain = memory_keychain || cfg!(target_os = "macos");
+    let store = match table.store.as_deref() {
+        None => keychain.then_some(StoreKind::Keychain),
+        Some("keychain") if keychain => Some(StoreKind::Keychain),
+        Some("keychain") => return Err(field("store", "this server has no Keychain")),
+        Some("onepassword") => Some(StoreKind::OnePassword),
+        Some(_) => return Err(field("store", "the stores are keychain and onepassword")),
+    };
+    let table = &table.onepassword;
+    let mut onepassword = OnePasswordSettings::default();
+    if let Some(text) = &table.service_account_token {
+        let token: SecretRef = text.parse().map_err(|_| {
+            field(
+                "onepassword.service_account_token",
+                "not a reference of the form env:<NAME> or keychain:<service>/<account>",
+            )
+        })?;
+        if matches!(token, SecretRef::OnePassword(_)) {
+            return Err(field(
+                "onepassword.service_account_token",
+                "cannot be an op:// reference, because 1Password needs the token to read it",
+            ));
+        }
+        onepassword.token = token;
+    }
+    if let Some(program) = &table.program {
+        if !program.is_absolute() {
+            return Err(field("onepassword.program", "must be an absolute path"));
+        }
+        onepassword.program = program.clone().into_os_string();
+    }
+    if let Some(vault) = &table.vault
+        && (vault.is_empty() || vault.contains('/') || vault.chars().any(char::is_control))
+    {
+        return Err(field(
+            "onepassword.vault",
+            "must be a name with no / and no control character",
+        ));
+    }
+    onepassword.vault.clone_from(&table.vault);
+    if store == Some(StoreKind::OnePassword) && onepassword.vault.is_none() {
+        return Err(field(
+            "onepassword.vault",
+            "the store onepassword needs the vault of the items that it writes",
+        ));
+    }
+    Ok(SecretsSettings {
+        memory_keychain,
+        store,
+        onepassword,
+    })
 }
 
 /// The table `[telemetry]`. Its fields and their types are checked at each start, with the
@@ -48,6 +175,18 @@ pub enum CheckError {
     /// A bad value of the telemetry.
     #[error(transparent)]
     Setting(#[from] SettingError),
+    /// A bad value of the secrets.
+    #[error(transparent)]
+    Secrets(#[from] SecretsError),
+}
+
+/// What [`check`] gives: the export of the telemetry, if it is on, and the secrets.
+#[derive(Debug)]
+pub struct Checked {
+    /// The export of the telemetry, if it is on.
+    pub export: Option<Export>,
+    /// The secrets of the server.
+    pub secrets: SecretsSettings,
 }
 
 /// Parses `entry`, the entry of `server.toml` in the snapshot of `dir`. With no entry, it is the
@@ -79,7 +218,7 @@ pub fn read(dir: Option<&Path>, entry: Option<&SnapEntry>) -> Result<ServerFile,
 }
 
 /// Checks `server.toml` as the start and each reload do: [`read`], then the values of the
-/// export with the variables that `var` reads.
+/// export and of the secrets with the variables that `var` reads.
 ///
 /// # Errors
 ///
@@ -88,9 +227,13 @@ pub fn check(
     dir: Option<&Path>,
     entry: Option<&SnapEntry>,
     var: impl Fn(&str) -> Option<OsString>,
-) -> Result<Option<Export>, CheckError> {
+) -> Result<Checked, CheckError> {
     let file = read(dir, entry)?;
-    Ok(telemetry::export(var, &file.telemetry)?)
+    let secrets = secrets(&file.secrets, &var)?;
+    Ok(Checked {
+        export: telemetry::export(var, &file.telemetry)?,
+        secrets,
+    })
 }
 
 #[cfg(test)]
@@ -134,6 +277,58 @@ mod tests {
             error,
             "/etc/mu/server.toml: Permission denied (os error 13)"
         );
+    }
+
+    fn secrets_of(text: &str, keychain: Option<&str>) -> Result<SecretsSettings, SecretsError> {
+        let (_dir, file) = read_text(text);
+        secrets(&file.secrets, |name| {
+            (name == MU_KEYCHAIN)
+                .then(|| keychain.map(OsString::from))
+                .flatten()
+        })
+    }
+
+    #[test]
+    fn the_default_store_is_the_keychain_when_there_is_one() {
+        let settings = secrets_of("", Some("memory")).unwrap();
+        assert_eq!(settings.store, Some(StoreKind::Keychain));
+        assert!(settings.memory_keychain);
+        assert_eq!(settings.onepassword, OnePasswordSettings::default());
+        let expected = cfg!(target_os = "macos").then_some(StoreKind::Keychain);
+        assert_eq!(secrets_of("", None).unwrap().store, expected);
+    }
+
+    #[test]
+    fn the_onepassword_table_sets_each_field() {
+        let settings = secrets_of(
+            "[secrets]\nstore = \"onepassword\"\n[secrets.onepassword]\nvault = \"MUSH\"\n\
+             service_account_token = \"env:OP_TOKEN\"\nprogram = \"/opt/op\"\n",
+            None,
+        )
+        .unwrap();
+        assert_eq!(settings.store, Some(StoreKind::OnePassword));
+        assert_eq!(
+            settings.onepassword,
+            OnePasswordSettings {
+                vault: Some("MUSH".to_owned()),
+                token: "env:OP_TOKEN".parse().unwrap(),
+                program: OsString::from("/opt/op"),
+            }
+        );
+    }
+
+    #[test]
+    fn another_keychain_variable_is_refused() {
+        assert_eq!(secrets_of("", Some("disk")), Err(SecretsError::Keychain));
+    }
+
+    #[test]
+    fn an_unknown_field_under_secrets_is_refused() {
+        let text = entry("[secrets.onepassword]\ntoken = \"env:X\"\n");
+        let error = read(Some(Path::new("/etc/mu")), Some(&text))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("secrets.onepassword"), "{error}");
     }
 
     #[test]

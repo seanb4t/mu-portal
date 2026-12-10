@@ -19,14 +19,18 @@ use crate::convert;
 use crate::host::WorldRecipe;
 use mu_config::{DeviceName, Kind, NameError, Os};
 
+use crate::secrets::{
+    self, ItemInfo, NewPassword, PasswordStore as _, SecretRouter, check_secret_name, store_name_of,
+};
 use crate::store::{
     AddWorld, ClientPart, NamedLayout, Notice, Reloaded, Store, WorldChange, WriteError,
 };
 use mu_config::layout::{BlockId, Change, Layout, LineRef, Step, describe};
-use mu_core::Ulid;
 use mu_core::secret::SecretRef;
-use mu_core::world::{NewLogin, character_path};
+use mu_core::world::{Login, NewLogin, character_path};
+use mu_core::{BadSecretRef, ResolvedWorld, Secret, Ulid, check_new_password, load_password};
 use proto::__buffa::oneof::edit_layout_request::Change as EditChange;
+use proto::__buffa::oneof::new_login::Password as LoginPassword;
 
 /// The API of one server instance.
 pub struct PortalApi {
@@ -37,6 +41,7 @@ pub struct PortalApi {
     recipe: Arc<WorldRecipe>,
     shown: Shown,
     control: Arc<Control>,
+    secrets: Arc<SecretRouter>,
 }
 
 /// The texts that the API reports about the server.
@@ -52,7 +57,8 @@ impl PortalApi {
     /// The API over `portal` and the configuration `store`. Each stream ends when `stopping`
     /// turns true. A reload or an add makes the setup of a world with `recipe`. `ListWorlds`
     /// and `GetServerStatus` report the texts of `shown`. The calls of the server process go
-    /// to `control`.
+    /// to `control`. The calls of the secrets go to a router that reads the environment and
+    /// stores nothing, until [`PortalApi::with_secrets`] gives another.
     #[must_use]
     pub fn new(
         portal: Portal,
@@ -71,7 +77,34 @@ impl PortalApi {
             recipe,
             shown,
             control,
+            secrets: Arc::new(SecretRouter::env_only()),
         }
+    }
+
+    /// The same API, with `secrets` for the calls of the secrets and the passwords of a write.
+    #[must_use]
+    pub fn with_secrets(mut self, secrets: Arc<SecretRouter>) -> Self {
+        self.secrets = secrets;
+        self
+    }
+
+    /// The write side of the stores.
+    fn passwords(&self) -> Arc<dyn secrets::PasswordStore> {
+        Arc::clone(&self.secrets) as Arc<dyn secrets::PasswordStore>
+    }
+
+    /// The world `text` as the engine has it from the directory, and its login.
+    async fn login_of(&self, text: &str) -> Result<(ResolvedWorld, Login), ConnectError> {
+        let id = named_world(text)?;
+        let world = self
+            .store
+            .applied_world(&id)
+            .await
+            .ok_or_else(|| ConnectError::not_found(format!("unknown world {text:?}")))?;
+        let login = world.login.clone().ok_or_else(|| {
+            ConnectError::failed_precondition(format!("{id}: the world has no login"))
+        })?;
+        Ok((world, login))
     }
 
     /// The worlds that are not disconnected.
@@ -379,14 +412,45 @@ fn write_status(error: &WriteError) -> ConnectError {
     }
 }
 
+/// The status of a failed access to a store. No error text holds a password.
+fn secret_status(error: &secrets::WriteError) -> ConnectError {
+    secret_status_text(error, error.to_string())
+}
+
+/// The status of `error`, with the text `text`.
+fn secret_status_text(error: &secrets::WriteError, text: String) -> ConnectError {
+    match error {
+        secrets::WriteError::Bad(_) => ConnectError::invalid_argument(text),
+        secrets::WriteError::TimedOut { .. } => ConnectError::deadline_exceeded(text),
+        secrets::WriteError::NoStore
+        | secrets::WriteError::NotMade(_)
+        | secrets::WriteError::Store { .. } => ConnectError::failed_precondition(text),
+    }
+}
+
+/// Refuses a name of a secret of the server that [`check_secret_name`] refuses.
+fn secret_name(name: &str) -> Result<(), ConnectError> {
+    check_secret_name(name)
+        .map_err(|error| ConnectError::invalid_argument(format!("{}: {error}", shown(name))))
+}
+
+/// The id that a reference names before the add stores its password. The store gives the
+/// reference that the character file gets.
+fn pending(id: &WorldId) -> SecretRef {
+    SecretRef::Keychain {
+        service: secrets::WORLD_SERVICE.to_owned(),
+        account: id.to_string(),
+    }
+}
+
 /// Checks an `AddWorld` request and turns it into an [`AddWorld`]. A secret that is not a secret
-/// reference is refused with a text that does not hold it.
+/// reference is refused with a text that does not hold it, and so is a bad password.
 ///
 /// # Errors
 ///
 /// An `invalid_argument` error for a bad id, a port out of range, an empty `extends`, a login
-/// with an empty name or secret, a login name with a line break, or a secret that is no secret
-/// reference.
+/// with an empty name or no secret, a login name with a line break, a secret that is no secret
+/// reference, or a password that the server does not store.
 pub fn add_request(request: proto::AddWorldRequest) -> Result<AddWorld, ConnectError> {
     let refused = |text: String| ConnectError::invalid_argument(text);
     let id: WorldId = request
@@ -399,24 +463,37 @@ pub fn add_request(request: proto::AddWorldRequest) -> Result<AddWorld, ConnectE
             u16::try_from(port).map_err(|_| refused(format!("port {port} is out of range")))
         })
         .transpose()?;
-    let login = match request.login.into_option() {
-        None => None,
-        Some(login) if login.name.is_empty() || login.secret.is_empty() => {
-            return Err(refused("a login needs a name and a secret".to_owned()));
-        }
+    let (login, password) = match request.login.into_option() {
+        None => (None, None),
         Some(login) => {
-            let secret: SecretRef = login.secret.parse().map_err(|_| {
-                refused(
-                    "secret: the value is no secret reference of the form env:<NAME>".to_owned(),
-                )
-            })?;
+            let (secret, password) = match login.password {
+                Some(LoginPassword::Secret(text)) if !text.is_empty() && !login.name.is_empty() => {
+                    let secret: SecretRef = text
+                        .parse()
+                        .map_err(|error: BadSecretRef| refused(format!("secret: {error}")))?;
+                    (secret, None)
+                }
+                Some(LoginPassword::Given(password)) if !login.name.is_empty() => {
+                    check_new_password(&password).map_err(|error| refused(error.to_string()))?;
+                    (pending(&id), Some(Secret::new(password)))
+                }
+                _ => {
+                    return Err(refused(
+                        "a login needs a name, and a secret or a password".to_owned(),
+                    ));
+                }
+            };
             let login = NewLogin::new(login.name, secret)
                 .map_err(|error| refused(format!("{}: {error}", character_path(&id))))?;
-            Some(login)
+            (Some(login), password)
         }
     };
-    AddWorld::new(id, request.host, port, request.tls, request.extends, login)
-        .map_err(|error| refused(error.to_string()))
+    let add = AddWorld::new(id, request.host, port, request.tls, request.extends, login)
+        .map_err(|error| refused(error.to_string()))?;
+    Ok(match password {
+        Some(password) => add.with_password(password),
+        None => add,
+    })
 }
 
 /// The text `text` of a request for an error message: its first 64 characters in quotes, with
@@ -808,7 +885,7 @@ impl proto::PortalService for PortalApi {
             let recipe = Arc::clone(&self.recipe);
             let done = self
                 .store
-                .add_world(self.portal.clone(), recipe, request)
+                .add_world(self.portal.clone(), recipe, self.passwords(), request)
                 .await
                 .map_err(|error| write_status(&error))?;
             Response::ok(proto::AddWorldResponse {
@@ -837,7 +914,7 @@ impl proto::PortalService for PortalApi {
             let recipe = Arc::clone(&self.recipe);
             let done = self
                 .store
-                .remove_world(self.portal.clone(), recipe, world.clone())
+                .remove_world(self.portal.clone(), recipe, self.passwords(), world.clone())
                 .await
                 .map_err(|error| write_status(&error))?;
             Response::ok(proto::RemoveWorldResponse {
@@ -864,6 +941,157 @@ impl proto::PortalService for PortalApi {
                 .await
                 .map_err(|error| convert::status(&error))?;
             Response::ok(proto::DisconnectResponse::default())
+        })
+        .await
+    }
+    async fn get_secret_store(
+        &self,
+        _ctx: RequestContext,
+        request: ServiceRequest<'_, proto::GetSecretStoreRequest>,
+    ) -> ServiceResult<proto::GetSecretStoreResponse> {
+        traced("GetSecretStore", async {
+            let (store, reason) = match request.world {
+                None => match self.secrets.store_kind() {
+                    Some(kind) => (Some(kind.name().to_owned()), None),
+                    None => (None, Some(secrets::WriteError::NoStore.to_string())),
+                },
+                Some(text) => {
+                    let (world, login) = self.login_of(text).await?;
+                    let reference = login.secret();
+                    match self.secrets.owns(reference, &world.id).await {
+                        Ok(true) => (Some(store_name_of(reference).to_owned()), None),
+                        Ok(false) => (
+                            None,
+                            Some(secrets::WriteError::NotMade(reference.clone()).to_string()),
+                        ),
+                        Err(error) => {
+                            return Err(secret_status_text(
+                                &error,
+                                format!("{reference}: {error}"),
+                            ));
+                        }
+                    }
+                }
+            };
+            Response::ok(proto::GetSecretStoreResponse {
+                store,
+                reason,
+                ..Default::default()
+            })
+        })
+        .await
+    }
+
+    async fn set_world_password(
+        &self,
+        _ctx: RequestContext,
+        request: ServiceRequest<'_, proto::SetWorldPasswordRequest>,
+    ) -> ServiceResult<proto::SetWorldPasswordResponse> {
+        traced("SetWorldPassword", async {
+            let request = request.to_owned_message();
+            let (world, login) = self.login_of(&request.world).await?;
+            let item = ItemInfo {
+                world: world.id.clone(),
+                kind: world.types.first().cloned().unwrap_or_default(),
+                login: login.name().to_owned(),
+                host: world.host.clone(),
+                port: world.port,
+                tls: world.tls.enabled,
+            };
+            let reference = login.secret();
+            self.secrets
+                .replace(
+                    reference,
+                    &item,
+                    NewPassword::Given(Secret::new(request.password)),
+                )
+                .await
+                .map_err(|error| secret_status(&error))?;
+            Response::ok(proto::SetWorldPasswordResponse {
+                reference: reference.to_string(),
+                ..Default::default()
+            })
+        })
+        .await
+    }
+
+    async fn set_server_secret(
+        &self,
+        _ctx: RequestContext,
+        request: ServiceRequest<'_, proto::SetServerSecretRequest>,
+    ) -> ServiceResult<proto::SetServerSecretResponse> {
+        traced("SetServerSecret", async {
+            let request = request.to_owned_message();
+            secret_name(&request.name)?;
+            let reference = self
+                .secrets
+                .set_server_secret(&request.name, Secret::new(request.value))
+                .await
+                .map_err(|error| secret_status(&error))?;
+            Response::ok(proto::SetServerSecretResponse {
+                reference: reference.to_string(),
+                ..Default::default()
+            })
+        })
+        .await
+    }
+
+    async fn list_server_secrets(
+        &self,
+        _ctx: RequestContext,
+        _request: ServiceRequest<'_, proto::ListServerSecretsRequest>,
+    ) -> ServiceResult<proto::ListServerSecretsResponse> {
+        traced("ListServerSecrets", async {
+            let names = self
+                .secrets
+                .server_secret_names()
+                .await
+                .map_err(|error| secret_status(&error))?;
+            Response::ok(proto::ListServerSecretsResponse {
+                names,
+                ..Default::default()
+            })
+        })
+        .await
+    }
+
+    async fn remove_server_secret(
+        &self,
+        _ctx: RequestContext,
+        request: ServiceRequest<'_, proto::RemoveServerSecretRequest>,
+    ) -> ServiceResult<proto::RemoveServerSecretResponse> {
+        traced("RemoveServerSecret", async {
+            let name = request.name;
+            secret_name(name)?;
+            let removed = self
+                .secrets
+                .remove_server_secret(name)
+                .await
+                .map_err(|error| secret_status(&error))?;
+            if !removed {
+                return Err(ConnectError::not_found(format!(
+                    "{name}: no secret of the server has this name"
+                )));
+            }
+            Response::ok(proto::RemoveServerSecretResponse::default())
+        })
+        .await
+    }
+
+    async fn check_secret(
+        &self,
+        _ctx: RequestContext,
+        request: ServiceRequest<'_, proto::CheckSecretRequest>,
+    ) -> ServiceResult<proto::CheckSecretResponse> {
+        traced("CheckSecret", async {
+            let reference: SecretRef = request
+                .reference
+                .parse()
+                .map_err(|error: BadSecretRef| ConnectError::invalid_argument(error.to_string()))?;
+            load_password(self.secrets.as_ref(), &reference)
+                .await
+                .map_err(|error| ConnectError::failed_precondition(error.to_string()))?;
+            Response::ok(proto::CheckSecretResponse::default())
         })
         .await
     }

@@ -42,7 +42,8 @@ pub use script::{
     PlayerLine, PlayerSend, RATE_PER_SECOND, run_player_hooks,
 };
 pub use secret::{
-    EnvSecretStore, Secret, SecretError, SecretRef, SecretSource, SecretStore, load_password,
+    BadPassword, BadSecretRef, EnvSecretStore, READ_LIMIT, Secret, SecretError, SecretRef,
+    SecretSource, SecretStore, check_new_password, load_password,
 };
 pub use session::{SCRIPTS_APPLIED, WorldState, WorldStatus};
 pub use transport::{ByteStream, TcpTransport, Transport};

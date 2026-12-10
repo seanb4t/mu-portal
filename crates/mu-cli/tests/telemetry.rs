@@ -356,12 +356,21 @@ async fn endpoint_with_another_scheme() {
     fails_naming(&output, &["server.toml", "telemetry.endpoint", "ftp"]);
 }
 
+/// The lines of `stderr` without the warning of the Keychain in memory, which the tests use.
+fn without_the_test_keychain(stderr: &[String]) -> Vec<&String> {
+    stderr
+        .iter()
+        .filter(|line| !line.contains("MU_KEYCHAIN=memory"))
+        .collect()
+}
+
 #[tokio::test]
 async fn server_without_endpoint_writes_only_the_serving_line() {
     let run = Setup::new(&[]).one_send().await;
     assert!(run.status.success());
-    assert_eq!(run.stderr.len(), 1, "{:?}", run.stderr);
-    assert!(run.stderr[0].starts_with(SERVING), "{:?}", run.stderr);
+    let lines = without_the_test_keychain(&run.stderr);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with(SERVING), "{lines:?}");
 }
 
 #[tokio::test]
@@ -535,8 +544,9 @@ async fn sdk_disabled_with_another_value_is_named() {
 async fn sdk_disabled_with_another_value_and_no_endpoint_writes_only_the_serving_line() {
     let run = Setup::new(&[]).env(SDK_DISABLED, "1").one_send().await;
     assert!(run.status.success());
-    assert_eq!(run.stderr.len(), 1, "{:?}", run.stderr);
-    assert!(run.stderr[0].starts_with(SERVING), "{:?}", run.stderr);
+    let lines = without_the_test_keychain(&run.stderr);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with(SERVING), "{lines:?}");
 }
 
 #[tokio::test]

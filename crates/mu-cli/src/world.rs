@@ -1,6 +1,7 @@
 //! The verb `mu world`: the configured worlds, read from the files with no server, and the
 //! add and the remove of a world through the server.
 
+use mu_proto::__buffa::oneof::new_login::Password as LoginPassword;
 use std::fmt::Write as _;
 use std::io::Read as _;
 use std::process::ExitCode;
@@ -15,15 +16,15 @@ use mu_core::{
 };
 
 use clap::CommandFactory as _;
-use mu_client::{ClientError, PortalClient};
 use mu_config::{STORE, WorldId, filter};
 use mu_core::secret::SecretRef;
 use mu_proto as proto;
 
 use crate::bootstrap::BootstrapArgs;
-use crate::client::Reach;
 use crate::config::ConfigArgs;
 use crate::config_verb::world_lines;
+use crate::password::{self, PromptError};
+use crate::reached::{Reached, reached, store_reached};
 
 /// Arguments of `mu world`.
 #[derive(Clone, Debug, Args)]
@@ -61,7 +62,16 @@ enum WorldCommand {
     },
     /// Ask the server to write a new world, and its game if the game is new
     Add(AddArgs),
-    /// Ask the server to delete the character file of a world, and the scripts of its character
+    /// Ask for a new password of a world, and ask the server to write it over the item that it
+    /// made for the world
+    Password {
+        /// The id of the world, `<game>/<character>`
+        id: WorldId,
+        #[command(flatten)]
+        bootstrap: BootstrapArgs,
+    },
+    /// Ask the server to delete the character file of a world, the scripts of its character, and
+    /// the item of the password that the server made for it
     Remove {
         /// The id of the world, `<game>/<character>`
         id: WorldId,
@@ -89,10 +99,12 @@ struct AddArgs {
     /// exists, it must equal the `extends` of the game file
     #[arg(long = "type", value_name = "TYPE", value_parser = clap::builder::NonEmptyStringValueParser::new())]
     kind: Option<String>,
-    /// The login name of the character
-    #[arg(long, value_name = "NAME", requires = "secret")]
+    /// The login name of the character. Without --secret, the add asks for the password, and
+    /// the server stores it
+    #[arg(long, value_name = "NAME")]
     login_name: Option<String>,
-    /// Where the password is: `env:<NAME>`, never the password itself
+    /// Where the password is: `env:<NAME>`, `keychain:<service>/<account>` or
+    /// `op://<vault>/<item>/<field>`, never the password itself. The add then asks nothing
     #[arg(
         long,
         value_name = "REF",
@@ -136,23 +148,20 @@ pub fn run(args: &WorldArgs) -> ExitCode {
             Err(code) => code,
         },
         WorldCommand::Add(args) => add(args),
+        WorldCommand::Password { id, bootstrap } => password(id, bootstrap),
         WorldCommand::Remove { id, bootstrap } => remove(id, bootstrap),
     }
 }
 
-/// The usage error of a `--secret` that is no secret reference, with the usage of
-/// `mu world add`. It does not hold the value.
-fn bad_secret() -> ExitCode {
+/// The usage error `message` of `mu world add`, with its usage. It holds no value of a secret.
+fn add_usage(message: &str) -> ExitCode {
     let mut cli = crate::Cli::command();
     cli.build();
     let command = cli
         .find_subcommand_mut("world")
         .and_then(|world| world.find_subcommand_mut("add"))
         .expect("mu world add is a verb");
-    let error = command.error(
-        clap::error::ErrorKind::ValueValidation,
-        "--secret takes only a secret reference of the form env:<NAME>, never a password",
-    );
+    let error = command.error(clap::error::ErrorKind::ValueValidation, message);
     // A failed print of the error leaves the exit status, as for any usage error of clap.
     let _ = error.print();
     ExitCode::from(2)
@@ -162,29 +171,90 @@ fn add(args: &AddArgs) -> ExitCode {
     if let Some(secret) = &args.secret
         && secret.parse::<SecretRef>().is_err()
     {
-        return bad_secret();
+        return add_usage(
+            "--secret takes only a secret reference: env:<NAME>, keychain:<service>/<account> or op://<vault>/<item>/<field>, never a password",
+        );
     }
-    let request = proto::AddWorldRequest {
+    let mut request = proto::AddWorldRequest {
         world: args.id.to_string(),
         host: args.host.clone(),
         port: args.port.map(u32::from),
         tls: args.tls,
         extends: args.kind.clone(),
-        login: args
-            .login_name
-            .clone()
-            .zip(args.secret.clone())
-            .map(|(name, secret)| proto::NewLogin {
-                name,
-                secret,
-                ..Default::default()
-            })
-            .into(),
         ..Default::default()
     };
-    let reply = reached(&args.bootstrap, async |client| {
-        client.add_world(request).await
-    });
+    let Some(name) = args.login_name.clone() else {
+        return added(reached(&args.bootstrap, async |client| {
+            client.add_world(request).await
+        }));
+    };
+    if let Some(secret) = args.secret.clone() {
+        request.login = Some(new_login(name, LoginPassword::Secret(secret))).into();
+        return added(reached(&args.bootstrap, async |client| {
+            client.add_world(request).await
+        }));
+    }
+    // The server says whether it can store a password before the verb asks for one.
+    let (server, store) = match Reached::first(&args.bootstrap, async |client| {
+        client.get_secret_store(None).await
+    }) {
+        Ok(reached) => reached,
+        Err(error) => return fail(&error),
+    };
+    if store.store.is_none() {
+        return fail(&format!(
+            "the server cannot store a password: {}; give --secret with a secret reference instead",
+            store.reason.unwrap_or_default()
+        ));
+    }
+    let password = match password::ask("password", args.id.as_str()) {
+        Ok(password) => password,
+        Err(PromptError::Empty(_)) => {
+            return add_usage(
+                "stdin gave no password: give the password on stdin, or --secret with a secret reference",
+            );
+        }
+        Err(error) => return fail(&error),
+    };
+    request.login = Some(new_login(name, LoginPassword::Given(password))).into();
+    added(server.store_call(async |client| client.add_world(request).await))
+}
+
+fn new_login(name: String, password: LoginPassword) -> proto::NewLogin {
+    proto::NewLogin {
+        name,
+        password: Some(password),
+        ..Default::default()
+    }
+}
+
+fn password(id: &WorldId, bootstrap: &BootstrapArgs) -> ExitCode {
+    let world = id.to_string();
+    // The server reads the item of the world to answer, so the answer waits as a store call.
+    let (server, ()) = match Reached::first(bootstrap, async |_| Ok(())) {
+        Ok(reached) => reached,
+        Err(error) => return fail(&error),
+    };
+    let store = match server.store_call(async |client| client.get_secret_store(Some(&world)).await)
+    {
+        Ok(store) => store,
+        Err(error) => return fail(&error),
+    };
+    if store.store.is_none() {
+        return fail(&format!("{world}: {}", store.reason.unwrap_or_default()));
+    }
+    let password = match password::ask("password", &world) {
+        Ok(password) => password,
+        Err(error) => return fail(&error),
+    };
+    match server.store_call(async |client| client.set_world_password(&world, password).await) {
+        Ok(_) => crate::print("world", &format!("{world}: password changed\n")),
+        Err(error) => fail(&error),
+    }
+}
+
+/// The exit code of an add that answered `reply`, after its lines are printed.
+fn added(reply: Result<proto::AddWorldResponse, String>) -> ExitCode {
     match reply {
         Ok(reply) => {
             for notice in &reply.failures {
@@ -205,7 +275,7 @@ fn add(args: &AddArgs) -> ExitCode {
 
 fn remove(id: &WorldId, bootstrap: &BootstrapArgs) -> ExitCode {
     let world = id.to_string();
-    match reached(bootstrap, async |client| client.remove_world(&world).await) {
+    match store_reached(bootstrap, async |client| client.remove_world(&world).await) {
         Ok(reply) => {
             for notice in &reply.failures {
                 crate::warn("world", &notice.text);
@@ -229,39 +299,6 @@ fn finished(printed: ExitCode, failures: &[proto::Notice]) -> ExitCode {
     } else {
         ExitCode::from(1)
     }
-}
-
-/// The answer of `call` on the server of `bootstrap`. If nothing listens, it starts a server
-/// first. The start, the first list and the call share one wait. If the wait ends after the
-/// call started, the server can have got it, so the text says that the server can still make
-/// the change.
-fn reached<T>(
-    bootstrap: &BootstrapArgs,
-    call: impl AsyncFnOnce(&PortalClient) -> Result<T, ClientError>,
-) -> Result<T, String> {
-    let server = bootstrap.server()?;
-    let reach = Reach::new(&server)?;
-    let runtime = tokio::runtime::Runtime::new().map_err(|error| error.to_string())?;
-    runtime.block_on(async {
-        let client = PortalClient::unix(&server.socket);
-        let called = std::cell::Cell::new(false);
-        let steps = async {
-            reach.list(&client).await?;
-            called.set(true);
-            call(&client).await.map_err(|error| error.to_string())
-        };
-        mu_tui::timed(steps, server.wait, || {
-            if called.get() {
-                format!(
-                    "{}; the server can have got the call and can still make the change: the configuration directory of the server shows whether it did",
-                    reach.late()
-                )
-            } else {
-                reach.late()
-            }
-        })
-        .await
-    })
 }
 
 /// The configured world `id`, or the exit code after the failure is reported.

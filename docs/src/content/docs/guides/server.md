@@ -2,7 +2,7 @@
 title: The server process
 description: Start, stop, restart and check mu server, and tell which build runs.
 sidebar:
-  order: 6
+  order: 7
 ---
 
 This guide shows how to start, stop and restart `mu server`, and how to see which build runs.
@@ -56,6 +56,10 @@ The server does not start, and exits with status 1, in these cases. The error na
 - A directory above the file belongs to another user than root, or the group or others can write it with no sticky bit.
 
 The server does not change a file that it refuses, or its `-wal` file. If you do not need the old events, move the file away and start the server again. The [journal storage decision](/decisions/journal-storage/) describes the file and its hash chain.
+
+## Secrets
+
+The table `[secrets]` of `server.toml` sets where the server stores the password of a world. `mu secret` keeps the secrets of the server itself, such as the token of 1Password. The guide [Secrets and passwords](/guides/secrets/) tells both.
 
 ## The watcher of the scripts
 

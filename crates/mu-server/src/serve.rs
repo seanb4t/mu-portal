@@ -1,6 +1,7 @@
 //! The steps of the server process after the secrets and the socket directory: the lock,
 //! the socket, the `Portal` and the stop.
 
+use crate::secrets::SecretRouter;
 use std::fs;
 use std::future::Future;
 use std::io::{self, Write as _};
@@ -108,6 +109,8 @@ pub(crate) struct Parts {
     pub shown: Shown,
     /// Whether the watcher of the scripts runs.
     pub script_watch: bool,
+    /// The stores of the secrets.
+    pub secrets: Arc<SecretRouter>,
 }
 
 /// Runs steps 3 to 7 of the server: lock, clear, bind with mode 0600, write the line on
@@ -153,9 +156,14 @@ pub(crate) async fn serve(
         handlers,
         shown,
         script_watch,
+        secrets,
     } = parts;
     let portal = Portal::start(journal, worlds, handlers);
-    portal.connect_at_start().await;
+    // The API serves while the worlds of the start read their secrets and connect.
+    tokio::spawn({
+        let portal = portal.clone();
+        async move { portal.connect_at_start().await }
+    });
 
     let (stopping, stop_receiver) = watch::channel(false);
     // The warning of a watcher that cannot start goes out before the socket serves.
@@ -170,7 +178,8 @@ pub(crate) async fn serve(
         recipe,
         shown,
         Arc::clone(&control),
-    );
+    )
+    .with_secrets(secrets);
     let (ending_sender, ending) = oneshot::channel();
     let served = axum::serve(listener, api.router())
         .with_graceful_shutdown(async move {

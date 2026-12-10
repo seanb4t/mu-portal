@@ -681,6 +681,19 @@ fn secret_that_is_not_a_reference() {
 }
 
 #[test]
+fn a_secret_of_the_server() {
+    let config = Config::base().file(
+        "characters/alpha/aria.toml",
+        "[login]\nname = \"Aria\"\nsecret = \"keychain:mu-server/op-service-account\"\n",
+    );
+    let output = config.list();
+    fails_naming(
+        &output,
+        &["characters/alpha/aria.toml", "login.secret", "mu-server"],
+    );
+}
+
+#[test]
 fn wrong_type_under_login() {
     for (field, text, value) in [
         ("login.secret", "[login]\nsecret = 5\n", "integer"),
@@ -721,6 +734,70 @@ fn show_does_not_read_the_secret() {
         &[("ARIA_PW", None)],
     );
     assert!(succeeds(&output).contains("env:ARIA_PW"));
+}
+
+#[test]
+fn show_does_not_read_a_keychain_item() {
+    let config = Config::base().file(
+        "characters/alpha/aria.toml",
+        "[login]\nname = \"Aria\"\nsecret = \"keychain:mu/alpha/aria\"\n",
+    );
+    let output = mu_with(
+        &["world", "show", "alpha/aria", "--config", config.arg()],
+        &[("MU_KEYCHAIN", None)],
+    );
+    assert!(succeeds(&output).contains("keychain:mu/alpha/aria"));
+}
+
+#[test]
+fn each_form_is_a_reference() {
+    let config = Config::base()
+        .file(
+            "characters/alpha/aria.toml",
+            "[login]\nname = \"Aria\"\nsecret = \"env:ARIA_PW\"\n",
+        )
+        .file(
+            "characters/alpha/bea.toml",
+            "[login]\nname = \"Bea\"\nsecret = \"keychain:mu/alpha/bea\"\n",
+        )
+        .file(
+            "characters/alpha/cyd.toml",
+            "[login]\nname = \"Cyd\"\nsecret = \"op://MUSH/cyd/password\"\n",
+        );
+    succeeds(&config.list());
+}
+
+#[test]
+fn a_section_in_a_1password_reference() {
+    let config = Config::base().file(
+        "characters/alpha/aria.toml",
+        "[login]\nname = \"Aria\"\nsecret = \"op://MUSH/aria/login/password\"\n",
+    );
+    assert!(succeeds(&config.show("alpha/aria")).contains("op://MUSH/aria/login/password"));
+}
+
+#[test]
+fn a_keychain_reference_with_no_account() {
+    let config = Config::base().file(
+        "characters/alpha/aria.toml",
+        "[login]\nname = \"Aria\"\nsecret = \"keychain:mu\"\n",
+    );
+    fails_naming(
+        &config.list(),
+        &["characters/alpha/aria.toml", "login.secret"],
+    );
+}
+
+#[test]
+fn a_1password_reference_with_no_field() {
+    let config = Config::base().file(
+        "characters/alpha/aria.toml",
+        "[login]\nname = \"Aria\"\nsecret = \"op://MUSH/aria\"\n",
+    );
+    fails_naming(
+        &config.list(),
+        &["characters/alpha/aria.toml", "login.secret"],
+    );
 }
 
 #[test]

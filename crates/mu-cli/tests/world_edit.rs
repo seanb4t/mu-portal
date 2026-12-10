@@ -3,15 +3,15 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
-use std::process::Output;
+use std::process::{Output, Stdio};
 
 use mu_fake_server::{Script, ScriptedGame};
 use mu_proto::{EventKind, WorldState};
 use support::process::{
-    BOUND, PW, PtyClient, Reaper, ServerBuilder, ServerProcess, Session, private_tempdir,
+    BOUND, PW, PtyClient, PtyVerb, Reaper, ServerBuilder, ServerProcess, Session, private_tempdir,
     server_url, wait_until,
 };
-use support::{ConfigDir, mu_async, mu_with, reload, stderr, stdout};
+use support::{ConfigDir, mu_async, mu_command, mu_with, reload, stderr, stdout};
 
 mod support;
 
@@ -441,16 +441,6 @@ async fn a_password_with_two_hyphens_is_not_printed() {
     let output = add(&server, "alpha/aria", &flags).await;
     exits_naming(&output, 2, &["--secret", "Usage: mu world add"]);
     assert!(!stderr(&output).contains("hunter2") && !stdout(&output).contains("hunter2"));
-}
-
-#[tokio::test]
-async fn a_name_with_no_secret_is_a_usage_error() {
-    let dir = ConfigDir::empty();
-    let server = serving(dir.path()).start().await;
-    let mut flags = NEW_GAME.to_vec();
-    flags.extend(["--login-name", "Aria"]);
-    exits_naming(&add(&server, "alpha/aria", &flags).await, 2, &["--secret"]);
-    assert!(!exists(dir.path(), "games"));
 }
 
 #[tokio::test]
@@ -1033,4 +1023,391 @@ async fn a_refusal_names_the_type_file_of_an_existing_game() {
     exits_naming(&output, 1, &["types/broken.toml: port"]);
     assert!(!stderr(&output).contains("aria"), "{}", stderr(&output));
     assert!(!dir.path().join("characters/alpha/a.toml").exists());
+}
+
+/// The flags of an add of `alpha/aria` on a new game, with the login name `Aria` and no
+/// `--secret`.
+fn aria_login() -> Vec<&'static str> {
+    let mut flags = NEW_GAME.to_vec();
+    flags.extend(["--login-name", "Aria"]);
+    flags
+}
+
+/// Runs `mu world <args> --server <socket of server>` with stdin of exactly `input`.
+async fn world_stdin(server: &ServerProcess, args: &[&str], input: &str) -> Output {
+    use tokio::io::AsyncWriteExt as _;
+
+    let url = server_url(server.socket());
+    let mut all = vec!["world"];
+    all.extend(args);
+    all.extend(["--server", url.as_str()]);
+    let mut command = tokio::process::Command::from(mu_command(&all, &[]));
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(input.as_bytes()).await.unwrap();
+    drop(stdin);
+    child.wait_with_output().await.unwrap()
+}
+
+/// Runs `mu world add <id>` with `flags` on the server, with stdin of exactly `input`.
+async fn add_stdin(server: &ServerProcess, id: &str, flags: &[&str], input: &str) -> Output {
+    let mut args = vec!["add", id];
+    args.extend(flags);
+    world_stdin(server, &args, input).await
+}
+
+/// Asserts that the server of `session` reads `reference` as `value`. A new world
+/// `<game>/aria` with that secret logs in to a fake game, which answers only the login line
+/// that holds the value.
+async fn reads(session: &mut Session, game: &str, reference: &str, value: &str) {
+    let login = format!("connect Aria {value}\r\n");
+    let fake = ScriptedGame::new(Script::new().wait_for(&login).send("welcome\r\n"));
+    let listening = fake.listen().await.unwrap();
+    let port = listening.addr().port().to_string();
+    let id = format!("{game}/aria");
+    let flags = [
+        "--host",
+        "127.0.0.1",
+        "--port",
+        &port,
+        "--tls=false",
+        "--type",
+        "tinymux",
+        "--login-name",
+        "Aria",
+        "--secret",
+        reference,
+    ];
+    ok(&add(&session.server, &id, &flags).await);
+    session.client.connect(&id).await.unwrap();
+    session.line(&id, "welcome").await;
+}
+
+/// Asserts that the server cannot read `reference`.
+async fn reads_nothing(server: &ServerProcess, reference: &str) {
+    let error = server.client().check_secret(reference).await.unwrap_err();
+    assert!(error.message.contains(reference), "{}", error.message);
+}
+
+#[tokio::test]
+async fn a_1password_reference() {
+    let dir = ConfigDir::empty();
+    let server = serving(dir.path()).start().await;
+    let mut flags = aria_login();
+    flags.extend(["--secret", "op://MUSH/aria/password"]);
+    ok(&add(&server, "alpha/aria", &flags).await);
+    let character = read(dir.path(), "characters/alpha/aria.toml");
+    assert!(
+        character.contains("secret = \"op://MUSH/aria/password\""),
+        "{character}"
+    );
+}
+
+#[tokio::test]
+async fn a_secret_of_the_server_is_refused() {
+    let dir = ConfigDir::empty();
+    let server = serving(dir.path()).start().await;
+    let mut flags = aria_login();
+    flags.extend(["--secret", "keychain:mu-server/op-service-account"]);
+    let output = add(&server, "alpha/aria", &flags).await;
+    assert_ne!(output.status.code(), Some(0));
+    assert!(stderr(&output).contains("mu-server"), "{}", stderr(&output));
+    assert!(!exists(dir.path(), "characters/alpha/aria.toml"));
+}
+
+#[tokio::test]
+async fn a_password_on_stdin() {
+    let dir = ConfigDir::empty();
+    let mut session = Session::start(serving(dir.path())).await;
+    ok(&add_stdin(&session.server, "alpha/aria", &aria_login(), "s3cret-pw\n").await);
+    let character = read(dir.path(), "characters/alpha/aria.toml");
+    assert!(
+        character.contains("secret = \"keychain:mu/alpha/aria\""),
+        "{character}"
+    );
+    reads(
+        &mut session,
+        "reader",
+        "keychain:mu/alpha/aria",
+        "s3cret-pw",
+    )
+    .await;
+}
+
+/// Starts `mu world add alpha/aria` with a login and no `--secret` in a pseudo-terminal.
+fn add_on_a_terminal(server: &ServerProcess) -> PtyVerb {
+    let url = server_url(server.socket());
+    let mut args = vec!["world", "add", "alpha/aria"];
+    args.extend(aria_login());
+    args.extend(["--server", url.as_str()]);
+    PtyVerb::start(&args)
+}
+
+#[tokio::test]
+async fn two_answers_on_a_terminal() {
+    let dir = ConfigDir::empty();
+    let server = serving(dir.path()).start().await;
+    let mut verb = add_on_a_terminal(&server);
+    verb.answer("password for alpha/aria: ", "s3cret-pw").await;
+    verb.answer("password again: ", "s3cret-pw").await;
+    verb.wait_text("alpha/aria: added").await;
+    assert_eq!(verb.exit_code().await, 0);
+    let shown = String::from_utf8_lossy(&verb.output()).into_owned();
+    assert!(!shown.contains("s3cret-pw"), "{shown}");
+    assert!(read(dir.path(), "characters/alpha/aria.toml").contains("keychain:mu/alpha/aria"));
+}
+
+#[tokio::test]
+async fn two_answers_that_differ() {
+    let dir = ConfigDir::empty();
+    let server = serving(dir.path()).start().await;
+    let mut verb = add_on_a_terminal(&server);
+    verb.answer("password for alpha/aria: ", "s3cret-pw").await;
+    verb.answer("password again: ", "s3cret-px").await;
+    assert_eq!(verb.exit_code().await, 1);
+    assert!(!exists(dir.path(), "characters/alpha/aria.toml"));
+}
+
+#[tokio::test]
+async fn two_empty_answers() {
+    let dir = ConfigDir::empty();
+    let server = serving(dir.path()).start().await;
+    let mut verb = add_on_a_terminal(&server);
+    verb.answer("password for alpha/aria: ", "").await;
+    verb.answer("password again: ", "").await;
+    assert_eq!(verb.exit_code().await, 1);
+    let output = String::from_utf8_lossy(&verb.output()).into_owned();
+    assert!(output.contains("no password was typed"), "{output}");
+    assert!(!output.contains("stdin"), "{output}");
+    assert!(!exists(dir.path(), "characters/alpha/aria.toml"));
+}
+
+#[tokio::test]
+async fn empty_stdin() {
+    let dir = ConfigDir::empty();
+    let server = serving(dir.path()).start().await;
+    let output = add_stdin(&server, "alpha/aria", &aria_login(), "").await;
+    exits_naming(&output, 2, &["--secret"]);
+    assert!(!exists(dir.path(), "characters/alpha/aria.toml"));
+}
+
+// macOS always has the Keychain, so only a server on another system can have no store. A verb
+// that asked would wait for the terminal and not exit.
+#[cfg(not(target_os = "macos"))]
+#[tokio::test]
+async fn a_server_with_no_store() {
+    let dir = ConfigDir::empty();
+    let server = serving(dir.path())
+        .env("MU_KEYCHAIN", None::<&str>)
+        .start()
+        .await;
+    let mut verb = add_on_a_terminal(&server);
+    assert_eq!(verb.exit_code().await, 1);
+    verb.wait_text("[secrets].store").await;
+    let shown = String::from_utf8_lossy(&verb.output()).into_owned();
+    assert!(shown.contains("--secret"), "{shown}");
+    assert!(!shown.contains("password for"), "{shown}");
+    assert!(!exists(dir.path(), "characters/alpha/aria.toml"));
+}
+
+#[tokio::test]
+async fn a_world_that_does_not_resolve_stores_nothing() {
+    let dir = ConfigDir::empty();
+    let server = serving(dir.path()).start().await;
+    let flags = [
+        "--host",
+        "mux.example.org",
+        "--port",
+        "4201",
+        "--login-name",
+        "Aria",
+    ];
+    let output = add_stdin(&server, "alpha/aria", &flags, "s3cret-pw\n").await;
+    exits_naming(&output, 1, &["--type"]);
+    reads_nothing(&server, "keychain:mu/alpha/aria").await;
+}
+
+#[tokio::test]
+async fn a_refused_write_keeps_no_password() {
+    let dir = ConfigDir::empty();
+    fs::create_dir_all(dir.path().join("characters/alpha")).unwrap();
+    let locked = dir.path().join("characters/alpha");
+    read_only(&locked);
+    let server = serving(dir.path()).start().await;
+    let output = add_stdin(&server, "alpha/aria", &aria_login(), "s3cret-pw\n").await;
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    exits_naming(&output, 1, &["characters/alpha/aria.toml"]);
+    reads_nothing(&server, "keychain:mu/alpha/aria").await;
+}
+
+#[tokio::test]
+async fn replace_an_item() {
+    let dir = ConfigDir::empty();
+    let mut session = Session::start(serving(dir.path())).await;
+    ok(&add_stdin(&session.server, "alpha/aria", &aria_login(), "old-pw\n").await);
+    // A hand delete of the character file keeps the item of the world.
+    fs::remove_file(dir.path().join("characters/alpha/aria.toml")).unwrap();
+    ok(&reload(session.server.socket()).await);
+    ok(&add_stdin(&session.server, "alpha/aria", &aria_login(), "new-pw\n").await);
+    reads(&mut session, "reader", "keychain:mu/alpha/aria", "new-pw").await;
+}
+
+#[tokio::test]
+async fn a_world_of_the_game_server() {
+    let bin = tempfile::tempdir().unwrap();
+    let op = bin.path().join("op");
+    fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../mu-server/tests/support/fake_op.py"
+        ),
+        &op,
+    )
+    .unwrap();
+    fs::write(
+        bin.path().join("op-state.json"),
+        r#"{"values": {"op://MUSH/aria/password": "pw"}}"#,
+    )
+    .unwrap();
+    let dir = ConfigDir::empty().file(
+        "server.toml",
+        &format!(
+            "[secrets.onepassword]\nprogram = {:?}\n",
+            op.to_str().unwrap()
+        ),
+    );
+    let mut session = Session::start(serving(dir.path())).await;
+    let client = session.server.client();
+    client
+        .set_server_secret("op-service-account", "t0ken".to_owned())
+        .await
+        .unwrap();
+    let mut flags = NEW_GAME.to_vec();
+    flags.extend(["--login-name", "Aria"]);
+    let output = add_stdin(
+        &session.server,
+        "server/op-service-account",
+        &flags,
+        "s3cret-pw\n",
+    )
+    .await;
+    ok(&output);
+    // The token of the server is still the one that op gets.
+    client
+        .check_secret("op://MUSH/aria/password")
+        .await
+        .unwrap();
+    let runs = fs::read_to_string(bin.path().join("op-runs.jsonl")).unwrap();
+    let run: serde_json::Value = serde_json::from_str(runs.lines().last().unwrap()).unwrap();
+    assert_eq!(run["env"]["OP_SERVICE_ACCOUNT_TOKEN"], "t0ken");
+    reads(
+        &mut session,
+        "other",
+        "keychain:mu/server/op-service-account",
+        "s3cret-pw",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_new_password() {
+    let dir = ConfigDir::empty();
+    let mut session = Session::start(serving(dir.path())).await;
+    ok(&add_stdin(&session.server, "alpha/aria", &aria_login(), "old-pw\n").await);
+    let output = world_stdin(&session.server, &["password", "alpha/aria"], "new-pw\n").await;
+    ok(&output);
+    assert_eq!(stdout(&output), "alpha/aria: password changed\n");
+    reads(&mut session, "reader", "keychain:mu/alpha/aria", "new-pw").await;
+}
+
+/// Runs `mu world password alpha/aria` with a new password on stdin, on a server of a base
+/// directory whose character file is `character`.
+async fn password_of(character: &str) -> Output {
+    let dir = ConfigDir::base().file("characters/alpha/aria.toml", character);
+    let server = serving(dir.path()).start().await;
+    world_stdin(&server, &["password", "alpha/aria"], "new-pw\n").await
+}
+
+#[tokio::test]
+async fn a_password_in_a_variable() {
+    let output = password_of("[login]\nname = \"Aria\"\nsecret = \"env:ARIA_PW\"\n").await;
+    exits_naming(&output, 1, &["env:ARIA_PW"]);
+}
+
+#[tokio::test]
+async fn a_world_with_no_login_gets_no_password() {
+    let output = password_of("").await;
+    exits_naming(&output, 1, &["alpha/aria", "no login"]);
+}
+
+#[tokio::test]
+async fn a_keychain_item_of_another_world() {
+    let output =
+        password_of("[login]\nname = \"Aria\"\nsecret = \"keychain:mu/alpha/ann\"\n").await;
+    exits_naming(&output, 1, &["keychain:mu/alpha/ann"]);
+}
+
+#[tokio::test]
+async fn a_1password_item_with_no_service_account() {
+    let output =
+        password_of("[login]\nname = \"Aria\"\nsecret = \"op://MUSH/aria/password\"\n").await;
+    exits_naming(
+        &output,
+        1,
+        &[
+            "op://MUSH/aria/password",
+            "keychain:mu-server/op-service-account",
+        ],
+    );
+}
+
+#[tokio::test]
+async fn remove_a_world_with_a_stored_password() {
+    let dir = ConfigDir::empty();
+    let server = serving(dir.path()).start().await;
+    ok(&add_stdin(&server, "alpha/aria", &aria_login(), "s3cret-pw\n").await);
+    ok(&world(&server, &["remove", "alpha/aria"]).await);
+    reads_nothing(&server, "keychain:mu/alpha/aria").await;
+}
+
+#[tokio::test]
+async fn keep_a_1password_item_of_the_user() {
+    let bin = tempfile::tempdir().unwrap();
+    let op = bin.path().join("op");
+    fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../mu-server/tests/support/fake_op.py"
+        ),
+        &op,
+    )
+    .unwrap();
+    let item = r#"{"items": {"aria": {"id": "aria", "title": "aria", "tags": [],
+        "vault": {"id": "v1", "name": "MUSH"},
+        "fields": [{"label": "password", "value": "s3cret-pw"}]}}}"#;
+    fs::write(bin.path().join("op-state.json"), item).unwrap();
+    let dir = ConfigDir::base()
+        .file(
+            "characters/alpha/aria.toml",
+            "[login]\nname = \"Aria\"\nsecret = \"op://MUSH/aria/password\"\n",
+        )
+        .file(
+            "server.toml",
+            &format!(
+                "[secrets.onepassword]\nservice_account_token = \"env:OP_TOKEN\"\nprogram = {:?}\n",
+                op.to_str().unwrap()
+            ),
+        );
+    let server = serving(dir.path())
+        .env("OP_TOKEN", Some("tok"))
+        .start()
+        .await;
+    ok(&world(&server, &["remove", "alpha/aria"]).await);
+    let runs = fs::read_to_string(bin.path().join("op-runs.jsonl")).unwrap();
+    assert!(runs.contains(r#""args": ["item", "get", "aria""#), "{runs}");
+    assert!(!runs.contains(r#""delete""#), "{runs}");
 }

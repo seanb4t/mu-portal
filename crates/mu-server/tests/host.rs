@@ -10,6 +10,9 @@ use connectrpc::client::{ClientConfig, Http2Connection, SharedHttp2Connection};
 use mu_core::world::DirSnapshot;
 use mu_core::{Command, EnvSecretStore, Event, EventKind, Handler, Journal, MemoryJournal, Seq};
 use mu_proto as proto;
+use mu_proto::__buffa::oneof::new_login::Password as LoginPassword;
+use mu_server::secrets::keychain::{Keychain, MemoryKeychain, NewItem};
+use mu_server::secrets::{OnePasswordSettings, SecretRouter, StoreKind};
 use mu_server::{Control, HostBuilder, Identity};
 use tempfile::TempDir;
 use tokio::io::AsyncReadExt as _;
@@ -234,7 +237,8 @@ async fn the_host_reads_the_given_secret_store() {
     let secrets = EnvSecretStore::with_lookup(|name: &str| {
         (name == "MU_HOST_TEST_PW").then(|| "given-store-pw".into())
     });
-    let _serving = Serving::start(builder(dir.path()).secrets(Arc::new(secrets))).await;
+    let router = mu_server::secrets::SecretRouter::env_only().with_env(secrets);
+    let _serving = Serving::start(builder(dir.path()).secrets(Arc::new(router))).await;
     let mut game = accepted(&listener).await;
     // The login comes after a quiet second, so the game reads until it sees the password.
     let mut read = Vec::new();
@@ -379,4 +383,207 @@ async fn hello_carries_the_journal_id() {
         error.expect("the stream fails past the end").code,
         connectrpc::ErrorCode::OutOfRange
     );
+}
+
+/// A host over `dir` with the Keychain `keychain` in memory as the store of the passwords.
+async fn with_keychain(dir: &Path, keychain: &Arc<MemoryKeychain>) -> Serving {
+    let router = SecretRouter::new(
+        Some(Arc::clone(keychain) as Arc<dyn Keychain>),
+        OnePasswordSettings::default(),
+    )
+    .unwrap()
+    .with_store(Some(StoreKind::Keychain));
+    Serving::start(builder(dir).secrets(Arc::new(router))).await
+}
+
+/// An add of `alpha/bryn` on a new game `beta` of `extends`, with the login `Bryn` and the
+/// password `password`.
+fn add_bryn(extends: Option<&str>, password: &str) -> proto::AddWorldRequest {
+    proto::AddWorldRequest {
+        world: "beta/bryn".to_owned(),
+        host: Some("mux.example.org".to_owned()),
+        port: Some(4201),
+        tls: Some(true),
+        extends: extends.map(str::to_owned),
+        login: Some(proto::NewLogin {
+            name: "Bryn".to_owned(),
+            password: Some(LoginPassword::Given(password.to_owned())),
+            ..Default::default()
+        })
+        .into(),
+        ..Default::default()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_add_stores_its_password_and_a_remove_deletes_it() {
+    let dir = config(1, "");
+    let keychain = Arc::new(MemoryKeychain::new());
+    let serving = with_keychain(dir.path(), &keychain).await;
+    let client = serving.client();
+    client
+        .add_world(add_bryn(Some("tinymux"), "s3cret-pw"))
+        .await
+        .unwrap();
+    let character = fs::read_to_string(dir.path().join("characters/beta/bryn.toml")).unwrap();
+    assert!(
+        character.contains("secret = \"keychain:mu/beta/bryn\""),
+        "{character}"
+    );
+    assert_eq!(
+        keychain.get("mu", "beta/bryn").unwrap().expose(),
+        "s3cret-pw"
+    );
+    let store = client
+        .get_secret_store(proto::GetSecretStoreRequest {
+            world: Some("beta/bryn".to_owned()),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .into_owned();
+    assert_eq!(store.store.as_deref(), Some("keychain"));
+    client
+        .set_world_password(proto::SetWorldPasswordRequest {
+            world: "beta/bryn".to_owned(),
+            password: "new-pw".to_owned(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(keychain.get("mu", "beta/bryn").unwrap().expose(), "new-pw");
+    client
+        .remove_world(proto::RemoveWorldRequest {
+            world: "beta/bryn".to_owned(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(keychain.names("mu").unwrap(), Vec::<String>::new());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn keep_an_item_of_the_user() {
+    let dir = config(
+        1,
+        "[login]\nname = \"Aria\"\nsecret = \"keychain:games/aria\"\n",
+    );
+    let keychain = Arc::new(MemoryKeychain::new());
+    let item = NewItem {
+        password: "s3cret-pw",
+        label: "games aria",
+        comment: "",
+    };
+    keychain.set("games", "aria", &item).unwrap();
+    let serving = with_keychain(dir.path(), &keychain).await;
+    serving
+        .client()
+        .remove_world(proto::RemoveWorldRequest {
+            world: "alpha/aria".to_owned(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(keychain.get("games", "aria").unwrap().expose(), "s3cret-pw");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_add_stores_nothing() {
+    let dir = config(1, "");
+    let keychain = Arc::new(MemoryKeychain::new());
+    let serving = with_keychain(dir.path(), &keychain).await;
+    let error = serving
+        .client()
+        .add_world(add_bryn(None, "s3cret-pw"))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, connectrpc::ErrorCode::InvalidArgument);
+    assert_eq!(keychain.names("mu").unwrap(), Vec::<String>::new());
+    assert!(!dir.path().join("characters/beta/bryn.toml").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_secret_name_with_a_slash_is_refused() {
+    let dir = config(1, "");
+    let keychain = Arc::new(MemoryKeychain::new());
+    let serving = with_keychain(dir.path(), &keychain).await;
+    let error = serving
+        .client()
+        .set_server_secret(proto::SetServerSecretRequest {
+            name: "a/b".to_owned(),
+            value: "t0ken".to_owned(),
+            ..Default::default()
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, connectrpc::ErrorCode::InvalidArgument);
+    assert_eq!(keychain.names("mu-server").unwrap(), Vec::<String>::new());
+    assert_eq!(keychain.names("mu").unwrap(), Vec::<String>::new());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_empty_server_secret_through_the_api() {
+    let dir = config(1, "");
+    let keychain = Arc::new(MemoryKeychain::new());
+    let serving = with_keychain(dir.path(), &keychain).await;
+    let error = serving
+        .client()
+        .set_server_secret(proto::SetServerSecretRequest {
+            name: "tok".to_owned(),
+            ..Default::default()
+        })
+        .await
+        .unwrap_err();
+    let message = error.message.unwrap_or_default();
+    assert!(message.contains("the password is empty"), "{message}");
+    assert_eq!(keychain.names("mu-server").unwrap(), Vec::<String>::new());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_with_no_store_names_the_reason() {
+    let dir = config(1, "");
+    let serving = Serving::start(builder(dir.path())).await;
+    let store = serving
+        .client()
+        .get_secret_store(proto::GetSecretStoreRequest::default())
+        .await
+        .unwrap()
+        .into_owned();
+    assert_eq!(store.store, None);
+    let reason = store.reason.unwrap_or_default();
+    assert!(reason.contains("[secrets].store"), "{reason}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_check_of_a_secret_holds_no_value() {
+    let dir = config(1, "");
+    let secrets =
+        EnvSecretStore::with_lookup(|name: &str| (name == "ARIA_PW").then(|| "s3cret-pw".into()));
+    let router = SecretRouter::env_only().with_env(secrets);
+    let serving = Serving::start(builder(dir.path()).secrets(Arc::new(router))).await;
+    let client = serving.client();
+    client
+        .check_secret(proto::CheckSecretRequest {
+            reference: "env:ARIA_PW".to_owned(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let missing = client
+        .check_secret(proto::CheckSecretRequest {
+            reference: "env:BEA_PW".to_owned(),
+            ..Default::default()
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(missing.code, connectrpc::ErrorCode::FailedPrecondition);
+    let bad = client
+        .check_secret(proto::CheckSecretRequest {
+            reference: "hunter2".to_owned(),
+            ..Default::default()
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(bad.code, connectrpc::ErrorCode::InvalidArgument);
+    assert!(!bad.message.unwrap_or_default().contains("hunter2"));
 }

@@ -13,6 +13,10 @@ use super::MatchKib;
 use super::error::{ConfigError, FieldError};
 use super::layer::{Layer, LayerFields, Trust};
 
+/// The text of a `login.secret` that names a secret of the server itself.
+pub(crate) const SERVER_SECRET: &str =
+    "names a secret of the server: the Keychain service mu-server is for the server alone";
+
 /// The highest value of `keepalive.seconds`: one day.
 pub(crate) const MAX_KEEPALIVE_SECONDS: u32 = 86_400;
 
@@ -204,13 +208,14 @@ fn check_fields(fields: &LayerFields) -> Result<(), FieldError> {
     }
     if let Some(login) = &fields.login {
         check_login(login.name.as_deref(), login.template.as_deref())?;
-        if let Some(secret) = &login.secret
-            && secret.parse::<SecretRef>().is_err()
-        {
-            return fail(
-                "login.secret",
-                "must be a secret reference of the form env:<NAME>",
-            );
+        if let Some(secret) = &login.secret {
+            match secret.parse::<SecretRef>() {
+                Err(error) => return fail("login.secret", &error.to_string()),
+                Ok(reference) if reference.is_of_the_server() => {
+                    return fail("login.secret", SERVER_SECRET);
+                }
+                Ok(_) => {}
+            }
         }
     }
     if let Some(keepalive) = &fields.keepalive {

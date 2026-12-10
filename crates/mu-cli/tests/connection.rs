@@ -132,9 +132,113 @@ async fn missing_secret_variable_at_connect() {
     let mut session = start(&conf, &[("ARIA_PW", None)]).await;
     let error = session.client.connect("alpha/aria").await.unwrap_err();
     assert_eq!(error.code, "failed_precondition");
-    assert!(error.message.contains("ARIA_PW"), "{}", error.message);
+    assert!(error.message.contains("env:ARIA_PW"), "{}", error.message);
     no_event_since_start(&mut session).await;
     assert_eq!(game.connects(), 0);
+}
+
+/// The fake `op` of the tests of the server, as `dir/op`, with the state `state`.
+fn fake_op(dir: &std::path::Path, state: &str) -> std::path::PathBuf {
+    let source = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../mu-server/tests/support/fake_op.py"
+    );
+    let program = dir.join("op");
+    std::fs::copy(source, &program).unwrap();
+    std::fs::write(dir.join("op-state.json"), state).unwrap();
+    program
+}
+
+#[tokio::test]
+async fn a_missing_1password_field() {
+    let (game, listening) = serve(Script::new()).await;
+    let bin = tempfile::tempdir().unwrap();
+    let op = fake_op(
+        bin.path(),
+        r#"{"mode": "fail", "stderr": "no field password\n"}"#,
+    );
+    let server = format!(
+        "[secrets.onepassword]\nservice_account_token = \"env:OP_TOKEN\"\nprogram = {:?}\n",
+        op.to_str().unwrap()
+    );
+    let character = "[login]\nname = \"Aria\"\nsecret = \"op://MUSH/aria/password\"\n";
+    let conf =
+        ConfigDir::tcp_world(listening.addr().port(), character).file("server.toml", &server);
+    let mut session = start(&conf, &[("OP_TOKEN", Some("tok"))]).await;
+    let error = session.client.connect("alpha/aria").await.unwrap_err();
+    assert_eq!(error.code, "failed_precondition");
+    assert!(
+        error.message.contains("op://MUSH/aria/password"),
+        "{}",
+        error.message
+    );
+    no_event_since_start(&mut session).await;
+    assert_eq!(game.connects(), 0);
+    assert!(bin.path().join("op-runs.jsonl").exists(), "the fake op ran");
+}
+
+#[tokio::test]
+async fn a_read_through_op() {
+    let login = format!("connect Aria {PW}\r\n");
+    let (_game, listening) = serve(Script::new().wait_for(&login).send("welcome\r\n")).await;
+    let bin = tempfile::tempdir().unwrap();
+    let op = fake_op(
+        bin.path(),
+        &format!(
+            r#"{{"items": {{"aria": {{"id": "aria", "vault": {{"id": "v1", "name": "MUSH"}},
+            "fields": [{{"label": "password", "value": "{PW}"}}]}}}}}}"#
+        ),
+    );
+    let server = format!(
+        "[secrets.onepassword]\nservice_account_token = \"env:OP_TOKEN\"\nprogram = {:?}\n",
+        op.to_str().unwrap()
+    );
+    let character = "[login]\nname = \"Aria\"\nsecret = \"op://MUSH/aria/password\"\n";
+    let conf =
+        ConfigDir::tcp_world(listening.addr().port(), character).file("server.toml", &server);
+    let mut session = start(&conf, &[("OP_TOKEN", Some("tok"))]).await;
+    session.client.connect("alpha/aria").await.unwrap();
+    // The game sends the line only after it got the login line with the password from op.
+    session.line("alpha/aria", "welcome").await;
+    let runs = std::fs::read_to_string(bin.path().join("op-runs.jsonl")).unwrap();
+    let run: serde_json::Value = serde_json::from_str(runs.lines().next().unwrap()).unwrap();
+    assert_eq!(
+        run["args"],
+        serde_json::json!(["read", "op://MUSH/aria/password"])
+    );
+    assert_eq!(run["env"]["OP_SERVICE_ACCOUNT_TOKEN"], "tok");
+}
+
+#[tokio::test]
+async fn a_read_at_the_start_holds_back_no_call() {
+    let (_game, listening) = serve(Script::new()).await;
+    let bin = tempfile::tempdir().unwrap();
+    let op = fake_op(bin.path(), r#"{"mode": "wait"}"#);
+    let go = bin.path().join("op.go");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&go)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let server = format!(
+        "[secrets.onepassword]\nservice_account_token = \"env:OP_TOKEN\"\nprogram = {:?}\n",
+        op.to_str().unwrap()
+    );
+    let character =
+        "autoconnect = true\n[login]\nname = \"Aria\"\nsecret = \"op://MUSH/aria/password\"\n";
+    let conf =
+        ConfigDir::tcp_world(listening.addr().port(), character).file("server.toml", &server);
+    // The read of alpha/aria waits on the FIFO, and the fake world and the API still answer.
+    let session = start(&conf, &[("OP_TOKEN", Some("tok"))]).await;
+    let worlds = session.client.list_worlds().await.unwrap();
+    assert_eq!(worlds.len(), 2);
+    // The open waits for the fake op, which then ends.
+    tokio::task::spawn_blocking(move || std::fs::write(go, ""))
+        .await
+        .unwrap()
+        .unwrap();
 }
 
 #[tokio::test]
