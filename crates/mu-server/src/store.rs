@@ -1127,6 +1127,46 @@ impl Store {
             .unwrap_or_default()
     }
 
+    /// The configuration directory, if the store has one.
+    #[must_use]
+    pub fn root(&self) -> Option<&Path> {
+        self.root.as_deref()
+    }
+
+    /// A pass of the watcher of the scripts. It reads the directory, and swaps the scripts of
+    /// each applied world whose scripts changed, as a reload does. It changes nothing else: not
+    /// the applied set, the client part, a connection, or the notices of a world file. A world
+    /// whose files do not resolve keeps its scripts. It gives each notice of a script that did
+    /// not load to the sink of the store.
+    pub async fn apply_scripts(&self, portal: &Portal) {
+        let applied = self.reload.lock().await;
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        let shown = root.display().to_string();
+        let snapshot = match tokio::task::spawn_blocking(move || DirSnapshot::take(&root)).await {
+            Ok(Ok(snapshot)) => snapshot,
+            Ok(Err(error)) => {
+                tracing::warn!("{shown}: the watcher of the scripts cannot read: {error}");
+                return;
+            }
+            Err(error) => {
+                tracing::error!("{shown}: the pass of the scripts failed: {error}");
+                return;
+            }
+        };
+        let load = WorldLoad::of(&snapshot);
+        let notices: Vec<Notice> = load
+            .worlds()
+            .iter()
+            .filter(|world| applied.contains_key(&world.id))
+            .flat_map(|world| self.swap_scripts_of(world, portal))
+            .collect();
+        for notice in &notices {
+            (self.report)(notice);
+        }
+    }
+
     /// Keeps each id of `ids`, the fake worlds of the server, from the configured worlds.
     pub fn reserve(&mut self, ids: impl IntoIterator<Item = WorldId>) {
         self.fake_worlds.extend(ids);

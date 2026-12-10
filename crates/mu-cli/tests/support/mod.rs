@@ -37,6 +37,9 @@ pub fn test_env() -> Vec<(OsString, Option<OsString>)> {
         ("MU_JOURNAL_FILE".into(), None),
         ("MU_JOURNAL_KIND".into(), Some("memory".into())),
         ("MU_DEVICE".into(), Some(TEST_DEVICE.into())),
+        // A test that writes a script and then reloads never races a pass of the watcher. The
+        // tests of the watcher turn it on.
+        ("MU_SCRIPT_WATCH".into(), Some("off".into())),
         (
             "MU_CONFIG".into(),
             Some(empty_config_dir().into_os_string()),

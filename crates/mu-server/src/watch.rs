@@ -2,9 +2,78 @@
 //! pass that swaps the changed scripts of each applied world.
 
 use std::path::{Component, Path};
+use std::sync::Arc;
+use std::time::Duration;
+
+use mu_core::Portal;
+use notify::{RecommendedWatcher, RecursiveMode};
+use notify_debouncer_mini::{DebounceEventResult, DebouncedEventBatch, Debouncer, new_debouncer};
+use tokio::sync::{Notify, watch};
+
+use crate::store::Store;
 
 /// The directory of the scripts, under the configuration directory.
 const SCRIPTS: &str = "scripts";
+
+/// The time with no change of a path before the watcher reports it.
+const WAIT: Duration = Duration::from_millis(300);
+
+/// Starts the watcher of the scripts of the directory of `store`, if it has one. Each change
+/// under `scripts/` starts a pass of [`Store::apply_scripts`] in `portal`. The watcher stops at
+/// the first `true` of `stop`. If the watch cannot start, the server writes one warning and
+/// serves with no watcher.
+pub(crate) fn start(store: Arc<Store>, portal: Portal, mut stop: watch::Receiver<bool>) {
+    let Some(dir) = store.root().map(Path::to_path_buf) else {
+        return;
+    };
+    let wake = Arc::new(Notify::new());
+    let debouncer = match watcher(&dir, Arc::clone(&wake)) {
+        Ok(debouncer) => debouncer,
+        Err(error) => {
+            tracing::warn!(
+                "{}: the watcher of the scripts cannot start: {error}",
+                dir.display()
+            );
+            return;
+        }
+    };
+    tokio::spawn(async move {
+        // The drop of the debouncer stops the watch.
+        let _debouncer = debouncer;
+        loop {
+            tokio::select! {
+                biased;
+                // A closed channel ends the watcher too.
+                () = async { drop(stop.wait_for(|stopping| *stopping).await) } => break,
+                () = wake.notified() => store.apply_scripts(&portal).await,
+            }
+        }
+    });
+}
+
+/// A recursive watch of the canonical path of `dir`. A batch that holds a path under
+/// `scripts/`, or that says the system missed changes, wakes `wake`. A pass reads the whole
+/// directory, so the wakes of several batches can make one pass.
+fn watcher(dir: &Path, wake: Arc<Notify>) -> notify::Result<Debouncer<RecommendedWatcher>> {
+    let root = dir.canonicalize().map_err(notify::Error::io)?;
+    let shown = dir.to_path_buf();
+    let watched = root.clone();
+    let mut debouncer = new_debouncer(WAIT, move |result: DebounceEventResult| match result {
+        Ok(DebouncedEventBatch::Events(events)) => {
+            if events
+                .iter()
+                .any(|event| starts_pass(&watched, &event.path))
+            {
+                wake.notify_one();
+            }
+        }
+        // A rescan, or a batch of a later version: a pass that finds no change does nothing.
+        Ok(_) => wake.notify_one(),
+        Err(error) => tracing::warn!("{}: the watcher of the scripts: {error}", shown.display()),
+    })?;
+    debouncer.watcher().watch(&root, RecursiveMode::Recursive)?;
+    Ok(debouncer)
+}
 
 /// True if a change of `path` starts a pass: `path` is `scripts/` of `root`, or under it. `root`
 /// is the canonical path of the configuration directory, which the watch got. The name of the

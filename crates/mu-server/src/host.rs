@@ -126,6 +126,7 @@ pub struct HostBuilder {
     notices: NoticeSink,
     shown_dir: Option<String>,
     fake_ids: Vec<WorldId>,
+    script_watch: bool,
 }
 
 impl HostBuilder {
@@ -142,6 +143,7 @@ impl HostBuilder {
             notices: Box::new(|notice| tracing::warn!("{notice}")),
             shown_dir: None,
             fake_ids: Vec::new(),
+            script_watch: false,
         }
     }
 
@@ -199,6 +201,14 @@ impl HostBuilder {
         self
     }
 
+    /// Whether the server watches `scripts/` of the configuration directory and applies a saved
+    /// script with no reload. The default is no watcher.
+    #[must_use]
+    pub fn script_watch(mut self, on: bool) -> Self {
+        self.script_watch = on;
+        self
+    }
+
     /// Opens the store and resolves the configured worlds.
     ///
     /// # Errors
@@ -243,6 +253,7 @@ impl HostBuilder {
             handlers: self.handlers,
             shown_dir: self.shown_dir,
             record: BTreeMap::new(),
+            script_watch: self.script_watch,
         })
     }
 }
@@ -286,6 +297,7 @@ pub struct Host {
     handlers: Vec<Arc<dyn Handler>>,
     shown_dir: Option<String>,
     record: BTreeMap<WorldId, bool>,
+    script_watch: bool,
 }
 
 impl Host {
@@ -393,6 +405,7 @@ impl Host {
                 config_dir: self.shown_dir,
                 journal: shown_journal,
             },
+            script_watch: self.script_watch,
         };
         serve::serve(socket, parts, Arc::new(control), shutdown).await
     }

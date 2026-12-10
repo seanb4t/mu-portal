@@ -166,6 +166,7 @@ IF the files of a world do not resolve at a pass, THEN that world SHALL keep its
 - **AND** the journal of `alpha/bea` holds the echo event `scripts changed, applied`, and a client sends `hi` to each world
 - **THEN** the game of `alpha/aria` gets the line `hi!`, and the game of `alpha/bea` gets the line `hi?`
 - **AND** stderr of the server holds no line that names `characters/alpha/aria.toml`
+- **AND** the configuration of a client holds no notice that names `characters/alpha/aria.toml`
 
 #### Scenario: A world that did not resolve takes its scripts at the next reload
 - **GIVEN** the pass of the scenario "A bad character file beside a saved global script" ran
