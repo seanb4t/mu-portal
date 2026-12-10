@@ -48,10 +48,12 @@ The token of the service account is a `SecretRef`. `OnePassword` reads it throug
 
 A trait `Keychain` in `crates/mu-server/src/secrets/keychain.rs` (new) has `get`, `set`, `delete` and `names`, each on a service and an account. Two implementations exist:
 
-- `AppleKeychain`, only on macOS. It uses the crate `keyring-core` with the store `apple-native-keyring-store`, the macOS store of the keyring project. Each call runs in `tokio::task::spawn_blocking`, because the calls of the Security framework block.
+- `AppleKeychain`, only on macOS. It uses the crate `security-framework`, the Rust binding of the Security framework, which the workspace already has through its TLS crates. Each call runs in `tokio::task::spawn_blocking`, because the calls of the Security framework block.
 - `MemoryKeychain`, a map behind a mutex. If `MU_KEYCHAIN=memory` is set, `mu-cli` selects it, on each system.
 
-No dialog: `AppleKeychain` turns off the interaction of the Security framework for its calls, so an access that needs a person fails with `errSecInteractionNotAllowed`. A task reads the documentation of `apple-native-keyring-store` first. If the store has no way to turn it off, `AppleKeychain` uses the crate `security-framework` for its calls, with the same `spawn_blocking`. The same task checks how the store sets the label and the comment of an item. It also checks how the store lists the accounts of a service for `names`.
+No dialog: `AppleKeychain` turns off the interaction of the Security framework with `SecKeychain::disable_user_interaction`, so an access that needs a person fails with `errSecInteractionNotAllowed`. The setting holds for the whole process, and the lock that the call returns turns it on again when it is dropped. So the backend keeps one lock in a process-wide `OnceLock`, which is never dropped. `set` writes with `PasswordOptions::new_generic_password`, with `set_label` and `set_comment`. `names` searches with `ItemSearchOptions`: the class of a generic password, the service, the attributes, and no limit.
+
+The crate `keyring-core` with its store `apple-native-keyring-store` was the first choice. Its documentation says that the store ignores each attribute of an item, so it cannot set a label or a comment. It also has no way to turn off the interaction.
 
 On Linux with no `MU_KEYCHAIN`, the `Keychain` backend is none. Then a `keychain:` read fails with a `Store` error that says that the server has no Keychain.
 
@@ -65,15 +67,15 @@ A trait `PasswordStore` in `crates/mu-server/src/secrets.rs` (new) has `store(&s
 
 ### D6: The 1Password backend runs `op` with a cleared environment
 
-`crates/mu-server/src/secrets/onepassword.rs` (new) runs the program of `[secrets.onepassword].program` with `tokio::process::Command`. Each run calls `env_clear`, then sets `HOME`, `PATH` and `OP_SERVICE_ACCOUNT_TOKEN`, and sets `kill_on_drop(true)`. So the timeout of D1 ends the process. Each run also calls `setsid` in `pre_exec`, through `rustix`, which the workspace already has. So `op` runs in a new session with no controlling terminal, even when the server still has one. A read sets stdin to null. A write pipes a JSON template to stdin and closes it.
+`crates/mu-server/src/secrets/onepassword.rs` (new) runs the program of `[secrets.onepassword].program` with `tokio::process::Command`. Each run calls `env_clear`, then sets `HOME`, `PATH`, `OP_SERVICE_ACCOUNT_TOKEN` and `OP_BIOMETRIC_UNLOCK_ENABLED=false`, and sets `kill_on_drop(true)`. So the timeout of D1 ends the process. Each run also calls `setsid` in `pre_exec`, through `rustix`, which the workspace already has. So `op` runs in a new session with no controlling terminal, even when the server still has one. A read sets stdin to null. A write pipes a JSON template to stdin and closes it.
 
 - Read: `op read <reference>`. The value is stdout with one line end taken off. A non-zero exit gives a `Store` error with the first line of stderr, cut to 200 characters on a character boundary, never on a byte. For a write, the server first masks the password in that line with `Secret::mask`.
-- Write: `op item create --vault <vault> --format json -` with the template of a Login item. The id comes from the JSON on stdout. The reference is `op://<vault>/<id>/password`.
-- Owns: `op item get <id> --vault <vault> --format json`, then a check of the tag `mu` and the field `mu.world`.
+- Write: `op item create --vault <vault> --format json -` with the template of a Login item. The template has the category `LOGIN`, the title `mu <world id>`, the fields `username` and `password` of the Login template, `tags: ["mu"]`, `urls` with the `telnet://` or `telnets://` URL as the primary URL, and a section `mu` with the text fields `world` and `type`. In the notation of `op`, these fields are `mu.world` and `mu.type`. The JSON on stdout is the item, as `op item get --format json` prints it, and the id is its field `id`. The reference is `op://<vault>/<id>/password`.
+- Owns: `op item get <id> --vault <vault> --format json`, then a check of the tag `mu` and the field `world` of the section `mu`.
 - Delete: `op item delete <id> --vault <vault>`, after `owns`.
-- New password: the server creates a new item, writes the new reference to the character file, and then deletes the old item. A task checks whether `op item edit` takes a template on stdin. If it does, the edit replaces these three steps.
+- New password: `op item edit <id> --vault <vault>` with a template on stdin. The documentation of `op` says that `op item edit` reads a template from piped input. The template is the JSON of `owns`, with the value of the field `password` replaced. So the item and its reference stay the same, and the character file does not change. The old value is in that JSON, so it is only in the memory of the server, as a `Secret`.
 
-Clearing the environment also answers which credential `op` uses: only the token is in it. A task reads the 1Password documentation to check that `op` with `OP_SERVICE_ACCOUNT_TOKEN` and no terminal never uses the desktop app. If a variable must turn the app off, the spec and D6 add it.
+Clearing the environment also answers which credential `op` uses: only the token is in it. The documentation of `op` says that `OP_CONNECT_HOST` and `OP_CONNECT_TOKEN` take precedence over `OP_SERVICE_ACCOUNT_TOKEN`, so a Connect server of the user would win: `env_clear` removes them. It also says that `OP_BIOMETRIC_UNLOCK_ENABLED=false` turns off the integration with the desktop app. The server sets it, so `op` cannot ask the app to unlock, even if the app is open. A service account deletes an item only in a vault where it has the permission `write_items`, the same permission that a create needs.
 
 ### D7: The tables of `server.toml`
 
@@ -108,14 +110,14 @@ For the Keychain, `owns` is true only for the reference `keychain:mu/<game>/<cha
 
 ### D12: Dependencies
 
-`keyring-core`, `apple-native-keyring-store` (macOS only) and `rpassword` enter through `[workspace.dependencies]`, and the list `ALLOWED_CRATES` of `crates/mu-cli/tests/workspace_boundary.rs`. A task checks their licenses against `deny.toml`. If `security-framework` replaces the keyring store (D4), it enters the same way.
+`security-framework` (macOS only) and `rpassword` enter through `[workspace.dependencies]`, and the list `ALLOWED_CRATES` of `crates/mu-cli/tests/workspace_boundary.rs`. `security-framework` is already in `Cargo.lock` through the TLS crates. Its license is `MIT OR Apache-2.0`. `rpassword` and its one dependency `rtoolbox` are `Apache-2.0`. `deny.toml` allows both. `rpassword` reads from `/dev/tty` by default, not from stdin, so the prompt of D10 tests `stdin` for a terminal first and reads stdin itself when it is not one.
 
 ### D13: The tests
 
 - Contract tests of `SecretStore` in `crates/mu-core/src/secret.rs`: a function that takes any store, a reference that it holds, its value, and a reference that it lacks. It checks the value, an error that names the missing reference, and that no error text holds the value. They run for `EnvSecretStore`, `SecretRouter` with `MemoryKeychain`, `OnePassword` with a fake `op`, and `AppleKeychain` on macOS only.
 - Contract tests of `Keychain` in `crates/mu-server/src/secrets/keychain.rs`: set, get, replace, delete, names. They run for `MemoryKeychain` everywhere, and for `AppleKeychain` on macOS only, with a service name that holds the id of the test run.
 - Contract tests of `PasswordStore`: store, then read the reference, then `owns`, then delete. They run for the Keychain side with `MemoryKeychain` and for `OnePassword` with a fake `op`.
-- The fake `op` is a Python script with no dependency outside the standard library: `crates/mu-server/tests/support/fake_op.py` (new). It answers `read`, `item create`, `item get` and `item delete` from a JSON file. It records its arguments, its environment, its stdin, its process id, and whether `/dev/tty` opens. A mode writes its stdin to stderr and exits 1, and a mode never exits.
+- The fake `op` is a Python script with no dependency outside the standard library: `crates/mu-server/tests/support/fake_op.py` (new). It answers `read`, `item create`, `item get`, `item edit` and `item delete` from a JSON file. It records its arguments, its environment, its stdin, its process id, and whether `/dev/tty` opens. A mode writes its stdin to stderr and exits 1, and a mode never exits.
 - The tests on the built binary set `MU_KEYCHAIN=memory`, and put the fake `op` first on `PATH` or in `program`.
 - The terminal scenarios run `mu world add` in a pty through `portable-pty`, as `crates/mu-cli/tests/support/process.rs` does for the client.
 - The time limit is tested on a paused clock. With `tokio::time::pause`, the timeout fires as soon as the runtime has nothing else to do. The test does not wait for the wall clock.
@@ -172,7 +174,7 @@ The guide of the configuration gets the forms of `login.secret`, `[secrets]`, an
 - `crates/mu-core/src/secret.rs`: the async trait, the new forms and the limit extend the existing seam.
 - `crates/mu-core/src/session.rs`: the read stays in `connect`, which becomes async.
 - `crates/mu-server/src/secrets.rs` (new): follows the `Arc<dyn ..>` seams of `crates/mu-server/src/host.rs`.
-- `crates/mu-server/src/secrets/keychain.rs` (new): the crate `keyring-core` and its store `apple-native-keyring-store`, the cross-platform Keychain library.
+- `crates/mu-server/src/secrets/keychain.rs` (new): the crate `security-framework`, which `Cargo.lock` already holds.
 - `crates/mu-server/src/secrets/onepassword.rs` (new): the child process with `kill_on_drop` and a bounded wait follows the check run of a restart in `crates/mu-cli/src/server.rs`.
 - `crates/mu-server/src/store.rs`: the add and the remove keep their order of checks and writes.
 - `crates/mu-server/src/service.rs`: the new calls follow `add_world` and `remove_world`.
@@ -188,7 +190,7 @@ The guide of the configuration gets the forms of `login.secret`, `[secrets]`, an
 
 - I1: No error, log line, event or answer of the API holds the value of a secret. Enforced: `crates/mu-core/src/secret.rs`, `crates/mu-server/src/secrets/onepassword.rs` and the option `debug_redact` of `crates/mu-proto/proto/mu/v1/portal.proto`. Test: the contract test of `SecretStore` that checks each error text, the contract run of `PasswordStore` with a fake `op` that echoes its stdin to stderr, and the test of the `Debug` text of the requests.
 - I2: No argument of a run of `op` holds a password. Enforced: `crates/mu-server/src/secrets/onepassword.rs`. Test: the scenario "The item of a world".
-- I3: `op` runs with only `HOME`, `PATH` and `OP_SERVICE_ACCOUNT_TOKEN` in its environment, and stdin null or the template. Enforced: `crates/mu-server/src/secrets/onepassword.rs`. Test: the scenario "The environment of op".
+- I3: `op` runs with only `HOME`, `PATH`, `OP_SERVICE_ACCOUNT_TOKEN` and `OP_BIOMETRIC_UNLOCK_ENABLED=false` in its environment, and stdin null or the template. Enforced: `crates/mu-server/src/secrets/onepassword.rs`. Test: the scenario "The environment of op".
 - I4: Each read and write of a store ends in at most 60 seconds. Enforced: `load_password` in `crates/mu-core/src/secret.rs` for a read, and `SecretRouter` in `crates/mu-server/src/secrets.rs` for a write. Test: the scenario "A 1Password read that does not end" and the test `a_1password_write_that_does_not_end`, both on a paused clock.
 - I5: A refused add leaves no item, and an add whose file write fails deletes its item. Enforced: `crates/mu-server/src/store.rs`. Test: the scenarios "A world that does not resolve stores nothing" and "A refused write keeps no password".
 - I6: The server deletes and replaces only the items that it made. Enforced: `crates/mu-server/src/secrets.rs`. Test: the scenarios "Keep an item of the user", "Keep a 1Password item of the user", "A Keychain item of another world" and "A world of the game server".

@@ -62,12 +62,12 @@ The server SHALL read an `op://` reference with `op read <reference>`. It SHALL 
 - **THEN** stderr contains `op://MUSH/aria/password` and `item not found`, and the exit status is 1
 
 ### Requirement: op never asks a person
-The server SHALL run `op` with stdin closed, in a new session with no controlling terminal. The environment of `op` SHALL hold only `HOME`, `PATH` and `OP_SERVICE_ACCOUNT_TOKEN`. So `op` cannot use the desktop app or a session of the user.
+The server SHALL run `op` in a new session with no controlling terminal. A read SHALL run `op` with stdin closed, and a write SHALL give `op` only the template on stdin. The environment of `op` SHALL hold only `HOME`, `PATH`, `OP_SERVICE_ACCOUNT_TOKEN`, and `OP_BIOMETRIC_UNLOCK_ENABLED` set to `false`. So `op` cannot use the desktop app, a Connect server or a session of the user.
 
 #### Scenario: The environment of op
 - **GIVEN** a server whose environment holds `OP_SESSION_x = leak` and `OTHER = leak`, and a fake `op` that records its environment and its stdin
 - **WHEN** the user runs `mu secret check op://MUSH/aria/password`
-- **THEN** the recorded environment holds only `HOME`, `PATH` and `OP_SERVICE_ACCOUNT_TOKEN`
+- **THEN** the recorded environment holds only `HOME`, `PATH`, `OP_SERVICE_ACCOUNT_TOKEN` and `OP_BIOMETRIC_UNLOCK_ENABLED = false`
 - **AND** the recorded stdin is empty
 
 #### Scenario: op has no terminal
