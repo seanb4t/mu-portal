@@ -9,8 +9,11 @@ pub mod config_verb;
 pub mod env_path;
 pub mod journal;
 pub mod layout_verb;
+pub mod password;
+pub mod reached;
 pub mod remote;
 pub mod restart;
+pub mod secret_verb;
 pub mod server;
 pub mod server_config;
 pub mod server_control;
@@ -90,6 +93,8 @@ pub enum Verb {
     Config(config_verb::ConfigVerbArgs),
     /// List, show, choose and change the layouts of a running server
     Layout(layout_verb::LayoutArgs),
+    /// Set, list, remove and check the secrets of a running server
+    Secret(secret_verb::SecretArgs),
     /// Run the server
     #[command(args_conflicts_with_subcommands = true)]
     Server(ServerArgs),
@@ -123,6 +128,7 @@ pub fn run(cli: Cli) -> ExitCode {
         Some(Verb::Client(args)) => client::run(&args),
         Some(Verb::Config(args)) => config_verb::run(&args),
         Some(Verb::Layout(args)) => layout_verb::run(&args),
+        Some(Verb::Secret(args)) => secret_verb::run(&args),
         Some(Verb::Server(args)) => server::run(&args),
         Some(Verb::World(args)) => world::run(&args),
         Some(Verb::Version(args)) if args.verbose => print("version", &build_info::verbose()),

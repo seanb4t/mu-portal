@@ -269,6 +269,94 @@ impl ServerBuilder {
     }
 }
 
+impl ServerBuilder {
+    /// Starts the server in a pseudo-terminal that is its controlling terminal, as a person
+    /// starts it in a shell, and waits until it serves.
+    pub async fn start_on_pty(self) -> PtyServer {
+        use portable_pty::{CommandBuilder, PtySize, native_pty_system};
+
+        let pair = native_pty_system()
+            .openpty(PtySize {
+                rows: 24,
+                cols: 80,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .unwrap();
+        let mut command = CommandBuilder::new(&self.program);
+        command.arg("server");
+        if let Some(socket) = &self.socket_flag {
+            command.arg("--socket");
+            command.arg(socket);
+        }
+        command.args(&self.args);
+        if let Some(dir) = &self.current_dir {
+            command.cwd(dir);
+        }
+        for (name, value) in &self.env {
+            match value {
+                Some(value) => command.env(name, value),
+                None => command.env_remove(name),
+            }
+        }
+        let child = pair.slave.spawn_command(command).unwrap();
+        drop(pair.slave);
+        let output = Arc::new(watch::channel(Vec::new()).0);
+        let mut reader = pair.master.try_clone_reader().unwrap();
+        let bytes = Arc::clone(&output);
+        std::thread::spawn(move || {
+            let mut buffer = [0_u8; 4096];
+            while let Ok(n @ 1..) = reader.read(&mut buffer) {
+                bytes.send_modify(|all| all.extend_from_slice(&buffer[..n]));
+            }
+        });
+        let serving = |all: &[u8]| {
+            String::from_utf8_lossy(all)
+                .split('\n')
+                .find_map(|line| served(line.trim_end_matches('\r')))
+        };
+        let mut receiver = output.subscribe();
+        let found = wait_until(BOUND, "serving line", async {
+            receiver
+                .wait_for(|all| serving(all).is_some())
+                .await
+                .map(|all| serving(&all))
+        })
+        .await;
+        let socket = found.ok().flatten().expect("a serving line").0;
+        PtyServer {
+            socket,
+            child,
+            _dir: self.dir,
+            _master: pair.master,
+        }
+    }
+}
+
+/// A `mu server` in a pseudo-terminal that is its controlling terminal. The drop stops it.
+pub struct PtyServer {
+    socket: PathBuf,
+    child: Box<dyn portable_pty::Child + Send + Sync>,
+    _dir: Arc<TempDir>,
+    // The pseudo-terminal must stay open while the server runs.
+    _master: Box<dyn portable_pty::MasterPty + Send>,
+}
+
+impl PtyServer {
+    /// The socket that the server named.
+    pub fn socket(&self) -> &Path {
+        &self.socket
+    }
+}
+
+impl Drop for PtyServer {
+    fn drop(&mut self) {
+        // A server that already exited cannot be stopped again.
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
 impl Default for ServerBuilder {
     fn default() -> Self {
         Self::new()
@@ -1116,4 +1204,124 @@ fn look_on(screen: &vt100::Screen, text: &str) -> Option<Vec<Look>> {
     (0..u16::try_from(text.chars().count()).ok()?)
         .map(|each| screen.cell(row, col + each).map(Look::of))
         .collect()
+}
+
+/// `mu` with some arguments in a pseudo-terminal that is its controlling terminal, as a person
+/// runs it, for a verb that asks for a password.
+pub struct PtyVerb {
+    output: Arc<watch::Sender<Vec<u8>>>,
+    writer: Box<dyn std::io::Write + Send>,
+    exit: Option<tokio::sync::oneshot::Receiver<portable_pty::ExitStatus>>,
+    tty: PathBuf,
+    // The pseudo-terminal must stay open while the verb runs.
+    _master: Box<dyn portable_pty::MasterPty + Send>,
+}
+
+impl PtyVerb {
+    /// Starts `mu <args>` with [`super::test_env`].
+    pub fn start(args: &[&str]) -> Self {
+        use portable_pty::{CommandBuilder, PtySize, native_pty_system};
+
+        let pair = native_pty_system()
+            .openpty(PtySize {
+                rows: 24,
+                cols: 80,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .unwrap();
+        let mut command = CommandBuilder::new(env!("CARGO_BIN_EXE_mu"));
+        command.args(args);
+        for (name, value) in super::test_env() {
+            match value {
+                Some(value) => command.env(name, value),
+                None => command.env_remove(name),
+            }
+        }
+        let mut child = pair.slave.spawn_command(command).unwrap();
+        drop(pair.slave);
+        let (exited, exit) = tokio::sync::oneshot::channel();
+        std::thread::spawn(move || {
+            if let Ok(status) = child.wait() {
+                let _ = exited.send(status);
+            }
+        });
+        let output = Arc::new(watch::channel(Vec::new()).0);
+        let mut reader = pair.master.try_clone_reader().unwrap();
+        let bytes = Arc::clone(&output);
+        std::thread::spawn(move || {
+            let mut buffer = [0_u8; 4096];
+            while let Ok(n @ 1..) = reader.read(&mut buffer) {
+                bytes.send_modify(|all| all.extend_from_slice(&buffer[..n]));
+            }
+        });
+        Self {
+            output,
+            writer: pair.master.take_writer().unwrap(),
+            exit: Some(exit),
+            tty: pair
+                .master
+                .tty_name()
+                .expect("the pseudo-terminal has a name"),
+            _master: pair.master,
+        }
+    }
+
+    /// Every byte that the verb wrote to the terminal so far: stdout and stderr.
+    pub fn output(&self) -> Vec<u8> {
+        self.output.borrow().clone()
+    }
+
+    /// Waits until the terminal shows `text`.
+    pub async fn wait_text(&self, text: &str) {
+        let mut receiver = self.output.subscribe();
+        let needle = text.as_bytes();
+        wait_until(BOUND, format!("the text {text:?}"), async {
+            receiver
+                .wait_for(|all| all.windows(needle.len()).any(|window| window == needle))
+                .await
+                .is_ok()
+        })
+        .await;
+    }
+
+    /// Waits until the terminal shows `prompt`, and then until the verb has turned off the
+    /// echo, so that a typed line cannot show.
+    async fn wait_prompt(&self, prompt: &str) {
+        self.wait_text(prompt).await;
+        let tty = rustix::fs::open(
+            &self.tty,
+            rustix::fs::OFlags::RDONLY | rustix::fs::OFlags::NOCTTY,
+            rustix::fs::Mode::empty(),
+        )
+        .unwrap();
+        wait_until(BOUND, "the echo of the terminal is off", async {
+            while rustix::termios::tcgetattr(&tty)
+                .unwrap()
+                .local_modes
+                .contains(rustix::termios::LocalModes::ECHO)
+            {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await;
+    }
+
+    /// Types `text` and a line end, after the output shows `prompt` and the echo is off.
+    pub async fn answer(&mut self, prompt: &str, text: &str) {
+        self.wait_prompt(prompt).await;
+        self.writer.write_all(text.as_bytes()).unwrap();
+        self.writer.write_all(b"\n").unwrap();
+        self.writer.flush().unwrap();
+    }
+
+    /// The exit code of the verb. The reader of the terminal can still be behind, so a test
+    /// waits with [`Self::wait_text`] for the last text of the verb before it reads the output.
+    pub async fn exit_code(&mut self) -> u32 {
+        let exit = self.exit.take().expect("the verb has not been waited for");
+        wait_until(BOUND, "the exit of the verb", exit)
+            .await
+            .expect("the verb exits")
+            .exit_code()
+    }
 }

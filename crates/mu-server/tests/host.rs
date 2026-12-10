@@ -11,7 +11,7 @@ use mu_core::world::DirSnapshot;
 use mu_core::{Command, EnvSecretStore, Event, EventKind, Handler, Journal, MemoryJournal, Seq};
 use mu_proto as proto;
 use mu_proto::__buffa::oneof::new_login::Password as LoginPassword;
-use mu_server::secrets::keychain::{Keychain, MemoryKeychain};
+use mu_server::secrets::keychain::{Keychain, MemoryKeychain, NewItem};
 use mu_server::secrets::{OnePasswordSettings, SecretRouter, StoreKind};
 use mu_server::{Control, HostBuilder, Identity};
 use tempfile::TempDir;
@@ -460,6 +460,31 @@ async fn an_add_stores_its_password_and_a_remove_deletes_it() {
         .await
         .unwrap();
     assert_eq!(keychain.names("mu").unwrap(), Vec::<String>::new());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn keep_an_item_of_the_user() {
+    let dir = config(
+        1,
+        "[login]\nname = \"Aria\"\nsecret = \"keychain:games/aria\"\n",
+    );
+    let keychain = Arc::new(MemoryKeychain::new());
+    let item = NewItem {
+        password: "s3cret-pw",
+        label: "games aria",
+        comment: "",
+    };
+    keychain.set("games", "aria", &item).unwrap();
+    let serving = with_keychain(dir.path(), &keychain).await;
+    serving
+        .client()
+        .remove_world(proto::RemoveWorldRequest {
+            world: "alpha/aria".to_owned(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(keychain.get("games", "aria").unwrap().expose(), "s3cret-pw");
 }
 
 #[tokio::test(flavor = "multi_thread")]

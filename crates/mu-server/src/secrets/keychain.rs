@@ -331,4 +331,23 @@ mod tests {
         }
         run.unwrap();
     }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_read_of_an_item_that_mu_wrote() {
+        let service = format!("mu-test-{}", mu_core::Ulid::generate());
+        let item = NewItem {
+            password: "s3cret-pw",
+            label: "mu test",
+            comment: "telnet://mux.example.org:4201",
+        };
+        AppleKeychain::new()
+            .unwrap()
+            .set(&service, "alpha/aria", &item)
+            .unwrap();
+        let keychain = AppleKeychain::new().unwrap();
+        let read = keychain.get(&service, "alpha/aria");
+        let _ = keychain.delete(&service, "alpha/aria");
+        assert_eq!(read.unwrap().expose(), "s3cret-pw");
+    }
 }

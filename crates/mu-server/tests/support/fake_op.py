@@ -11,6 +11,7 @@ variable of its own, because the server gives `op` a cleared environment.
   stdin, and exit 1) or `hang` (never exit).
 - `values`: the value of each reference that `op read` knows.
 - `items`: each item that `op item create` made, by id.
+- `next_id`: the id of the next item that `op item create` makes, instead of `item<n>`.
 """
 
 import fcntl
@@ -91,7 +92,7 @@ def answer(state, args, stdin):
     command = args[:2]
     if command == ["item", "create"]:
         item = json.loads(stdin)
-        item["id"] = f"item{len(items) + 1}"
+        item["id"] = state.pop("next_id", f"item{len(items) + 1}")
         item["vault"] = {"id": "v1", "name": flag(args, "--vault")}
         items[item["id"]] = item
     elif command in (["item", "get"], ["item", "edit"], ["item", "delete"]):

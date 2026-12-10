@@ -65,9 +65,9 @@ BEFORE `mu world add` asks for a password, it SHALL ask the server whether it ha
 
 #### Scenario: A server with no store
 - **GIVEN** a server on Linux with no `MU_KEYCHAIN` and no `[secrets]` serves `<dir>/conf`, which holds no world
-- **WHEN** the user runs `mu world add alpha/aria` with `--host mux.example.org --port 4201 --type tinymux --login-name Aria` and the stdin `s3cret-pw`
-- **THEN** stderr names `--secret` and `[secrets].store`, and the exit status is 1
-- **AND** `characters/alpha/aria.toml` does not exist
+- **WHEN** the user runs `mu world add alpha/aria` with `--host mux.example.org --port 4201 --type tinymux --login-name Aria` on a terminal, and types nothing
+- **THEN** the terminal shows no prompt for a password, and stderr names `--secret` and `[secrets].store`
+- **AND** the exit status is 1, and `characters/alpha/aria.toml` does not exist
 
 ### Requirement: The server stores the password of an add
 WHEN an add gives a password, the server SHALL check the world first, as for each add. Then it SHALL store the password in the store of `[secrets].store`, and write the reference that the store gives to `login.secret`. IF the store fails, THEN the server SHALL write no file, and the error SHALL name the store and the cause. IF a file write fails after the store, THEN the server SHALL delete the item that it stored.

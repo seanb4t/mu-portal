@@ -274,6 +274,103 @@ impl PortalClient {
         Ok(self.inner.remove_world(request).await?.into_owned())
     }
 
+    /// The store of the passwords that the server gets, or the reason that it has none. With
+    /// `world`, the store of the item that the server made for that world.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] if the call fails, also for an unknown world or a world with no login.
+    pub async fn get_secret_store(
+        &self,
+        world: Option<&str>,
+    ) -> Result<proto::GetSecretStoreResponse, ClientError> {
+        let request = proto::GetSecretStoreRequest {
+            world: world.map(str::to_owned),
+            ..Default::default()
+        };
+        Ok(self.inner.get_secret_store(request).await?.into_owned())
+    }
+
+    /// Writes `password` over the item that the server made for `world`.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] if the call fails, also when the server refuses the password.
+    pub async fn set_world_password(
+        &self,
+        world: &str,
+        password: String,
+    ) -> Result<proto::SetWorldPasswordResponse, ClientError> {
+        let request = proto::SetWorldPasswordRequest {
+            world: world.to_owned(),
+            password,
+            ..Default::default()
+        };
+        Ok(self.inner.set_world_password(request).await?.into_owned())
+    }
+
+    /// Stores `value` as the secret `name` of the server.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] if the call fails, also when the server refuses the name or the value.
+    pub async fn set_server_secret(
+        &self,
+        name: &str,
+        value: String,
+    ) -> Result<proto::SetServerSecretResponse, ClientError> {
+        let request = proto::SetServerSecretRequest {
+            name: name.to_owned(),
+            value,
+            ..Default::default()
+        };
+        Ok(self.inner.set_server_secret(request).await?.into_owned())
+    }
+
+    /// The names of the secrets of the server.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] if the call fails.
+    pub async fn list_server_secrets(
+        &self,
+    ) -> Result<proto::ListServerSecretsResponse, ClientError> {
+        let request = proto::ListServerSecretsRequest::default();
+        Ok(self.inner.list_server_secrets(request).await?.into_owned())
+    }
+
+    /// Deletes the secret `name` of the server.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] if the call fails, also when no secret has the name.
+    pub async fn remove_server_secret(
+        &self,
+        name: &str,
+    ) -> Result<proto::RemoveServerSecretResponse, ClientError> {
+        let request = proto::RemoveServerSecretRequest {
+            name: name.to_owned(),
+            ..Default::default()
+        };
+        Ok(self.inner.remove_server_secret(request).await?.into_owned())
+    }
+
+    /// Asks the server to read `reference` as a connect reads it.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] if the call fails, also when the read fails.
+    pub async fn check_secret(
+        &self,
+        reference: &str,
+    ) -> Result<proto::CheckSecretResponse, ClientError> {
+        let request = proto::CheckSecretRequest {
+            reference: reference.to_owned(),
+            ..Default::default()
+        };
+        Ok(self.inner.check_secret(request).await?.into_owned())
+    }
+
     /// Each layout that the server has, and the notice of each bad layout file.
     ///
     /// # Errors
