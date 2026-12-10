@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve
 phase: plan
-reviewed_at: 2026-12-10T00:56:52+00:00
-head: 0bbdbbcc66f4eb85851ed7b742aa5fc012beb38a
-round: 1
+reviewed_at: 2026-12-10T01:01:59+00:00
+head: 7d1c1f285da260b01af0687757e89f44c7ee5ec7
+round: 2
 next_id: 15
 lenses:
   spec-lint: ok
@@ -36,20 +36,6 @@ None.
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-1 | plan-approach | blocker | in-change | The live test builds its world with WorldRecipe::setup, which attaches no hook, so the lines never go through the type scripts; D7 and task 4.1 add no step that loads the Lua host into the live world. | specs/live-games/spec.md > Requirement: The commands in their TinyMUX form work on each live game — "Each line SHALL go through the scripts of the built-in type." | In D7 and task 4.1, load the scripts with LuaHost::load(&world) and attach the host with WorldSetup::with_hook (and its notes with with_notes) before Portal::start, and fail the test on a load note. |  |  | unmet-requirement |
-| R-2 | plan-approach | blocker | in-change | The What Changes item on the guide maps to no requirement. Only D8 and tasks 2.3 and 3.4 produce it, and the project's config says review alone covers documentation prose. | proposal.md > What Changes — "The guide shows the commands of each built-in type, `require`, and an example script for one game that rewrites `\\text` " | Keep D8 as the only thing that produces it and accept this row as a review-only item, or add a requirement for the example script that a test of `mu world input` can check. |  | severity? should-fix 0.62 | unmet-requirement |
-| R-3 | plan-approach | blocker | in-change | The What Changes item on the decision page maps to no requirement. Only D8 and task 2.3 produce it, and the change is a documentation page that review alone covers. | proposal.md > What Changes — "The decision page on Lua scripting allows built-in modules." | Keep D8 as the only thing that produces it and accept this row as a review-only item. |  |  | unmet-requirement |
-| R-4 | plan-edges | blocker | in-change | Task 3.2 deletes the test of the world-config scenario 'No built-in type ships a script', and no delta spec modifies that requirement, so the archived spec keeps a scenario the change makes false. | tasks.md > 3. The module `@mu/mux` and the scripts of the types — "Remove the test `no_built_in_type_ships_a_script` of `crates/mu-cli/tests/world_config.rs`." | Add specs/world-config/spec.md to the change with a MODIFIED 'A built-in type can hold scripts' whose scenario replaces 'No built-in type ships a script' (a rhostmush world lists mux-page and mux-emit), and name that test in task 3.2 instead of only deleting the old one. |  | severity? should-fix 0.68 | unmet-requirement |
-| R-5 | plan-edges | blocker | in-change | The world-config scenario 'Files that are not Lua files' runs on the base world, which extends tinymux, and says stdout lists no script; after the change that world lists mux-emit, and task 3.2 only corrects the test, not the scenario. | openspec/specs/world-config/spec.md:6 — "`games/alpha.toml` sets `extends = "tinymux"`, `host = "mux.example.org"` and `port = 4201`." | In the world-config delta, MODIFY 'A script is a file in the directory of its layer' so the THEN of 'Files that are not Lua files' says stdout lists no script of the global layer (only mux-emit of built-in tinymux), and name files_that_are_not_lua_files in task 3.2 as the test to change. |  | severity? should-fix 0.71 | unmet-requirement |
-| R-6 | plan-edges | should-fix | in-change | The Verify filter of task 3.1 matches no test named after the scenarios 'A text with a second equals sign', 'A bare w', 'The backslash forms' and 'The word forms', so the task passes with those THEN steps unproven. | tasks.md > 3. The module `@mu/mux` and the scripts of the types — "Verify with `cargo nextest run -p mu-cli --test world_input --locked -E 'test(/page\|whisper\|pose\|emit\|names\|commas/)'`" | Change the filter of task 3.1 to 'test(/page\|whisper\|pose\|emit\|names\|commas\|equals_sign\|bare_w\|_forms/)', or run the whole `--test world_input` as task 2.2 does. |  |  | false-test |
-| R-7 | plan-edges | should-fix | in-change | The nextest filter test() of task 3.2 matches test names, not the binary, so 'world_input' matches none of the type-scenario tests or other_lines_pass_each_type; the Verify step runs only the load test and the world show tests. | tasks.md > 3. The module `@mu/mux` and the scripts of the types — "Verify with `cargo nextest run -p mu-core -p mu-cli --locked -E 'test(/built_in_type\|world_input\|scripts_of_a/)'`" | Use -E 'test(/built_in_type\|scripts_of_a/) \| binary(world_input)' in task 3.2, so each type scenario test and other_lines_pass_each_type runs. |  |  | false-test |
-| R-8 | plan-edges | should-fix | in-change | D1 says the step counter is not reset by a module load, but both step scenarios use an endless loop, which hits the limit even if require calls Shared::start and resets the count. | design.md > D1: `require` is a function of each environment, with a fixed table of modules — "The load runs inside the call or the load of the script, and the interrupt counts its steps. The counter is not reset." | Add to task 2.1 the unit test a_module_shares_the_steps_of_its_call: a script loops 600,000 steps and then requires a module that loops 600,000 steps, and the line is held with the step limit; with 300,000 and 300,000 the line passes. |  |  | false-test |
-| R-9 | plan-edges | should-fix | in-change | D1 says a name that is not a string gives an error with its type, but the scenario only asks that stderr names a; a require built on text_of coerces 7 to the text 7 and still passes. | design.md > D1: `require` is a function of each environment, with a fixed table of modules — "If the value is not a string, the error holds its type." | Add to the THEN of 'A name that is not a string' that the line holds `number`, and add require(nil) with a line that holds `nil`, in a_name_that_is_not_a_string of world_input.rs. |  |  | false-test |
-| R-10 | plan-edges | should-fix | in-change | The scenario of a module error sends one line, so a cache that keeps an entry for a failed load (a placeholder set before the text runs) passes the test and lets a later require return that placeholder. | specs/lua-scripts/spec.md > Requirement: A module runs under the limits of its script — "IF the text of a module ends with a Lua error, THEN `require` SHALL end with that error." | In an_error_in_a_module of lua.rs, send the lines x and y, and assert that both are held with one script error each that holds broken. |  | severity? blocker 0.73 | wrong-behaviour |
-| R-11 | plan-edges | should-fix | in-change | I4's test sends 'a fixed list of other lines' that no artifact names, so the boundary lines of a clear form may be missing from it. | design.md > Invariants — "a test in `crates/mu-cli/tests/world_input.rs` that sends a fixed list of other lines to a world of each built-in type." | Name the lines in task 3.2 for all five types: the empty line, `p`, `p hi`, `p =hi`, `p , ,=hi`, `page/noeval Bob=hi`, `w hi`, `r Bob=hi`, `emit`, `emitter hi`, `@emit/room hi`, `;s here` and `pose Bob=hi`, each back as typed with empty stderr. |  |  | false-test |
-| R-12 | plan-edges | should-fix | in-change | Each type script runs Luau patterns on every line, and each pattern try is a step; a long line can reach the step limit, which holds the line and turns the type script off, and no task sends a long line. | crates/mu-core/src/lua.rs:18 — "/// or one try of a pattern match." | Add to other_lines_pass_each_type a line of 65,536 letters a with no =, and a page p Bob= with a 65,536-letter text, on each type; assert the lines come back as typed or rewritten and stderr is empty. |  |  | wrong-behaviour |
-| R-13 | plan-fit | should-fix | in-change | The page scripts of pennmush, aresmush, rhostmush and evennia (and evennia's whisper) each rebuild a line from the parsed names. Only the joiner and quoting differ, so the plan has 5 near copies of one block. | design.md > D5: The scripts of each type — "Names joined by spaces" | Give @mu/mux a builder, such as mux.page_line(parts, {sep=, quote=, word=}) and the same for whisper, so each type script is a call with parameters. Name it in D4 and the Reuse rows. |  | severity? suggestion 0.89 | drift |
-| R-14 | plan-edges | suggestion | in-change | A mark after a space, such as `p Bob= ;'s hat` or `w Bob = :waves`, gives mark nil, so on Evennia the refusal is skipped and the game gets the text as typed; Not covered does not list it. | specs/mux-commands/spec.md > Requirement: The module mux reads a page — "IF the text starts with `:` or `;`, THEN `mark` SHALL be that character and `text` the rest." | Decide whether the parser skips spaces before the mark. Either add `p Bob= ;'s hat` and `w Bob = :waves` to the Evennia refusal scenarios, or list the form in Not covered of design.md. |  | severity? should-fix 0.81 |  |
 
 ## Repeats
 
@@ -67,10 +53,11 @@ None.
 | round | phase | kind | head | digest | specs | verdict | new | repeats | regressions | resolved | decision |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | 1 | plan | pass | 0bbdbbcc66f4eb85851ed7b742aa5fc012beb38a | e3a1c85adb35b8743af99f2ca86f7533fcf6d2ae66e63d114ce4eaca815a1d50 | b3de878efb86 | changes-requested | 14 | 0 | 0 | 0 |  |
+| 2 | plan | check | 7d1c1f285da260b01af0687757e89f44c7ee5ec7 | 919d205629d71e765b38fa0514fc801a85228f9bbe27f048ad2864bb59fbed19 | 4c79951d4ab2 | approve | 0 | 0 | 0 | 0 |  |
 
 ## Judge
 
-judge: 28 questions, 0.001 USD
+judge: 0 questions, 0.000 USD
 
 ## Coverage matrix
 
@@ -88,28 +75,6 @@ None.
 ## Dropped
 
 None.
-
-## Lens notes
-
-- plan-approach: pap-2 and pap-3 are written because the envelope gate requires an unaddressed blocker for each What Changes item with no requirement. openspec/config.yaml says that no test reads the prose of a documentation page and that review alone covers it, so the controller may accept both as review-only items.
-- plan-approach: D7 sends the refused Evennia page through the existing send helper of live_games.rs, which panics when Portal::send gives no input event (live_games.rs:232). A refused line gives none (session.rs:1419 returns Ok(None)), so task 4.1 needs a send for the refused line that accepts None.
-- plan-approach: D1's rejection of the mlua Require trait holds at mlua 0.12.3: create_require_function caches results in one registry table for the state (src/luau/require.rs:444, LOADER_CACHE).
-- plan-approach: The resolver ranks the scripts of the type of the game before those of its parent type (resolve.rs:325), so the PennMUSH order mux-page then mux-emit in the scenario holds; a replaced script keeps its old rank, so a RhostMUSH world lists mux-page before mux-emit.
-- plan-edges: I1: A value one script sets in a module never reaches another script \| enforced at crates/mu-core/src/lua.rs (a require cache for each environment, task 2.1) \| boundary test a_value_set_in_the_copy_of_another_script. The character script runs before the global script by rank() in crates/mu-core/src/world/resolve.rs, so the test can fail.
-- plan-edges: I2: require never reads a file \| enforced at the fixed module table in crates/mu-core/src/lua.rs (task 2.1) \| boundary test a_path_of_the_configuration_directory
-- plan-edges: I3: Each built-in module and type script loads with no error \| enforced at crates/mu-core/src/world/builtin.rs and the load in lua.rs \| boundary test each_built_in_type_loads_its_scripts. It proves @mu/mux only if a type script requires it at its top level; otherwise the world_input tests prove it.
-- plan-edges: I4: A line that is not a clear form passes each built-in type as typed \| enforced at crates/mu-core/src/lua/mux.lua \| boundary test other_lines_pass_each_type, with no named lines (ped-8, ped-9)
-- plan-edges: I5: The steps of a module load count against the running call or load, with no reset \| enforced at Shared::step in crates/mu-core/src/lua.rs \| boundary test none at the limit (ped-5)
-- plan-edges: I6: A name that is not a string gives an error that holds its type \| enforced at the planned require of lua.rs \| boundary test none (ped-6)
-- plan-edges: I7: A module gets no mu, print or require, and its globals stay in it \| enforced at the module environment of D2 in lua.rs \| boundary test the_names_of_a_module. That test does not check print.
-- plan-edges: I8: A failed module load leaves no cache entry \| enforced at none named \| boundary test none (ped-7)
-- plan-edges: I9: The type of the game runs before its parent type, so pennmush mux-page runs before tinymux mux-emit \| enforced at rank() in crates/mu-core/src/world/resolve.rs \| boundary test the_scripts_of_a_pennmush_world
-- plan-edges: I10: A disable or a same-id script of a layer removes or replaces a type script \| enforced at accumulate() in resolve.rs \| boundary test a_game_turns_the_page_script_off and a_pennmush_game_replaces_the_emit_script_of_tinymux. 'A game replaces the emit script' uses evennia, which has no mux-emit, so it adds a script and proves no replacement.
-- plan-edges: No probe ran: the enforcement points (mux.lua, the require of lua.rs) do not exist at head, and lua.rs is Rust, not a script.
-- plan-edges: Findings past 10, left out by severity: property-candidate for I4 over unbounded lines (proptest is a dev-dependency of mu-core; the example is the prop_assert test near line 838 of crates/mu-core/src/world/resolve.rs); unlisted-edge for a backslash emit with three backslashes or with no text (`\\\\\\hi`, `\\`) and `emit ` with a trailing space only; no-boundary-test for the Evennia pose before `:` (`;:x`), where the scenario tests only `'` and `,`.
-- plan-fit: D1 rejects mlua's Require trait with a reason and a task (1.1) that rechecks it, so no bespoke-over-library finding.
-- plan-fit: Type script files under types/<type>/ sit beside types/<type>.toml and are read by include_str! in builtin.rs, as the quirks files are: they fit.
-- plan-fit gap: specs/**/spec.md and tasks.md not read; the Reuse rows were judged against design.md, proposal.md, lua.rs and builtin.rs.
 
 ## Ledger
 
