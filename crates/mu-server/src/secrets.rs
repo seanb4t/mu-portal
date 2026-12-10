@@ -47,6 +47,26 @@ impl Default for OnePasswordSettings {
     }
 }
 
+/// The store of each password that the server gets through the API.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoreKind {
+    /// The Keychain, under the service [`WORLD_SERVICE`].
+    Keychain,
+    /// 1Password, in the vault of [`OnePasswordSettings`].
+    OnePassword,
+}
+
+impl StoreKind {
+    /// The name of the store in `server.toml`.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Keychain => "keychain",
+            Self::OnePassword => "onepassword",
+        }
+    }
+}
+
 /// Settings that the router refuses.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum RouterError {
@@ -64,6 +84,7 @@ pub struct SecretRouter {
     keychain: Option<Arc<dyn Keychain>>,
     onepassword: OnePassword,
     settings: OnePasswordSettings,
+    store: Option<StoreKind>,
 }
 
 impl SecretRouter {
@@ -84,7 +105,33 @@ impl SecretRouter {
             keychain,
             onepassword: OnePassword::new(settings.program.clone()),
             settings,
+            store: None,
         })
+    }
+
+    /// A router that reads the environment of the process and nothing else, with no store.
+    #[must_use]
+    pub fn env_only() -> Self {
+        Self {
+            env: Box::new(EnvSecretStore::new()),
+            keychain: None,
+            onepassword: OnePassword::new(OnePasswordSettings::default().program),
+            settings: OnePasswordSettings::default(),
+            store: None,
+        }
+    }
+
+    /// The same router, with `store` for each password that the server gets.
+    #[must_use]
+    pub fn with_store(mut self, store: Option<StoreKind>) -> Self {
+        self.store = store;
+        self
+    }
+
+    /// The store of each password that the server gets, if it has one.
+    #[must_use]
+    pub fn store(&self) -> Option<StoreKind> {
+        self.store
     }
 
     /// The same router, with `env` in place of the environment of the process.

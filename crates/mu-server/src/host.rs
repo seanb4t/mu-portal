@@ -11,12 +11,13 @@ use mu_core::rules::Rules;
 use mu_core::tls::{Roots, TlsTransport, platform_verifier};
 use mu_core::world::{ConfigError, DirSnapshot, Script};
 use mu_core::{
-    EnvSecretStore, Handler, Journal, ResolvedWorld, Secret, SecretSource, SecretStore,
-    TcpTransport, TelnetFramer, TelnetSettings, Transport, WorldId, WorldSetup,
+    Handler, Journal, ResolvedWorld, Secret, SecretSource, SecretStore, TcpTransport, TelnetFramer,
+    TelnetSettings, Transport, WorldId, WorldSetup,
 };
 use thiserror::Error;
 
 use crate::control::{Control, Ending};
+use crate::secrets::SecretRouter;
 use crate::serve::{self, Parts, ServeError, server_journal};
 use crate::service::Shown;
 use crate::store::{NoticeSink, Opened, ServerCheck, Store, load_scripts, with_hooks};
@@ -121,7 +122,7 @@ pub struct HostBuilder {
     snapshot: DirSnapshot,
     journal: Option<Arc<dyn Journal>>,
     handlers: Vec<Arc<dyn Handler>>,
-    secrets: Option<Secrets>,
+    secrets: Option<Arc<SecretRouter>>,
     server_check: ServerCheck,
     notices: NoticeSink,
     shown_dir: Option<String>,
@@ -163,10 +164,10 @@ impl HostBuilder {
         self
     }
 
-    /// The store that the passwords of the configured worlds come from. The default reads the
-    /// environment.
+    /// The store that the passwords of the configured worlds come from, and that keeps the
+    /// passwords that the server gets. The default reads the environment and stores nothing.
     #[must_use]
-    pub fn secrets(mut self, secrets: Secrets) -> Self {
+    pub fn secrets(mut self, secrets: Arc<SecretRouter>) -> Self {
         self.secrets = Some(secrets);
         self
     }
@@ -239,7 +240,7 @@ impl HostBuilder {
         store.reserve(self.fake_ids);
         let secrets = self
             .secrets
-            .unwrap_or_else(|| Arc::new(EnvSecretStore::new()));
+            .unwrap_or_else(|| Arc::new(SecretRouter::env_only()));
         Ok(Host {
             store,
             configured: worlds,
@@ -247,7 +248,7 @@ impl HostBuilder {
             fakes: Vec::new(),
             global_rules,
             global_scripts,
-            recipe: Arc::new(WorldRecipe::new(Arc::clone(&secrets))),
+            recipe: Arc::new(WorldRecipe::new(Arc::clone(&secrets) as Secrets)),
             secrets,
             journal: self.journal,
             handlers: self.handlers,
@@ -292,7 +293,7 @@ pub struct Host {
     global_rules: Rules,
     global_scripts: Vec<Script>,
     recipe: Arc<WorldRecipe>,
-    secrets: Secrets,
+    secrets: Arc<SecretRouter>,
     journal: Option<Arc<dyn Journal>>,
     handlers: Vec<Arc<dyn Handler>>,
     shown_dir: Option<String>,
@@ -315,7 +316,7 @@ impl Host {
 
     /// The secret store of the host.
     #[must_use]
-    pub fn secrets(&self) -> &Secrets {
+    pub fn secrets(&self) -> &Arc<SecretRouter> {
         &self.secrets
     }
 

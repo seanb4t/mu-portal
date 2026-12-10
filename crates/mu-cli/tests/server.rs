@@ -10,8 +10,9 @@ use mu_proto::__buffa::oneof::subscribe_response::Message;
 use mu_proto::EventKind;
 use rustix::process::Signal;
 
+use support::process::Session;
 use support::process::{BOUND, ServerBuilder, TWO_WORLDS, private_tempdir, wait_until};
-use support::{ConfigDir, mode, mu_with, stderr};
+use support::{ConfigDir, fails_naming, mode, mu_with, stderr};
 
 mod support;
 
@@ -302,5 +303,67 @@ fn a_fake_id_that_is_configured_reads_no_secret() {
         ),
         (Some(1), true, false),
         "{err}"
+    );
+}
+
+/// Runs a server on `conf` with `server` as its `server.toml`, to its exit.
+async fn refused(server: &str) -> std::process::Output {
+    let conf = ConfigDir::empty().with_base().file("server.toml", server);
+    ServerBuilder::new()
+        .arg("--config")
+        .arg(conf.path())
+        .output()
+        .await
+}
+
+#[tokio::test]
+async fn a_bad_store() {
+    let output = refused("[secrets]\nstore = \"vault\"\n").await;
+    fails_naming(&output, &["server.toml", "secrets.store"]);
+}
+
+#[tokio::test]
+async fn a_raw_token_is_not_printed() {
+    let output = refused("[secrets.onepassword]\nservice_account_token = \"ops_hunter2\"\n").await;
+    fails_naming(
+        &output,
+        &["server.toml", "secrets.onepassword.service_account_token"],
+    );
+    assert!(
+        !stderr(&output).contains("ops_hunter2"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[tokio::test]
+async fn a_token_in_1password() {
+    let output =
+        refused("[secrets.onepassword]\nservice_account_token = \"op://MUSH/sa/token\"\n").await;
+    fails_naming(
+        &output,
+        &["server.toml", "secrets.onepassword.service_account_token"],
+    );
+}
+
+#[tokio::test]
+async fn the_1password_store_needs_a_vault() {
+    let output = refused("[secrets]\nstore = \"onepassword\"\n").await;
+    fails_naming(&output, &["server.toml", "secrets.onepassword.vault"]);
+}
+
+#[tokio::test]
+async fn a_missing_keychain_item() {
+    let conf = ConfigDir::empty().with_base().file(
+        "characters/alpha/aria.toml",
+        "[login]\nname = \"Aria\"\nsecret = \"keychain:mu/alpha/aria\"\n",
+    );
+    let session = Session::start(ServerBuilder::new().arg("--config").arg(conf.path())).await;
+    let error = session.client.connect("alpha/aria").await.unwrap_err();
+    assert_eq!(error.code, "failed_precondition");
+    assert!(
+        error.message.contains("keychain:mu/alpha/aria"),
+        "{}",
+        error.message
     );
 }

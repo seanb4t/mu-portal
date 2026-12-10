@@ -234,7 +234,8 @@ async fn the_host_reads_the_given_secret_store() {
     let secrets = EnvSecretStore::with_lookup(|name: &str| {
         (name == "MU_HOST_TEST_PW").then(|| "given-store-pw".into())
     });
-    let _serving = Serving::start(builder(dir.path()).secrets(Arc::new(secrets))).await;
+    let router = mu_server::secrets::SecretRouter::env_only().with_env(secrets);
+    let _serving = Serving::start(builder(dir.path()).secrets(Arc::new(router))).await;
     let mut game = accepted(&listener).await;
     // The login comes after a quiet second, so the game reads until it sees the password.
     let mut read = Vec::new();

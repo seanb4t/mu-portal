@@ -137,6 +137,46 @@ async fn missing_secret_variable_at_connect() {
     assert_eq!(game.connects(), 0);
 }
 
+/// The fake `op` of the tests of the server, as `dir/op`, with the state `state`.
+fn fake_op(dir: &std::path::Path, state: &str) -> std::path::PathBuf {
+    let source = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../mu-server/tests/support/fake_op.py"
+    );
+    let program = dir.join("op");
+    std::fs::copy(source, &program).unwrap();
+    std::fs::write(dir.join("op-state.json"), state).unwrap();
+    program
+}
+
+#[tokio::test]
+async fn a_missing_1password_field() {
+    let (game, listening) = serve(Script::new()).await;
+    let bin = tempfile::tempdir().unwrap();
+    let op = fake_op(
+        bin.path(),
+        r#"{"mode": "fail", "stderr": "no field password\n"}"#,
+    );
+    let server = format!(
+        "[secrets.onepassword]\nservice_account_token = \"env:OP_TOKEN\"\nprogram = {:?}\n",
+        op.to_str().unwrap()
+    );
+    let character = "[login]\nname = \"Aria\"\nsecret = \"op://MUSH/aria/password\"\n";
+    let conf =
+        ConfigDir::tcp_world(listening.addr().port(), character).file("server.toml", &server);
+    let mut session = start(&conf, &[("OP_TOKEN", Some("tok"))]).await;
+    let error = session.client.connect("alpha/aria").await.unwrap_err();
+    assert_eq!(error.code, "failed_precondition");
+    assert!(
+        error.message.contains("op://MUSH/aria/password"),
+        "{}",
+        error.message
+    );
+    no_event_since_start(&mut session).await;
+    assert_eq!(game.connects(), 0);
+    assert!(bin.path().join("op-runs.jsonl").exists(), "the fake op ran");
+}
+
 #[tokio::test]
 async fn login_line_hides_the_password() {
     let login = format!("connect Aria {PW}\r\n");
