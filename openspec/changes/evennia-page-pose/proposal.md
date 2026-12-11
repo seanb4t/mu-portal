@@ -9,6 +9,7 @@ On Evennia, the script `mux-page` refuses a page with the mark `;`, so the page 
 - The Evennia script `mux-page` sends the mark `;` as `:`, and refuses no page. The game gets `page`, a space, the names with commas, ` = `, `:` and the text.
 - This holds for each text after `;`, not only for a text that starts with `'`, `,` or `:`. Evennia reads no `;` in a page, so the mark `;` has no other meaning there.
 - The live test of Evennia sends a page with `;` as one of its commands, and checks that the game shows it. The refusal that the live test checks becomes a pose in a whisper, which Evennia still refuses.
+- **BREAKING** The `live-games` requirement "The commands in their TinyMUX form work on each live game" goes. Two new requirements replace it, as the part "Capabilities" says. No user of `mu` sees this, because the requirement is about the live tests.
 - The table of the built-in scripts in the guide `guides/configuration.md` says that `mux-page` of `evennia` changes the mark `;` to `:`.
 
 ## Choices the owner will notice
