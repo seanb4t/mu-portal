@@ -196,14 +196,24 @@ const EVENNIA: Game = Game {
             line: "p admin=:mux-page-4",
             shows: "admin mux-page-4",
         },
+        // Evennia puts a space after the name of a pose in a page.
+        Command {
+            line: "p admin=;'s mux-page-5",
+            shows: "admin 's mux-page-5",
+        },
+        // Evennia shows a whisper to its sender, so a refused whisper that reached the game shows.
+        Command {
+            line: "w admin=mux-whisper-6",
+            shows: "mux-whisper-6",
+        },
     ],
     refused: Some(Refused {
-        line: "p admin=;'s mux-refused-5",
-        mark: "mux-refused-5",
-        reason: "Evennia has no pose with no space in a page.",
+        line: "w admin=:mux-refused-7",
+        mark: "mux-refused-7",
+        reason: "Evennia has no pose in a whisper.",
         then: Command {
-            line: ":mux-pose-6",
-            shows: "mux-pose-6",
+            line: ":mux-pose-8",
+            shows: "mux-pose-8",
         },
     }),
     quit: "quit",
