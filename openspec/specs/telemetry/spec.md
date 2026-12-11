@@ -381,7 +381,7 @@ The server SHALL count each event of the journal in the sum `mu.journal.events`,
 - **AND** the server records 1 in `mu.subscriber.lagged`
 
 ### Requirement: Metrics of the worlds
-The server SHALL count each dropped command in the sum `mu.commands.dropped`. Its attributes SHALL be `mu.world` and `mu.drop.reason`, `depth` or `rate`. It SHALL count each script error in the sum `mu.script.errors`, with `mu.world` and `mu.script.error.kind`. It SHALL count each keepalive line in the sum `mu.keepalive.sent`, with `mu.world`.
+The server SHALL count each dropped command in the sum `mu.commands.dropped`. Its attributes SHALL be `mu.world` and `mu.drop.reason`, `depth` or `rate`. It SHALL count each script error in the sum `mu.script.errors`, with `mu.world` and `mu.script.error.kind`. It SHALL count each keepalive NOP in the sum `mu.keepalive.sent`, with `mu.world`. It SHALL count each anti-idle line that the game gets in the sum `mu.anti_idle.sent`, with `mu.world`.
 
 #### Scenario: A command past the depth limit
 - **GIVEN** a world with the depth limit of 8, and a handler that answers each event of the world with one `Echo`
@@ -403,9 +403,15 @@ The server SHALL count each dropped command in the sum `mu.commands.dropped`. It
 - **THEN** the server records no value of `mu.commands.dropped` for that world
 
 #### Scenario: The keepalive lines
-- **GIVEN** a world on a paused clock with `keepalive.mode = "interval"` and `keepalive.seconds = 60`, connected at the time 0
+- **GIVEN** a world on a paused clock with `keepalive.mode = "idle"` and `keepalive.seconds = 60`, connected at the time 0
 - **WHEN** the clock reaches 130
 - **THEN** the server records 2 in `mu.keepalive.sent` for that world
+
+#### Scenario: The anti-idle lines
+- **GIVEN** a world on a paused clock with `keepalive.mode = "off"`, `anti_idle.mode = "idle"`, `anti_idle.command = "@@"` and `anti_idle.seconds = 60`, connected at the time 0
+- **WHEN** the clock reaches 130
+- **THEN** the server records 2 in `mu.anti_idle.sent` for that world
+- **AND** it records no value of `mu.keepalive.sent` for that world
 
 ### Requirement: The gauge of the world state
 The gauge `mu.world.state` SHALL carry `mu.world` and `mu.world.state.name`, one of `connecting`, `connected`, `reconnecting` and `disconnected`. Its value SHALL be 1 for the current state of the world, and 0 for each state that it left. A world SHALL report `disconnected` from the start of the server.
