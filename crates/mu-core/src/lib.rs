@@ -49,6 +49,6 @@ pub use session::{SCRIPTS_APPLIED, WorldState, WorldStatus};
 pub use transport::{ByteStream, TcpTransport, Transport};
 pub use ulid::Ulid;
 pub use world::{
-    Backoff, Keepalive, KeepaliveMode, LineBreak, Login, MatchKib, Reconnect, ReconnectMode,
-    ResolvedWorld, TlsSettings,
+    AntiIdle, AntiIdleMode, Backoff, Keepalive, KeepaliveMode, LineBreak, Login, MatchKib,
+    Reconnect, ReconnectMode, ResolvedWorld, TlsSettings,
 };

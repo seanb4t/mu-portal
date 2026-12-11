@@ -1,5 +1,6 @@
 //! The checks of one layer: its values, then its trust. Each layer passes them before the merge.
 //! [`Login::new`](super::Login::new), [`Keepalive::new`](super::Keepalive::new),
+//! [`AntiIdle::new`](super::AntiIdle::new),
 //! [`LineBreak::new`](super::LineBreak::new) and [`MatchKib::new`](super::MatchKib::new) run the
 //! same checks of their values.
 
@@ -17,7 +18,7 @@ use super::layer::{Layer, LayerFields, Trust};
 pub(crate) const SERVER_SECRET: &str =
     "names a secret of the server: the Keychain service mu-server is for the server alone";
 
-/// The highest value of `keepalive.seconds`: one day.
+/// The highest value of `keepalive.seconds` and `anti_idle.seconds`: one day.
 pub(crate) const MAX_KEEPALIVE_SECONDS: u32 = 86_400;
 
 /// The highest value of `reconnect.initial`: one hour.
@@ -84,22 +85,33 @@ pub(crate) fn check_login(name: Option<&str>, template: Option<&str>) -> Result<
     Ok(())
 }
 
-/// Checks the command and the seconds of a keepalive.
-pub(crate) fn check_keepalive(
+/// Checks the seconds of a keepalive.
+pub(crate) fn check_keepalive(seconds: Option<u32>) -> Result<(), FieldError> {
+    check_idle_seconds("keepalive.seconds", seconds)
+}
+
+/// Checks the command and the seconds of an anti-idle line.
+pub(crate) fn check_anti_idle(
     command: Option<&str>,
     seconds: Option<u32>,
 ) -> Result<(), FieldError> {
-    if command.is_some_and(has_line_break) {
-        return Err(FieldError::new(
-            "keepalive.command",
-            "must hold no CR and no LF",
-        ));
+    match command {
+        Some("") => return Err(FieldError::new("anti_idle.command", "must not be empty")),
+        Some(command) if has_line_break(command) => {
+            return Err(FieldError::new(
+                "anti_idle.command",
+                "must hold no CR and no LF",
+            ));
+        }
+        _ => {}
     }
+    check_idle_seconds("anti_idle.seconds", seconds)
+}
+
+/// Checks the seconds of the idle timer of `field`: from 1 to [`MAX_KEEPALIVE_SECONDS`].
+fn check_idle_seconds(field: &str, seconds: Option<u32>) -> Result<(), FieldError> {
     if seconds.is_some_and(|seconds| !(1..=MAX_KEEPALIVE_SECONDS).contains(&seconds)) {
-        return Err(FieldError::new(
-            "keepalive.seconds",
-            "must be from 1 to 86400",
-        ));
+        return Err(FieldError::new(field, "must be from 1 to 86400"));
     }
     Ok(())
 }
@@ -219,7 +231,10 @@ fn check_fields(fields: &LayerFields) -> Result<(), FieldError> {
         }
     }
     if let Some(keepalive) = &fields.keepalive {
-        check_keepalive(keepalive.command.as_deref(), keepalive.seconds)?;
+        check_keepalive(keepalive.seconds)?;
+    }
+    if let Some(anti_idle) = &fields.anti_idle {
+        check_anti_idle(anti_idle.command.as_deref(), anti_idle.seconds)?;
     }
     if let Some(reconnect) = &fields.reconnect {
         check_reconnect(reconnect.initial, reconnect.max, reconnect.attempts)?;
@@ -293,7 +308,6 @@ mod tests {
     fn keepalive_of_one_day_passes() {
         let fields = LayerFields {
             keepalive: Some(KeepaliveFields {
-                command: Some("idle".to_owned()),
                 seconds: Some(MAX_KEEPALIVE_SECONDS),
                 ..KeepaliveFields::default()
             }),

@@ -3,6 +3,5 @@ line_break = "|/"
 [login]
 template = "connect {login} {password}"
 
-[keepalive]
+[anti_idle]
 command = "idle"
-seconds = 60

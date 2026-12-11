@@ -7,8 +7,8 @@ use std::time::Duration;
 use mu_core::world::{LayerOrigin, Script};
 use mu_core::{
     Command, DEPTH_LIMIT, Envelope, Event, EventKind, Framer, Handler, Hook, HookAction, Inbound,
-    Keepalive, KeepaliveMode, LineFramer, LuaHost, MemoryJournal, Note, Origin, PlayerLine, Portal,
-    Reconnect, ResolvedWorld, Secret, Source, WorldSetup, WorldState, WorldStatus,
+    Keepalive, LineFramer, LuaHost, MemoryJournal, Note, Origin, PlayerLine, Portal, Reconnect,
+    ResolvedWorld, Secret, Source, WorldSetup, WorldState, WorldStatus,
 };
 use mu_fake_server::{FakeGame, FakeTransport};
 
@@ -944,9 +944,7 @@ async fn a_script_does_not_see_a_keepalive_line() {
     let resolved = ResolvedWorld {
         autoconnect: true,
         reconnect: Reconnect::Off,
-        keepalive: Keepalive::new("IDLE", 60)
-            .unwrap()
-            .with_mode(KeepaliveMode::Interval),
+        keepalive: Some(Keepalive::new(60).unwrap()),
         ..ResolvedWorld::with_default_login(id("alpha/aria"), "env:PW".parse().unwrap())
     };
     let (host, notes) = lua_host(&[("a", "mu.on_input(function() return mu.refuse('no') end)")]);
@@ -954,8 +952,9 @@ async fn a_script_does_not_see_a_keepalive_line() {
     let secret = Some(Secret::new(PW.to_owned()));
     let aria = WorldSetup::new(resolved, secret, Arc::new(transport)).with_hook(host);
     let portal = started(vec![aria]).await;
-    tokio::time::advance(Duration::from_secs(61)).await;
-    assert_eq!(game.wait_for_lines(2).await[1], "IDLE");
+    // Two NOPs go out, and the hook of the input functions sees neither.
+    tokio::time::sleep(Duration::from_secs(121)).await;
+    assert_eq!(game.lines(), [format!("connect aria {PW}")]);
     assert_eq!(input_kinds(&portal), []);
 }
 

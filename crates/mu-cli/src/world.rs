@@ -464,8 +464,10 @@ fn value_of(world: &ResolvedWorld, path: &str) -> Option<toml::Value> {
         "login.name" => login?.name().into(),
         "login.secret" => login?.secret().to_string().into(),
         "keepalive.mode" => toml::Value::try_from(world.keepalive_mode).ok()?,
-        "keepalive.command" => keepalive?.command().into(),
         "keepalive.seconds" => i64::from(keepalive?.seconds()).into(),
+        "anti_idle.mode" => toml::Value::try_from(world.anti_idle.mode()).ok()?,
+        "anti_idle.command" => world.anti_idle.command()?.into(),
+        "anti_idle.seconds" => i64::from(world.anti_idle.seconds()).into(),
         "reconnect.mode" => toml::Value::try_from(match world.reconnect {
             Reconnect::Backoff(_) => ReconnectMode::Backoff,
             Reconnect::Off => ReconnectMode::Off,
@@ -503,7 +505,7 @@ fn render_entry(array: &str, entry: &Entry) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use mu_core::{Keepalive, LineBreak, Login, TlsSettings};
+    use mu_core::{AntiIdle, AntiIdleMode, Keepalive, LineBreak, Login, TlsSettings};
 
     use super::*;
 
@@ -518,7 +520,8 @@ mod tests {
                 )
                 .unwrap(),
             ),
-            keepalive: Some(Keepalive::new("idle", 60).unwrap()),
+            keepalive: Some(Keepalive::new(60).unwrap()),
+            anti_idle: AntiIdle::new(AntiIdleMode::Idle, Some("@@".to_owned()), 600).unwrap(),
             line_break: Some(LineBreak::new("%r").unwrap()),
             tls: TlsSettings {
                 enabled: true,

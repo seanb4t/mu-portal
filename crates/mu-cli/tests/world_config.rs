@@ -519,6 +519,8 @@ fn charset_the_engine_cannot_read() {
 fn unknown_mode() {
     for (field, text) in [
         ("keepalive.mode", "[keepalive]\nmode = \"often\"\n"),
+        ("keepalive.mode", "[keepalive]\nmode = \"interval\"\n"),
+        ("anti_idle.mode", "[anti_idle]\nmode = \"always\"\n"),
         ("reconnect.mode", "[reconnect]\nmode = \"always\"\n"),
     ] {
         let config = Config::base().file("games/alpha.toml", &game(&[], text));
@@ -531,10 +533,8 @@ fn unknown_mode() {
 /// The text of the game file that sets `field` to `value`.
 fn game_with(field: &str, value: u64) -> String {
     match field {
-        "keepalive.seconds" => game(
-            &[],
-            &format!("[keepalive]\ncommand = \"idle\"\nseconds = {value}\n"),
-        ),
+        "keepalive.seconds" => game(&[], &format!("[keepalive]\nseconds = {value}\n")),
+        "anti_idle.seconds" => game(&[], &format!("[anti_idle]\nseconds = {value}\n")),
         "port" => game(&["port"], &format!("port = {value}\n")),
         "reconnect.initial" => game(
             &[],
@@ -553,6 +553,7 @@ fn edges_of_each_range() {
         ("columns", 65_535),
         ("rows", 65_535),
         ("keepalive.seconds", 86_400),
+        ("anti_idle.seconds", 86_400),
         ("reconnect.initial", 3_600),
         ("reconnect.max", 86_400),
     ] {
@@ -576,8 +577,12 @@ fn line_break_in_a_line_field() {
             "[login]\ntemplate = \"connect {login} {password}\\n\"\n",
         ),
         (
-            "keepalive.command",
-            "[keepalive]\ncommand = \"idle\\nquit\"\n",
+            "anti_idle.command",
+            "[anti_idle]\ncommand = \"@@\\nquit\"\n",
+        ),
+        (
+            "anti_idle.command",
+            "[anti_idle]\ncommand = \"@@\\rquit\"\n",
         ),
     ] {
         let config = Config::base().file("games/alpha.toml", &game(&[], text));
@@ -815,8 +820,8 @@ fn a_1password_reference_with_no_field() {
 #[test]
 fn show_spells_the_modes_as_the_configuration() {
     for (table, mode) in [
-        ("keepalive", "interval"),
         ("keepalive", "off"),
+        ("anti_idle", "idle"),
         ("reconnect", "off"),
     ] {
         let config = Config::base().file(
@@ -1022,44 +1027,95 @@ fn login_secret_with_no_name() {
 }
 
 #[test]
-fn half_a_keepalive() {
-    for (text, missing) in [
-        ("[keepalive]\ncommand = \"idle\"\n", "keepalive.seconds"),
-        ("[keepalive]\nseconds = 60\n", "keepalive.command"),
-    ] {
-        let config = Config::base().file(
-            "games/alpha.toml",
-            &game(&["extends"], &format!("extends = \"aresmush\"\n{text}")),
+fn a_keepalive_command_is_an_error() {
+    let config = Config::base().file(
+        "games/alpha.toml",
+        &game(&[], "[keepalive]\ncommand = \"IDLE\"\n"),
+    );
+    fails_naming(&config.list(), &["games/alpha.toml", "keepalive.command"]);
+}
+
+#[test]
+fn an_empty_anti_idle_command() {
+    let config = Config::base().file(
+        "games/alpha.toml",
+        &game(&[], "[anti_idle]\ncommand = \"\"\n"),
+    );
+    fails_naming(&config.list(), &["games/alpha.toml", "anti_idle.command"]);
+}
+
+#[test]
+fn the_anti_idle_command_of_each_built_in_type() {
+    let games = [
+        ("alpha", "tinymux", "command = \"@@\" # built-in tinymux"),
+        ("beta", "pennmush", "command = \"@@\" # built-in tinymux"),
+        ("gamma", "rhostmush", "command = \"@@\" # built-in tinymux"),
+        ("delta", "evennia", "command = \"idle\" # built-in evennia"),
+        (
+            "epsilon",
+            "aresmush",
+            "command = \"keepalive\" # built-in aresmush",
+        ),
+    ];
+    let config = games
+        .iter()
+        .fold(Config::empty(), |config, (name, kind, _)| {
+            let text = format!("extends = \"{kind}\"\nhost = \"mux.example.org\"\nport = 4201\n");
+            config
+                .file(&format!("games/{name}.toml"), &text)
+                .file(&format!("characters/{name}/aria.toml"), "")
+        });
+    for (name, _, line) in games {
+        let text = succeeds(&config.show(&format!("{name}/aria")));
+        assert!(
+            lines_under(&text, "anti_idle").contains(&line),
+            "{name}: {text}"
         );
-        fails_naming(&config.list(), &["alpha/aria", missing]);
     }
 }
 
 #[test]
-fn half_keepalive_that_is_off() {
+fn a_character_overrides_the_anti_idle_command() {
     let config = Config::base().file(
-        "games/alpha.toml",
-        &game(
-            &["extends"],
-            "extends = \"aresmush\"\n[keepalive]\nmode = \"off\"\ncommand = \"idle\"\n",
-        ),
+        "characters/alpha/aria.toml",
+        "[anti_idle]\ncommand = \"IDLE\"\n",
     );
-    succeeds(&config.list());
+    let text = succeeds(&config.show("alpha/aria"));
+    let line = "command = \"IDLE\" # characters/alpha/aria.toml";
+    assert!(lines_under(&text, "anti_idle").contains(&line), "{text}");
 }
 
 #[test]
-fn mode_with_no_keepalive() {
-    let config = Config::base().file(
+fn anti_idle_with_no_command() {
+    let config = Config::base().file("types/plain.toml", "").file(
         "games/alpha.toml",
         &game(
             &["extends"],
-            "extends = \"aresmush\"\n[keepalive]\nmode = \"interval\"\n",
+            "extends = \"plain\"\n[anti_idle]\nmode = \"idle\"\n",
         ),
     );
+    fails_naming(&config.list(), &["alpha/aria", "anti_idle.command"]);
+}
+
+#[test]
+fn anti_idle_with_the_command_of_the_type() {
+    let config = Config::base()
+        .file(
+            "games/alpha.toml",
+            &game(&["extends"], "extends = \"aresmush\"\n"),
+        )
+        .file(
+            "characters/alpha/aria.toml",
+            "[anti_idle]\nmode = \"idle\"\n",
+        );
     let text = succeeds(&config.show("alpha/aria"));
-    let keepalive = lines_under(&text, "keepalive");
-    assert_eq!(keepalive.len(), 1, "{text}");
-    assert!(keepalive[0].starts_with("mode = \"interval\" "), "{text}");
+    let anti_idle = lines_under(&text, "anti_idle");
+    for start in ["mode = \"idle\" ", "command = \"keepalive\" "] {
+        assert!(
+            anti_idle.iter().any(|line| line.starts_with(start)),
+            "{start}: {text}"
+        );
+    }
 }
 
 #[test]
@@ -1110,6 +1166,9 @@ fn connection_defaults() {
     for (table, line) in [
         ("", "autoconnect = false # default"),
         ("keepalive", "mode = \"idle\" # default"),
+        ("keepalive", "seconds = 60 # default"),
+        ("anti_idle", "mode = \"off\" # default"),
+        ("anti_idle", "seconds = 600 # default"),
         ("reconnect", "mode = \"backoff\" # default"),
         ("reconnect", "initial = 1 # default"),
         ("reconnect", "max = 60 # default"),
@@ -1436,7 +1495,7 @@ mod parses_back {
     use std::collections::BTreeMap;
 
     use mu_core::world::{Entry, LayerOrigin, Script};
-    use mu_core::{Keepalive, Login, ResolvedWorld};
+    use mu_core::{AntiIdle, AntiIdleMode, Login, ResolvedWorld};
     use proptest::prelude::*;
 
     /// A value of an entry: a string, a nested table, or an array of tables.
@@ -1483,7 +1542,7 @@ mod parses_back {
             host in any::<String>(),
             name in "[^\r\n]*",
             template in "[^\r\n]*\\{password\\}[^\r\n]*",
-            command in "[^\r\n]*",
+            command in "[^\r\n]+",
             rules in prop::collection::vec(entry(), 0..3),
             scripts in prop::collection::vec(any::<String>(), 0..3),
         ) {
@@ -1491,7 +1550,7 @@ mod parses_back {
                 host: host.clone(),
                 port: 4201,
                 login: Some(Login::new(&template, &name, "env:ARIA_PW".parse().unwrap()).unwrap()),
-                keepalive: Some(Keepalive::new(&command, 60).unwrap()),
+                anti_idle: AntiIdle::new(AntiIdleMode::Off, Some(command.clone()), 600).unwrap(),
                 rules: mu_core::rules::Rules::new(entries(rules.clone())).unwrap(),
                 scripts: scripts
                     .iter()
@@ -1511,7 +1570,7 @@ mod parses_back {
             prop_assert_eq!(parsed["host"].as_str(), Some(host.as_str()));
             prop_assert_eq!(parsed["login"]["name"].as_str(), Some(name.as_str()));
             prop_assert_eq!(parsed["login"]["template"].as_str(), Some(template.as_str()));
-            prop_assert_eq!(parsed["keepalive"]["command"].as_str(), Some(command.as_str()));
+            prop_assert_eq!(parsed["anti_idle"]["command"].as_str(), Some(command.as_str()));
             let array = |key: &str| -> Vec<toml::Table> {
                 parsed.get(key).and_then(toml::Value::as_array).map_or_else(Vec::new, |values| {
                     values.iter().map(|value| value.as_table().unwrap().clone()).collect()

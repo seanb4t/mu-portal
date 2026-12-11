@@ -121,6 +121,7 @@ impl WorldSetup {
             framer: self.framer,
             login_moment: self.login_moment,
             keepalive: self.world.keepalive,
+            anti_idle: self.world.anti_idle,
             line_break: self.world.line_break,
             reconnect: self.world.reconnect,
             hooks: self.hooks,

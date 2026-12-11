@@ -28,8 +28,8 @@ pub use builtin::{BUILT_IN_TYPES, BuiltInType, built_in_layers, parse_quirks};
 pub use dir::{SERVER_FILE, TomlDirSource, WorldLoad};
 pub use error::{ConfigError, FieldError};
 pub use layer::{
-    KeepaliveFields, Layer, LayerFields, LayerKey, LayerOrigin, LayerSource, LoginFields,
-    ReconnectFields, ScriptFile, TlsFields, Trust,
+    AntiIdleFields, KeepaliveFields, Layer, LayerFields, LayerKey, LayerOrigin, LayerSource,
+    LoginFields, ReconnectFields, ScriptFile, TlsFields, Trust,
 };
 pub use merge::merge_layers;
 pub use new_files::{
@@ -64,13 +64,20 @@ pub struct WorldDefaults {
     pub autoconnect: bool,
     /// The mode of the keepalive.
     pub keepalive_mode: KeepaliveMode,
+    /// The seconds of the keepalive.
+    pub keepalive_seconds: u32,
+    /// The mode of the anti-idle line.
+    pub anti_idle_mode: AntiIdleMode,
+    /// The seconds of the anti-idle line.
+    pub anti_idle_seconds: u32,
     /// The waits of the reconnect, whose mode is [`ReconnectMode::Backoff`].
     pub reconnect: Backoff,
 }
 
 impl Default for WorldDefaults {
     /// The settings of [`TelnetSettings::default`], no TLS, [`DEFAULT_LOGIN_TEMPLATE`], no
-    /// autoconnect, the keepalive mode `idle`, and a reconnect from 1 to 60 seconds that stops
+    /// autoconnect, a keepalive after 60 seconds, no anti-idle line with 600 seconds, and a
+    /// reconnect from 1 to 60 seconds that stops
     /// after 30 attempts.
     fn default() -> Self {
         let telnet = TelnetSettings::default();
@@ -83,6 +90,9 @@ impl Default for WorldDefaults {
             login_template: DEFAULT_LOGIN_TEMPLATE,
             autoconnect: false,
             keepalive_mode: KeepaliveMode::Idle,
+            keepalive_seconds: 60,
+            anti_idle_mode: AntiIdleMode::Off,
+            anti_idle_seconds: 600,
             reconnect: Backoff {
                 initial: 1,
                 max: 60,
@@ -216,95 +226,55 @@ impl Default for MatchKib {
     }
 }
 
-/// When a keepalive sends its line: the value of `keepalive.mode`.
+/// Whether the keepalive runs: the value of `keepalive.mode`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum KeepaliveMode {
     /// After the set seconds with no write to the game.
     #[default]
     Idle,
-    /// Every set seconds.
-    Interval,
     /// Never.
     Off,
 }
 
-/// When a [`Keepalive`] sends its line: [`KeepaliveMode`] with no `Off`, because a world with
-/// no keepalive has none.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Schedule {
-    Idle,
-    Interval,
+/// The time of the next deadline of an idle timer: `seconds` after the latest of `connected`
+/// and each time of `lasts`.
+#[must_use]
+pub fn idle_deadline(
+    connected: Instant,
+    lasts: impl IntoIterator<Item = Option<Instant>>,
+    seconds: u32,
+) -> Instant {
+    let start = lasts.into_iter().flatten().fold(connected, Instant::max);
+    start + Duration::from_secs(u64::from(seconds))
 }
 
-/// The keepalive of a world: a mode, a line to send, and the seconds of the mode, from 1 to
-/// 86400. The line holds no CR and no LF.
+/// The keepalive of a world: the seconds with no write before it sends `IAC NOP`, from 1 to
+/// 86400.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Keepalive {
-    schedule: Schedule,
-    command: String,
     seconds: u32,
 }
 
 impl Keepalive {
-    /// A keepalive that sends `command` after `seconds` with no write: the mode
-    /// [`KeepaliveMode::Idle`].
+    /// A keepalive that sends `IAC NOP` after `seconds` with no write.
     ///
     /// # Errors
     ///
-    /// A [`FieldError`] when `command` holds a CR or an LF, or `seconds` is not from 1 to 86400.
-    pub fn new(command: impl Into<String>, seconds: u32) -> Result<Self, FieldError> {
-        let command = command.into();
-        check::check_keepalive(Some(&command), Some(seconds))?;
-        Ok(Self {
-            schedule: Schedule::Idle,
-            command,
-            seconds,
-        })
+    /// A [`FieldError`] when `seconds` is not from 1 to 86400.
+    pub fn new(seconds: u32) -> Result<Self, FieldError> {
+        check::check_keepalive(Some(seconds))?;
+        Ok(Self { seconds })
     }
 
-    /// The same keepalive with `mode`. None for [`KeepaliveMode::Off`], because a world with no
-    /// keepalive holds none.
-    #[must_use]
-    pub fn with_mode(self, mode: KeepaliveMode) -> Option<Self> {
-        let schedule = match mode {
-            KeepaliveMode::Idle => Schedule::Idle,
-            KeepaliveMode::Interval => Schedule::Interval,
-            KeepaliveMode::Off => return None,
-        };
-        Some(Self { schedule, ..self })
-    }
-
-    /// The mode.
-    #[must_use]
-    pub fn mode(&self) -> KeepaliveMode {
-        match self.schedule {
-            Schedule::Idle => KeepaliveMode::Idle,
-            Schedule::Interval => KeepaliveMode::Interval,
-        }
-    }
-
-    /// The line to send.
-    #[must_use]
-    pub fn command(&self) -> &str {
-        &self.command
-    }
-
-    /// The seconds between two sends.
+    /// The seconds with no write before a NOP.
     #[must_use]
     pub fn seconds(&self) -> u32 {
         self.seconds
     }
 
-    /// The time between two sends.
-    #[must_use]
-    pub fn period(&self) -> Duration {
-        Duration::from_secs(u64::from(self.seconds))
-    }
-
-    /// The time of the next keepalive line, from the move of the world to `connected`, the last
-    /// line written to the game and the last keepalive line. A keepalive line is also a line
-    /// written to the game.
+    /// The time of the next NOP, from the move of the world to `connected`, the last line
+    /// written to the game and the last NOP.
     #[must_use]
     pub fn deadline(
         &self,
@@ -312,14 +282,95 @@ impl Keepalive {
         last_write: Option<Instant>,
         last_keepalive: Option<Instant>,
     ) -> Instant {
-        let start = match self.schedule {
-            Schedule::Idle => [last_write, last_keepalive]
-                .into_iter()
-                .flatten()
-                .fold(connected, Instant::max),
-            Schedule::Interval => last_keepalive.map_or(connected, |last| last.max(connected)),
-        };
-        start + self.period()
+        idle_deadline(connected, [last_write, last_keepalive], self.seconds)
+    }
+}
+
+/// Whether the anti-idle line goes out: the value of `anti_idle.mode`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AntiIdleMode {
+    /// Never.
+    #[default]
+    Off,
+    /// After the set seconds with no line to the game.
+    Idle,
+}
+
+/// The anti-idle of a world: its mode, its command and its seconds, from 1 to 86400. The
+/// command is not empty and holds no CR and no LF. The mode [`AntiIdleMode::Idle`] always has a
+/// command.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AntiIdle {
+    mode: AntiIdleMode,
+    command: Option<String>,
+    seconds: u32,
+}
+
+impl AntiIdle {
+    /// An anti-idle with `mode`, `command` and `seconds`.
+    ///
+    /// # Errors
+    ///
+    /// A [`FieldError`] when `command` is empty or holds a CR or an LF, `seconds` is not from 1
+    /// to 86400, or the mode is [`AntiIdleMode::Idle`] with no command.
+    pub fn new(
+        mode: AntiIdleMode,
+        command: Option<String>,
+        seconds: u32,
+    ) -> Result<Self, FieldError> {
+        check::check_anti_idle(command.as_deref(), Some(seconds))?;
+        if mode == AntiIdleMode::Idle && command.is_none() {
+            return Err(FieldError::new(
+                "anti_idle.command",
+                "no layer sets it, and anti_idle.mode is \"idle\"",
+            ));
+        }
+        Ok(Self {
+            mode,
+            command,
+            seconds,
+        })
+    }
+
+    /// The mode.
+    #[must_use]
+    pub fn mode(&self) -> AntiIdleMode {
+        self.mode
+    }
+
+    /// The command, or none for a world that sets none.
+    #[must_use]
+    pub fn command(&self) -> Option<&str> {
+        self.command.as_deref()
+    }
+
+    /// The seconds with no line before the anti-idle line.
+    #[must_use]
+    pub fn seconds(&self) -> u32 {
+        self.seconds
+    }
+
+    /// The command and the seconds of the mode [`AntiIdleMode::Idle`], or none for the mode
+    /// [`AntiIdleMode::Off`].
+    #[must_use]
+    pub fn active(&self) -> Option<(&str, u32)> {
+        match (self.mode, &self.command) {
+            (AntiIdleMode::Idle, Some(command)) => Some((command, self.seconds)),
+            _ => None,
+        }
+    }
+}
+
+impl Default for AntiIdle {
+    /// The mode `off`, no command, and the seconds of [`WorldDefaults`].
+    fn default() -> Self {
+        let defaults = WorldDefaults::default();
+        Self {
+            mode: defaults.anti_idle_mode,
+            command: None,
+            seconds: defaults.anti_idle_seconds,
+        }
     }
 }
 
@@ -515,8 +566,10 @@ pub struct ResolvedWorld {
     pub login: Option<Login>,
     /// The mode of `keepalive.mode`, also for a world with no keepalive.
     pub keepalive_mode: KeepaliveMode,
-    /// The keepalive, or none for the mode `off` or a world with no command and no seconds.
+    /// The keepalive, or none for the mode `off`.
     pub keepalive: Option<Keepalive>,
+    /// The anti-idle line, whatever its mode.
+    pub anti_idle: AntiIdle,
     /// Whether the world reconnects after a drop.
     pub reconnect: Reconnect,
     /// The rules, in the order that their ids were added. An override keeps its place, and an
@@ -555,6 +608,7 @@ impl ResolvedWorld {
             login: None,
             keepalive_mode: defaults.keepalive_mode,
             keepalive: None,
+            anti_idle: AntiIdle::default(),
             reconnect: Reconnect::Backoff(defaults.reconnect),
             rules: Rules::default(),
             scripts: Vec::new(),
@@ -588,6 +642,7 @@ impl ResolvedWorld {
             login,
             keepalive_mode,
             keepalive,
+            anti_idle,
             reconnect,
             rules,
             scripts: _,
@@ -607,6 +662,7 @@ impl ResolvedWorld {
             && *login == other.login
             && *keepalive_mode == other.keepalive_mode
             && *keepalive == other.keepalive
+            && *anti_idle == other.anti_idle
             && *reconnect == other.reconnect
             && tables(rules.entries()).eq(tables(other.rules.entries()))
     }
@@ -649,10 +705,6 @@ impl ResolvedWorld {
 mod tests {
     use super::*;
 
-    fn keepalive(mode: KeepaliveMode) -> Keepalive {
-        Keepalive::new("IDLE", 60).unwrap().with_mode(mode).unwrap()
-    }
-
     fn secs(seconds: u64) -> Duration {
         Duration::from_secs(seconds)
     }
@@ -660,7 +712,7 @@ mod tests {
     #[test]
     fn idle_deadlines() {
         let t0 = Instant::now();
-        let idle = keepalive(KeepaliveMode::Idle);
+        let idle = Keepalive::new(60).unwrap();
         for (last_write, last_keepalive, next) in [
             (None, None, 60),
             (Some(30), None, 90),
@@ -670,24 +722,6 @@ mod tests {
             let at = |seconds: Option<u64>| seconds.map(|seconds| t0 + secs(seconds));
             assert_eq!(
                 idle.deadline(t0, at(last_write), at(last_keepalive)),
-                t0 + secs(next),
-                "{last_write:?} {last_keepalive:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn interval_deadlines() {
-        let t0 = Instant::now();
-        let interval = keepalive(KeepaliveMode::Interval);
-        for (last_write, last_keepalive, next) in [
-            (None, None, 60),
-            (Some(30), None, 60),
-            (Some(70), Some(60), 120),
-        ] {
-            let at = |seconds: Option<u64>| seconds.map(|seconds| t0 + secs(seconds));
-            assert_eq!(
-                interval.deadline(t0, at(last_write), at(last_keepalive)),
                 t0 + secs(next),
                 "{last_write:?} {last_keepalive:?}"
             );
@@ -794,17 +828,17 @@ mod tests {
     }
 
     #[test]
-    fn off_is_no_keepalive() {
-        let keepalive = Keepalive::new("IDLE", 60).unwrap();
-        assert_eq!(keepalive.with_mode(KeepaliveMode::Off), None);
+    fn anti_idle_is_active_only_in_the_mode_idle() {
+        let command = || Some("@@".to_owned());
+        let off = AntiIdle::new(AntiIdleMode::Off, command(), 600).unwrap();
+        let idle = AntiIdle::new(AntiIdleMode::Idle, command(), 600).unwrap();
+        assert_eq!((off.active(), idle.active()), (None, Some(("@@", 600))));
     }
 
     #[test]
-    fn mode_round_trips() {
-        for mode in [KeepaliveMode::Idle, KeepaliveMode::Interval] {
-            let keepalive = Keepalive::new("IDLE", 60).unwrap().with_mode(mode).unwrap();
-            assert_eq!(keepalive.mode(), mode);
-        }
+    fn anti_idle_refuses_the_mode_idle_with_no_command() {
+        let error = AntiIdle::new(AntiIdleMode::Idle, None, 600).unwrap_err();
+        assert_eq!(error.field(), "anti_idle.command");
     }
 
     #[test]
@@ -831,15 +865,9 @@ mod tests {
     }
 
     #[test]
-    fn keepalive_refuses_a_bad_command_or_period() {
-        for (command, seconds) in [("idle", 0), ("idle", 86_401), ("idle\n", 60)] {
-            assert!(
-                Keepalive::new(command, seconds).is_err(),
-                "{command:?} {seconds}"
-            );
-        }
-        let keepalive = Keepalive::new("idle", 86_400).unwrap();
-        assert_eq!(keepalive.period().as_secs(), 86_400);
+    fn keepalive_takes_1_to_86400_seconds() {
+        let results = [0, 1, 86_400, 86_401].map(|seconds| Keepalive::new(seconds).is_ok());
+        assert_eq!(results, [false, true, true, false]);
     }
 
     #[test]

@@ -5,15 +5,15 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
-use mu_core::TlsSettings;
 use mu_core::id::WorldId;
 use mu_core::secret::SecretRef;
 use mu_core::world::{
-    BUILT_IN_TYPES, ConfigError, DirSnapshot, FIELD_PATHS, FieldError, Layer, LayerFields,
-    LayerKey, LayerOrigin, LayerSource, LineBreak, LoginFields, NewGame, NewLogin, ResolvedWorld,
-    TlsFields, Trust, WorldLoad, built_in_layers, character_path, character_text, game_path,
-    parse_quirks, resolve,
+    AntiIdleFields, BUILT_IN_TYPES, ConfigError, DirSnapshot, FIELD_PATHS, FieldError, Layer,
+    LayerFields, LayerKey, LayerOrigin, LayerSource, LineBreak, LoginFields, NewGame, NewLogin,
+    ResolvedWorld, TlsFields, Trust, WorldLoad, built_in_layers, character_path, character_text,
+    game_path, parse_quirks, resolve,
 };
+use mu_core::{AntiIdleMode, TlsSettings};
 
 /// A source that gives fixed layers.
 struct Layers(Vec<Layer>);
@@ -292,13 +292,18 @@ fn built_in_types_hold_only_quirks_and_scripts() {
         let mut rest = layer.fields.clone();
         rest.charset = None;
         rest.line_break = None;
-        rest.keepalive = None;
         rest.scripts.clear();
         if let Some(login) = &mut rest.login {
             login.template = None;
         }
         if rest.login == Some(LoginFields::default()) {
             rest.login = None;
+        }
+        if let Some(anti_idle) = &mut rest.anti_idle {
+            anti_idle.command = None;
+        }
+        if rest.anti_idle == Some(AntiIdleFields::default()) {
+            rest.anti_idle = None;
         }
         assert_eq!(rest, LayerFields::default(), "{}", layer.origin);
         assert!(
@@ -352,12 +357,12 @@ fn quirks_refuse_other_fields() {
 }
 
 #[test]
-fn keepalive_of_a_built_in_type_resolves() {
+fn anti_idle_of_a_built_in_type_resolves() {
     let worlds = resolve(&[&Layers(base(LayerFields::default()))]).unwrap();
-    let keepalive = worlds[0].keepalive.clone().unwrap();
+    let anti_idle = &worlds[0].anti_idle;
     assert_eq!(
-        (keepalive.command(), keepalive.period().as_secs()),
-        ("IDLE", 60)
+        (anti_idle.mode(), anti_idle.command(), anti_idle.seconds()),
+        (AntiIdleMode::Off, Some("@@"), 600)
     );
 }
 

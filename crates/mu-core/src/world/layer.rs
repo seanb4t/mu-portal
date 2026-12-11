@@ -9,7 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::id::WorldId;
 
 use super::error::ConfigError;
-use super::{KeepaliveMode, ReconnectMode};
+use super::{AntiIdleMode, KeepaliveMode, ReconnectMode};
 
 /// What a layer configures.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -136,6 +136,9 @@ pub struct LayerFields {
     /// The table `keepalive`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keepalive: Option<KeepaliveFields>,
+    /// The table `anti_idle`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anti_idle: Option<AntiIdleFields>,
     /// The table `reconnect`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reconnect: Option<ReconnectFields>,
@@ -181,13 +184,25 @@ pub struct TlsFields {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KeepaliveFields {
-    /// When the keepalive sends its line.
+    /// Whether the keepalive runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<KeepaliveMode>,
+    /// The seconds with no write before a NOP.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seconds: Option<u32>,
+}
+
+/// The fields of the table `anti_idle`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AntiIdleFields {
+    /// Whether the anti-idle line goes out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<AntiIdleMode>,
     /// The line to send.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
-    /// The seconds with no write (idle) or between two lines (interval).
+    /// The seconds with no line before the anti-idle line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seconds: Option<u32>,
 }
@@ -230,6 +245,8 @@ pub(crate) struct LayerFile {
     #[serde(default, deserialize_with = "table")]
     keepalive: Option<KeepaliveFields>,
     #[serde(default, deserialize_with = "table")]
+    anti_idle: Option<AntiIdleFields>,
+    #[serde(default, deserialize_with = "table")]
     reconnect: Option<ReconnectFields>,
     #[serde(default)]
     rules: Vec<toml::Table>,
@@ -252,6 +269,7 @@ impl LayerFile {
             match_kib: self.match_kib,
             login: self.login,
             keepalive: self.keepalive,
+            anti_idle: self.anti_idle,
             reconnect: self.reconnect,
             rules: self.rules,
             scripts: Vec::new(),
@@ -271,7 +289,7 @@ pub(crate) struct Quirks {
     #[serde(default, deserialize_with = "table")]
     login: Option<QuirkLogin>,
     #[serde(default, deserialize_with = "table")]
-    keepalive: Option<QuirkKeepalive>,
+    anti_idle: Option<QuirkAntiIdle>,
 }
 
 /// The table `login` of a built-in type.
@@ -281,12 +299,11 @@ struct QuirkLogin {
     template: Option<String>,
 }
 
-/// The table `keepalive` of a built-in type: its command and seconds, and no mode.
+/// The table `anti_idle` of a built-in type: its command alone.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct QuirkKeepalive {
+struct QuirkAntiIdle {
     command: Option<String>,
-    seconds: Option<u32>,
 }
 
 impl Quirks {
@@ -299,10 +316,9 @@ impl Quirks {
                 template: login.template,
                 ..LoginFields::default()
             }),
-            keepalive: self.keepalive.map(|keepalive| KeepaliveFields {
-                command: keepalive.command,
-                seconds: keepalive.seconds,
-                ..KeepaliveFields::default()
+            anti_idle: self.anti_idle.map(|anti_idle| AntiIdleFields {
+                command: anti_idle.command,
+                ..AntiIdleFields::default()
             }),
             ..LayerFields::default()
         };

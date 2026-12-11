@@ -8,12 +8,16 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 use mu_core::connection::Quiet;
-use mu_core::telnet::{IAC, MARK, WILL, opt};
+use mu_core::telnet::{IAC, MARK, NOP, WILL, opt};
 use mu_core::transport::Refused;
+use mu_core::world::{
+    ConfigError, Hidden, Layer, LayerFields, LayerKey, LayerOrigin, LayerSource, Trust, parse_toml,
+    resolve,
+};
 use mu_core::{
-    Backoff, ByteStream, Command, EnvSecretStore, Envelope, EventKind, Keepalive, KeepaliveMode,
-    Portal, PortalError, Reconnect, ResolvedWorld, Secret, SecretRef, SecretSource, Transport,
-    WorldId, WorldSetup, WorldState,
+    AntiIdle, AntiIdleMode, Backoff, ByteStream, Command, EnvSecretStore, Envelope, EventKind,
+    Keepalive, Portal, PortalError, Reconnect, ResolvedWorld, Secret, SecretRef, SecretSource,
+    Source, Transport, WorldId, WorldSetup, WorldState,
 };
 use mu_fake_server::{Script, ScriptedGame};
 use tokio::time::Instant;
@@ -152,28 +156,61 @@ async fn wait_covers_pending_login() {
     assert_eq!(of_kind(&portal, EventKind::Login).len(), 1);
 }
 
-/// The keepalive line on the wire.
-const IDLE: &[u8] = b"IDLE\r\n";
+/// The keepalive on the wire.
+const NOP_BYTES: [u8; 2] = [IAC, NOP];
+
+/// The anti-idle line of the tests on the wire.
+const ANTI_IDLE: &[u8] = b"@@\r\n";
 
 /// The longest wait of a test on the paused clock.
 const LONG_BOUND: Duration = Duration::from_secs(3_600);
 
-/// The time from `start` of each read of the game that holds the keepalive line.
-fn idle_times(reads: &[Vec<(Instant, Vec<u8>)>], start: Instant) -> Vec<Duration> {
+/// The time from `start` of each read of the game that holds `needle`.
+fn times_of(reads: &[Vec<(Instant, Vec<u8>)>], start: Instant, needle: &[u8]) -> Vec<Duration> {
     reads
         .iter()
         .flatten()
-        .filter(|(_, bytes)| bytes.windows(IDLE.len()).any(|window| window == IDLE))
+        .filter(|(_, bytes)| bytes.windows(needle.len()).any(|window| window == needle))
         .map(|(time, _)| *time - start)
         .collect()
 }
 
-/// Starts a portal with `alpha/aria`, which has no login and the keepalive `IDLE` every 60
-/// seconds in `mode`, on a game that sends nothing. Connects it, and gives the time of the move
-/// to `connected`.
-async fn keepalive_world(game: &ScriptedGame, mode: KeepaliveMode) -> (Portal, Instant) {
+/// The bytes that the game read, with each `IAC NOP` taken out.
+fn lines_read(game: &ScriptedGame) -> Vec<u8> {
+    let bytes: Vec<u8> = game
+        .reads()
+        .into_iter()
+        .flatten()
+        .flat_map(|(_, bytes)| bytes)
+        .collect();
+    let mut lines = Vec::new();
+    let mut rest = bytes.as_slice();
+    while let Some((&first, tail)) = rest.split_first() {
+        if rest.starts_with(&NOP_BYTES) {
+            rest = &rest[NOP_BYTES.len()..];
+        } else {
+            lines.push(first);
+            rest = tail;
+        }
+    }
+    lines
+}
+
+/// An anti-idle line `@@` in `mode` after `seconds` with no line.
+fn anti_idle(mode: AntiIdleMode, seconds: u32) -> AntiIdle {
+    AntiIdle::new(mode, Some("@@".to_owned()), seconds).unwrap()
+}
+
+/// Starts a portal with `alpha/aria`, which has no login, `keepalive` and `anti_idle`, on a game
+/// that sends nothing. Connects it, and gives the time of the move to `connected`.
+async fn idle_world(
+    game: &ScriptedGame,
+    keepalive: Option<Keepalive>,
+    anti_idle: AntiIdle,
+) -> (Portal, Instant) {
     let mut world = ResolvedWorld::new(id("alpha/aria"));
-    world.keepalive = Keepalive::new("IDLE", 60).unwrap().with_mode(mode);
+    world.keepalive = keepalive;
+    world.anti_idle = anti_idle;
     let portal = portal(
         vec![WorldSetup::new(world, None, Arc::new(game.clone()))],
         Vec::new(),
@@ -185,16 +222,25 @@ async fn keepalive_world(game: &ScriptedGame, mode: KeepaliveMode) -> (Portal, I
     (portal, start)
 }
 
-/// Connects the keepalive world in `mode` at the time 0, sends `hello` at 30, and waits until
-/// the game read `count` keepalive lines. Gives the portal and the time of each keepalive line.
-async fn keepalive_times(mode: KeepaliveMode, count: usize) -> (Portal, Vec<Duration>) {
-    let game = ScriptedGame::new(Script::new());
-    let (portal, start) = keepalive_world(&game, mode).await;
-    tokio::time::advance(Duration::from_secs(30)).await;
+/// Sends `hello` to `alpha/aria` at the time `at` after `start`.
+async fn hello_at(portal: &Portal, start: Instant, at: u64) {
+    tokio::time::sleep_until(start + Duration::from_secs(at)).await;
     portal.send(&id("alpha/aria"), "hello").await.unwrap();
-    let enough = game.wait_reads(|reads| idle_times(reads, start).len() >= count);
-    tokio::time::timeout(LONG_BOUND, enough).await.unwrap();
-    (portal, idle_times(&game.reads(), start))
+}
+
+/// Lets the clock run to the time `at` after `start`.
+async fn run_to(start: Instant, at: u64) {
+    tokio::time::sleep_until(start + Duration::from_secs(at)).await;
+}
+
+/// The keepalive world of the scenario "Idle": a NOP after 60 seconds, no anti-idle line, and
+/// `hello` at the time 30. The clock runs to 200.
+async fn keepalive_after_hello(keepalive: Option<Keepalive>) -> (Portal, ScriptedGame, Instant) {
+    let game = ScriptedGame::new(Script::new());
+    let (portal, start) = idle_world(&game, keepalive, AntiIdle::default()).await;
+    hello_at(&portal, start, 30).await;
+    run_to(start, 200).await;
+    (portal, game, start)
 }
 
 fn seconds(list: &[u64]) -> Vec<Duration> {
@@ -203,52 +249,59 @@ fn seconds(list: &[u64]) -> Vec<Duration> {
 
 #[tokio::test(start_paused = true)]
 async fn keepalive_idle() {
-    // The send at 30 moves the first line to 90, and each keepalive line starts the idle time
-    // again.
-    let (_, times) = keepalive_times(KeepaliveMode::Idle, 3).await;
-    assert_eq!(times, seconds(&[90, 150, 210]));
+    // The send at 30 moves the first NOP to 90, and each NOP starts the idle time again.
+    let (_, game, start) = keepalive_after_hello(Some(Keepalive::new(60).unwrap())).await;
+    assert_eq!(
+        times_of(&game.reads(), start, &NOP_BYTES),
+        seconds(&[90, 150])
+    );
+    assert_eq!(lines_read(&game), b"hello\r\n");
 }
 
-#[tokio::test(start_paused = true)]
-async fn keepalive_interval() {
-    let (_, times) = keepalive_times(KeepaliveMode::Interval, 4).await;
-    let every_minute: Vec<Duration> = (1..=4).map(|n| Duration::from_secs(60 * n)).collect();
-    assert_eq!(times, every_minute);
+#[test]
+fn keepalive_interval_is_an_error() {
+    let text = "[keepalive]\nmode = \"interval\"\n";
+    let error = parse_toml::<LayerFields>(&"games/alpha.toml", text, Hidden::All).unwrap_err();
+    let error = error.to_string();
+    assert!(error.contains("games/alpha.toml"), "{error}");
+    assert!(error.contains("keepalive.mode"), "{error}");
 }
 
 #[tokio::test(start_paused = true)]
 async fn keepalive_off() {
-    let game = ScriptedGame::new(Script::new());
-    let (_, start) = keepalive_world(&game, KeepaliveMode::Off).await;
-    let any = game.wait_reads(|reads| !idle_times(reads, start).is_empty());
-    let waited = tokio::time::timeout(Duration::from_secs(200), any).await;
-    assert!(waited.is_err(), "{:?}", game.reads());
+    let (_, game, start) = keepalive_after_hello(None).await;
+    assert_eq!(times_of(&game.reads(), start, &NOP_BYTES), seconds(&[]));
 }
 
 #[tokio::test(start_paused = true)]
 async fn journal_holds_no_keepalive() {
-    let (portal, _) = keepalive_times(KeepaliveMode::Idle, 3).await;
+    let (portal, game, start) = keepalive_after_hello(Some(Keepalive::new(60).unwrap())).await;
+    assert_eq!(times_of(&game.reads(), start, &NOP_BYTES).len(), 2);
     let journal = events(&portal);
-    assert!(
-        journal.iter().any(|event| event.text.contains("hello")),
-        "{journal:#?}"
-    );
-    assert!(
-        !journal.iter().any(|event| event.text.contains("IDLE")),
-        "{journal:#?}"
-    );
+    let last = journal.last().expect("an event");
+    assert_eq!((last.kind, last.text.as_str()), (EventKind::Input, "hello"));
 }
 
-#[tokio::test(start_paused = true)]
-async fn no_keepalive_before_login() {
+/// A game that sends one line each half second for 20 seconds.
+fn noisy_game() -> ScriptedGame {
     let noise = (0..40).fold(Script::new(), |script, _| {
         script
             .send("noise\r\n")
             .silent_for(Duration::from_millis(500))
     });
-    let game = ScriptedGame::new(noise);
+    ScriptedGame::new(noise)
+}
+
+/// Connects `alpha/aria` with a login on a game that sends a line each half second, and waits
+/// for the first read of the game. Gives the time of that read after the connect, and its bytes.
+async fn first_read_after_noise(
+    keepalive: Option<Keepalive>,
+    anti_idle: AntiIdle,
+) -> (Duration, Vec<u8>) {
+    let game = noisy_game();
     let mut world = ResolvedWorld::with_default_login(id("alpha/aria"), "env:PW".parse().unwrap());
-    world.keepalive = Some(Keepalive::new("IDLE", 1).unwrap());
+    world.keepalive = keepalive;
+    world.anti_idle = anti_idle;
     let setup = WorldSetup::new(
         world,
         Some(Secret::new(PW.to_owned())),
@@ -261,8 +314,112 @@ async fn no_keepalive_before_login() {
     let read = game.wait_reads(|reads| reads.first().is_some_and(|reads| !reads.is_empty()));
     tokio::time::timeout(LONG_BOUND, read).await.unwrap();
     let (time, bytes) = game.reads()[0][0].clone();
-    assert_eq!(time - start, Duration::from_secs(10));
+    (time - start, bytes)
+}
+
+#[tokio::test(start_paused = true)]
+async fn no_keepalive_before_login() {
+    let keepalive = Some(Keepalive::new(1).unwrap());
+    let (time, bytes) = first_read_after_noise(keepalive, AntiIdle::default()).await;
+    assert_eq!(time, Duration::from_secs(10));
     assert!(bytes.starts_with(LOGIN), "{bytes:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn anti_idle_after_a_send() {
+    let game = ScriptedGame::new(Script::new());
+    let (portal, start) = idle_world(&game, None, anti_idle(AntiIdleMode::Idle, 600)).await;
+    hello_at(&portal, start, 30).await;
+    run_to(start, 1300).await;
+    assert_eq!(
+        times_of(&game.reads(), start, ANTI_IDLE),
+        seconds(&[630, 1230])
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_nop_does_not_delay_the_anti_idle_line() {
+    let game = ScriptedGame::new(Script::new());
+    let keepalive = Some(Keepalive::new(60).unwrap());
+    let (_, start) = idle_world(&game, keepalive, anti_idle(AntiIdleMode::Idle, 600)).await;
+    run_to(start, 700).await;
+    assert_eq!(times_of(&game.reads(), start, ANTI_IDLE), seconds(&[600]));
+    assert_eq!(lines_read(&game), ANTI_IDLE);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_anti_idle_line_starts_the_keepalive_again() {
+    let game = ScriptedGame::new(Script::new());
+    let keepalive = Some(Keepalive::new(60).unwrap());
+    let (_, start) = idle_world(&game, keepalive, anti_idle(AntiIdleMode::Idle, 90)).await;
+    run_to(start, 200).await;
+    let reads = game.reads();
+    assert_eq!(times_of(&reads, start, &NOP_BYTES), seconds(&[60, 150]));
+    assert_eq!(times_of(&reads, start, ANTI_IDLE), seconds(&[90, 180]));
+}
+
+/// The layers of `alpha/aria`, whose game extends `tinymux` and sets no anti-idle field.
+struct TinymuxWorld;
+
+impl LayerSource for TinymuxWorld {
+    fn layers(&self) -> Result<Vec<Layer>, ConfigError> {
+        let layer = |key, path: &str, extends: Option<&str>, fields| Layer {
+            key,
+            origin: LayerOrigin::File(path.to_owned()),
+            trust: Trust::Owner,
+            extends: extends.map(str::to_owned),
+            fields,
+        };
+        Ok(vec![
+            layer(
+                LayerKey::Game("alpha".to_owned()),
+                "games/alpha.toml",
+                Some("tinymux"),
+                LayerFields {
+                    host: Some("mux.example.org".to_owned()),
+                    port: Some(4201),
+                    ..LayerFields::default()
+                },
+            ),
+            layer(
+                LayerKey::Character(id("alpha/aria")),
+                "characters/alpha/aria.toml",
+                None,
+                LayerFields::default(),
+            ),
+        ])
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn anti_idle_is_off_by_default() {
+    let world = resolve(&[&TinymuxWorld]).unwrap().remove(0);
+    assert_eq!(world.anti_idle.command(), Some("@@"));
+    let game = ScriptedGame::new(Script::new());
+    let (_, start) = idle_world(&game, world.keepalive, world.anti_idle).await;
+    run_to(start, 1300).await;
+    assert_eq!(times_of(&game.reads(), start, ANTI_IDLE), seconds(&[]));
+}
+
+#[tokio::test(start_paused = true)]
+async fn no_anti_idle_before_the_login() {
+    let (time, bytes) = first_read_after_noise(None, anti_idle(AntiIdleMode::Idle, 1)).await;
+    assert_eq!(time, Duration::from_secs(10));
+    assert!(bytes.starts_with(LOGIN), "{bytes:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_anti_idle_line_in_the_journal() {
+    let game = ScriptedGame::new(Script::new());
+    let (portal, start) = idle_world(&game, None, anti_idle(AntiIdleMode::Idle, 600)).await;
+    run_to(start, 700).await;
+    assert_eq!(times_of(&game.reads(), start, ANTI_IDLE), seconds(&[600]));
+    let inputs: Vec<(Source, String)> = events(&portal)
+        .into_iter()
+        .filter(|event| event.kind == EventKind::Input)
+        .map(|event| (event.source, event.text))
+        .collect();
+    assert_eq!(inputs, [(Source::System, "@@".to_owned())]);
 }
 
 /// The tokio timer fires on a whole millisecond, so a wait can end up to this much later.

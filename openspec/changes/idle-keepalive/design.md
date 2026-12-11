@@ -46,7 +46,7 @@ Alternative: a TCP keepalive with `SO_KEEPALIVE`. Rejected: its probes do not cr
 
 ### D2: Anti-idle is a second timer with its own clock
 
-A new `AntiIdle` in `crates/mu-core/src/world/mod.rs` holds the mode, an optional command and the seconds. The resolved world always holds one `AntiIdle`, whatever the mode, so `mu world show` can print each field. `AntiIdle::active` gives the command and the seconds only for the mode `idle`. The session reads only `active`. The live phase gets `last_anti_idle`, the time of the last anti-idle deadline. The deadline is `idle_deadline` of the connect, `last_write` and `last_anti_idle`, with the seconds. A NOP does not set `last_write`, so it does not move this deadline. `Timer` gets the variant `AntiIdle`, and `Conn::timer` returns the earlier of the two deadlines. `on_anti_idle` sets `last_anti_idle` first, so that a skip or a Lua error also starts the time again. Then it runs `run_idle_hooks` of D4 over the hooks of its settings, and records the notes as the `Send` path records them. For a line, it records the event (D5) and writes the line with `write_line`, which sets `last_write`. So the anti-idle line also starts the keepalive time again.
+A new `AntiIdle` in `crates/mu-core/src/world/mod.rs` holds the mode, an optional command and the seconds. The resolved world always holds one `AntiIdle`, whatever the mode, so `mu world show` can print each field. `AntiIdle::active` gives the command and the seconds only for the mode `idle`. The session reads only `active`. The live phase gets `last_anti_idle`, the time of the last anti-idle deadline. The deadline is `idle_deadline` of the connect, `last_write` and `last_anti_idle`, with the seconds. A NOP does not set `last_write`, so it does not move this deadline. `Timer` gets the variant `AntiIdle`, and `Conn::timer` returns the earlier of the two deadlines. `on_anti_idle` sets `last_anti_idle` first, so that a skip or a Lua error also starts the time again. Then it runs `run_idle_hooks` of D4 over the hooks of its settings, and records the notes as the `Send` path records them. For a line, it writes the line with `write_line`, which sets `last_write`, and records the event (D5). So the anti-idle line also starts the keepalive time again.
 
 Alternative: one timer that picks a NOP or a line. Rejected: the two clocks differ, because a NOP moves one and not the other.
 
@@ -66,7 +66,7 @@ Alternative: a first-wins hook with no chain. Rejected by the owner (clarify.md 
 
 ### D5: The journal records the anti-idle line as a system input
 
-`on_anti_idle` records an `EventKind::Input` with `Origin::System` and the text of the line. It records before the write, as the session records a player line. The input functions do not run on it. A skip makes no event. The event carries the stream `main` on the wire, as each event that is not game text does under `line-rules`.
+`on_anti_idle` records an `EventKind::Input` with `Origin::System` and the text of the line. It records after the write, as the session records a player line, so a failed write makes no event. The input functions do not run on it. A skip makes no event. The event carries the stream `main` on the wire, as each event that is not game text does under `line-rules`.
 
 ### D6: The client shows a system input in `sent`
 

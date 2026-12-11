@@ -108,7 +108,9 @@ mod tests {
     #[test]
     fn quirks_refuse_connection_fields() {
         for (text, field) in [
-            ("[keepalive]\nmode = \"off\"\n", "keepalive.mode"),
+            ("[keepalive]\nmode = \"off\"\n", "keepalive"),
+            ("[anti_idle]\nmode = \"idle\"\n", "anti_idle.mode"),
+            ("[anti_idle]\nseconds = 60\n", "anti_idle.seconds"),
             ("autoconnect = true\n", "autoconnect"),
             ("[reconnect]\nmode = \"off\"\n", "reconnect"),
         ] {

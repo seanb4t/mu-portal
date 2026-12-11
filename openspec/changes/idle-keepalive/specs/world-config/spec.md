@@ -129,7 +129,7 @@ The type `tinymux` SHALL set `anti_idle.command = "@@"`, and `pennmush` and `rho
 After the merge, a world with `anti_idle.mode = "idle"` SHALL have `anti_idle.command`. A world with that mode and no command SHALL be an error that names the world and `anti_idle.command`. A world with `anti_idle.mode = "off"` needs no command.
 
 #### Scenario: Anti-idle with no command
-- **GIVEN** the game `alpha` has no type and sets `anti_idle.mode = "idle"`, and no layer sets `anti_idle.command`
+- **GIVEN** the game `alpha` extends the user type `plain`, which sets no field, and the game sets `anti_idle.mode = "idle"`
 - **WHEN** the user runs `mu world list --config <dir>`
 - **THEN** stderr names `alpha/aria` and `anti_idle.command`
 - **AND** the exit status is 1
