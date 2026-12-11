@@ -1976,13 +1976,20 @@ fn on_event(model: &mut Model, event: &mu_proto::Event) -> Vec<Effect> {
         effects.push(Effect::ListWorlds);
     }
     let id = model.worlds[index].id.clone();
-    // The echo of a send has its own stream, whatever streams the server gives the event.
-    let streams = if event.source.as_known() == Some(Source::SOURCE_PLAYER) {
+    // The echo of a send has its own stream, whatever streams the server gives the event. An
+    // input of the system is the anti-idle line, which has that stream too.
+    let echo = match event.source.as_known() {
+        Some(Source::SOURCE_PLAYER) => true,
+        Some(Source::SOURCE_SYSTEM) => event.kind.as_known() == Some(EventKind::EVENT_KIND_INPUT),
+        _ => false,
+    };
+    let streams = if echo {
         Streams::sent()
     } else {
         Streams::from_wire(&event.streams)
     };
     let (keys, mut missing) = model.route(Some(&id), streams.names());
+    let system = model.part(Kind::System.part());
     let world = &mut model.worlds[index];
     let prompt = event.kind.as_known() == Some(EventKind::EVENT_KIND_PROMPT);
     let rows: Vec<(String, Vec<(usize, Style)>)> = match event.source.as_known() {
@@ -1997,6 +2004,11 @@ fn on_event(model: &mut Model, event: &mu_proto::Event) -> Vec<Effect> {
                 .map(|row| (row, spans.clone()))
                 .collect()
         }
+        // The `echo` field is about the lines of the user, so it does not hide this one.
+        Some(Source::SOURCE_SYSTEM) if echo => echo_rows(&event.text, world.line_break.as_deref())
+            .into_iter()
+            .map(|row| (row, vec![(0, system)]))
+            .collect(),
         Some(Source::SOURCE_SYSTEM | Source::SOURCE_CREDENTIAL) => {
             vec![model.line_of(Kind::System, &event.text)]
         }

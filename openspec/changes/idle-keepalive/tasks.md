@@ -27,7 +27,7 @@
 
 ## 5. The client
 
-- [ ] 5.1 In `on_event` of `crates/mu-tui/src/update.rs`, show an `input` event of the source `system` in the stream `sent`, as D6 says. In `crates/mu-tui/tests/app.rs`, add `an_anti_idle_line_in_a_pane_of_sent` and `an_anti_idle_line_in_the_default_layout`. If the `echo` field hides the line, make sure that the first test fails with `echo = "hide"`. Make sure that the tests pass. Verify with `cargo nextest run -p mu-tui --test app --locked`. Covers: The echo of an anti-idle line
+- [x] 5.1 In `on_event` of `crates/mu-tui/src/update.rs`, show an `input` event of the source `system` in the stream `sent`, as D6 says. In `crates/mu-tui/tests/app.rs`, add `an_anti_idle_line_in_a_pane_of_sent` and `an_anti_idle_line_in_the_default_layout`. If the `echo` field hides the line, make sure that the first test fails with `echo = "hide"`. Make sure that the tests pass. Verify with `cargo nextest run -p mu-tui --test app --locked`. Covers: The echo of an anti-idle line
 
 ## 6. The live games and the documentation
 
