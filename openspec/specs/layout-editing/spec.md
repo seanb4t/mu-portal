@@ -7,12 +7,13 @@ Defines how a player changes the layout inside the terminal client: the commands
 ## Requirements
 
 ### Requirement: The place command puts a block on the screen
-The command `/place <sentence>` SHALL take one placement sentence that is not a first line. If the block is on the screen, the command SHALL move it. If not, the command SHALL add it as the last line of the plan. The screen SHALL show the result at once. A bad sentence SHALL change nothing, and SHALL show a notice with the reason.
+The command `/place <sentence>` SHALL take one placement sentence that is not a first line. If the block is on the screen, the command SHALL move it. If not, the command SHALL add it after the last block line of the plan, before a `quiet` line. The screen SHALL show the result at once. A bad sentence SHALL change nothing, and SHALL show a notice with the reason.
 
 #### Scenario: Add the notices
 - **GIVEN** the layout `default` is in use
 - **WHEN** the user runs the command `/place output as notices right of main, 30%`
 - **THEN** the screen shows a divider, and the right pane shows `[notices]`
+- **AND** the plan holds `output as notices right of main, 30%` as line 5, and `quiet sent` as line 6
 
 #### Scenario: Move the tabs
 - **GIVEN** the layout `default` is in use, and the world in focus is the fake world `alpha/aria`
@@ -23,6 +24,12 @@ The command `/place <sentence>` SHALL take one placement sentence that is not a 
 - **GIVEN** the layout `default` is in use
 - **WHEN** the user runs the command `/place spawns right of main`
 - **THEN** the screen shows a warning line that contains `spawns`
+- **AND** the layout does not change
+
+#### Scenario: A quiet line is no placement sentence
+- **GIVEN** the layout `default` is in use
+- **WHEN** the user runs the command `/place quiet chan-*`
+- **THEN** the screen shows a warning line that contains `quiet`
 - **AND** the layout does not change
 
 ### Requirement: The pane commands hide and resize a block
@@ -61,7 +68,7 @@ The command `/place <sentence>` SHALL take one placement sentence that is not a 
 #### Scenario: List the plan
 - **GIVEN** the layout `default` is in use
 - **WHEN** the user runs the command `/layout plan`
-- **THEN** the screen shows `1. output`, `2. tabs above main`, `3. editor below main` and `4. statusline below editor`
+- **THEN** the screen shows `1. output`, `2. tabs above main`, `3. editor below main`, `4. statusline below editor` and `5. quiet sent`
 
 #### Scenario: Insert in the middle
 - **GIVEN** the layout in use holds the lines `output`, `editor below main` and `statusline below editor`
@@ -82,7 +89,7 @@ The command `/place <sentence>` SHALL take one placement sentence that is not a 
 - **AND** the screen shows a warning line that contains `line 2` and `main`
 
 ### Requirement: A change keeps the other lines of the plan
-A change from `/place`, `/pane`, the mouse or arrange mode asks for one screen. It SHALL change only the line of its block, if that plan gives the screen. A line of a moved block SHALL go to the end of the plan if its new anchor comes later. If no such plan exists, mu SHALL write the whole plan again from the screen, and the client SHALL show a notice that the lines changed.
+A change from `/place`, `/pane`, the mouse or arrange mode asks for one screen. It SHALL change only the line of its block, if that plan gives the screen. A line of a moved block SHALL go to the end of the plan if its new anchor comes later. If no such plan exists, mu SHALL write the whole plan again from the screen, and the client SHALL show a notice that the lines changed. Each of these changes SHALL keep the `quiet` line as the last line.
 
 #### Scenario: Arrange mode writes the plan again
 - **GIVEN** the layout in use holds the lines `output`, `output as notices right of main`, `tabs above notices` and `editor at bottom`, and arrange mode is on
@@ -99,6 +106,17 @@ A change from `/place`, `/pane`, the mouse or arrange mode asks for one screen. 
 - **WHEN** the user runs the command `/pane hide notices`
 - **THEN** the screen shows the tabs, the output and the editor, and no notices
 - **AND** the screen shows an info line that contains `plan`
+
+#### Scenario: A rewrite keeps the quiet line
+- **GIVEN** the layout in use holds the lines `output`, `output as notices right of main`, `tabs above notices`, `editor at bottom` and `quiet sent`
+- **WHEN** the user runs the command `/pane hide notices`
+- **THEN** the screen shows an info line that contains `plan`
+- **AND** the last line of the plan is `quiet sent`
+
+#### Scenario: A moved block goes before the quiet line
+- **GIVEN** the layout in use holds the lines `output`, `editor below main`, `output as notices right of main` and `quiet sent`
+- **WHEN** the user runs the command `/place editor below notices`
+- **THEN** the plan holds `editor below notices` as line 3, and `quiet sent` as line 4
 
 ### Requirement: A key or a click picks the block of a stack
 The entry `pane-next` SHALL show the next block of the stack of `output`, and after the last block the first. A click on a name in a title row SHALL show that block.
@@ -228,7 +246,7 @@ The client SHALL save the layout after each of these: a command that changed it,
 #### Scenario: A save from a built-in layout
 - **GIVEN** `clients/` holds no layout, and `mu client --device laptop` shows the layout `default`
 - **WHEN** the user runs the command `/pane hide tabs`
-- **THEN** `clients/layouts/laptop.toml` holds the lines `output`, `editor below main` and `statusline below editor`
+- **THEN** `clients/layouts/laptop.toml` holds the lines `output`, `editor below main`, `statusline below editor` and `quiet sent`
 - **AND** `mu config show --device laptop` holds `layout = "laptop"` with the source `clients/devices/laptop.toml`
 
 #### Scenario: A save to a player layout
@@ -338,7 +356,7 @@ If the field `layout` is the choice in use, the new layout SHALL have the name o
 #### Scenario: A save from the built-in layout of one world
 - **GIVEN** `clients/global.toml` holds `[world-layouts]` with `"alpha/aria" = "default"`, and a server has the fake worlds `alpha/aria` and `beta/bryn`
 - **WHEN** the user of `mu client --device laptop` runs the command `/pane hide tabs`
-- **THEN** `clients/layouts/laptop.alpha.aria.toml` holds the lines `output`, `editor below main` and `statusline below editor`
+- **THEN** `clients/layouts/laptop.alpha.aria.toml` holds the lines `output`, `editor below main`, `statusline below editor` and `quiet sent`
 - **AND** `mu config show --device laptop` holds `world-layouts."alpha/aria" = "laptop.alpha.aria"` with the source `clients/devices/laptop.toml`
 - **AND** it holds `layout = "default"` with the source `default`
 
@@ -503,3 +521,45 @@ The mark of the block in slot N, in the order of the screen, SHALL be the first 
 - **WHEN** the user presses Alt+L
 - **THEN** the last row contains `s save`
 - **AND** the last row does not contain `enter`
+
+### Requirement: The plan commands take the quiet line
+`/layout insert`, `/layout edit` and `/layout delete` SHALL take a `quiet` line as they take the line of a block. The new plan SHALL follow the rules of a plan, so a `quiet` line SHALL stay the last line. The verbs `mu layout insert`, `mu layout edit` and `mu layout delete` SHALL do the same.
+
+#### Scenario: An edit of the quiet line from the command line
+- **GIVEN** `clients/layouts/mine.toml` holds the lines `output`, `editor below main` and `quiet sent`, and a server serves that directory
+- **WHEN** the user runs `mu layout edit mine 3 quiet sent, chan-*`
+- **THEN** `mu layout show mine` prints `3. quiet sent, chan-*`
+
+#### Scenario: Edit the quiet line
+- **GIVEN** the layout `default` is in use
+- **WHEN** the user runs the command `/layout edit 5 quiet sent, chan-*`
+- **THEN** the plan holds `quiet sent, chan-*` as line 5, and each other line of the plan is as before
+
+#### Scenario: Delete the quiet line
+- **GIVEN** the layout `default` is in use, and the world in focus is the fake world `alpha/aria`
+- **WHEN** the user runs the command `/layout delete 5`, types `hello` and presses Enter
+- **THEN** the plan has 4 lines
+- **AND** the pane of `main` shows one warning line that contains `sent` and `alpha/aria`
+
+#### Scenario: Insert a quiet line at the end
+- **GIVEN** the layout in use holds the lines `output`, `editor below main` and `statusline below editor`
+- **WHEN** the user runs the command `/layout insert 4 quiet sent`
+- **THEN** the plan holds `quiet sent` as line 4
+
+#### Scenario: Insert a quiet line in the middle
+- **GIVEN** the layout in use holds the lines `output`, `editor below main` and `statusline below editor`
+- **WHEN** the user runs the command `/layout insert 2 quiet sent`
+- **THEN** the layout does not change
+- **AND** the screen shows a warning line that contains `line 2` and `quiet`
+
+#### Scenario: Insert a block after the quiet line
+- **GIVEN** the layout `default` is in use
+- **WHEN** the user runs the command `/layout insert 6 output as notices right of main`
+- **THEN** the layout does not change
+- **AND** the screen shows a warning line that contains `line 5` and `quiet`
+
+#### Scenario: Edit a block line into a quiet line
+- **GIVEN** the layout `default` is in use
+- **WHEN** the user runs the command `/layout edit 4 quiet chan-*`
+- **THEN** the layout does not change
+- **AND** the screen shows a warning line that contains `quiet`

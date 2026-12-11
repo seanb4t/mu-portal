@@ -266,7 +266,7 @@ After a reload that changes `clients/`, the server SHALL send a new store hash t
 - **THEN** the top row shows `[beta/bryn]`
 
 #### Scenario: A bad layer after a reload
-- **GIVEN** `mu client` runs with the device `laptop`, and `clients/devices/laptop.toml` holds `echo = "hide"`
+- **GIVEN** `mu client` runs with the device `laptop`, `clients/devices/laptop.toml` holds `echo = "hide"`, and the layout in use holds the lines `output`, `editor below main` and `output as sent right of main`
 - **WHEN** the user writes `echo = "loud"` to that file and runs `mu config reload`
 - **THEN** the screen shows a notice with `clients/devices/laptop.toml` and `echo`
 - **AND** after the user types `hello` and presses Enter, the cells of `> hello` are dim
@@ -290,6 +290,7 @@ When `mu client` attaches, it SHALL show one notice for each bad layer that appl
 
 #### Scenario: A bad device layer at attach
 - **GIVEN** `clients/global.toml` holds `echo = "show"`, `clients/devices/laptop.toml` holds `echo = "loud"`, and a server serves that directory with the fake world `alpha/aria`
+- **AND** the layout in use holds the lines `output`, `editor below main` and `output as sent right of main`
 - **WHEN** the user starts `mu client --device laptop`, types `hello` and presses Enter
 - **THEN** the screen shows a notice with `clients/devices/laptop.toml` and `echo`
 - **AND** the screen shows `> hello`, and its cells are not dim
@@ -525,7 +526,7 @@ After a `SaveLayout` or a `UseLayout`, the watch of the configuration SHALL send
 #### Scenario: The picture of default
 - **GIVEN** a server serves `<dir>`
 - **WHEN** the user runs `mu layout show default`
-- **THEN** stdout holds the four lines of `default`
+- **THEN** stdout holds the five lines of `default`
 - **AND** stdout holds a picture with the words `tabs`, `main`, `editor` and `statusline` from top to bottom
 
 ### Requirement: mu layout reaches only a private socket
@@ -570,7 +571,7 @@ For a built-in layout, `EditLayout` SHALL need the device name, and SHALL save u
 #### Scenario: An edit of a built-in layout
 - **GIVEN** a server serves `<dir>`, which holds no `clients` directory
 - **WHEN** the user runs `mu layout hide default tabs --device laptop`
-- **THEN** `<dir>/clients/layouts/laptop.toml` holds the lines `output`, `editor below main` and `statusline below editor`
+- **THEN** `<dir>/clients/layouts/laptop.toml` holds the lines `output`, `editor below main`, `statusline below editor` and `quiet sent`
 - **AND** `mu config show --device laptop` holds `layout = "laptop"`
 
 #### Scenario: A bad edit
