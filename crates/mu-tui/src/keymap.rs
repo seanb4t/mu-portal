@@ -250,28 +250,44 @@ impl Keymap {
 
     /// What `key` does after the steps `waiting`. With no waiting step, only a key whose exact
     /// chord is the first step of a sequence gives [`Next::Wait`]. A later step tries the exact
-    /// chord, then the same key with no modifier. Ctrl+C has no such fallback, so it ends a wait
-    /// and does not run the sequence of `c`.
+    /// chord, then the same key with no modifier. Ctrl+C and Ctrl+D have no such fallback, so
+    /// each ends a wait and does not run the sequence of `c` or `d`.
     #[must_use]
     pub fn next(&self, waiting: &[Step], key: &KeyEvent) -> Next {
-        let exact = Chord::of_key(key);
-        let plain = Chord::plain(exact.code);
-        let found = self.next_step(waiting, exact).or_else(|| {
-            (!waiting.is_empty() && exact != Chord::ctrl('c'))
-                .then(|| self.next_step(waiting, plain))
-                .flatten()
-        });
-        let Some(step) = found else {
+        let Some(step) = self.step_of(waiting, key) else {
             return Next::Stop;
         };
-        let place = waiting.len();
-        self.sequences
-            .iter()
-            .find(|(sequence, _)| {
-                let steps = sequence.steps();
-                steps.len() == place + 1 && steps.starts_with(waiting) && steps[place] == step
-            })
+        self.sequence_at(waiting, step)
             .map_or(Next::Wait(step), |(_, entry)| Next::Run(*entry))
+    }
+
+    /// The sequence that `key` after the steps `waiting` runs, when [`Self::next`] gives
+    /// [`Next::Run`].
+    #[must_use]
+    pub fn run_by(&self, waiting: &[Step], key: &KeyEvent) -> Option<&KeySequence> {
+        let step = self.step_of(waiting, key)?;
+        self.sequence_at(waiting, step)
+            .map(|(sequence, _)| sequence)
+    }
+
+    /// The step that `key` makes after the steps `waiting`, as [`Self::next`] describes.
+    fn step_of(&self, waiting: &[Step], key: &KeyEvent) -> Option<Step> {
+        let exact = Chord::of_key(key);
+        let plain = Chord::plain(exact.code);
+        self.next_step(waiting, exact).or_else(|| {
+            (!waiting.is_empty() && exact != Chord::ctrl('c') && exact != Chord::ctrl('d'))
+                .then(|| self.next_step(waiting, plain))
+                .flatten()
+        })
+    }
+
+    /// The bound sequence that the steps `waiting` and then `step` make whole.
+    fn sequence_at(&self, waiting: &[Step], step: Step) -> Option<&(KeySequence, EntryId)> {
+        let place = waiting.len();
+        self.sequences.iter().find(|(sequence, _)| {
+            let steps = sequence.steps();
+            steps.len() == place + 1 && steps.starts_with(waiting) && steps[place] == step
+        })
     }
 
     /// The step of a sequence after `waiting` whose key is `chord`.
@@ -405,7 +421,7 @@ impl Keymap {
     /// The default keymap of arrange mode. Enter saves and Esc cancels. The letters `a` to `z`
     /// pick the blocks of the slots 1 to 26, and the arrow keys place the pick beside the second
     /// block. `=` stacks, `>` and `<` resize, `-` hides and `+` adds. Ctrl+Z undoes the last
-    /// change of the mode, and Ctrl+C quits. No wheel step has a binding.
+    /// change of the mode, and Ctrl+C and Ctrl+D quit. No wheel step has a binding.
     #[must_use]
     pub fn arrange() -> Self {
         let mut keymap = Self::empty();
@@ -432,14 +448,15 @@ impl Keymap {
         }
         keymap.bind(Chord::ctrl('z'), EntryId::of("undo"));
         keymap.bind(Chord::ctrl('c'), EntryId::of("quit"));
+        keymap.bind(Chord::ctrl('d'), EntryId::of("quit"));
         keymap
     }
 
     /// The default keymap of the completion menu. Tab and Shift+Tab move the selection, Enter
     /// puts the selected match in the editor, Esc and Ctrl+Space close the menu, Backspace
-    /// deletes the character before the cursor of the editor, and Ctrl+C quits. Each step of the
-    /// mouse wheel moves the selection one row. A printable character goes to the editor, and
-    /// the menu ranks again. Each other key closes the menu.
+    /// deletes the character before the cursor of the editor, and Ctrl+C and Ctrl+D quit. Each
+    /// step of the mouse wheel moves the selection one row. A printable character goes to the
+    /// editor, and the menu ranks again. Each other key closes the menu.
     #[must_use]
     pub fn completion() -> Self {
         let mut keymap = Self::empty();
@@ -451,6 +468,7 @@ impl Keymap {
             (Self::ctrl_space(), "modal-close"),
             (Chord::plain(KeyCode::Backspace), "modal-erase"),
             (Chord::ctrl('c'), "quit"),
+            (Chord::ctrl('d'), "quit"),
         ] {
             keymap.bind(chord, EntryId::of(entry));
         }
@@ -471,7 +489,7 @@ impl Keymap {
     }
 
     /// The default keymap of the modal context. Esc leaves the argument step or closes the
-    /// modal, F1 runs `help`, Ctrl+Shift+P runs `commands`, and Ctrl+C quits. Enter runs
+    /// modal, F1 runs `help`, Ctrl+Shift+P runs `commands`, and Ctrl+C and Ctrl+D quit. Enter runs
     /// `modal-run`, and Backspace removes the last character of the filter. Up and Down move the
     /// selection one row, `PageUp` and `PageDown` one page, and Home and End to the first and the
     /// last row. Each step of the mouse wheel moves it one row.
@@ -493,6 +511,7 @@ impl Keymap {
             keymap.bind(Chord::plain(code), EntryId::of(entry));
         }
         keymap.bind(Chord::ctrl('c'), EntryId::of("quit"));
+        keymap.bind(Chord::ctrl('d'), EntryId::of("quit"));
         keymap.bind(Self::palette_chord(), EntryId::of("commands"));
         keymap.bind_wheel(Wheel::Up, EntryId::of("modal-up"));
         keymap.bind_wheel(Wheel::Down, EntryId::of("modal-down"));
@@ -604,12 +623,12 @@ impl Keymap {
 }
 
 impl Default for Keymap {
-    /// Ctrl+C quits, Ctrl+N and Ctrl+P move the focus, and Alt+1 to Alt+9 give it to the world at
-    /// that place. F1 opens the help, and Ctrl+Shift+P the list of commands. Alt+E gives the input
-    /// focus to the next editor, and Alt+L starts arrange mode. Ctrl+G starts a leader sequence,
-    /// and [`Keymap::DEFAULT_SEQUENCES`] lists the sequences after it. Alt+Home and Alt+End scroll
-    /// the pane to its ends. The page keys scroll one page, and each step of the mouse wheel
-    /// scrolls three rows.
+    /// Ctrl+C and Ctrl+D quit, Ctrl+N and Ctrl+P move the focus, and Alt+1 to Alt+9 give it to
+    /// the world at that place. F1 opens the help, and Ctrl+Shift+P the list of commands. Alt+E
+    /// gives the input focus to the next editor, and Alt+L starts arrange mode. Ctrl+G starts a
+    /// leader sequence, and [`Keymap::DEFAULT_SEQUENCES`] lists the sequences after it. Alt+Home
+    /// and Alt+End scroll the pane to its ends. The page keys scroll one page, and each step of
+    /// the mouse wheel scrolls three rows.
     ///
     /// Enter and Ctrl+M send the text of the pose editor as one command. Alt+Enter and Ctrl+Enter
     /// send each line as its own command. Shift+Enter and Ctrl+J insert a line break. Alt+R joins
@@ -626,6 +645,7 @@ impl Default for Keymap {
     fn default() -> Self {
         let mut keymap = Self::empty();
         keymap.bind(Chord::ctrl('c'), EntryId::of("quit"));
+        keymap.bind(Chord::ctrl('d'), EntryId::of("quit"));
         keymap.bind(Chord::plain(KeyCode::Function(1)), EntryId::of("help"));
         keymap.bind(Self::palette_chord(), EntryId::of("commands"));
         keymap.bind(Chord::ctrl('n'), EntryId::of("focus-next"));

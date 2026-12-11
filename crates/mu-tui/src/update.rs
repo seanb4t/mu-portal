@@ -22,10 +22,11 @@ use crate::config::Echo;
 use crate::convert::convert;
 use crate::entry_view::{EntryView, Layout, Run};
 use crate::history::HISTORY_LIMIT;
-use crate::keymap::{Next, Wheel};
+use crate::keymap::{Chord, Next, Wheel};
 use crate::modal::Modal;
 use crate::model::{
-    ConfigRetry, Drag, Late, Level, Listing, Model, Owner, QuitArm, TickWait, WorldStatus,
+    ConfigRetry, Drag, HintForm, Late, Level, Listing, Model, Owner, QuitArm, TickWait,
+    WorldStatus, line_count,
 };
 use crate::pane::{Caps, PaneState};
 use crate::probe::{self, Outcome};
@@ -647,13 +648,22 @@ fn on_paste(model: &mut Model, text: &str) -> Vec<Effect> {
 /// themselves, so a key or a wheel step runs them with no snapshot of the editor.
 const UNTRACKED: [&str; 3] = ["complete-next", "undo", "redo"];
 
+/// Handles `key` as [`dispatch_key`] does, with the name of the key in `Model::press` while it
+/// runs.
+fn on_input_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
+    model.press = Chord::of_key(&key).name().map(|name| name.to_string());
+    let effects = dispatch_key(model, key);
+    model.press = None;
+    effects
+}
+
 /// On a screen under the minimum, only a single key bound to `quit` acts, and any other key
 /// cancels a quit that waits, whether a key or `/quit` armed it. Else arrange mode takes a key
 /// first. Else the keymap of an open modal applies, or the keymap of the panes with no modal. A
 /// key that the keymap does not bind cancels a quit that waits for a second press. With no modal,
 /// the pose editor then takes that key. With a modal, a printable character with no modifier or
 /// with only Shift goes to the filter, and any other key does nothing.
-fn on_input_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
+fn dispatch_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
     if model.too_small() {
         return match model.keymap.get(&key) {
             Some(entry) if entry == EntryId::of("quit") => run_key_entry(model, entry, Some(key)),
@@ -675,19 +685,23 @@ fn on_input_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
     }
     if model.modal.is_none() {
         match model.keymap.next(&model.waiting, &key) {
+            // A quit that a key armed stays, so a second press of a sequence of `quit` quits.
             Next::Wait(step) => {
                 model.waiting.push(step);
-                disarm_quit_key(model);
                 return Vec::new();
             }
             Next::Run(entry) => {
+                model.press = model
+                    .keymap
+                    .run_by(&model.waiting, &key)
+                    .map(ToString::to_string);
                 model.waiting.clear();
                 return run_key_entry(model, entry, None);
             }
             // A key that is not a next key ends the wait and does nothing else.
             Next::Stop if !model.waiting.is_empty() => {
                 model.waiting.clear();
-                disarm_quit_key(model);
+                model.disarm_quit();
                 return Vec::new();
             }
             Next::Stop => {}
@@ -701,7 +715,7 @@ fn on_input_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
     if let Some(entry) = entry {
         return run_key_entry(model, entry, Some(key));
     }
-    disarm_quit_key(model);
+    model.disarm_quit();
     match model.modal.as_mut() {
         None => {
             let before = snapshot(model);
@@ -720,13 +734,6 @@ fn on_input_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
     Vec::new()
 }
 
-/// Ends a quit that waits for a second press of its key.
-fn disarm_quit_key(model: &mut Model) {
-    if model.quit_arm == Some(QuitArm::Key) {
-        model.quit_arm = None;
-    }
-}
-
 /// Runs `entry`, which the single key `key` runs, or the last key of a sequence with `None`. In
 /// the panes, each entry outside `UNTRACKED` runs between a snapshot of the editor and the check
 /// of the edit. If `complete` completes nothing, a single key goes to the editor, and the key of
@@ -737,7 +744,7 @@ fn run_key_entry(model: &mut Model, entry: EntryId, key: Option<KeyEvent>) -> Ve
         return run_entry(model, entry, None);
     }
     if name == "complete" {
-        disarm_quit_key(model);
+        model.disarm_quit();
         if crate::completion::complete(model) {
             return Vec::new();
         }
@@ -928,8 +935,20 @@ fn fit_modal(model: &mut Model) {
 /// completion menu or of the modal, and any other report does nothing, so no rule lights and no
 /// pane takes a press. In arrange mode, a step of the wheel runs its entry in the arrange keymap
 /// and records no cell, and each other report goes to the mode. On a screen under the minimum,
-/// each report does nothing.
+/// each report does nothing. A wheel step runs with its name in `Model::press`.
 fn on_mouse(model: &mut Model, mouse: MouseEvent) -> Vec<Effect> {
+    model.press = match mouse.kind {
+        MouseEventKind::ScrollUp => Some(Wheel::Up.name().to_owned()),
+        MouseEventKind::ScrollDown => Some(Wheel::Down.name().to_owned()),
+        _ => None,
+    };
+    let effects = mouse_event(model, mouse);
+    model.press = None;
+    effects
+}
+
+/// The report `mouse`, as [`on_mouse`] describes it.
+fn mouse_event(model: &mut Model, mouse: MouseEvent) -> Vec<Effect> {
     if model.too_small() {
         return Vec::new();
     }
@@ -1169,22 +1188,71 @@ fn wheel(model: &mut Model, step: Wheel) -> Vec<Effect> {
 }
 
 /// Builds the action of `entry` with `arg` and runs it. An entry that needs an argument and has
-/// none, or that takes none and has one, runs nothing and gives a hint. Every action but a quit
-/// cancels a quit that a key armed.
+/// none, or that takes none and has one, runs nothing and gives a hint. A quit while
+/// `Model::press` holds a name runs [`quit_key`] with that name. A quit with no name runs
+/// [`quit_command`]. Every action but a quit and `leader` cancels a quit that a key armed, and
+/// so does an entry that runs nothing. While the hint shows, `alert-dismiss` only cancels it.
 pub(crate) fn run_entry(model: &mut Model, entry: EntryId, arg: Option<String>) -> Vec<Effect> {
+    let press = model.press.take();
     let name = entry.entry().name;
     let arg = match arity(entry, arg, name) {
         Ok(arg) => arg,
         Err(reason) => {
+            model.disarm_quit();
             model.hint(Level::Warning, &reason);
             return Vec::new();
         }
     };
     let action = (entry.entry().build)(arg);
-    if action != Action::Quit && model.quit_arm == Some(QuitArm::Key) {
-        model.quit_arm = None;
+    match action {
+        Action::Quit => {
+            return match press {
+                Some(key) => quit_key(model, key),
+                None => quit_command(model),
+            };
+        }
+        Action::Leader => {}
+        Action::AlertDismiss if model.quit_hint(HintForm::Bar).is_some() => {
+            model.disarm_quit();
+            return Vec::new();
+        }
+        _ => model.disarm_quit(),
     }
     act(model, &action)
+}
+
+/// A press of a key of `quit`, by the name `key` of the key, the key sequence or the wheel step.
+/// It quits if a quit is armed. Else it arms the quit for
+/// [`QUIT_WINDOW_MS`](crate::model::QUIT_WINDOW_MS) and closes an open modal, so the alert bar
+/// shows the hint.
+pub(crate) fn quit_key(model: &mut Model, key: String) -> Vec<Effect> {
+    if model.quit_armed() {
+        return vec![Effect::Quit];
+    }
+    model.quit_arm = Some(QuitArm::Key {
+        since_ms: model.now_ms,
+        key,
+    });
+    model.modal = None;
+    Vec::new()
+}
+
+/// A quit by `/quit`, by the list of commands or by another run of `quit` with no key. It quits
+/// at once, unless lines wait to be sent and no quit is armed. Then it arms the quit and warns of
+/// the lines.
+fn quit_command(model: &mut Model) -> Vec<Effect> {
+    if model.waiting_lines() == 0 || model.quit_armed() {
+        return vec![Effect::Quit];
+    }
+    model.quit_arm = Some(QuitArm::Command);
+    // The warning shows in the alert bar, which a modal covers.
+    model.modal = None;
+    let text = format!(
+        "{} not sent yet, quit again to leave and drop them",
+        line_count(model.waiting_lines())
+    );
+    model.hint(Level::Warning, &text);
+    Vec::new()
 }
 
 /// The text ` (<kept> in history)`, or nothing if the history kept no entry.
@@ -1238,11 +1306,7 @@ fn run_command(model: &mut Model, text: &str, parse: &Parse<'_>) -> Vec<Effect> 
         Ok((entry, arg)) => {
             record(model, text);
             model.set_input("");
-            let effects = run_entry(model, entry, arg);
-            if entry == quit && model.quit_arm.is_some() {
-                model.quit_arm = Some(QuitArm::Command);
-            }
-            effects
+            run_entry(model, entry, arg)
         }
     }
 }
@@ -1458,20 +1522,7 @@ fn act_layout(model: &mut Model, action: &Action) -> Vec<Effect> {
 
 fn act(model: &mut Model, action: &Action) -> Vec<Effect> {
     match *action {
-        Action::Quit => {
-            if model.waiting_lines() == 0 || model.quit_arm.is_some() {
-                return vec![Effect::Quit];
-            }
-            model.quit_arm = Some(QuitArm::Key);
-            // The warning shows in the alert bar, which a modal covers.
-            model.modal = None;
-            let text = format!(
-                "{} not sent yet, quit again to leave and drop them",
-                line_count(model.waiting_lines())
-            );
-            model.hint(Level::Warning, &text);
-            Vec::new()
-        }
+        Action::Quit => quit_command(model),
         Action::AlertDismiss => dismissed(model),
         Action::Leader => {
             model.waiting = vec![mu_config::Step::Leader];
@@ -2010,15 +2061,6 @@ fn on_reply(model: &mut Model, reply: Reply) -> Vec<Effect> {
     // The notice is about a line of `world`, so it goes to the notices of that world.
     model.keep_notice(Owner::World(world), Level::Warning, &notice);
     Vec::new()
-}
-
-/// `1 line` or `<count> lines`.
-fn line_count(count: usize) -> String {
-    if count == 1 {
-        "1 line".to_owned()
-    } else {
-        format!("{count} lines")
-    }
 }
 
 /// Gives `texts` back to `world`. The first goes alone into the editor of that world, with the

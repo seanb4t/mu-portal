@@ -445,17 +445,21 @@ impl Model {
     }
 
     /// A key in arrange mode. The arrange keymap gives its entry, and no key reaches the editor.
+    /// A key with no entry cancels a quit that a key armed.
     pub(crate) fn arrange_key(&mut self, key: KeyEvent) -> Vec<Effect> {
-        match self.arrange_keymap.get(&key) {
-            Some(entry) => self.arrange_entry(entry),
-            None => Vec::new(),
+        if let Some(entry) = self.arrange_keymap.get(&key) {
+            return self.arrange_entry(entry);
         }
+        self.disarm_quit();
+        Vec::new()
     }
 
     /// Runs `entry` in arrange mode. `undo` undoes the last change of the mode, and not the text
-    /// of the editor.
+    /// of the editor. Each entry but `quit` and `leader` cancels a quit that a key armed, and
+    /// `undo` does it here because it does not run through `run_entry`.
     pub(crate) fn arrange_entry(&mut self, entry: EntryId) -> Vec<Effect> {
         if entry == EntryId::of("undo") {
+            self.disarm_quit();
             return self.arrange_act(ArrangeAct::Undo);
         }
         crate::update::run_entry(self, entry, None)

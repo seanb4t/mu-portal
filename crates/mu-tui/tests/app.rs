@@ -5,7 +5,9 @@ use mu_client::ClientEvent;
 use mu_proto::{Event, EventKind, Source, World};
 use mu_tui::convert::convert;
 use mu_tui::history::HISTORY_LIMIT;
-use mu_tui::{ControlError, Effect, Level, MIN_COLUMNS, MIN_ROWS, Model, Msg, Reply, update, view};
+use mu_tui::{
+    ControlError, Effect, Level, MIN_COLUMNS, MIN_ROWS, Model, Msg, Reply, update, update_at, view,
+};
 use proptest::prelude::*;
 use ratatui::Terminal;
 use ratatui::backend::{Backend, TestBackend};
@@ -475,7 +477,12 @@ fn press_on_the_unfinished_line() {
 
 #[test]
 fn ctrl_c_quits() {
-    assert_eq!(press(&mut app(&["alpha/aria"]), ctrl('c')), [Effect::Quit]);
+    let mut app = app(&["alpha/aria"]);
+    let first = quits(&mut app, ctrl('c'));
+    assert_eq!(
+        (first, press(&mut app, ctrl('c'))),
+        (false, vec![Effect::Quit])
+    );
 }
 
 /// The view of `text` on the screen: a tab as a space and each other control character as
@@ -1351,7 +1358,278 @@ fn quit_with_no_waiting_send_leaves_at_once() {
     sent(&mut app, "alpha/aria", "one");
     sent(&mut app, "alpha/aria", "two");
     sent(&mut app, "alpha/aria", "three");
+    let first = quits(&mut app, ctrl('c'));
+    let alert = alert_row(&mut app).unwrap_or_default();
+    assert!(
+        !first && alert.contains("press ctrl+c again to quit") && !alert.contains("not sent"),
+        "{alert}"
+    );
     assert_eq!(press(&mut app, ctrl('c')), [Effect::Quit]);
+}
+
+// Two presses of a key of `quit` within 2 seconds quit.
+
+/// Presses `key` and gives true if the client quits.
+fn quits(app: &mut Model, key: KeyEvent) -> bool {
+    press(app, key).contains(&Effect::Quit)
+}
+
+/// Presses `key` at the clock time `now_ms` and gives true if the client quits.
+fn quits_at(app: &mut Model, now_ms: i64, key: KeyEvent) -> bool {
+    update_at(app, now_ms, Msg::Terminal(TermEvent::Key(key))).contains(&Effect::Quit)
+}
+
+/// The text of the alert bar, or an empty text with no alert bar.
+fn alert_text(app: &mut Model) -> String {
+    alert_row(app).unwrap_or_default()
+}
+
+/// `two_worlds` with the line `one` sent to `alpha/aria` and no answer of the server.
+fn one_line_waits() -> Model {
+    let mut app = two_worlds();
+    type_text(&mut app, "one");
+    assert_eq!(
+        press(&mut app, key(KeyCode::Enter)),
+        [send("alpha/aria", "one")]
+    );
+    app
+}
+
+/// `two_worlds` with `"leader q" = "quit"` in `[keys]`.
+fn leader_q_quits() -> Model {
+    let mut app = two_worlds();
+    support::bind_keys(
+        &mut app,
+        &[(mu_config::KeyContext::Panes, &[("leader q", "quit")])],
+    );
+    app
+}
+
+#[test]
+fn one_press_does_not_quit() {
+    let mut app = app(&["alpha/aria"]);
+    assert!(!quits_at(&mut app, 0, ctrl('c')));
+}
+
+#[test]
+fn the_second_press_just_in_time() {
+    let mut app = two_worlds();
+    let first = quits_at(&mut app, 0, ctrl('c'));
+    assert_eq!((first, quits_at(&mut app, 1999, ctrl('c'))), (false, true));
+}
+
+#[test]
+fn the_second_press_too_late() {
+    let mut app = two_worlds();
+    let first = quits_at(&mut app, 0, ctrl('c'));
+    let late = quits_at(&mut app, 2000, ctrl('c'));
+    let alert = alert_text(&mut app);
+    assert!(
+        !first && !late && alert.contains("press ctrl+c again to quit"),
+        "{alert}"
+    );
+    assert!(quits_at(&mut app, 3000, ctrl('c')));
+}
+
+#[test]
+fn a_key_sequence_quits_on_its_second_press() {
+    let mut app = leader_q_quits();
+    let first = [ctrl_g(), letter('q')].map(|each| quits_at(&mut app, 0, each));
+    let second = [ctrl_g(), letter('q')].map(|each| quits_at(&mut app, 500, each));
+    assert_eq!((first, second), ([false, false], [false, true]));
+}
+
+#[test]
+fn the_hint_names_a_key_sequence() {
+    let mut app = leader_q_quits();
+    press_all(&mut app, &[ctrl_g(), letter('q')]);
+    let alert = alert_text(&mut app);
+    assert!(alert.contains("press leader q again to quit"), "{alert}");
+}
+
+#[test]
+fn the_hint_names_the_sequence_that_ran() {
+    let mut app = two_worlds();
+    support::bind_keys(
+        &mut app,
+        &[(
+            mu_config::KeyContext::Panes,
+            &[("leader q", "quit"), ("leader x", "quit")],
+        )],
+    );
+    press_all(&mut app, &[ctrl_g(), letter('x')]);
+    let alert = alert_text(&mut app);
+    assert!(alert.contains("press leader x again to quit"), "{alert}");
+}
+
+#[test]
+fn the_hint_with_a_text_that_waits() {
+    let mut app = one_line_waits();
+    press(&mut app, ctrl('c'));
+    let alert = alert_text(&mut app);
+    assert!(
+        support::is_warning(&alert)
+            && alert.contains("1 line not sent yet; press ctrl+c again to quit and drop them"),
+        "{alert}"
+    );
+}
+
+#[test]
+fn the_hint_goes_after_2_seconds() {
+    let mut app = two_worlds();
+    quits_at(&mut app, 0, ctrl('c'));
+    tick(&mut app, 1999);
+    let before = alert_text(&mut app);
+    tick(&mut app, 2000);
+    assert!(
+        before.contains("press ctrl+c again to quit") && !app.shows_an_alert(),
+        "{before}"
+    );
+}
+
+#[test]
+fn another_key_removes_the_hint() {
+    let mut app = two_worlds();
+    press(&mut app, ctrl('c'));
+    type_text(&mut app, "x");
+    assert_eq!((app.shows_an_alert(), app.input()), (false, "x".to_owned()));
+}
+
+/// True if a row of the screen holds `text`, after Esc ends the quit and its hint.
+fn a_row_holds_after_esc(app: &mut Model, text: &str) -> bool {
+    assert_eq!(press(app, key(KeyCode::Escape)), []);
+    screen(app).iter().any(|row| row.contains(text))
+}
+
+#[test]
+fn the_hint_adds_no_line() {
+    let mut app = laptop_with(sidebar_lines());
+    press(&mut app, ctrl('c'));
+    let shown = alert_text(&mut app).contains("press ctrl+c");
+    assert_eq!(
+        (shown, a_row_holds_after_esc(&mut app, "press ctrl+c")),
+        (true, false)
+    );
+}
+
+#[test]
+fn the_hint_with_a_text_that_waits_adds_no_line() {
+    let mut app = three_lines_sent();
+    press(&mut app, ctrl('c'));
+    let shown = alert_text(&mut app).contains("not sent yet");
+    assert_eq!(
+        (shown, a_row_holds_after_esc(&mut app, "not sent yet")),
+        (true, false)
+    );
+}
+
+#[test]
+fn the_hint_keeps_an_error_of_the_world() {
+    let mut app = two_worlds();
+    an_error(&mut app);
+    quits_at(&mut app, 100, ctrl('c'));
+    let hint = alert_text(&mut app);
+    type_text(&mut app, "x");
+    let after = alert_text(&mut app);
+    assert!(
+        hint.contains("press ctrl+c again to quit") && after.contains("boom"),
+        "{hint} / {after}"
+    );
+}
+
+#[test]
+fn the_count_follows_the_lines_that_wait() {
+    let mut app = one_line_waits();
+    press(&mut app, ctrl('c'));
+    sent(&mut app, "alpha/aria", "one");
+    let alert = alert_text(&mut app);
+    assert!(
+        alert.contains("press ctrl+c again to quit") && !alert.contains("not sent"),
+        "{alert}"
+    );
+}
+
+#[test]
+fn another_key_removes_the_hint_after_the_line_is_sent() {
+    let mut app = one_line_waits();
+    press(&mut app, ctrl('c'));
+    sent(&mut app, "alpha/aria", "one");
+    type_text(&mut app, "x");
+    assert!(!app.shows_an_alert());
+}
+
+#[test]
+fn esc_on_the_hint_shows_the_older_notice() {
+    let mut app = failed_listing();
+    press(&mut app, ctrl('c'));
+    assert_eq!(press(&mut app, key(KeyCode::Escape)), []);
+    let error = alert_text(&mut app);
+    let again = quits(&mut app, ctrl('c'));
+    let hint = alert_text(&mut app);
+    assert!(
+        error.contains("could not list the worlds")
+            && !again
+            && hint.contains("press ctrl+c again to quit"),
+        "{error} / {hint}"
+    );
+}
+
+#[test]
+fn the_hint_names_the_key() {
+    let mut app = two_worlds();
+    press(&mut app, ctrl('d'));
+    let alert = alert_text(&mut app);
+    assert!(alert.contains("press ctrl+d again to quit"), "{alert}");
+}
+
+#[test]
+fn ctrl_c_then_ctrl_d_quits() {
+    let mut app = two_worlds();
+    let first = quits(&mut app, ctrl('c'));
+    assert_eq!((first, quits(&mut app, ctrl('d'))), (false, true));
+}
+
+#[test]
+fn ctrl_d_quits_from_a_modal() {
+    let mut app = two_worlds();
+    help_on(&mut app, 80, 24);
+    let first = quits(&mut app, ctrl('d'));
+    let (closed, alert) = (app.modal().is_none(), alert_text(&mut app));
+    assert!(
+        !first && closed && alert.contains("press ctrl+d again to quit"),
+        "{alert}"
+    );
+    assert!(quits(&mut app, ctrl('d')));
+}
+
+#[test]
+fn ctrl_d_quits_from_the_menu() {
+    let mut app = two_worlds();
+    draw(&mut app);
+    type_text(&mut app, "/la");
+    ctrl_space(&mut app);
+    assert!(menu_rows(&app).is_some());
+    let first = quits(&mut app, ctrl('d'));
+    assert_eq!((first, quits(&mut app, ctrl('d'))), (false, true));
+}
+
+#[test]
+fn ctrl_d_ends_the_sequence() {
+    let mut app = two_worlds();
+    press_all(&mut app, &[ctrl_g(), letter('w')]);
+    let effects = press(&mut app, ctrl('d'));
+    assert_eq!(
+        (effects, app.waiting().is_empty(), app.shows_an_alert()),
+        (vec![], true, false)
+    );
+}
+
+#[test]
+fn a_key_quits_after_a_quit_command() {
+    let mut app = one_line_waits();
+    update(&mut app, Msg::Clock(0));
+    assert_eq!(run_command(&mut app, "/quit"), []);
+    assert!(quits_at(&mut app, 5000, ctrl('c')));
 }
 
 // Lists of the worlds and the line break, then more cases of the sends that wait, the quit
@@ -5096,7 +5374,7 @@ fn the_detail_of_the_selected_entry() {
     let keys = modal_cells(&app, &buffer, area.bottom() - 3, "ctrl+c");
     assert!(
         rule.chars().all(|c| c == '─')
-            && detail.starts_with("ctrl+c · leave the client")
+            && detail.starts_with("ctrl+c, ctrl+d · leave the client")
             && detail.ends_with("the lines not sent yet")
             && keys.iter().all(|cell| cell.fg == xterm(0xe5, 0xc0, 0x7b)),
         "{rule} / {detail}"
@@ -6520,9 +6798,11 @@ fn ctrl_c_ends_the_sequence() {
     let mut app = two_worlds();
     press_all(&mut app, &[ctrl_g(), ctrl('c')]);
     let (waiting, modal) = (app.waiting().is_empty(), app.modal().is_none());
+    let alert = app.shows_an_alert();
+    let first = quits(&mut app, ctrl('c'));
     assert_eq!(
-        (waiting, modal, press(&mut app, ctrl('c'))),
-        (true, true, vec![Effect::Quit])
+        (waiting, modal, alert, first, press(&mut app, ctrl('c'))),
+        (true, true, false, false, vec![Effect::Quit])
     );
 }
 
@@ -6815,6 +7095,29 @@ fn a_quit_warning_on_a_small_screen() {
     rows_sized(&mut app, 30, 24);
     assert_eq!(press(&mut app, ctrl('c')), []);
     let rows = rows_sized(&mut app, 30, 24);
+    assert_eq!(rows[0], "1 unsent; ctrl+c again quits");
+}
+
+#[test]
+fn a_quit_hint_on_a_small_screen() {
+    let mut app = two_worlds();
+    rows_sized(&mut app, 30, 24);
+    assert!(!quits_at(&mut app, 0, ctrl('c')));
+    let hint = rows_sized(&mut app, 30, 24)[0].clone();
+    tick(&mut app, 2000);
+    let after = rows_sized(&mut app, 30, 24)[0].clone();
+    assert_eq!(
+        (hint.as_str(), after.as_str()),
+        ("press ctrl+c again to quit", "need 40x8, have 30x24")
+    );
+}
+
+#[test]
+fn a_quit_command_warning_on_a_small_screen() {
+    let mut app = one_line_waits();
+    assert_eq!(run_command(&mut app, "/quit"), []);
+    rows_sized(&mut app, 80, 24);
+    let rows = rows_sized(&mut app, 30, 24);
     assert!(
         rows[0].starts_with("1 unsent; quit again drops"),
         "{rows:#?}"
@@ -6900,7 +7203,10 @@ fn the_line_is_sent_while_a_quit_waits() {
     rows_sized(&mut app, 30, 24);
     assert_eq!(press(&mut app, ctrl('c')), []);
     sent(&mut app, "alpha/aria", "one");
-    assert_eq!(rows_sized(&mut app, 30, 24)[0], "need 40x8, have 30x24");
+    assert_eq!(
+        rows_sized(&mut app, 30, 24)[0],
+        "press ctrl+c again to quit"
+    );
 }
 
 #[test]
@@ -6910,12 +7216,18 @@ fn another_key_cancels_a_quit() {
     press(&mut app, key(KeyCode::Enter));
     rows_sized(&mut app, 30, 24);
     assert_eq!(press(&mut app, ctrl('c')), []);
+    let hint = rows_sized(&mut app, 30, 24)[0].clone();
     assert_eq!(press(&mut app, key(KeyCode::Char('x'))), []);
+    let cancelled = rows_sized(&mut app, 30, 24)[0].clone();
     assert_eq!(press(&mut app, ctrl('c')), []);
-    let rows = rows_sized(&mut app, 30, 24);
-    assert!(
-        rows[0].starts_with("1 unsent; quit again drops"),
-        "{rows:#?}"
+    let again = rows_sized(&mut app, 30, 24)[0].clone();
+    assert_eq!(
+        [hint.as_str(), cancelled.as_str(), again.as_str()],
+        [
+            "1 unsent; ctrl+c again quits",
+            "need 40x8, have 30x24",
+            "1 unsent; ctrl+c again quits"
+        ]
     );
 }
 
@@ -6948,7 +7260,11 @@ fn a_small_screen_ends_a_selection() {
 fn quit_acts_on_a_small_screen() {
     let mut app = two_worlds();
     rows_sized(&mut app, 30, 24);
-    assert_eq!(press(&mut app, ctrl('c')), [Effect::Quit]);
+    let first = quits(&mut app, ctrl('c'));
+    assert_eq!(
+        (first, press(&mut app, ctrl('c'))),
+        (false, vec![Effect::Quit])
+    );
 }
 
 // A small screen ends an edit of the layout.

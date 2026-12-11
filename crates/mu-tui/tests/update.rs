@@ -8,7 +8,7 @@ use std::time::Duration;
 use mu_tui::probe::{Outcome, PENDING_MAX};
 use mu_tui::store::CAPACITY;
 use mu_tui::width::Profile;
-use mu_tui::{ControlError, Effect, Model, Msg, Position, Timer, start, update, view};
+use mu_tui::{ControlError, Effect, Model, Msg, Position, Timer, start, update, update_at, view};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::CellDiffOption;
@@ -39,11 +39,56 @@ mod support;
 fn ctrl_c_returns_quit_and_keeps_the_model() {
     let mut model = model();
     type_text(&mut model, "hi");
+    let first = press(&mut model, KeyCode::Char('c'), Modifiers::CONTROL);
+    assert!(!first.contains(&Effect::Quit), "{first:?}");
     let effects = press(&mut model, KeyCode::Char('c'), Modifiers::CONTROL);
     assert_eq!(effects, [Effect::Quit]);
     assert_eq!(
         (model.focused(), model.input().as_str()),
         (Some("alpha/aria"), "hi")
+    );
+}
+
+/// The message of a press of Ctrl+C.
+fn ctrl_c() -> Msg {
+    Msg::Terminal(termina::Event::Key(termina::event::KeyEvent::new(
+        KeyCode::Char('c'),
+        Modifiers::CONTROL,
+    )))
+}
+
+/// Whether `effects` hold the wait of the next tick of the clock.
+fn waits_a_tick(effects: &[Effect]) -> bool {
+    effects.iter().any(|effect| {
+        matches!(
+            effect,
+            Effect::Wait {
+                then: Timer::Tick,
+                ..
+            }
+        )
+    })
+}
+
+#[test]
+fn a_tick_follows_while_a_quit_is_armed() {
+    let mut model = timeless();
+    let first = update_at(&mut model, 0, ctrl_c());
+    // An error has no end, so only the arm keeps the tick.
+    let error = Msg::Layouts {
+        next: false,
+        names: Err("boom".to_owned()),
+    };
+    update_at(&mut model, 500, error);
+    let during = update_at(&mut model, 1000, Msg::Tick(1000));
+    let after = update_at(&mut model, 2000, Msg::Tick(2000));
+    assert_eq!(
+        (
+            waits_a_tick(&first),
+            waits_a_tick(&during),
+            waits_a_tick(&after)
+        ),
+        (true, true, false)
     );
 }
 
@@ -3046,7 +3091,7 @@ fn the_keys_of_an_entry() {
     };
     let (send, quit) = (row_of("send"), row_of("quit"));
     assert!(
-        send.contains("enter, ctrl+m") && quit.contains("ctrl+c") && !quit.contains("ctrl+c,"),
+        send.contains("enter, ctrl+m") && quit.contains("ctrl+c, ctrl+d"),
         "{send} / {quit}"
     );
 }
@@ -3834,6 +3879,19 @@ fn the_last_world_leaves() {
     );
 }
 
+proptest::proptest! {
+    #[test]
+    fn presses_apart_never_quit(gaps in proptest::collection::vec(2000i64..10_000, 1..8)) {
+        let mut model = timeless();
+        let mut now = 0;
+        proptest::prop_assert!(!update_at(&mut model, now, ctrl_c()).contains(&Effect::Quit));
+        for gap in gaps {
+            now += gap;
+            proptest::prop_assert!(!update_at(&mut model, now, ctrl_c()).contains(&Effect::Quit));
+        }
+    }
+}
+
 // Below the minimum only quit acts.
 
 /// A key, a paste or a mouse event that is not a quit.
@@ -3859,8 +3917,8 @@ fn input_that_is_not_quit() -> impl proptest::strategy::Strategy<Value = Msg> {
         Modifiers::SHIFT,
     ]);
     let key = (code, modifiers)
-        .prop_filter("Ctrl+C is the quit", |(code, modifiers)| {
-            !(*code == KeyCode::Char('c') && *modifiers == Modifiers::CONTROL)
+        .prop_filter("Ctrl+C and Ctrl+D are the quit", |(code, modifiers)| {
+            !(matches!(code, KeyCode::Char('c' | 'd')) && *modifiers == Modifiers::CONTROL)
         })
         .prop_map(|(code, modifiers)| {
             Msg::Terminal(TermEvent::Key(termina::event::KeyEvent::new(

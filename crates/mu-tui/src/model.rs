@@ -118,6 +118,28 @@ pub const STATUS_NOTICE_MS: i64 = 5_000;
 /// How long a warning shows in the alert bar, in milliseconds. An error shows until a dismiss.
 pub const ALERT_WARNING_MS: i64 = 10_000;
 
+/// How long a quit that a key armed stays armed, in milliseconds. A second press of a key of
+/// `quit` in this time quits.
+pub const QUIT_WINDOW_MS: i64 = 2_000;
+
+/// The form of the hint of a quit that a key armed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HintForm {
+    /// The text of the alert bar.
+    Bar,
+    /// The short text of the one row of a screen under the minimum.
+    Row,
+}
+
+/// The text `1 line` or `<count> lines`.
+pub(crate) fn line_count(count: usize) -> String {
+    if count == 1 {
+        "1 line".to_owned()
+    } else {
+        format!("{count} lines")
+    }
+}
+
 /// A notice that shows in one place for a time. It knows nothing of the place.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Shown {
@@ -305,12 +327,15 @@ pub const MIN_COLUMNS: u16 = 40;
 pub const MIN_ROWS: u16 = 8;
 
 /// What set the arm of a quit, which decides what cancels it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum QuitArm {
-    /// A key. The next key or action that is not a quit cancels it.
-    Key,
-    /// The command `/quit`. A `/quit` or a quit key leaves. Any other submitted text or command
-    /// cancels it, and another key does not, except on a screen under the minimum.
+    /// A press of a key of `quit` at the time `since_ms`, by the name `key` of the key, the key
+    /// sequence or the wheel step. It runs out after [`QUIT_WINDOW_MS`]. The next key or action
+    /// that is not a quit cancels it, except `leader` and a key that a sequence waits for.
+    Key { since_ms: i64, key: String },
+    /// A run of `quit` with no key, by `/quit` or the list of commands, while lines wait to be
+    /// sent. A second quit of any kind leaves. Any other submitted text or command cancels it,
+    /// and another key does not, except on a screen under the minimum.
     Command,
 }
 
@@ -378,9 +403,12 @@ pub struct Model {
     pub(crate) no_output: VecDeque<(String, String)>,
     /// True if a late answer gave mode 2027 as set before the probe.
     pub(crate) keeps_grapheme_mode: bool,
-    /// Set by a Quit while a send has no reply yet, the send with the server included. A second
-    /// Quit then leaves.
+    /// The armed quit, if any. [`QuitArm`] says what sets and what ends each kind.
     pub(crate) quit_arm: Option<QuitArm>,
+    /// The name of the key, the key sequence or the wheel step that the client handles now, or
+    /// none outside of one. The first `run_entry` of the input takes it, so an entry that a modal
+    /// runs, such as `quit` from the list of commands, runs with no key.
+    pub(crate) press: Option<String>,
     pub(crate) listing: Listing,
     /// True until the first list of the worlds ends. While it is set, no world gets the focus.
     pub(crate) first_list: bool,
@@ -533,6 +561,7 @@ impl Model {
             no_output: VecDeque::new(),
             keeps_grapheme_mode: false,
             quit_arm: None,
+            press: None,
             listing: Listing::Idle,
             list_failure: None,
             first_list: false,
@@ -786,10 +815,12 @@ impl Model {
         layout_for(world.as_ref(), &self.world_layouts)
     }
 
-    /// Whether the screen changes with the clock: the layout on the screen shows a time, or a
-    /// notice goes at a later time. A kept notice of a world without the focus counts too.
+    /// Whether the screen changes with the clock: the layout on the screen shows a time, a
+    /// notice goes at a later time, or a quit that a key armed runs out. A kept notice of a world
+    /// without the focus counts too.
     pub(crate) fn needs_tick(&self) -> bool {
         self.shows_a_time()
+            || self.armed_key().is_some()
             || self
                 .status_notice
                 .iter()
@@ -825,7 +856,58 @@ impl Model {
     /// Whether the alert bar shows now.
     #[must_use]
     pub fn shows_an_alert(&self) -> bool {
-        self.alert().is_some()
+        self.alert_bar().is_some()
+    }
+
+    /// What the alert bar shows now, as a level and a text: the hint of a quit that a key armed,
+    /// or else the notice of [`Self::alert`]. The hint covers that notice and does not replace it.
+    pub(crate) fn alert_bar(&self) -> Option<(Level, std::borrow::Cow<'_, str>)> {
+        if let Some(hint) = self.quit_hint(HintForm::Bar) {
+            return Some((Level::Warning, hint.into()));
+        }
+        self.alert()
+            .map(|shown| (shown.level, shown.text.as_str().into()))
+    }
+
+    /// Whether the next quit leaves at once: a run of `quit` with no key armed the quit, or a
+    /// key armed it less than [`QUIT_WINDOW_MS`] ago.
+    pub(crate) fn quit_armed(&self) -> bool {
+        match &self.quit_arm {
+            Some(QuitArm::Command) => true,
+            Some(QuitArm::Key { .. }) => self.armed_key().is_some(),
+            None => false,
+        }
+    }
+
+    /// The name of the key of a quit that a key armed, while it is armed.
+    fn armed_key(&self) -> Option<&str> {
+        match &self.quit_arm {
+            Some(QuitArm::Key { since_ms, key }) if self.now_ms - since_ms < QUIT_WINDOW_MS => {
+                Some(key)
+            }
+            _ => None,
+        }
+    }
+
+    /// The hint of a quit that a key armed, in `form`, while it is armed. It counts the lines
+    /// that wait now.
+    pub(crate) fn quit_hint(&self, form: HintForm) -> Option<String> {
+        let key = self.armed_key()?;
+        Some(match (self.waiting_lines(), form) {
+            (0, _) => format!("press {key} again to quit"),
+            (count, HintForm::Bar) => format!(
+                "{} not sent yet; press {key} again to quit and drop them",
+                line_count(count)
+            ),
+            (count, HintForm::Row) => format!("{count} unsent; {key} again quits"),
+        })
+    }
+
+    /// Ends a quit that a key armed. A quit that a run with no key armed stays.
+    pub(crate) fn disarm_quit(&mut self) {
+        if matches!(self.quit_arm, Some(QuitArm::Key { .. })) {
+            self.quit_arm = None;
+        }
     }
 
     /// Removes the notice that the alert bar shows, if one shows. An older notice that it hid
