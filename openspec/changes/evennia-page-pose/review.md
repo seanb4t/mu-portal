@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve-with-notes
 phase: implementation
-reviewed_at: 2026-12-11T14:55:02+00:00
-head: 25b972acb6a4dd70aebd3c061943d6d0a730ae25
-round: 3
+reviewed_at: 2026-12-11T15:02:39+00:00
+head: cc619538e3ef43d446cf44c1f8e10f60416f2ab0
+round: 4
 next_id: 8
 lenses:
   spec-lint: not-applicable
@@ -19,8 +19,6 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-6 | verify | blocker | in-change | Task 3.2 is not done: apply.json lists it with done false, and it is not this review or the archive. | tasks.md > 3. Reviews and the whole check — "- [ ] 3.2 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding." | Run /sb:suite-review on the branch, fix or triage each blocker and major finding, then tick task 3.2. |  |  | unmet-requirement |
-| R-7 | verify | blocker | in-change | Task 3.3 is not done: apply.json lists it with done false, though the controller's run of mise run check exited 0. | tasks.md > 3. Reviews and the whole check — "- [ ] 3.3 Run `mise run check` on the branch. Make sure that it passes. Verify with `mise run check`." | Run mise run check on the branch after the fixes of task 3.2, and tick task 3.3 when it exits 0. |  | severity? should-fix 0.67 | unmet-requirement |
 
 ## Repeats
 
@@ -39,10 +37,11 @@ None.
 | 1 | plan | pass | 989fafdb64074d3281e8134715104c21c4fde4c4 | 86c340cdd8a5e326e7603c95654f783746078ccc2d8d3dca522c955f60472c53 | 44e1dea2a761 | changes-requested | 5 | 0 | 0 | 0 |  |
 | 2 | plan | check | db618121e70c9b67497446987b35cc9d4cb13b64 | 7343ce6b9ce970478d21e41164b09571fe9d1c4157ee0e4013d22f065500af68 | 94ed22f843dd | approve | 0 | 0 | 0 | 0 |  |
 | 3 | implementation | pass | 25b972acb6a4dd70aebd3c061943d6d0a730ae25 | cee2d748e417f69b66065427427369c3308bc69108a3a9a67620e740f2dec2b1 | 94ed22f843dd | changes-requested | 2 | 0 | 0 | 4 |  |
+| 4 | implementation | retry | cc619538e3ef43d446cf44c1f8e10f60416f2ab0 | 99ae53f4703c7bd0896101f6c270e1446247161ef21d2663b9743fb37349dcba | 94ed22f843dd | approve-with-notes | 0 | 0 | 0 | 2 |  |
 
 ## Judge
 
-judge: 4 questions, 0.000 USD
+judge: 0 questions, 0.000 USD
 
 ## Requirements
 
@@ -66,7 +65,7 @@ judge: 4 questions, 0.000 USD
 
 ### Not run
 
-- The guide names the page of Evennia: No test reads the guide, by the project rule in openspec/config.yaml that review alone covers documentation prose (design D3 says the same). This review read line 406 at head, and the row holds the THEN.
+- The guide names the page of Evennia: no verification run names this row
 
 ## Verification runs
 
@@ -81,7 +80,6 @@ judge: 4 questions, 0.000 USD
 - exit 0: `cargo nextest run -p mu-cli --test world_input --locked -E 'test(=a_pose_with_no_space_in_a_page_on_evennia)'`
 - exit 0: `cargo nextest run -p mu-server --test live_games --locked --run-ignored only --profile games -E 'test(=tinymux)'`
 - exit 0: `cargo nextest run -p mu-server --test live_games --locked --run-ignored only --profile games -E 'test(=aresmush)'`
-- exit 0: `cargo nextest run -p mu-server --test live_games --locked --run-ignored only --profile games -E 'test(=evennia)'`
 
 ## Dropped
 
@@ -89,15 +87,10 @@ None.
 
 ## Lens notes
 
-- verify: Task 3.1 is open, and is this review, so it gets no open-task finding.
-- verify: The open-task findings ver-1 and ver-2 are change-wide; batch 1 raises them.
-- verify: The live tests are ignored by default and need Docker; the controller's runs of the evennia live test and mise run test:games both exited 0, and the games profile of .config/nextest.toml sets no retries.
-- verify: D2 matches the code: EVENNIA.commands adds p admin=;'s mux-page-5 and w admin=mux-whisper-6, and refused is w admin=:mux-refused-7 with :mux-pose-8 after it. The Refused struct and its check are unchanged.
-- verify: Prior row R-4 holds as fixed: the command w admin=mux-whisper-6 proves Evennia shows a whisper to its sender before the negative check of mux-refused-7.
-- verify: unlisted-edge: a page whose text after `;` starts with `:`, such as `p Bob=;:x`, reaches Evennia as `page Bob = ::x`. Evennia strips each leading `:`, so the player sees `admin x`. The requirement holds (the game gets `:` in place of `;`), and mux-pose already treats `;:` the same way, so this is no blocker.
-- verify: Invariants I1 and I3 are enforced at crates/mu-core/src/world/types/evennia/mux-page.lua:10-11, and their tests exist in crates/mu-cli/tests/world_input.rs (a_pose_with_no_space_in_a_page_on_evennia at 745, pages_on_evennia at 722, a_long_line_on_each_type at 804).
-- verify: Tasks 3.2 and 3.3 are open in apply.json. This batch leaves the change-wide open-task findings to batch 1, which owns the rows that belong to no requirement. Task 3.1 is this review and is exempt.
-- verify: The requirement is graded MET although its guide scenario has no test: the project rule forbids a test that reads documentation prose, so a PARTIAL grade would ask for a fix the project does not allow.
+- verify: R-6 is closed: tasks.md line 17 at head ticks task 3.2, and apply.json lists it with done true.
+- verify: R-7 is closed: tasks.md line 18 at head ticks task 3.3, apply.json lists it with done true, and verification-runs.txt records mise run check with exit 0.
+- verify: Task 3.1 stays open: its only step is this review, so it is no open-task finding.
+- verify: The retry names no requirement, so this envelope grades none and writes no matrix row; the merge keeps the earlier grades.
 
 ## Ledger
 
@@ -108,8 +101,8 @@ None.
 | R-3 | 1 | 3 | should-fix | in-change | false-test | ["artifact",["design.md","Invariants"],"I3: A page with no mark or with `:` reaches Evennia as before."] | resolved | resolved in round 3 from fixed cf51d59fb9a37dcc4c66781f088baf4c00f478e4 | 1 |  |  | I3 has no test of the other side of the mark: no Evennia page test holds `;` after the first character, so a rewrite of every `;` in the text passes `pages_on_evennia` and the new test. |
 | R-4 | 1 | 3 | should-fix | in-change | false-test | ["artifact",["specs/live-games/spec.md","Scenario: A refused whisper on Evennia reaches no game"],"**AND** no line from the game before it holds the first text"] | resolved | resolved in round 3 from fixed cf51d59fb9a37dcc4c66781f088baf4c00f478e4 | 1 |  |  | The THEN 'no line from the game before it holds the first text' needs Evennia to show a whisper to the sender; no task or command proves it does, so the negative check can pass with the whisper delivered. |
 | R-5 | 1 | 1 | suggestion | in-change |  | ["artifact",["design.md","D1: `mux-page` of Evennia sends `;` as `:` before each text"],"The rewrite holds whatever text follows `;`."] | deferred | ticket: https://github.com/seanb4t/mu-portal/issues/430; reason: A proptest of the rewrite of ; over any text is extra assurance past the example lines; the plan review logged it. |  |  |  | I1 and the `;` rewrite hold over any text, an unbounded domain that three example lines sample. |
-| R-6 | 3 | 3 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","3. Reviews and the whole check"],"- [ ] 3.2 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding."] | fixed | e08d4ac075928acda2dc23e77de121a8b0277666 | 3 |  |  | Task 3.2 is not done: apply.json lists it with done false, and it is not this review or the archive. |
-| R-7 | 3 | 3 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","3. Reviews and the whole check"],"- [ ] 3.3 Run `mise run check` on the branch. Make sure that it passes. Verify with `mise run check`."] | fixed | e08d4ac075928acda2dc23e77de121a8b0277666 | 3 |  | severity? should-fix 0.67 | Task 3.3 is not done: apply.json lists it with done false, though the controller's run of mise run check exited 0. |
+| R-6 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","3. Reviews and the whole check"],"- [ ] 3.2 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding."] | resolved | resolved in round 4 from fixed e08d4ac075928acda2dc23e77de121a8b0277666 | 3 |  |  | Task 3.2 is not done: apply.json lists it with done false, and it is not this review or the archive. |
+| R-7 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","3. Reviews and the whole check"],"- [ ] 3.3 Run `mise run check` on the branch. Make sure that it passes. Verify with `mise run check`."] | resolved | resolved in round 4 from fixed e08d4ac075928acda2dc23e77de121a8b0277666 | 3 |  | severity? should-fix 0.67 | Task 3.3 is not done: apply.json lists it with done false, though the controller's run of mise run check exited 0. |
 
 ## Reviewed files
 

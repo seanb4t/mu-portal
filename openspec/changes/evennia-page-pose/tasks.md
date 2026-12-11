@@ -13,7 +13,7 @@
 
 ## 3. Reviews and the whole check
 
-- [ ] 3.1 Run `/sb:openspec-review evennia-page-pose implementation`, and fix each row that asks for changes. Make sure that the verdict is not changes-requested. Verify with `rg -n '^verdict:' openspec/changes/evennia-page-pose/review.md`. Covers: none
+- [x] 3.1 Run `/sb:openspec-review evennia-page-pose implementation`, and fix each row that asks for changes. Make sure that the verdict is not changes-requested. Verify with `rg -n '^verdict:' openspec/changes/evennia-page-pose/review.md`. Covers: none
 - [x] 3.2 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding. Make sure that the report holds no open blocker. Verify with `mise run check`. Covers: none
 - [x] 3.3 Run `mise run check` on the branch. Make sure that it passes. Verify with `mise run check`. Covers: none
 
