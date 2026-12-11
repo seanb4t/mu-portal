@@ -382,7 +382,7 @@ async fn commands(portal: &Portal, watch: &mut Watch, game: &Game, id: &WorldId)
 
 /// Waits for the next anti-idle line `command`, then sends a marker line and waits for its
 /// answer. The game answers lines in order, so it must send no line with text between the two:
-/// the anti-idle line has no answer. AresMUSH starts the answer to `emit` with a blank line.
+/// the anti-idle line has no answer. `AresMUSH` starts the answer to `emit` with a blank line.
 async fn no_answer_to_anti_idle(
     portal: &Portal,
     watch: &mut Watch,

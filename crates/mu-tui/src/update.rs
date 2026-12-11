@@ -1938,6 +1938,16 @@ fn on_client(model: &mut Model, item: ClientEvent) -> Vec<Effect> {
 }
 
 /// One event of a world: its state and its times, and its line in the pane of the world.
+/// Whether `event` is the echo of a line to the game, which has its own stream whatever streams
+/// the server gives the event: a send, or an input of the system, which is the anti-idle line.
+fn is_echo(event: &mu_proto::Event) -> bool {
+    match event.source.as_known() {
+        Some(Source::SOURCE_PLAYER) => true,
+        Some(Source::SOURCE_SYSTEM) => event.kind.as_known() == Some(EventKind::EVENT_KIND_INPUT),
+        _ => false,
+    }
+}
+
 fn on_event(model: &mut Model, event: &mu_proto::Event) -> Vec<Effect> {
     model.lost = false;
     let count = model.worlds.len();
@@ -1976,13 +1986,7 @@ fn on_event(model: &mut Model, event: &mu_proto::Event) -> Vec<Effect> {
         effects.push(Effect::ListWorlds);
     }
     let id = model.worlds[index].id.clone();
-    // The echo of a send has its own stream, whatever streams the server gives the event. An
-    // input of the system is the anti-idle line, which has that stream too.
-    let echo = match event.source.as_known() {
-        Some(Source::SOURCE_PLAYER) => true,
-        Some(Source::SOURCE_SYSTEM) => event.kind.as_known() == Some(EventKind::EVENT_KIND_INPUT),
-        _ => false,
-    };
+    let echo = is_echo(event);
     let streams = if echo {
         Streams::sent()
     } else {

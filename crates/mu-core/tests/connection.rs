@@ -222,24 +222,39 @@ async fn idle_world(
     (portal, start)
 }
 
-/// Sends `hello` to `alpha/aria` at the time `at` after `start`.
+/// Sends `hello` to `alpha/aria` at the time `at` after `start`. No timer of the world ends
+/// before `at`.
 async fn hello_at(portal: &Portal, start: Instant, at: u64) {
-    tokio::time::sleep_until(start + Duration::from_secs(at)).await;
+    tokio::time::advance(start + Duration::from_secs(at) - Instant::now()).await;
     portal.send(&id("alpha/aria"), "hello").await.unwrap();
 }
 
-/// Lets the clock run to the time `at` after `start`.
-async fn run_to(start: Instant, at: u64) {
-    tokio::time::sleep_until(start + Duration::from_secs(at)).await;
+/// Waits until the game read `needle` `count` times, and gives the time of each read.
+async fn wait_for(
+    game: &ScriptedGame,
+    start: Instant,
+    needle: &[u8],
+    count: usize,
+) -> Vec<Duration> {
+    let read = game.wait_reads(|reads| times_of(reads, start, needle).len() >= count);
+    tokio::time::timeout(LONG_BOUND, read).await.unwrap();
+    times_of(&game.reads(), start, needle)
+}
+
+/// Whether the game reads no `needle` until the time `at` after `start`.
+async fn none_until(game: &ScriptedGame, start: Instant, needle: &[u8], at: u64) -> bool {
+    let any = game.wait_reads(|reads| !times_of(reads, start, needle).is_empty());
+    tokio::time::timeout_at(start + Duration::from_secs(at), any)
+        .await
+        .is_err()
 }
 
 /// The keepalive world of the scenario "Idle": a NOP after 60 seconds, no anti-idle line, and
-/// `hello` at the time 30. The clock runs to 200.
+/// `hello` at the time 30.
 async fn keepalive_after_hello(keepalive: Option<Keepalive>) -> (Portal, ScriptedGame, Instant) {
     let game = ScriptedGame::new(Script::new());
     let (portal, start) = idle_world(&game, keepalive, AntiIdle::default()).await;
     hello_at(&portal, start, 30).await;
-    run_to(start, 200).await;
     (portal, game, start)
 }
 
@@ -252,7 +267,7 @@ async fn keepalive_idle() {
     // The send at 30 moves the first NOP to 90, and each NOP starts the idle time again.
     let (_, game, start) = keepalive_after_hello(Some(Keepalive::new(60).unwrap())).await;
     assert_eq!(
-        times_of(&game.reads(), start, &NOP_BYTES),
+        wait_for(&game, start, &NOP_BYTES, 2).await,
         seconds(&[90, 150])
     );
     assert_eq!(lines_read(&game), b"hello\r\n");
@@ -270,13 +285,17 @@ fn keepalive_interval_is_an_error() {
 #[tokio::test(start_paused = true)]
 async fn keepalive_off() {
     let (_, game, start) = keepalive_after_hello(None).await;
-    assert_eq!(times_of(&game.reads(), start, &NOP_BYTES), seconds(&[]));
+    assert!(
+        none_until(&game, start, &NOP_BYTES, 200).await,
+        "{:?}",
+        game.reads()
+    );
 }
 
 #[tokio::test(start_paused = true)]
 async fn journal_holds_no_keepalive() {
     let (portal, game, start) = keepalive_after_hello(Some(Keepalive::new(60).unwrap())).await;
-    assert_eq!(times_of(&game.reads(), start, &NOP_BYTES).len(), 2);
+    assert_eq!(wait_for(&game, start, &NOP_BYTES, 2).await.len(), 2);
     let journal = events(&portal);
     let last = journal.last().expect("an event");
     assert_eq!((last.kind, last.text.as_str()), (EventKind::Input, "hello"));
@@ -330,9 +349,8 @@ async fn anti_idle_after_a_send() {
     let game = ScriptedGame::new(Script::new());
     let (portal, start) = idle_world(&game, None, anti_idle(AntiIdleMode::Idle, 600)).await;
     hello_at(&portal, start, 30).await;
-    run_to(start, 1300).await;
     assert_eq!(
-        times_of(&game.reads(), start, ANTI_IDLE),
+        wait_for(&game, start, ANTI_IDLE, 2).await,
         seconds(&[630, 1230])
     );
 }
@@ -342,8 +360,7 @@ async fn a_nop_does_not_delay_the_anti_idle_line() {
     let game = ScriptedGame::new(Script::new());
     let keepalive = Some(Keepalive::new(60).unwrap());
     let (_, start) = idle_world(&game, keepalive, anti_idle(AntiIdleMode::Idle, 600)).await;
-    run_to(start, 700).await;
-    assert_eq!(times_of(&game.reads(), start, ANTI_IDLE), seconds(&[600]));
+    assert_eq!(wait_for(&game, start, ANTI_IDLE, 1).await, seconds(&[600]));
     assert_eq!(lines_read(&game), ANTI_IDLE);
 }
 
@@ -352,10 +369,15 @@ async fn the_anti_idle_line_starts_the_keepalive_again() {
     let game = ScriptedGame::new(Script::new());
     let keepalive = Some(Keepalive::new(60).unwrap());
     let (_, start) = idle_world(&game, keepalive, anti_idle(AntiIdleMode::Idle, 90)).await;
-    run_to(start, 200).await;
-    let reads = game.reads();
-    assert_eq!(times_of(&reads, start, &NOP_BYTES), seconds(&[60, 150]));
-    assert_eq!(times_of(&reads, start, ANTI_IDLE), seconds(&[90, 180]));
+    // The NOP at 150 comes before the second anti-idle line.
+    assert_eq!(
+        wait_for(&game, start, ANTI_IDLE, 2).await,
+        seconds(&[90, 180])
+    );
+    assert_eq!(
+        times_of(&game.reads(), start, &NOP_BYTES),
+        seconds(&[60, 150])
+    );
 }
 
 /// The layers of `alpha/aria`, whose game extends `tinymux` and sets no anti-idle field.
@@ -397,8 +419,11 @@ async fn anti_idle_is_off_by_default() {
     assert_eq!(world.anti_idle.command(), Some("@@"));
     let game = ScriptedGame::new(Script::new());
     let (_, start) = idle_world(&game, world.keepalive, world.anti_idle).await;
-    run_to(start, 1300).await;
-    assert_eq!(times_of(&game.reads(), start, ANTI_IDLE), seconds(&[]));
+    assert!(
+        none_until(&game, start, ANTI_IDLE, 1300).await,
+        "{:?}",
+        game.reads()
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -412,8 +437,9 @@ async fn no_anti_idle_before_the_login() {
 async fn an_anti_idle_line_in_the_journal() {
     let game = ScriptedGame::new(Script::new());
     let (portal, start) = idle_world(&game, None, anti_idle(AntiIdleMode::Idle, 600)).await;
-    run_to(start, 700).await;
-    assert_eq!(times_of(&game.reads(), start, ANTI_IDLE), seconds(&[600]));
+    assert_eq!(wait_for(&game, start, ANTI_IDLE, 1).await, seconds(&[600]));
+    // The session writes the line, then records it.
+    wait_event(&portal, |event| event.source == Source::System).await;
     let inputs: Vec<(Source, String)> = events(&portal)
         .into_iter()
         .filter(|event| event.kind == EventKind::Input)

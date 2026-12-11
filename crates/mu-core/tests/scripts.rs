@@ -953,8 +953,9 @@ async fn a_script_does_not_see_a_keepalive_line() {
     let secret = Some(Secret::new(PW.to_owned()));
     let aria = WorldSetup::new(resolved, secret, Arc::new(transport)).with_hook(host);
     let portal = started(vec![aria]).await;
-    // Two NOPs go out, and the hook of the input functions sees neither.
-    tokio::time::sleep(Duration::from_secs(121)).await;
+    // The NOPs go out, and the hook of the input functions sees none of them.
+    tokio::time::advance(Duration::from_secs(121)).await;
+    idle(&portal).await;
     assert_eq!(game.lines(), [format!("connect aria {PW}")]);
     assert_eq!(input_kinds(&portal), []);
 }
@@ -982,9 +983,11 @@ async fn anti_idle_started(
     (started(vec![aria]).await, game)
 }
 
-/// Lets the clock run until `seconds` after `start`, and waits until the world did its work.
+/// Moves the clock to `seconds` after `start`, and waits until the world did its work. At most
+/// one anti-idle deadline ends in the move.
 async fn run_to(portal: &Portal, start: tokio::time::Instant, seconds: u64) {
-    tokio::time::sleep_until(start + Duration::from_secs(seconds)).await;
+    let to = start + Duration::from_secs(seconds);
+    tokio::time::advance(to - tokio::time::Instant::now()).await;
     idle(portal).await;
 }
 
