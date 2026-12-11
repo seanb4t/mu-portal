@@ -157,7 +157,7 @@ mu SHALL have one built-in layout, `default`, with the lines `output`, `tabs abo
 - **AND** row 22 is the editor, and row 24 is the statusline
 
 #### Scenario: The sidebar layout
-- **GIVEN** `clients/layouts/sidebar.toml` holds `place` with the lines `output as main showing main`, `tabs above main`, `editor below main`, `statusline below editor` and `output as notices right of main, 30%`, `clients/global.toml` holds `layout = "sidebar"`, and a server has the fake world `alpha/aria`
+- **GIVEN** `clients/layouts/sidebar.toml` holds `place` with the lines `output as main showing main`, `tabs above main`, `editor below main`, `statusline below editor`, `output as notices right of main, 30%` and `quiet sent`, `clients/global.toml` holds `layout = "sidebar"`, and a server has the fake world `alpha/aria`
 - **WHEN** the user starts `mu client` in a terminal of 80 columns and 24 rows
 - **THEN** row 1 shows `[alpha/aria]`, row 24 is the statusline, and a divider shows in column 56
 
@@ -207,3 +207,52 @@ A line can have a stream that no output of the layout of its world shows. Then t
 - **GIVEN** the layout in use holds the lines `output` and `editor below main`, and the world in focus is the fake world `alpha/aria`
 - **WHEN** the user sends `one` and `two`
 - **THEN** the pane of `main` shows one warning line that contains `sent` and `alpha/aria`
+
+### Requirement: One output is the main output
+Each layout SHALL hold exactly one `output` with the id `main`. A line `output` with no `as` SHALL make the block `main`, so each other `output` SHALL set its own id with `as`. The id `main` SHALL give the block no other role than its default `showing`.
+
+#### Scenario: The main output is not the first output line
+- **GIVEN** a layout holds the lines `editor`, `output as notices above editor`, `output as main showing main left of notices` and `quiet sent`
+- **WHEN** a world sends the line `A line.`, and the user runs the command `/focus nowhere/nobody`
+- **THEN** the pane of `main` shows `A line.`, and the pane of `notices` shows a warning line
+
+#### Scenario: No main output
+- **GIVEN** `clients/layouts/mine.toml` holds the lines `editor` and `output as side above editor`
+- **WHEN** the user runs `mu layout show mine`
+- **THEN** stderr holds one line that contains `clients/layouts/mine.toml` and `main`
+
+### Requirement: A line stays in the output where it arrived
+At the arrival of a line, the client SHALL put it into each `output` that shows one of its streams at that time. The client SHALL use the outputs for the world of the line. A later change of the layout SHALL NOT move the line. A notice SHALL be a line of the stream `notices` for the world in focus. The notice of a line that the server refused SHALL be a line of the stream `notices` for the world of that line, and SHALL come back after a Reset.
+
+#### Scenario: A refused line goes to the notices
+- **GIVEN** the layout in use holds the lines `output as main showing main`, `tabs above main`, `editor below main`, `statusline below editor`, `output as notices right of main, 30%` and `quiet sent`, and `alpha/aria` has the focus
+- **WHEN** the user sends the line `hi`, and the server refuses it with the reason `down`
+- **THEN** the last line of the pane of `notices` is the warning line `down`
+- **AND** the pane of `main` shows no notice line
+
+#### Scenario: A refused line of a world that lost the focus
+- **GIVEN** the layout in use holds the lines `output as main showing main`, `tabs above main`, `editor below main`, `statusline below editor`, `output as notices right of main, 30%` and `quiet sent`, and `alpha/aria` has the focus
+- **WHEN** the user sends the line `hi`, runs the command `/focus beta/bryn`, and the server then refuses the line with the reason `down`
+- **THEN** no pane shows a notice line
+- **AND** after the command `/focus alpha/aria`, the last line of the pane of `notices` is the warning line `down`
+
+#### Scenario: A refused line after a Reset
+- **GIVEN** the layout in use holds the lines `output as main showing main`, `tabs above main`, `editor below main`, `statusline below editor`, `output as notices right of main, 30%` and `quiet sent`, and `alpha/aria` has the focus
+- **WHEN** the server refuses a line of `alpha/aria` with the reason `down`, and then sends a Reset
+- **THEN** the pane of `notices` shows the warning line `down` one time
+
+#### Scenario: A line with no world goes to the notices
+- **GIVEN** the layout in use holds the lines `output as main showing main`, `tabs above main`, `editor below main`, `statusline below editor` and `output as notices right of main, 30%`, and the server has no world
+- **WHEN** the user types `hi` and presses Enter
+- **THEN** the pane of `notices` shows a warning line, and the pane of `main` shows none
+
+#### Scenario: A notice shows under the world in focus only
+- **GIVEN** the layout `default` is in use, a server has the fake worlds `alpha/aria` and `beta/bryn`, and `alpha/aria` has the focus
+- **WHEN** the user runs the command `/focus nowhere/nobody`, and then the entry `focus-next`
+- **THEN** the pane of `main` shows `Welcome, bryn.` and no line that contains `nowhere/nobody`
+
+#### Scenario: An output that comes later starts with new lines
+- **GIVEN** the layout `default` is in use, the world in focus is the fake world `alpha/aria`, and the user ran the command `/focus nowhere/nobody`
+- **WHEN** the user runs the command `/place output as notices right of main`
+- **THEN** the pane of `notices` shows its title row and no other line
+- **AND** the pane of `main` shows a warning line that contains `nowhere/nobody`

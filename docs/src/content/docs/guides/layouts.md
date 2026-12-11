@@ -153,7 +153,7 @@ A stream is a named set of lines. The lines of a world are in the stream `main`,
 - A prompt of a world shows as the unfinished last line of each output of that world that shows its stream, which is `main`. An output of all worlds shows no prompt, because the worlds share it.
 - If no output of the layout of a world shows a stream of a line, the client shows one notice that names the stream and the world. The notice goes to the notices of that world. The client shows no other such notice for that stream and that world. It remembers at most 256 pairs of a stream and a world, and forgets the oldest pair past that limit. A forgotten pair gets the notice again. A Reset forgets every pair, so the replay of the journal shows the notice again. The line stays in the journal of the server.
 
-If a layout has its own output for `notices`, write `output as main showing main` as its first line. Without `showing`, the output `main` shows the notices too. For example, this layout file puts the notices beside the output, and its notices show only in the pane of `notices`:
+If a layout has its own output for `notices`, write `output as main showing main` as its first line. Without `showing`, the output `main` shows the notices too. For example, this layout file puts the notices beside the output, and its notices show only in the pane of `notices`. Its last line keeps the echo quiet, as in `default`:
 
 ```toml
 # clients/layouts/sidebar.toml
@@ -163,6 +163,7 @@ place = [
   "editor below main",
   "statusline below editor",
   "output as notices right of main, 30%",
+  "quiet sent",
 ]
 ```
 
