@@ -348,7 +348,7 @@ fn charset_is_not_offered() {
     );
 }
 
-/// The CHARSET requests of the TinyMUX family, as each server sends them. RhostMUSH uses a
+/// The CHARSET requests of the `TinyMUX` family, as each server sends them. `RhostMUSH` uses a
 /// space as its separator and names one set.
 #[test]
 fn charset_request_of_each_family() {

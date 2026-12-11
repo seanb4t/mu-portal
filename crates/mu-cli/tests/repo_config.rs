@@ -1235,7 +1235,7 @@ fn game_images_pin_their_releases() {
     }
 }
 
-/// A `renovate.json` with one custom manager of the TinyMUX image, with `fields` in place of
+/// A `renovate.json` with one custom manager of the `TinyMUX` image, with `fields` in place of
 /// the fields that the cases of [`managed_arguments_need_each_condition`] change.
 fn tinymux_manager(fields: &str) -> String {
     format!(r#"{{"customManagers": [{{"customType": "regex", {fields}}}]}}"#)
