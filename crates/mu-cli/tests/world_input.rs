@@ -720,25 +720,39 @@ fn poses_on_evennia() {
 
 #[test]
 fn pages_on_evennia() {
-    let lines = ["p Bob Ann=hi", "PAGE Bob=:waves", "p hi", "p"];
+    let lines = [
+        "p Bob Ann=hi",
+        "PAGE Bob=:waves",
+        "p Bob=hi; bye",
+        "p Bob=:a;b",
+        "p hi",
+        "p",
+    ];
     assert_eq!(
         lines_of(&of_type("evennia"), &lines),
-        ["page Bob,Ann = hi", "page Bob = :waves", "p hi", "p"]
+        [
+            "page Bob,Ann = hi",
+            "page Bob = :waves",
+            "page Bob = hi; bye",
+            "page Bob = :a;b",
+            "p hi",
+            "p"
+        ]
     );
 }
 
 #[test]
 fn a_pose_with_no_space_in_a_page_on_evennia() {
-    let lines = ["p Bob=;'s hat", "p Bob= ;'s hat", "look"];
-    let (status, text, errors) = result(&input(&of_type("evennia"), &lines));
-    assert_eq!((status, text.as_str()), (Some(0), "look\n"));
-    each_holds(
-        &errors,
-        2,
-        &["Evennia has no pose with no space in a page."],
+    let lines = ["p Bob=;'s hat", "p Bob= ;'s hat", "p Bob=;s hat", "p Bob=;"];
+    assert_eq!(
+        lines_of(&of_type("evennia"), &lines),
+        [
+            "page Bob = :'s hat",
+            "page Bob = :'s hat",
+            "page Bob = :s hat",
+            "page Bob = :"
+        ]
     );
-    assert!(errors[0].contains(lines[0]), "{}", errors[0]);
-    assert!(errors[1].contains(lines[1]), "{}", errors[1]);
 }
 
 #[test]
