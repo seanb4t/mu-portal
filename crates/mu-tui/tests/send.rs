@@ -7,7 +7,7 @@ use mu_client::ClientError;
 use mu_tui::screen::Restore;
 use mu_tui::{
     CALL_LIMIT, Call, ControlError, Msg, Reply, control_error, control_of, draw_frame, next_reply,
-    reply_channel, reply_of, spawn_reply, start, take, within,
+    reason_of, reply_channel, reply_of, spawn_reply, start, take, within,
 };
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -144,11 +144,24 @@ fn the_code_of_a_control_error_names_a_refusal_or_a_failure() {
         "already_exists",
     ];
     for code in refusals {
-        assert_eq!(of(code), ControlError::Refused(format!("{code}: m")));
+        assert_eq!(of(code), ControlError::Refused("m".to_owned()));
     }
     for code in ["unavailable", "internal", "unknown", "deadline_exceeded"] {
         assert_eq!(of(code), ControlError::Failed(format!("{code}: m")));
     }
+}
+
+#[test]
+fn a_refusal_reads_as_the_message_and_a_failure_keeps_its_code() {
+    let of = |code: &'static str, message: &str| {
+        reason_of(&ClientError {
+            code,
+            message: message.to_owned(),
+        })
+    };
+    assert_eq!(of("failed_precondition", "not connected"), "not connected");
+    assert_eq!(of("unavailable", "down"), "unavailable: down");
+    assert_eq!(of("not_found", ""), "not_found: ");
 }
 
 #[test]
