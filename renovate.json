@@ -52,6 +52,20 @@
     },
     {
       "customType": "regex",
+      "description": "The TinyMUX commit of the live game image, which follows the master branch because no tag holds the fix for UTF-8 input on hosts where char is unsigned",
+      "managerFilePatterns": [
+        "/^crates/mu-server/tests/games/tinymux/Dockerfile$/"
+      ],
+      "matchStrings": [
+        "ARG TINYMUX_VERSION=(?<currentDigest>[0-9a-f]{40})"
+      ],
+      "depNameTemplate": "brazilofmux/tinymux",
+      "packageNameTemplate": "https://github.com/brazilofmux/tinymux",
+      "currentValueTemplate": "master",
+      "datasourceTemplate": "git-refs"
+    },
+    {
+      "customType": "regex",
       "description": "The commit of the ratatui-textarea fork in [patch.crates-io], which follows the branch mu. The cargo manager reads no [patch] table",
       "managerFilePatterns": [
         "/^Cargo\\.toml$/"
