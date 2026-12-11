@@ -25,7 +25,7 @@
 
 - [x] 5.1 Run `mise run check` on the branch. Make sure that it passes. Verify with `mise run check`. Covers: none
 - [x] 5.2 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding. Make sure that the report holds no open blocker. Verify with `mise run check`. Covers: none
-- [ ] 5.3 Run `/sb:openspec-review sent-idle-followups implementation`, and fix each row that asks for changes. Make sure that the verdict is not changes-requested. Verify with `rg -n '^verdict: approve' openspec/changes/sent-idle-followups/review.md`. Covers: none
+- [x] 5.3 Run `/sb:openspec-review sent-idle-followups implementation`, and fix each row that asks for changes. Make sure that the verdict is not changes-requested. Verify with `rg -n '^verdict: approve' openspec/changes/sent-idle-followups/review.md`. Covers: none
 
 ## Workflow follow-up
 
