@@ -55,5 +55,5 @@ None.
 - `crates/mu-core`: the stream names that a rule and a hook can give, and the trust check of a layer.
 - `crates/mu-tui`: the `*` mark in `on_event`.
 - `crates/mu-cli`: the stdout of `mu world input`.
-- `docs`: the guide of the configuration, and the two decision pages that list what a shared plugin cannot set.
+- `docs`: the guides of the configuration and of the first run, and the two decision pages that list what a shared plugin cannot set.
 - No change to the API schema, to the dependencies or to the journal.

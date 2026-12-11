@@ -92,7 +92,7 @@ The change uses no new fact about a third-party tool.
 - `CLIENT_STREAMS` uses the constants `NOTICES` and `SENT` of `crates/mu-config/src/stream.rs`.
 - `is_anti_idle` comes out of `is_echo` in `crates/mu-tui/src/update.rs`.
 - `print_filtered` follows `print` and `report_to` in `crates/mu-cli/src/lib.rs`, and uses `filter` and `REPORT` of `crates/mu-config/src/filter.rs`.
-- The tests on a terminal use `PtyVerb` of `crates/mu-cli/tests/support/process.rs`. It gets one new method that writes bytes to the terminal with no wait for a prompt.
+- The tests on a terminal use `PtyVerb` of `crates/mu-cli/tests/support/process.rs`. It gets one new method that writes bytes to the terminal with no wait for a prompt. It also gets a start that runs a shell script, for a test whose streams are not all the terminal.
 - The tests of the rules follow `a_list_of_streams_names_the_notices` and `a_capture_names_the_notices` in `crates/mu-cli/tests/world_config.rs`.
 - The test of the hook follows `a_hook_cannot_name_the_notices` in `crates/mu-core/tests/scripts.rs`.
 - The tests of the mark use the helpers `anti_idle`, `two_worlds` and `top` of `crates/mu-tui/tests/app.rs`.
@@ -101,8 +101,8 @@ The change uses no new fact about a third-party tool.
 
 - I1: No line from the game has the stream `notices` or `sent`, whatever rule or hook names it. Enforced: `crates/mu-core/src/rules.rs`. Test: `a_fixed_stream_names_sent` and `a_capture_names_sent` in `crates/mu-cli/tests/world_config.rs`, and `a_hook_cannot_name_sent` in `crates/mu-core/tests/scripts.rs`.
 - I2: An event of the kind `input` with the source `system` never changes the mark of a world. Enforced: `crates/mu-tui/src/update.rs`. Test: `an_anti_idle_line_gives_no_mark` and `an_anti_idle_line_keeps_a_mark` in `crates/mu-tui/tests/app.rs`.
-- I3: The dry run writes no control character but a tab and a line end to a terminal. Enforced: `crates/mu-cli/src/lib.rs`. Test: `an_escape_sequence_on_a_terminal` and `an_anti_idle_escape_sequence_on_a_terminal` in `crates/mu-cli/tests/world_input.rs`.
-- I4: The dry run writes the exact text of each line to a pipe. Enforced: `crates/mu-cli/src/lib.rs`. Test: `an_escape_sequence_in_a_pipe` and `an_anti_idle_escape_sequence_in_a_pipe` in `crates/mu-cli/tests/world_input.rs`.
+- I3: The dry run writes no control character but a tab and a line end to a terminal. Enforced: `crates/mu-cli/src/lib.rs`. Test: `an_escape_sequence_on_a_terminal`, `an_anti_idle_escape_sequence_on_a_terminal` and `a_pipe_on_stdin_and_a_terminal_on_stdout` in `crates/mu-cli/tests/world_input.rs`.
+- I4: The dry run writes the exact text of each line to a pipe and to a file, whatever stdin and stderr are. Enforced: `crates/mu-cli/src/lib.rs`. Test: `an_escape_sequence_in_a_pipe`, `an_anti_idle_escape_sequence_in_a_pipe` and `a_file_on_stdout_and_a_terminal_on_the_other_streams` in `crates/mu-cli/tests/world_input.rs`.
 - I5: No layer with `Trust::SharedPlugin` sets a field of the table `anti_idle`. Enforced: `crates/mu-core/src/world/check.rs`. Test: `plugin_cannot_set_the_connection` in `crates/mu-core/tests/world_config.rs`.
 
 ## Not covered
