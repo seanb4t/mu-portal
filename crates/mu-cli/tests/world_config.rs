@@ -57,6 +57,18 @@ fn has_line(text: &str, start: &str) {
     );
 }
 
+/// Asserts that a line of `text` starts with `start` and ends with the comment that names
+/// `source`.
+#[track_caller]
+fn has_line_from(text: &str, start: &str, source: &str) {
+    let comment = format!("# {source}");
+    assert!(
+        text.lines()
+            .any(|line| line.starts_with(start) && line.ends_with(&comment)),
+        "a line starts with {start} and names {source}: {text}"
+    );
+}
+
 /// The ids of the entries of `array` in the output of `show`.
 fn ids(text: &str, array: &str) -> Vec<String> {
     let table: toml::Table = text.parse().expect("show prints TOML");
@@ -895,9 +907,26 @@ fn built_in_type_that_extends_another() {
     let config = with_game(config, "gamma", "rhostmush", "gil");
     for id in ["beta/bryn", "gamma/gil"] {
         let text = succeeds(&config.show(id));
-        has_line(&text, "charset = \"iso-8859-1\"");
+        has_line(&text, "charset = \"utf-8\"");
         has_line(&text, "line_break = \"%r\"");
     }
+}
+
+#[test]
+fn character_set_of_the_tinymux_family() {
+    let config = with_game(Config::base(), "beta", "pennmush", "bryn");
+    let config = with_game(config, "gamma", "rhostmush", "gil");
+    for id in ["alpha/aria", "beta/bryn", "gamma/gil"] {
+        let text = succeeds(&config.show(id));
+        has_line_from(&text, "charset = \"utf-8\"", "built-in tinymux");
+    }
+}
+
+#[test]
+fn game_overrides_the_charset_of_its_type() {
+    let config = Config::base().file("games/alpha.toml", &game(&[], "charset = \"iso-8859-1\"\n"));
+    let text = succeeds(&config.show("alpha/aria"));
+    has_line_from(&text, "charset = \"iso-8859-1\"", "games/alpha.toml");
 }
 
 // extends.
@@ -911,7 +940,7 @@ fn user_type_extends_built_in_type() {
             &game(&["extends"], "extends = \"rp\"\n"),
         );
     let text = succeeds(&config.show("alpha/aria"));
-    has_line(&text, "charset = \"iso-8859-1\"");
+    has_line_from(&text, "charset = \"utf-8\"", "built-in tinymux");
     has_line(&text, "columns = 78");
 }
 

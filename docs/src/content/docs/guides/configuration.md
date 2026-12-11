@@ -186,6 +186,12 @@ The built-in types are:
 
 The types `pennmush` and `rhostmush` come from the documentation of those servers. No live game checked them. If a game differs, set the field in its game file.
 
+Each built-in type reads and writes UTF-8. TinyMUX, PennMUSH and RhostMUSH offer UTF-8 when they connect, and the world accepts it. Older TinyMUX releases cannot read UTF-8 on a host where the C type `char` is unsigned, such as Linux on ARM. On such a game, the login works and then the game answers nothing. If a TinyMUX game does that, set the encoding in its game file:
+
+```toml
+charset = "iso-8859-1"
+```
+
 ## The line break of a world
 
 A pose can have several lines. The server sends it to the game as one command, and writes the `line_break` of the world in place of each line break. A built-in type sets the value for its server. A game file or a type in `types/` can set another value of 1 to 16 characters:
