@@ -14,12 +14,12 @@ use mu_config::ansi::{SCREEN, Sink, walk};
 use mu_core::journal::DEFAULT_CAPACITY;
 use mu_core::secret::EnvSecretStore;
 use mu_core::world::{
-    ConfigError, Layer, LayerFields, LayerKey, LayerOrigin, LayerSource, LoginFields, Trust,
-    resolve,
+    AntiIdleFields, ConfigError, Layer, LayerFields, LayerKey, LayerOrigin, LayerSource,
+    LoginFields, Trust, resolve,
 };
 use mu_core::{
-    Event, EventKind, Framer as _, Inbound, LuaHost, MemoryJournal, Portal, Seq, Subscription,
-    TelnetFramer, TelnetSettings, WorldId,
+    AntiIdleMode, Event, EventKind, Framer as _, Inbound, LuaHost, MemoryJournal, Portal, Seq,
+    Source, Subscription, TelnetFramer, TelnetSettings, WorldId,
 };
 use mu_server::{Secrets, WorldRecipe};
 use testcontainers::bollard::models::PortBinding;
@@ -43,6 +43,9 @@ const PASSWORD_VAR: &str = "MU_LIVE_PASSWORD";
 const TEXT: &str = "Plain text, then UTF-8: café ✓ 日本 😀";
 /// The reason of a disconnect after the game closed the connection.
 const CLOSED: &str = "the game closed the connection";
+
+/// The text of the line after the anti-idle line, which no other line holds.
+const IDLE_MARK: &str = "mux-idle-marker";
 
 /// The script of one family.
 struct Game {
@@ -237,8 +240,8 @@ async fn evennia() {
 }
 
 /// Starts the game of `game`, connects a world of its family, runs its script and checks the
-/// login, the answer to `look`, the text, the close after the quit, and that the telnet parser
-/// reported no protocol error.
+/// login, the answer to `look`, the text, the anti-idle line, the close after the quit, and that
+/// the telnet parser reported no protocol error.
 async fn play(game: &Game) {
     let (container, port) = start(game.family).await;
     if let Some(log) = &game.ready_log {
@@ -257,6 +260,11 @@ async fn play(game: &Game) {
     assert_eq!(worlds.len(), 1, "{}: one world", game.family);
     let world = worlds.remove(0);
     let id = world.id.clone();
+    let anti_idle = world
+        .anti_idle
+        .command()
+        .unwrap_or_else(|| panic!("{}: the type sets no anti-idle command", game.family))
+        .to_owned();
     let password = game.password;
     let secrets: Secrets = Arc::new(EnvSecretStore::with_lookup(move |name: &str| {
         (name == PASSWORD_VAR).then(|| OsString::from(password))
@@ -304,6 +312,7 @@ async fn play(game: &Game) {
         })
         .await;
     commands(&portal, &mut watch, game, &id).await;
+    no_answer_to_anti_idle(&portal, &mut watch, game, &id, &anti_idle).await;
     let quit = send(&portal, game.family, &id, game.quit).await;
     watch
         .wait("the close after the quit", quit, |event| {
@@ -371,6 +380,55 @@ async fn commands(portal: &Portal, watch: &mut Watch, game: &Game, id: &WorldId)
     }
 }
 
+/// Waits for the next anti-idle line `command`, then sends a marker line and waits for its
+/// answer. The game answers lines in order, so it must send no line with text between the two:
+/// the anti-idle line has no answer.
+async fn no_answer_to_anti_idle(
+    portal: &Portal,
+    watch: &mut Watch,
+    game: &Game,
+    id: &WorldId,
+    command: &str,
+) {
+    let after = watch.seen.last().map_or(Seq(0), |event| event.seq);
+    let line = watch
+        .wait("the anti-idle line", after, |event| {
+            event.kind == EventKind::Input
+                && event.source == Source::System
+                && event.text == command
+        })
+        .await;
+    let sent = send(
+        portal,
+        game.family,
+        id,
+        &format!("{} {IDLE_MARK}", game.echo),
+    )
+    .await;
+    let answer = watch
+        .wait("the answer to the marker", sent, |event| {
+            event.kind == EventKind::Line && visible(&event.text).contains(IDLE_MARK)
+        })
+        .await;
+    let between: Vec<&Event> = watch
+        .seen
+        .iter()
+        .filter(|event| {
+            event.kind == EventKind::Line
+                && event.seq > line.seq
+                && event.seq < answer.seq
+                // `AresMUSH` starts the answer to `emit` with a blank line.
+                && !visible(&event.text).trim().is_empty()
+        })
+        .collect();
+    assert!(
+        between.is_empty(),
+        "{}: the game answered the anti-idle line {command:?}: {between:?}\n{}",
+        game.family,
+        watch.tail()
+    );
+}
+
 /// Sends `text` to the world, which the scripts of the world refuse, so it has no input event.
 async fn send_refused(portal: &Portal, family: &str, id: &WorldId, text: &str) {
     let sent = portal
@@ -389,8 +447,9 @@ impl LayerSource for Layers {
     }
 }
 
-/// A game layer that extends the type of the family, on the port of its container, and a
-/// character layer with the account of the family.
+/// A game layer that extends the type of the family, on the port of its container, with the
+/// anti-idle line of the type after 1 second, and a character layer with the account of the
+/// family.
 fn layers(game: &Game, port: u16) -> Vec<Layer> {
     let owner = |key, path: &str, extends: Option<&str>, fields| Layer {
         key,
@@ -407,6 +466,11 @@ fn layers(game: &Game, port: u16) -> Vec<Layer> {
             LayerFields {
                 host: Some("127.0.0.1".to_owned()),
                 port: Some(port),
+                anti_idle: Some(AntiIdleFields {
+                    mode: Some(AntiIdleMode::Idle),
+                    seconds: Some(1),
+                    ..AntiIdleFields::default()
+                }),
                 ..LayerFields::default()
             },
         ),

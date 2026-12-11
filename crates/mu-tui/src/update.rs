@@ -1937,6 +1937,16 @@ fn on_client(model: &mut Model, item: ClientEvent) -> Vec<Effect> {
     }
 }
 
+/// Whether `event` is the echo of a line to the game, which has its own stream whatever streams
+/// the server gives the event: a send, or an input of the system, such as the anti-idle line.
+fn is_echo(event: &mu_proto::Event) -> bool {
+    match event.source.as_known() {
+        Some(Source::SOURCE_PLAYER) => true,
+        Some(Source::SOURCE_SYSTEM) => event.kind.as_known() == Some(EventKind::EVENT_KIND_INPUT),
+        _ => false,
+    }
+}
+
 /// One event of a world: its state and its times, and its line in the pane of the world.
 fn on_event(model: &mut Model, event: &mu_proto::Event) -> Vec<Effect> {
     model.lost = false;
@@ -1976,13 +1986,14 @@ fn on_event(model: &mut Model, event: &mu_proto::Event) -> Vec<Effect> {
         effects.push(Effect::ListWorlds);
     }
     let id = model.worlds[index].id.clone();
-    // The echo of a send has its own stream, whatever streams the server gives the event.
-    let streams = if event.source.as_known() == Some(Source::SOURCE_PLAYER) {
+    let echo = is_echo(event);
+    let streams = if echo {
         Streams::sent()
     } else {
         Streams::from_wire(&event.streams)
     };
     let (keys, mut missing) = model.route(Some(&id), streams.names());
+    let system = model.part(Kind::System.part());
     let world = &mut model.worlds[index];
     let prompt = event.kind.as_known() == Some(EventKind::EVENT_KIND_PROMPT);
     let rows: Vec<(String, Vec<(usize, Style)>)> = match event.source.as_known() {
@@ -1997,6 +2008,12 @@ fn on_event(model: &mut Model, event: &mu_proto::Event) -> Vec<Effect> {
                 .map(|row| (row, spans.clone()))
                 .collect()
         }
+        // The setting `model.echo` is about the lines of the user, so `Echo::Hide` does not hide
+        // this one.
+        Some(Source::SOURCE_SYSTEM) if echo => echo_rows(&event.text, world.line_break.as_deref())
+            .into_iter()
+            .map(|row| (row, vec![(0, system)]))
+            .collect(),
         Some(Source::SOURCE_SYSTEM | Source::SOURCE_CREDENTIAL) => {
             vec![model.line_of(Kind::System, &event.text)]
         }

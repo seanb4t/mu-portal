@@ -27,13 +27,15 @@ use crate::journal::{Journal, RETRY, RETRY_TOTAL};
 use crate::registry::Router;
 use crate::rules::{RuleState, Rules};
 use crate::script::{
-    DEPTH_LIMIT, Handler, Hook, LINE_BREAK_ERROR, LOG_KIND, LogLevel, Note, PlayerLine, PlayerSend,
-    RATE_PER_SECOND, run_game_hooks, run_player_hooks,
+    DEPTH_LIMIT, Handler, Hook, IDLE_LINE_BREAK_ERROR, IdleSend, LINE_BREAK_ERROR, LOG_KIND,
+    LogLevel, Note, PlayerLine, PlayerSend, RATE_PER_SECOND, run_game_hooks, run_idle_hooks,
+    run_player_hooks,
 };
 use crate::secret::{MASK, Secret, SecretSource};
+use crate::telnet;
 use crate::transport::Refused;
 use crate::transport::{ByteStream, Transport};
-use crate::world::{Keepalive, LineBreak, Login, MatchKib, Reconnect};
+use crate::world::{AntiIdle, Keepalive, LineBreak, Login, MatchKib, Reconnect, idle_deadline};
 
 /// The state of a world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -251,6 +253,8 @@ pub(crate) struct Settings {
     pub(crate) login_moment: Arc<dyn LoginMoment>,
     /// The keepalive, or none for a world with no keepalive.
     pub(crate) keepalive: Option<Keepalive>,
+    /// The anti-idle line, which goes out only in the mode `idle`.
+    pub(crate) anti_idle: AntiIdle,
     /// The text that takes the place of each LF of a sent text, or none for a world that
     /// refuses such a text.
     pub(crate) line_break: Option<LineBreak>,
@@ -354,7 +358,8 @@ enum Conn {
 enum Phase {
     /// The login waits for its moment. The world stays in `connecting` until it goes.
     Login(PendingLogin),
-    /// The world is `connected`. The times give the deadline of the keepalive.
+    /// The world is `connected`. The times give the deadlines of the keepalive and the anti-idle
+    /// line.
     Live(Live),
 }
 
@@ -364,8 +369,10 @@ struct Live {
     connected: Instant,
     /// The last line written to the game.
     last_write: Option<Instant>,
-    /// The last keepalive line.
+    /// The last NOP of the keepalive.
     last_keepalive: Option<Instant>,
+    /// The last deadline of the anti-idle line, whether a line went out or not.
+    last_anti_idle: Option<Instant>,
 }
 
 /// A timer of the session.
@@ -373,8 +380,10 @@ struct Live {
 enum Timer {
     /// The moment of the pending login.
     Login,
-    /// The next keepalive line.
+    /// The next NOP of the keepalive.
     Keepalive,
+    /// The next anti-idle line.
+    AntiIdle,
     /// The next attempt to connect.
     Attempt,
 }
@@ -404,6 +413,7 @@ impl Conn {
         &self,
         moment: &dyn LoginMoment,
         keepalive: Option<&Keepalive>,
+        anti_idle: &AntiIdle,
     ) -> Option<(Instant, Timer)> {
         let (opened, phase) = match self {
             Self::Up { opened, phase, .. } => (*opened, phase),
@@ -414,11 +424,25 @@ impl Conn {
             Phase::Login(pending) => {
                 Some((moment.deadline(opened, pending.last_byte), Timer::Login))
             }
-            Phase::Live(live) => keepalive.map(|keepalive| {
-                let deadline =
-                    keepalive.deadline(live.connected, live.last_write, live.last_keepalive);
-                (deadline, Timer::Keepalive)
-            }),
+            Phase::Live(live) => {
+                let keepalive = keepalive.map(|keepalive| {
+                    let deadline =
+                        keepalive.deadline(live.connected, live.last_write, live.last_keepalive);
+                    (deadline, Timer::Keepalive)
+                });
+                let anti_idle = anti_idle.active().map(|(_, seconds)| {
+                    let lasts = [live.last_write, live.last_anti_idle];
+                    (
+                        idle_deadline(live.connected, lasts, seconds),
+                        Timer::AntiIdle,
+                    )
+                });
+                // On a tie the keepalive goes first, and the anti-idle line comes in the next step.
+                [keepalive, anti_idle]
+                    .into_iter()
+                    .flatten()
+                    .min_by_key(|(deadline, _)| *deadline)
+            }
         }
     }
 
@@ -501,6 +525,7 @@ pub(crate) async fn run(parts: SessionParts, settings: Settings) {
                 &mut session.conn,
                 &*session.settings.login_moment,
                 session.settings.keepalive.as_ref(),
+                &session.settings.anti_idle,
                 &mut buffer,
             ) => step,
         };
@@ -557,15 +582,7 @@ pub(crate) async fn run(parts: SessionParts, settings: Settings) {
                 let span = session.conn.span();
                 let _ = session.on_bytes(&buffer[..n]).instrument(span).await;
             }
-            Step::Timer(Timer::Login, _) => {
-                let span = session.conn.span();
-                let _ = session.on_login_moment().instrument(span).await;
-            }
-            Step::Timer(Timer::Keepalive, at) => {
-                let span = session.conn.span();
-                session.on_keepalive(at).instrument(span).await;
-            }
-            Step::Timer(Timer::Attempt, _) => session.on_attempt().await,
+            Step::Timer(timer, at) => session.on_timer(timer, at).await,
         }
         if let Some(halt) = session.halted.take() {
             session.halt(&halt);
@@ -582,9 +599,10 @@ async fn progress(
     conn: &mut Conn,
     moment: &dyn LoginMoment,
     keepalive: Option<&Keepalive>,
+    anti_idle: &AntiIdle,
     buffer: &mut [u8],
 ) -> Step {
-    let timer = conn.timer(moment, keepalive);
+    let timer = conn.timer(moment, keepalive, anti_idle);
     let io = async {
         match conn {
             Conn::Connecting { connect, depth, .. } => Step::Connected(connect.await, *depth),
@@ -1261,6 +1279,22 @@ impl Session {
         Ok(())
     }
 
+    /// Does the work of `timer` at its deadline `at`.
+    async fn on_timer(&mut self, timer: Timer, at: Instant) {
+        let span = self.conn.span();
+        // A journal that failed for too long set the halt, which the loop of `run` reads.
+        match timer {
+            Timer::Login => {
+                let _ = self.on_login_moment().instrument(span).await;
+            }
+            Timer::Keepalive => self.on_keepalive(at).instrument(span).await,
+            Timer::AntiIdle => {
+                let _ = self.on_anti_idle(at).instrument(span).await;
+            }
+            Timer::Attempt => self.on_attempt().await,
+        }
+    }
+
     /// Sends the pending login at its moment.
     async fn on_login_moment(&mut self) -> Result<(), PortalError> {
         if let Conn::Up {
@@ -1273,18 +1307,19 @@ impl Session {
         Ok(())
     }
 
-    /// Sends the keepalive line at its deadline `at`, with no event.
+    /// Sends `IAC NOP` at the deadline `at` of the keepalive, with no event. The NOP is no line,
+    /// so it does not set `last_write`. The next deadline counts from `at`, or from now when the
+    /// timer ran late.
     async fn on_keepalive(&mut self, at: Instant) {
-        let Some(command) = self
-            .settings
-            .keepalive
-            .as_ref()
-            .map(|k| k.command().to_owned())
-        else {
+        if self.settings.keepalive.is_none() {
             return;
-        };
+        }
         // A failed write already recorded the disconnect.
-        if self.write_line(&command, 0).await.is_err() {
+        if self
+            .write_bytes(&[telnet::IAC, telnet::NOP], 0)
+            .await
+            .is_err()
+        {
             return;
         }
         tracing::event!(
@@ -1298,12 +1333,58 @@ impl Session {
             ..
         } = &mut self.conn
         {
-            live.last_keepalive = Some(at);
+            live.last_keepalive = Some(at.max(Instant::now()));
         }
     }
 
+    /// Runs the idle functions on the anti-idle command at its deadline `at`, sends the line
+    /// that they give, and records it as an input of the system. The deadline counts even when
+    /// no line goes out: a skip, a Lua error or a line break. The next deadline counts from `at`,
+    /// or from now when the timer ran late.
+    async fn on_anti_idle(&mut self, at: Instant) -> Result<(), PortalError> {
+        let Conn::Up {
+            phase: Phase::Live(live),
+            ..
+        } = &mut self.conn
+        else {
+            return Ok(());
+        };
+        live.last_anti_idle = Some(at.max(Instant::now()));
+        let Some((command, _)) = self.settings.anti_idle.active() else {
+            return Ok(());
+        };
+        let mut notes = Vec::new();
+        let send = run_idle_hooks(&self.settings.hooks, command, &mut notes);
+        self.notes(notes, 0).await?;
+        let text = match send {
+            IdleSend::Line(text) => text,
+            IdleSend::Skip => {
+                tracing::debug!(mu.world = %self.parts.world, "the idle functions skipped the anti-idle line");
+                return Ok(());
+            }
+            IdleSend::LineBreak => {
+                return self
+                    .script_error("line-break", IDLE_LINE_BREAK_ERROR, 0)
+                    .await;
+            }
+        };
+        // A failed write already recorded the disconnect.
+        if self.write_line(&text, 0).await.is_err() {
+            return Ok(());
+        }
+        tracing::event!(
+            target: crate::METRICS_TARGET,
+            tracing::Level::INFO,
+            mu.world = %self.parts.world,
+            "monotonic_counter.mu.anti_idle.sent" = 1_u64,
+        );
+        self.record(EventKind::Input, Origin::System, &text, 0)
+            .await
+            .map(drop)
+    }
+
     /// Moves the world to `connected`, in this order: sends the login line, sets the state and
-    /// starts the time of the keepalive, records the connect and then the login, and writes the
+    /// starts the times of the keepalive and the anti-idle line, records the connect and then the login, and writes the
     /// mark of each frame that waits. A failed login write ends the connection before the state
     /// changes.
     async fn logged_in(&mut self, depth: u8) -> Result<(), PortalError> {
@@ -1321,6 +1402,7 @@ impl Session {
             connected: Instant::now(),
             last_write: None,
             last_keepalive: None,
+            last_anti_idle: None,
         });
         self.set_state(WorldState::Connected);
         self.record(EventKind::Connected, Origin::System, "connected", depth)

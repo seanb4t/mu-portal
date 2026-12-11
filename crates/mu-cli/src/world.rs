@@ -11,8 +11,9 @@ use clap::{Args, Subcommand};
 use mu_core::rules::RuleState;
 use mu_core::world::{Entry, FIELD_PATHS, Script};
 use mu_core::{
-    Framer as _, Hook, Inbound, LINE_BREAK_ERROR, LineFramer, LuaHost, Note, NoteKind, Origin,
-    PlayerLine, PlayerSend, Reconnect, ReconnectMode, ResolvedWorld, run_player_hooks,
+    Framer as _, Hook, IDLE_LINE_BREAK_ERROR, IdleSend, Inbound, KeepaliveMode, LINE_BREAK_ERROR,
+    LineFramer, LuaHost, Note, NoteKind, Origin, PlayerLine, PlayerSend, Reconnect, ReconnectMode,
+    ResolvedWorld, run_idle_hooks, run_player_hooks,
 };
 
 use clap::CommandFactory as _;
@@ -57,6 +58,10 @@ enum WorldCommand {
     Input {
         /// The id of the world, `<game>/<character>`
         id: String,
+        /// Read no stdin: run the idle functions once on `anti_idle.command`, and print the
+        /// anti-idle line that the game gets
+        #[arg(long)]
+        idle: bool,
         #[command(flatten)]
         config: ConfigArgs,
     },
@@ -143,7 +148,8 @@ pub fn run(args: &WorldArgs) -> ExitCode {
             Ok(world) => run_match(&world),
             Err(code) => code,
         },
-        WorldCommand::Input { id, config } => match world_of(config, id) {
+        WorldCommand::Input { id, idle, config } => match world_of(config, id) {
+            Ok(world) if *idle => run_idle_input(&world),
             Ok(world) => run_input(&world),
             Err(code) => code,
         },
@@ -388,6 +394,38 @@ fn run_input(world: &ResolvedWorld) -> ExitCode {
     }
 }
 
+/// Runs `mu world input --idle`: the idle functions once on `anti_idle.command`, whatever the
+/// mode of `anti_idle`. A skip prints nothing.
+fn run_idle_input(world: &ResolvedWorld) -> ExitCode {
+    let Some(command) = world.anti_idle.command() else {
+        crate::warn(
+            "world",
+            &format_args!("{}: anti_idle.command: no layer sets it", world.id),
+        );
+        return ExitCode::from(1);
+    };
+    let (host, notes) = LuaHost::load(world);
+    let failed_load = report_notes(notes);
+    let hooks: [Arc<dyn Hook>; 1] = [Arc::new(host)];
+    let mut notes = Vec::new();
+    let send = run_idle_hooks(&hooks, command, &mut notes);
+    report_notes(notes);
+    let text = match send {
+        IdleSend::Line(line) => format!("{line}\n"),
+        IdleSend::Skip => String::new(),
+        IdleSend::LineBreak => {
+            crate::warn("world", &IDLE_LINE_BREAK_ERROR);
+            String::new()
+        }
+    };
+    let printed = crate::print("world", &text);
+    if failed_load {
+        ExitCode::from(1)
+    } else {
+        printed
+    }
+}
+
 /// Runs `mu world match`: one capture state for the whole of stdin.
 fn run_match(world: &ResolvedWorld) -> ExitCode {
     let lines = match stdin_lines() {
@@ -463,9 +501,16 @@ fn value_of(world: &ResolvedWorld, path: &str) -> Option<toml::Value> {
         "login.template" => login?.template().into(),
         "login.name" => login?.name().into(),
         "login.secret" => login?.secret().to_string().into(),
-        "keepalive.mode" => toml::Value::try_from(world.keepalive_mode).ok()?,
-        "keepalive.command" => keepalive?.command().into(),
+        "keepalive.mode" => toml::Value::try_from(if keepalive.is_some() {
+            KeepaliveMode::Idle
+        } else {
+            KeepaliveMode::Off
+        })
+        .ok()?,
         "keepalive.seconds" => i64::from(keepalive?.seconds()).into(),
+        "anti_idle.mode" => toml::Value::try_from(world.anti_idle.mode()).ok()?,
+        "anti_idle.command" => world.anti_idle.command()?.into(),
+        "anti_idle.seconds" => i64::from(world.anti_idle.seconds()).into(),
         "reconnect.mode" => toml::Value::try_from(match world.reconnect {
             Reconnect::Backoff(_) => ReconnectMode::Backoff,
             Reconnect::Off => ReconnectMode::Off,
@@ -503,7 +548,7 @@ fn render_entry(array: &str, entry: &Entry) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use mu_core::{Keepalive, LineBreak, Login, TlsSettings};
+    use mu_core::{AntiIdle, AntiIdleMode, Keepalive, LineBreak, Login, TlsSettings};
 
     use super::*;
 
@@ -518,7 +563,8 @@ mod tests {
                 )
                 .unwrap(),
             ),
-            keepalive: Some(Keepalive::new("idle", 60).unwrap()),
+            keepalive: Some(Keepalive::new(60).unwrap()),
+            anti_idle: AntiIdle::new(AntiIdleMode::Idle, Some("@@".to_owned()), 600).unwrap(),
             line_break: Some(LineBreak::new("%r").unwrap()),
             tls: TlsSettings {
                 enabled: true,

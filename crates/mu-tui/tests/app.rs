@@ -2681,6 +2681,43 @@ fn the_default_layout_shows_no_echo() {
     );
 }
 
+/// The anti-idle line `text` of `world`: an input event of the source `system`.
+fn anti_idle(world: &str, text: &str) -> ClientEvent {
+    ClientEvent::Event(Event {
+        world: world.to_owned(),
+        kind: EventKind::EVENT_KIND_INPUT.into(),
+        source: Source::SOURCE_SYSTEM.into(),
+        text: text.to_owned(),
+        ..Default::default()
+    })
+}
+
+#[test]
+fn an_anti_idle_line_in_a_pane_of_sent() {
+    let mut app = app(&["alpha/aria"]);
+    with_sent(&mut app, "hide");
+    on_event(&mut app, event("alpha/aria", Source::SOURCE_SYSTEM, "up"));
+    on_event(&mut app, anti_idle("alpha/aria", "@@"));
+    assert_eq!(sent_rows(&mut app), ["> @@"]);
+    let main = pane_lines(&mut app, "main");
+    assert!(!main.iter().any(|row| row.contains("@@")), "{main:?}");
+    let system = looks(&cells_of(&mut app, &main[0]))[0];
+    assert_eq!(looks(&sent_cells(&mut app, "> @@")), vec![system; 4]);
+}
+
+#[test]
+fn an_anti_idle_line_in_the_default_layout() {
+    let mut app = two_worlds();
+    on_event(&mut app, anti_idle("alpha/aria", "@@"));
+    let screen = screen(&mut app);
+    assert!(
+        !screen
+            .iter()
+            .any(|row| row.contains("@@") || row.contains("no output of the layout")),
+        "{screen:?}"
+    );
+}
+
 #[test]
 fn an_output_for_the_echo() {
     let mut app = two_worlds();

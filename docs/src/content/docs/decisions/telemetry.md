@@ -38,6 +38,7 @@ At the stop, each provider shuts down on a helper thread of its own, so a slow t
 | `mu.commands.dropped` | sum | `mu.world`, `mu.drop.reason` |
 | `mu.script.errors` | sum | `mu.world`, `mu.script.error.kind` |
 | `mu.keepalive.sent` | sum | `mu.world` |
+| `mu.anti_idle.sent` | sum | `mu.world` |
 | `mu.world.state` | gauge | `mu.world`, `mu.world.state.name` |
 
 `mu.script.error.kind` is the kind of a script error. A line rule gives `bad-name`, `slow-match`, `slow-rule`, `engine-error` or `panicked`. A command that the engine dropped gives `depth`, `rate` or `line-break`. A Lua script gives `lua-error`, `lua-limit`, `lua-slow`, `lua-load` or `lua-log`.

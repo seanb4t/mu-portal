@@ -4,13 +4,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use mu_core::telnet::{IAC, NOP};
 use mu_core::world::{LayerOrigin, Script};
 use mu_core::{
-    Command, DEPTH_LIMIT, Envelope, Event, EventKind, Framer, Handler, Hook, HookAction, Inbound,
-    Keepalive, KeepaliveMode, LineFramer, LuaHost, MemoryJournal, Note, Origin, PlayerLine, Portal,
-    Reconnect, ResolvedWorld, Secret, Source, WorldSetup, WorldState, WorldStatus,
+    AntiIdle, AntiIdleMode, Command, DEPTH_LIMIT, Envelope, Event, EventKind, Framer, Handler,
+    Hook, HookAction, IDLE_LINE_BREAK_ERROR, Inbound, Keepalive, LineBreak, LineFramer, LuaHost,
+    MemoryJournal, Note, Origin, PlayerLine, Portal, Reconnect, ResolvedWorld, Secret, Source,
+    WorldSetup, WorldState, WorldStatus,
 };
-use mu_fake_server::{FakeGame, FakeTransport};
+use mu_fake_server::{FakeGame, FakeTransport, ScriptedGame};
 
 use support::*;
 
@@ -939,24 +941,160 @@ async fn a_script_does_not_see_the_login_line() {
 
 #[tokio::test(start_paused = true)]
 async fn a_script_does_not_see_a_keepalive_line() {
+    let game = ScriptedGame::new(mu_fake_server::Script::new());
+    let world = ResolvedWorld {
+        keepalive: Some(Keepalive::new(60).unwrap()),
+        ..ResolvedWorld::new(id("alpha/aria"))
+    };
+    let (host, notes) = lua_host(&[("a", "mu.on_input(function() return mu.refuse('no') end)")]);
+    assert_eq!(notes, []);
+    let aria = WorldSetup::new(world, None, Arc::new(game.clone())).with_hook(host);
+    let portal = portal(vec![aria], Vec::new());
+    portal.connect(&id("alpha/aria")).await.unwrap();
+    // The NOPs at 60 and 120 reach the game, and the input functions see neither.
+    let two = game.wait_reads(|reads| read_bytes(reads).len() >= 4);
+    tokio::time::timeout(Duration::from_secs(3_600), two)
+        .await
+        .unwrap();
+    assert_eq!(read_bytes(&game.reads()), [IAC, NOP, IAC, NOP]);
+    assert_eq!(input_kinds(&portal), []);
+}
+
+/// Each byte that the scripted game read, in order.
+fn read_bytes(reads: &[Vec<(tokio::time::Instant, Vec<u8>)>]) -> Vec<u8> {
+    reads
+        .iter()
+        .flatten()
+        .flat_map(|(_, bytes)| bytes.iter().copied())
+        .collect()
+}
+
+/// `alpha/aria` with a login, no keepalive, the anti-idle line `@@` after 60 seconds, the line
+/// break `line_break` and the Lua scripts of `scripts`, connected and logged in.
+async fn anti_idle_started(
+    scripts: &[(&str, &str)],
+    line_break: Option<&str>,
+) -> (Portal, FakeGame) {
     let transport = FakeTransport::new("aria", PW);
     let game = transport.game();
     let resolved = ResolvedWorld {
         autoconnect: true,
         reconnect: Reconnect::Off,
-        keepalive: Keepalive::new("IDLE", 60)
-            .unwrap()
-            .with_mode(KeepaliveMode::Interval),
+        keepalive: None,
+        anti_idle: AntiIdle::new(AntiIdleMode::Idle, Some("@@".to_owned()), 60).unwrap(),
+        line_break: line_break.map(|text| LineBreak::new(text).unwrap()),
         ..ResolvedWorld::with_default_login(id("alpha/aria"), "env:PW".parse().unwrap())
     };
-    let (host, notes) = lua_host(&[("a", "mu.on_input(function() return mu.refuse('no') end)")]);
+    let (host, notes) = lua_host(scripts);
     assert_eq!(notes, []);
     let secret = Some(Secret::new(PW.to_owned()));
     let aria = WorldSetup::new(resolved, secret, Arc::new(transport)).with_hook(host);
+    (started(vec![aria]).await, game)
+}
+
+/// Moves the clock to `seconds` after `start`, and waits until the world did its work. The
+/// caller must choose `seconds` so that at most one anti-idle deadline ends in the move.
+async fn run_to(portal: &Portal, start: tokio::time::Instant, seconds: u64) {
+    let to = start + Duration::from_secs(seconds);
+    tokio::time::advance(to - tokio::time::Instant::now()).await;
+    idle(portal).await;
+}
+
+/// The lines that the game got after the login.
+fn after_login(game: &FakeGame) -> Vec<String> {
+    game.lines().into_iter().skip(1).collect()
+}
+
+/// The texts of the input events of the source `system`.
+fn system_inputs(portal: &Portal) -> Vec<String> {
+    of_kind(portal, EventKind::Input)
+        .into_iter()
+        .filter(|event| event.source == Source::System)
+        .map(|event| event.text)
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_script_does_not_see_an_anti_idle_line() {
+    let refuse = "mu.on_input(function() return mu.refuse('no') end)";
+    let (portal, game) = anti_idle_started(&[("a", refuse)], None).await;
+    let start = tokio::time::Instant::now();
+    run_to(&portal, start, 61).await;
+    assert_eq!(after_login(&game), ["@@"]);
+    assert_eq!(input_kinds(&portal), [EventKind::Input]);
+    assert_eq!(system_inputs(&portal), ["@@"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_idle_function_skips_a_deadline() {
+    let skip_once = "local calls = 0
+        mu.on_idle(function()
+            calls = calls + 1
+            if calls == 1 then return false end
+        end)";
+    let (portal, game) = anti_idle_started(&[("a", skip_once)], None).await;
+    let start = tokio::time::Instant::now();
+    run_to(&portal, start, 61).await;
+    assert_eq!(after_login(&game), Vec::<String>::new());
+    // The deadline at 60 starts the time again, so the next one is at 120.
+    run_to(&portal, start, 119).await;
+    assert_eq!(after_login(&game), Vec::<String>::new());
+    run_to(&portal, start, 121).await;
+    assert_eq!(after_login(&game), ["@@"]);
+    run_to(&portal, start, 150).await;
+    assert_eq!(after_login(&game), ["@@"]);
+    assert_eq!(system_inputs(&portal), ["@@"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_error_at_one_idle_deadline() {
+    let fail_once = "local calls = 0
+        mu.on_idle(function(line)
+            calls = calls + 1
+            if calls == 1 then error('bad') end
+            return line .. ' ok'
+        end)";
+    let (portal, game) = anti_idle_started(&[("a", fail_once)], None).await;
+    let start = tokio::time::Instant::now();
+    run_to(&portal, start, 61).await;
+    assert_eq!(after_login(&game), Vec::<String>::new());
+    // The deadline at 60 starts the time again, so the next one is at 120.
+    run_to(&portal, start, 119).await;
+    assert_eq!(after_login(&game), Vec::<String>::new());
+    run_to(&portal, start, 121).await;
+    assert_eq!(after_login(&game), ["@@ ok"]);
+    run_to(&portal, start, 150).await;
+    assert_eq!(after_login(&game), ["@@ ok"]);
+    let errors = of_kind(&portal, EventKind::ScriptError);
+    assert_eq!(errors.len(), 1, "{errors:#?}");
+    assert!(
+        errors[0].text.starts_with("script a: ") && errors[0].text.contains("bad"),
+        "{}",
+        errors[0].text
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_idle_function_returns_a_line_break() {
+    let script = "mu.on_idle(function() return 'a\\nb' end)";
+    let (portal, game) = anti_idle_started(&[("a", script)], Some("%r")).await;
+    let start = tokio::time::Instant::now();
+    run_to(&portal, start, 90).await;
+    assert_eq!(after_login(&game), Vec::<String>::new());
+    assert_eq!(input_kinds(&portal), [EventKind::ScriptError]);
+    assert_eq!(
+        of_kind(&portal, EventKind::ScriptError)[0].text,
+        IDLE_LINE_BREAK_ERROR
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_idle_function_does_not_see_a_player_line() {
+    let (aria, game) = lua_world("mu.on_idle(function() mu.log.warn('idle ran') return 'x' end)");
     let portal = started(vec![aria]).await;
-    tokio::time::advance(Duration::from_secs(61)).await;
-    assert_eq!(game.wait_for_lines(2).await[1], "IDLE");
-    assert_eq!(input_kinds(&portal), []);
+    assert!(sent(&portal, "hi").await.unwrap().is_some());
+    assert_eq!(after_login(&game), ["hi"]);
+    assert_eq!(input_kinds(&portal), [EventKind::Input]);
 }
 
 #[tokio::test(start_paused = true)]

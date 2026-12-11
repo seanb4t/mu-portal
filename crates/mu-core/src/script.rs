@@ -136,6 +136,13 @@ pub trait Hook: Send + Sync + 'static {
         HookAction::Pass
     }
 
+    /// Runs on the anti-idle line at each anti-idle deadline, and for `mu world input --idle`.
+    /// The hook can add to `notes`. A refusal is a skip, the same as a gag: no line goes out,
+    /// and the engine adds no note, so the hook adds its own note when it wants one.
+    fn on_idle(&self, _line: &str, _notes: &mut Vec<Note>) -> HookAction {
+        HookAction::Pass
+    }
+
     /// Runs at the start of each connect of the world, before the connection opens.
     fn on_connect(&self) {}
 }
@@ -208,6 +215,10 @@ pub(crate) fn run_game_hooks(hooks: &[Arc<dyn Hook>], line: &str) -> Hooked {
 pub const LINE_BREAK_ERROR: &str =
     "a hook replaced a line with text that holds a line break, so the engine dropped the line";
 
+/// The text of the script error for an anti-idle line that [`IdleSend::LineBreak`] drops.
+pub const IDLE_LINE_BREAK_ERROR: &str = "the idle functions gave an anti-idle line that holds a \
+     line break, so the engine sent no anti-idle line at this deadline";
+
 /// What the hooks make of one line from the player.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlayerSend {
@@ -258,4 +269,83 @@ fn player_send(hooked: Hooked) -> PlayerSend {
         return PlayerSend::LineBreak;
     }
     PlayerSend::Line(hooked.text)
+}
+
+/// What the hooks make of the anti-idle line at one deadline.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IdleSend {
+    /// The game gets this line. It is not empty and holds no CR and no LF.
+    Line(String),
+    /// No line goes out at this deadline: a hook gagged or refused the line, or gave `""`.
+    Skip,
+    /// A hook gave a text that holds a CR or an LF, so no line goes out, with a script error of
+    /// the kind `line-break` and the text [`IDLE_LINE_BREAK_ERROR`].
+    LineBreak,
+}
+
+/// Runs each hook on the anti-idle line `command`, and decides what the game gets.
+pub fn run_idle_hooks(hooks: &[Arc<dyn Hook>], command: &str, notes: &mut Vec<Note>) -> IdleSend {
+    let hooked = run_hooks(hooks, command, |hook, line| hook.on_idle(line, notes));
+    idle_send(hooked)
+}
+
+/// What the game gets of the anti-idle line after the hooks: the checks of a line from the
+/// player, then a skip for a gag, a refusal or an empty line.
+fn idle_send(hooked: Hooked) -> IdleSend {
+    match player_send(hooked) {
+        PlayerSend::Line(text) if text.is_empty() => IdleSend::Skip,
+        PlayerSend::Line(text) => IdleSend::Line(text),
+        PlayerSend::Gagged | PlayerSend::Refused { .. } => IdleSend::Skip,
+        PlayerSend::LineBreak => IdleSend::LineBreak,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    /// A hook whose idle function gives the text that it holds.
+    struct Idle(&'static str);
+
+    impl Hook for Idle {
+        fn on_idle(&self, _line: &str, _notes: &mut Vec<Note>) -> HookAction {
+            HookAction::Change {
+                text: Some(self.0.to_owned()),
+                streams: None,
+            }
+        }
+    }
+
+    fn idle(text: &'static str) -> IdleSend {
+        let hooks: Vec<Arc<dyn Hook>> = vec![Arc::new(Idle(text))];
+        run_idle_hooks(&hooks, "@@", &mut Vec::new())
+    }
+
+    #[test]
+    fn an_empty_idle_line_is_a_skip() {
+        assert_eq!(idle(""), IdleSend::Skip);
+    }
+
+    #[test]
+    fn an_idle_line_break_is_refused() {
+        assert_eq!(idle("a\nb"), IdleSend::LineBreak);
+    }
+
+    proptest! {
+        #[test]
+        fn idle_send_gives_one_line_or_nothing(
+            // With `(?s)`, `.` also takes a CR and an LF.
+            text in "(?s).{0,8}",
+            gagged in any::<bool>(),
+            refused in proptest::option::of(any::<String>()),
+        ) {
+            let hooked = Hooked { text, streams: None, gagged, refused };
+            if let IdleSend::Line(line) = idle_send(hooked) {
+                prop_assert!(!line.is_empty());
+                prop_assert!(!line.contains(['\r', '\n']), "{line:?}");
+            }
+        }
+    }
 }

@@ -67,22 +67,26 @@ secret = "env:ARIA_PW"
 | `login.template` | The login line, with `{login}` and `{password}` in it |
 | `login.name` | The login name |
 | `login.secret` | A reference to the password: `env:`, `keychain:` or `op://` |
-| `keepalive.mode`, `keepalive.command`, `keepalive.seconds` | When to send a line that keeps the connection open, the line, and its seconds |
+| `keepalive.mode`, `keepalive.seconds` | Whether to send a telnet NOP that keeps the connection open, and the seconds with no write before it |
+| `anti_idle.mode`, `anti_idle.command`, `anti_idle.seconds` | Whether to send a line that keeps the game from booting an idle player, the line, and the seconds with no line before it |
 | `reconnect.mode`, `reconnect.initial`, `reconnect.max`, `reconnect.attempts` | Whether the world connects again after a drop, and how long it waits |
 | `rules` | The line rules, each with an `id` |
 | `disable` | The ids of inherited rules and scripts to remove |
 
 A password is never a value in a file. `login.secret` names a place that holds it. The guide [Secrets and passwords](/guides/secrets/) tells the forms of a reference. Each world must set a host and a port. `login.name` and `login.secret` go together. A world with neither of them logs in by hand.
 
-## Connect, keepalive and reconnect
+## Connect, keepalive, anti-idle and reconnect
 
 Each of these fields has a default and a range:
 
 | Field | Default | Range |
 |---|---|---|
 | `autoconnect` | `false` | `true` or `false` |
-| `keepalive.mode` | `"idle"` | `"idle"`, `"interval"` or `"off"` |
-| `keepalive.seconds` | none | 1 to 86400 |
+| `keepalive.mode` | `"idle"` | `"idle"` or `"off"` |
+| `keepalive.seconds` | `60` | 1 to 86400 |
+| `anti_idle.mode` | `"off"` | `"idle"` or `"off"` |
+| `anti_idle.command` | the command of the type | Text with no line break, not empty |
+| `anti_idle.seconds` | `600` | 1 to 86400 |
 | `reconnect.mode` | `"backoff"` | `"backoff"` or `"off"` |
 | `reconnect.initial` | `1` | 1 to 3600 |
 | `reconnect.max` | `60` | 1 to 86400 |
@@ -94,13 +98,21 @@ A world with `autoconnect = true` connects at the start of the server. After `mu
 
 A world with no `enabled = true` in its table `tls` connects over plain TCP. The login line then goes to the game with no encryption, so a host on the network path can read the password. A world with TLS on connects over TLS, which the next section describes. A wrong `host` or `port` sends the line to another service. Use a password for the game that you use nowhere else.
 
-The keepalive sends `keepalive.command` to the game. In the mode `"idle"`, the server sends it after `keepalive.seconds` with no write to the game. In the mode `"interval"`, the server sends it every `keepalive.seconds`. In the mode `"off"`, the server sends nothing. Unless the mode is `"off"`, a world that sets the command or the seconds must set both. A world that sets neither has no keepalive.
+The keepalive keeps the connection open through a router or a proxy that closes a quiet connection. In the mode `"idle"`, the server sends a telnet NOP after `keepalive.seconds` with no write to the game. A NOP (no operation) is two bytes of the telnet protocol. The game shows nothing for it, and the scripts do not see it. In the mode `"off"`, the server sends nothing.
+
+The anti-idle line keeps the game from booting a player who types nothing. In the mode `"idle"`, the server sends `anti_idle.command` after `anti_idle.seconds` with no line to the game. A NOP is not a line, so it does not delay the anti-idle line. The anti-idle line is a write, so it starts the keepalive time again. In the mode `"off"`, the default, the server sends no anti-idle line.
+
+The mode `"idle"` needs a command. Each built-in type sets one, so a world needs no command of its own. A world in the mode `"idle"` whose type chain has no built-in type must set `anti_idle.command`. A command that is empty or holds a line break is an error.
+
+The journal records each anti-idle line as an input with the origin `system`. A client shows it in the stream `sent`, as it shows the lines that you send. The scripts can change or skip the line, as [The idle function](#the-idle-function) tells.
+
+On RhostMUSH, each read of the connection starts the idle time of the player again, and a NOP is a read. So with the keepalive on, a RhostMUSH player never looks idle to other players. To change that, set `keepalive.mode = "off"` in the game file. A RhostMUSH game can turn on its switch `null_is_idle`. The game then reads a bare `@@` as its command `idle`, which does not start the idle time again.
 
 After a drop that the player did not ask for, the world connects again. The first wait is `reconnect.initial` seconds. Each next wait is twice as long, up to `reconnect.max` seconds. The server adds a random extra time of at most 20% of the wait. `reconnect.initial` must not be greater than `reconnect.max`.
 
 An attempt fails unless its connection stays up for `reconnect.max` seconds. After `reconnect.attempts` failed attempts in a row, the world stops. With `reconnect.attempts = 0`, the world never stops. With `reconnect.mode = "off"`, the world does not connect again.
 
-This game connects at the start of the server. It sends the keepalive line of `tinymux` every 60 seconds. Between two attempts, it waits from 5 to 300 seconds, with no limit on the attempts:
+This game connects at the start of the server. It sends the anti-idle line of `tinymux` after 30 minutes with no line. Between two attempts, it waits from 5 to 300 seconds, with no limit on the attempts:
 
 ```toml
 # games/alpha.toml
@@ -109,8 +121,9 @@ host = "mux.example.org"
 port = 4201
 autoconnect = true
 
-[keepalive]
-mode = "interval"
+[anti_idle]
+mode = "idle"
+seconds = 1800
 
 [reconnect]
 initial = 5
@@ -172,17 +185,19 @@ A field takes its value from the last file that sets it. A table, such as `login
 
 ## Types and extends
 
-A game must name its type with `extends`. A type in `types/` names its parent with `extends` too. The chain ends at a built-in type or at a type in `types/` with no `extends`. A built-in type sets only the quirks of its server, for example the encoding, the login template, the keepalive and the line break. It also holds the scripts of [the commands of the built-in types](#the-commands-of-the-built-in-types). It does not set a preference such as `columns`, so a value in `global.toml` reaches each world.
+A game must name its type with `extends`. A type in `types/` names its parent with `extends` too. The chain ends at a built-in type or at a type in `types/` with no `extends`. A built-in type sets only the quirks of its server, for example the encoding, the login template, the anti-idle command and the line break. It also holds the scripts of [the commands of the built-in types](#the-commands-of-the-built-in-types). It does not set a preference such as `columns`, so a value in `global.toml` reaches each world.
 
 The built-in types are:
 
-| Type | Line break | Notes |
-|---|---|---|
-| `tinymux` | `%r` | |
-| `pennmush` | `%r` | Extends `tinymux`. |
-| `rhostmush` | `%r` | Extends `tinymux`, with the keepalive line `idle`. |
-| `aresmush` | `%r` | |
-| `evennia` | `\|/` | |
+| Type | Line break | Anti-idle command | Notes |
+|---|---|---|---|
+| `tinymux` | `%r` | `@@` | |
+| `pennmush` | `%r` | `@@` | Extends `tinymux`. |
+| `rhostmush` | `%r` | `@@` | Extends `tinymux`. |
+| `aresmush` | `%r` | `keepalive` | |
+| `evennia` | `\|/` | `idle` | |
+
+Each anti-idle command gives no output. `@@` is a comment on TinyMUX, PennMUSH and RhostMUSH. On Evennia, `idle` keeps the connection active, but other players still see the idle time of the player grow.
 
 The types `pennmush` and `rhostmush` come from the documentation of those servers. No live game checked them. If a game differs, set the field in its game file.
 
@@ -322,7 +337,7 @@ end)
 
 ### The input function
 
-The server runs the text of a script once when the world loads it. A script calls `mu.on_input` one time at most, with its input function. The server calls that function with each line that a client or a handler sends to the world, and with the origin of the line: `player`, `script` or `system`. The login line and a keepalive line do not go to the scripts.
+The server runs the text of a script once when the world loads it. A script calls `mu.on_input` one time at most, with its input function. The server calls that function with each line that a client or a handler sends to the world. It also gives the origin of the line: `player`, `script` or `system`. The login line, a keepalive NOP and an anti-idle line do not go to the input functions.
 
 The value that the function returns decides what happens to the line:
 
@@ -334,6 +349,21 @@ The value that the function returns decides what happens to the line:
 | `mu.refuse(text)` | The server refuses the line. The game does not get it, and each client shows `text` and the line |
 
 Any other value is an error of the script.
+
+### The idle function
+
+A script calls `mu.on_idle` one time at most, with its idle function. A script can have an input function, an idle function, or both. When the anti-idle time of a world ends, the server calls the idle functions with `anti_idle.command`. They run in the run order of the input functions, and each function gets the text that the function before it gave. The value that the last function gives decides the anti-idle line:
+
+| Value | What happens |
+|---|---|
+| Nothing, or `nil` | The line goes on as it is |
+| A string that is not empty | The line goes on with that text |
+| `false`, or an empty string | The server skips the line this time |
+| `mu.refuse(text)` | The server sends no line, and records a script error |
+
+Any other value is an error of the script.
+
+If no line goes out, for a skip, a refusal or an error, the anti-idle time still starts again. So the next try comes after `anti_idle.seconds`. A skip with `false`, a refusal or an error ends the run. An empty string does not end the run: the next function gets the empty string.
 
 ### The run order
 
@@ -350,6 +380,7 @@ The table `mu` holds the functions of the server:
 | Name | What it is |
 |---|---|
 | `mu.on_input(function)` | Registers the input function of the script |
+| `mu.on_idle(function)` | Registers the idle function of the script |
 | `mu.refuse(text)` | The value that refuses a line |
 | `mu.world` | The world: `id`, `game`, `character`, `types` and `login`. `types` lists the type chain. `login` is the login name, or `nil` |
 | `mu.time()` | The time of the server, in seconds since the Unix epoch |
@@ -362,12 +393,12 @@ The server cuts a log text and the text of a refusal at 1024 characters. One cal
 
 Each script has the same limits, also a script that you wrote:
 
-- One call of an input function runs 1,000,000 steps at most. A step is one turn of a loop, one call or one return of a function, or one try of a pattern match. `pcall` does not end the stop.
-- One call of an input function runs for 1 second at most. The server reads the clock once in each 256 steps. A library function that runs with no step, such as `table.sort` on a large table, runs to its end.
+- One call of an input function or an idle function runs 1,000,000 steps at most. A step is one turn of a loop, one call or one return of a function, or one try of a pattern match. `pcall` does not end the stop.
+- One call of a function runs for 1 second at most. The server reads the clock once in each 256 steps. A library function that runs with no step, such as `table.sort` on a large table, runs to its end.
 - The Lua values of the scripts of one world together use 16 MiB of memory at most.
 - A call of more than 250 ms is slow.
 
-If a function ends with an error, the server holds the line: the game does not get it. The server records one script error that names the script, the place of the error and the held line, and the script stays on. If a call passes the step limit, the time limit or the memory limit, the server also holds the line, and turns the script off. If a call is slow, its result stands for that line, and the server turns the script off. A script that is off does not run, and the other scripts do. It is on again when the world connects again, or when a reload loads the scripts of the world again.
+If a function ends with an error, the server holds the line: the game does not get it. The server records one script error that names the script, the place of the error and the held line, and the script stays on. If a call passes the step limit, the time limit or the memory limit, the server also holds the line, and turns the script off. If a call is slow, its result stands for that line, and the server turns the script off. A script that is off does not run, and the other scripts do. When a script is off, both its input function and its idle function are off. So a script that is off does not change or skip the anti-idle line, and the server sends `anti_idle.command` as it is. It is on again when the world connects again, or when a reload loads the scripts of the world again.
 
 If a function returns text with a line break, the server drops the line and records a script error.
 
@@ -381,6 +412,13 @@ If a script does not load at the start of the server, for example because of a s
 $ printf '((brb\nlook\n' | mu world input alpha/aria
 ooc ((brb
 look
+```
+
+`mu world input --idle` reads no stdin. It runs the idle functions once on `anti_idle.command` of the world, whatever the mode of `anti_idle`, and prints the line that the game gets. For a skip, it prints nothing. If the world has no anti-idle command, it prints an error, and the exit status is 1.
+
+```text
+$ mu world input alpha/aria --idle
+@@
 ```
 
 ### A saved script

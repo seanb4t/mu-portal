@@ -1,4 +1,1 @@
 extends = "tinymux"
-
-[keepalive]
-command = "idle"

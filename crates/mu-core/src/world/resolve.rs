@@ -13,13 +13,13 @@ use super::builtin::built_in_layers;
 use super::check::{SERVER_SECRET, check_first_wait, check_layer};
 use super::error::ConfigError;
 use super::layer::{
-    KeepaliveFields, Layer, LayerFields, LayerKey, LayerOrigin, LayerSource, LoginFields,
-    ReconnectFields, TlsFields,
+    AntiIdleFields, KeepaliveFields, Layer, LayerFields, LayerKey, LayerOrigin, LayerSource,
+    LoginFields, ReconnectFields, TlsFields,
 };
 use super::merge::merge_layers;
 use super::{
-    Backoff, Entry, Keepalive, KeepaliveMode, LineBreak, Login, MatchKib, Reconnect, ReconnectMode,
-    ResolvedWorld, Script, TlsSettings, WorldDefaults,
+    AntiIdle, Backoff, Entry, Keepalive, KeepaliveMode, LineBreak, Login, MatchKib, Reconnect,
+    ReconnectMode, ResolvedWorld, Script, TlsSettings, WorldDefaults,
 };
 
 /// The paths of the fields that a resolved world can have, in the order of `mu world show`. A
@@ -39,8 +39,10 @@ pub const FIELD_PATHS: &[&str] = &[
     "login.name",
     "login.secret",
     "keepalive.mode",
-    "keepalive.command",
     "keepalive.seconds",
+    "anti_idle.mode",
+    "anti_idle.command",
+    "anti_idle.seconds",
     "reconnect.mode",
     "reconnect.initial",
     "reconnect.max",
@@ -262,7 +264,12 @@ fn defaults() -> LayerFields {
         autoconnect: Some(defaults.autoconnect),
         keepalive: Some(KeepaliveFields {
             mode: Some(defaults.keepalive_mode),
-            ..KeepaliveFields::default()
+            seconds: Some(defaults.keepalive_seconds),
+        }),
+        anti_idle: Some(AntiIdleFields {
+            mode: Some(defaults.anti_idle_mode),
+            seconds: Some(defaults.anti_idle_seconds),
+            command: None,
         }),
         reconnect: Some(ReconnectFields {
             mode: Some(ReconnectMode::Backoff),
@@ -463,8 +470,8 @@ fn finish(
         (None, None) => None,
     };
     let keepalive_fields = merged.keepalive.unwrap_or_default();
-    let keepalive_mode = keepalive_fields.mode.unwrap_or_default();
-    let keepalive = keepalive(&id, keepalive_fields)?;
+    let keepalive = keepalive(&id, &keepalive_fields)?;
+    let anti_idle = anti_idle(&id, merged.anti_idle.unwrap_or_default())?;
     let reconnect = reconnect(&id, &merged.reconnect.unwrap_or_default())?;
     let mut sources = sources;
     let tls = tls(&id, merged.tls.unwrap_or_default(), &mut sources)?;
@@ -484,8 +491,8 @@ fn finish(
         match_kib,
         line_break,
         login,
-        keepalive_mode,
         keepalive,
+        anti_idle,
         reconnect,
         rules,
         scripts,
@@ -494,21 +501,28 @@ fn finish(
     })
 }
 
-/// The keepalive of the world `id` from its merged table. The mode `off` has no keepalive and
-/// needs neither half.
-fn keepalive(id: &WorldId, fields: KeepaliveFields) -> Result<Option<Keepalive>, ConfigError> {
+/// The keepalive of the world `id` from its merged table. The mode `off` has no keepalive.
+fn keepalive(id: &WorldId, fields: &KeepaliveFields) -> Result<Option<Keepalive>, ConfigError> {
     if fields.mode == Some(KeepaliveMode::Off) {
         return Ok(None);
     }
-    let missing = |field: &str| ConfigError::field(id, field, "no layer sets it");
-    match (fields.command, fields.seconds) {
-        (Some(command), Some(seconds)) => Keepalive::new(command, seconds)
-            .map(|keepalive| keepalive.with_mode(fields.mode.unwrap_or_default()))
-            .map_err(|error| ConfigError::of_field(id, &error)),
-        (Some(_), None) => Err(missing("keepalive.seconds")),
-        (None, Some(_)) => Err(missing("keepalive.command")),
-        (None, None) => Ok(None),
-    }
+    let seconds = fields
+        .seconds
+        .unwrap_or(WorldDefaults::default().keepalive_seconds);
+    Keepalive::new(seconds)
+        .map(Some)
+        .map_err(|error| ConfigError::of_field(id, &error))
+}
+
+/// The anti-idle line of the world `id` from its merged table. The mode `idle` needs a command.
+fn anti_idle(id: &WorldId, fields: AntiIdleFields) -> Result<AntiIdle, ConfigError> {
+    let defaults = WorldDefaults::default();
+    AntiIdle::new(
+        fields.mode.unwrap_or(defaults.anti_idle_mode),
+        fields.command,
+        fields.seconds.unwrap_or(defaults.anti_idle_seconds),
+    )
+    .map_err(|error| ConfigError::of_field(id, &error))
 }
 
 /// The reconnect of the world `id` from its merged table.
@@ -561,6 +575,10 @@ mod tests {
             keepalive: Some(keepalive),
             ..LayerFields::default()
         };
+        let anti_idle = |anti_idle: AntiIdleFields| LayerFields {
+            anti_idle: Some(anti_idle),
+            ..LayerFields::default()
+        };
         let cases = [
             (
                 "login.template",
@@ -584,10 +602,17 @@ mod tests {
                 }),
             ),
             (
-                "keepalive.command",
-                keepalive(KeepaliveFields {
+                "anti_idle.command",
+                anti_idle(AntiIdleFields {
                     command: text(),
-                    ..KeepaliveFields::default()
+                    ..AntiIdleFields::default()
+                }),
+            ),
+            (
+                "anti_idle.seconds",
+                anti_idle(AntiIdleFields {
+                    seconds: Some(600),
+                    ..AntiIdleFields::default()
                 }),
             ),
             (

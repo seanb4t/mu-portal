@@ -6,9 +6,10 @@ use std::time::Duration;
 use futures::StreamExt as _;
 use mu_cli::telemetry::Providers;
 use mu_core::{
-    Backoff, Command, Event, EventKind, Hook, HookAction, Journal, JournalError, Keepalive,
-    KeepaliveMode, LogLevel, MemoryJournal, NewEvent, Note, NoteKind, Opened, Page, PlayerLine,
-    Portal, Reconnect, ResolvedWorld, Seq, Source, Subscription, WorldId, WorldSetup, WorldState,
+    AntiIdle, AntiIdleMode, Backoff, Command, Event, EventKind, Hook, HookAction, Journal,
+    JournalError, Keepalive, LogLevel, MemoryJournal, NewEvent, Note, NoteKind, Opened, Page,
+    PlayerLine, Portal, Reconnect, ResolvedWorld, Seq, Source, Subscription, WorldId, WorldSetup,
+    WorldState,
 };
 use mu_fake_server::{Script, ScriptedGame};
 use opentelemetry::KeyValue;
@@ -653,8 +654,7 @@ fn keepalive_lines_are_counted() {
     run_paused(memory.subscriber(), async {
         let game = ScriptedGame::new(Script::new());
         let portal = world_on_game(&game, |world| {
-            let keepalive = Keepalive::new("IDLE", 60).unwrap();
-            world.keepalive = keepalive.with_mode(KeepaliveMode::Interval);
+            world.keepalive = Some(Keepalive::new(60).unwrap());
         });
         portal.connect(&id("alpha/aria")).await.unwrap();
         wait_state(&portal, &id("alpha/aria"), WorldState::Connected).await;
@@ -665,6 +665,31 @@ fn keepalive_lines_are_counted() {
     assert_eq!(
         memory.value("mu.keepalive.sent", &[("mu.world", "alpha/aria")]),
         Some(2)
+    );
+}
+
+#[test]
+fn anti_idle_lines_are_counted() {
+    let memory = Memory::new();
+    run_paused(memory.subscriber(), async {
+        let game = ScriptedGame::new(Script::new());
+        let portal = world_on_game(&game, |world| {
+            world.keepalive = None;
+            world.anti_idle = AntiIdle::new(AntiIdleMode::Idle, Some("@@".to_owned()), 60).unwrap();
+        });
+        portal.connect(&id("alpha/aria")).await.unwrap();
+        wait_state(&portal, &id("alpha/aria"), WorldState::Connected).await;
+        // The paused clock moves to 130 seconds, through the anti-idle lines at 60 and 120.
+        let until = tokio::time::timeout(Duration::from_secs(130), std::future::pending::<()>());
+        assert!(until.await.is_err());
+    });
+    let world = [("mu.world", "alpha/aria")];
+    assert_eq!(
+        (
+            memory.value("mu.anti_idle.sent", &world),
+            memory.value("mu.keepalive.sent", &world)
+        ),
+        (Some(2), None)
     );
 }
 

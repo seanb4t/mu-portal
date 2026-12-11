@@ -2,3 +2,6 @@ line_break = "%r"
 
 [login]
 template = "connect {login} {password}"
+
+[anti_idle]
+command = "keepalive"
