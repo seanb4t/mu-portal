@@ -1,0 +1,4 @@
+schema: spec-driven-reviewed
+created: 2026-12-11
+goal: "Plan and implement the fixes for issues #441 and #445 of
+  seanb4t/mu-portal, in one OpenSpec change"
