@@ -1260,7 +1260,7 @@ async fn replace_an_item() {
 async fn a_world_of_the_game_server() {
     let bin = tempfile::tempdir().unwrap();
     let op = bin.path().join("op");
-    fs::copy(
+    std::os::unix::fs::symlink(
         concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../mu-server/tests/support/fake_op.py"
@@ -1378,7 +1378,7 @@ async fn remove_a_world_with_a_stored_password() {
 async fn keep_a_1password_item_of_the_user() {
     let bin = tempfile::tempdir().unwrap();
     let op = bin.path().join("op");
-    fs::copy(
+    std::os::unix::fs::symlink(
         concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../mu-server/tests/support/fake_op.py"
@@ -1408,6 +1408,11 @@ async fn keep_a_1password_item_of_the_user() {
         .await;
     ok(&world(&server, &["remove", "alpha/aria"]).await);
     let runs = fs::read_to_string(bin.path().join("op-runs.jsonl")).unwrap();
-    assert!(runs.contains(r#""args": ["item", "get", "aria""#), "{runs}");
+    assert!(
+        runs.contains(
+            r#""args": ["item", "get", "--vault", "MUSH", "--format", "json", "--", "aria"]"#
+        ),
+        "{runs}"
+    );
     assert!(!runs.contains(r#""delete""#), "{runs}");
 }

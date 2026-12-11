@@ -55,6 +55,7 @@ impl OnePassword {
                 .stderr(Stdio::piped());
         });
         command.wrap(ProcessSession).wrap(KillOnDrop);
+        before_fork();
         let mut child = command.spawn()?;
         if let (Some(bytes), Some(mut pipe)) = (stdin, child.stdin().take()) {
             match pipe.write_all(bytes).await {
@@ -79,7 +80,7 @@ impl OnePassword {
             .await
             .map_err(|error| self.not_run(reference, &error))?;
         if !output.status.success() {
-            return Err(failure(reference, &output, None));
+            return Err(failure(reference, &output, &[token]));
         }
         let mut value = String::from_utf8(output.stdout)
             .map_err(|_| SecretError::NotUnicode(reference.clone()))?;
@@ -107,7 +108,7 @@ impl OnePassword {
     }
 
     /// Runs `op` with `args` and `stdin`, and gives its stdout. The error is the first line of
-    /// stderr, with `password` masked.
+    /// stderr, with the token and `password` masked.
     async fn call(
         &self,
         token: &Secret,
@@ -122,7 +123,9 @@ impl OnePassword {
         if output.status.success() {
             Ok(output.stdout)
         } else {
-            Err(cause(&output.stderr, password)
+            let mut secrets = vec![token];
+            secrets.extend(password);
+            Err(cause(&output.stderr, &secrets)
                 .unwrap_or_else(|| format!("op ended with {}", output.status)))
         }
     }
@@ -159,8 +162,9 @@ impl OnePassword {
     ///
     /// The cause.
     pub async fn item(&self, token: &Secret, vault: &str, id: &str) -> Result<Value, String> {
-        let args = ["item", "get", id, "--vault", vault, "--format", "json"];
-        let stdout = self.call(token, &args, None, None).await?;
+        let stdout = self
+            .call(token, &item_args("get", vault, id), None, None)
+            .await?;
         serde_json::from_slice(&stdout).map_err(|error| format!("op printed no item: {error}"))
     }
 
@@ -178,10 +182,14 @@ impl OnePassword {
         password: &Secret,
     ) -> Result<(), String> {
         let stdin = item.to_string();
-        let args = ["item", "edit", id, "--vault", vault, "--format", "json"];
-        self.call(token, &args, Some(stdin.as_bytes()), Some(password))
-            .await
-            .map(drop)
+        self.call(
+            token,
+            &item_args("edit", vault, id),
+            Some(stdin.as_bytes()),
+            Some(password),
+        )
+        .await
+        .map(drop)
     }
 
     /// Deletes the item `id` of `vault`.
@@ -190,38 +198,60 @@ impl OnePassword {
     ///
     /// The cause.
     pub async fn delete(&self, token: &Secret, vault: &str, id: &str) -> Result<(), String> {
-        let args = ["item", "delete", id, "--vault", vault];
-        self.call(token, &args, None, None).await.map(drop)
+        self.call(token, &item_args("delete", vault, id), None, None)
+            .await
+            .map(drop)
     }
 }
 
-/// The error of a run of `op` that failed: the first line of its stderr, with `password` masked.
-pub(crate) fn failure(
-    reference: &SecretRef,
-    output: &Output,
-    password: Option<&Secret>,
-) -> SecretError {
+/// Sets libnotify up before `op` forks. `ProcessSession` makes std fork, because `setsid` runs in
+/// `pre_exec`. On macOS the fork handler of libnotify kills the child when another thread sets
+/// libnotify up during the fork. This call waits for that thread, so no fork comes in the middle
+/// of the setup.
+#[cfg(target_os = "macos")]
+#[expect(
+    unsafe_code,
+    reason = "libnotify has no Rust binding, and std has no safe way to call it"
+)]
+fn before_fork() {
+    // SAFETY: libSystem, which every macOS process links, exports this function with this
+    // signature (`<notify.h>`). It takes any int, and it touches only the state of libnotify.
+    unsafe extern "C" {
+        safe fn notify_is_valid_token(token: std::ffi::c_int) -> bool;
+    }
+    notify_is_valid_token(0);
+}
+
+#[cfg(not(target_os = "macos"))]
+fn before_fork() {}
+
+/// The arguments of `op item <verb>` for the item `id` in `vault`. The id follows `--`, so `op`
+/// never reads an id that starts with `-` as a flag.
+fn item_args<'a>(verb: &'a str, vault: &'a str, id: &'a str) -> [&'a str; 8] {
+    ["item", verb, "--vault", vault, "--format", "json", "--", id]
+}
+
+/// The error of a run of `op` that failed: the first line of its stderr, with each of `secrets`
+/// masked.
+pub(crate) fn failure(reference: &SecretRef, output: &Output, secrets: &[&Secret]) -> SecretError {
     SecretError::Store {
         reference: reference.clone(),
-        cause: cause(&output.stderr, password)
+        cause: cause(&output.stderr, secrets)
             .unwrap_or_else(|| format!("op ended with {}", output.status)),
     }
 }
 
-/// The first line of `stderr`, masked and cut to [`CAUSE_LIMIT`] characters. None if it is empty.
-/// The mask covers the password as it is and as JSON writes it, because `op` can quote the
-/// template that it got.
-fn cause(stderr: &[u8], password: Option<&Secret>) -> Option<String> {
+/// The first line of `stderr`, with each of `secrets` masked, cut to [`CAUSE_LIMIT`] characters.
+/// None if it is empty. The mask covers each secret as it is and as JSON writes it, because `op`
+/// can quote the template that it got.
+fn cause(stderr: &[u8], secrets: &[&Secret]) -> Option<String> {
     let text = String::from_utf8_lossy(stderr);
-    let line = text.lines().next().unwrap_or_default().trim();
-    let line = password.map_or_else(
-        || line.to_owned(),
-        |password| {
-            let quoted = Value::from(password.expose()).to_string();
-            let escaped = Secret::new(quoted[1..quoted.len() - 1].to_owned());
-            escaped.mask(&password.mask(line))
-        },
-    );
+    let mut line = text.lines().next().unwrap_or_default().trim().to_owned();
+    for secret in secrets {
+        let quoted = Value::from(secret.expose()).to_string();
+        let escaped = Secret::new(quoted[1..quoted.len() - 1].to_owned());
+        line = escaped.mask(&secret.mask(&line));
+    }
     let cut: String = line.chars().take(CAUSE_LIMIT).collect();
     (!cut.is_empty()).then_some(cut)
 }
@@ -242,12 +272,12 @@ pub(crate) mod tests {
     }
 
     impl FakeOp {
-        /// A fake `op` that answers from `state`.
+        /// A fake `op` that answers from `state`. It is a link to the script, not a copy, because a
+        /// file that the test process writes can stay open in a process that another test forks.
         pub(crate) fn new(state: &Value) -> Self {
             let dir = tempfile::tempdir().unwrap();
             let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/fake_op.py");
-            let program = dir.path().join("op");
-            fs::copy(script, &program).unwrap();
+            std::os::unix::fs::symlink(script, dir.path().join("op")).unwrap();
             fs::write(dir.path().join("op-state.json"), state.to_string()).unwrap();
             Self { dir }
         }
@@ -258,6 +288,28 @@ pub(crate) mod tests {
 
         pub(crate) fn program(&self) -> PathBuf {
             self.dir.path().join("op")
+        }
+
+        /// The pid that a fake `op` in the mode `hang` writes to the FIFO `op.ready` once it holds
+        /// `op.lock`. If `call` ends first, no `op` opens the FIFO, so the test fails with the
+        /// result of `call`.
+        pub(crate) async fn held<T: std::fmt::Debug>(
+            &self,
+            call: &mut tokio::task::JoinHandle<T>,
+        ) -> String {
+            let ready = self.path().join("op.ready");
+            let mut opened = tokio::task::spawn_blocking({
+                let ready = ready.clone();
+                move || fs::read_to_string(ready).unwrap()
+            });
+            tokio::select! {
+                pid = &mut opened => pid.unwrap(),
+                result = call => {
+                    // Opens the FIFO for the reader, so that its thread ends and the runtime can stop.
+                    fs::write(&ready, "").unwrap();
+                    panic!("op ended before it held its lock: {result:?}");
+                }
+            }
         }
 
         /// The record of each run, in order.
@@ -284,16 +336,16 @@ pub(crate) mod tests {
     fn the_stderr_line_is_cut_on_a_character() {
         let reference: SecretRef = "op://MUSH/aria/password".parse().unwrap();
         let long = "é".repeat(201);
-        let SecretError::Store { cause, .. } = failure(&reference, &output(&long), None) else {
+        let SecretError::Store { cause, .. } = failure(&reference, &output(&long), &[]) else {
             panic!("a store error");
         };
         assert_eq!(cause, "é".repeat(200));
         let exact = "a".repeat(200);
-        let SecretError::Store { cause, .. } = failure(&reference, &output(&exact), None) else {
+        let SecretError::Store { cause, .. } = failure(&reference, &output(&exact), &[]) else {
             panic!("a store error");
         };
         assert_eq!(cause, exact);
-        let error = failure(&reference, &output(""), None);
+        let error = failure(&reference, &output(""), &[]);
         assert!(
             error.to_string().contains("op://MUSH/aria/password"),
             "{error}"
@@ -318,7 +370,7 @@ pub(crate) mod tests {
     fn a_failure_masks_the_password() {
         let reference: SecretRef = "op://MUSH/aria/password".parse().unwrap();
         let password = Secret::new("s3cret-pw".to_owned());
-        let error = failure(&reference, &output("bad s3cret-pw\nmore"), Some(&password));
+        let error = failure(&reference, &output("bad s3cret-pw\nmore"), &[&password]);
         assert!(!error.to_string().contains("s3cret-pw"), "{error}");
     }
 
@@ -326,8 +378,26 @@ pub(crate) mod tests {
     fn a_failure_masks_the_password_as_json_writes_it() {
         let password = Secret::new("pw\"x\\y".to_owned());
         let line = format!("bad {}", Value::from(password.expose()));
-        let cause = cause(line.as_bytes(), Some(&password)).unwrap();
+        let cause = cause(line.as_bytes(), &[&password]).unwrap();
         assert!(!cause.contains(r#"pw\"x\\y"#), "{cause}");
+    }
+
+    #[test]
+    fn a_failure_masks_the_token() {
+        let reference: SecretRef = "op://MUSH/aria/password".parse().unwrap();
+        let token = Secret::new("ops_tok3n".to_owned());
+        let error = failure(&reference, &output("bad ops_tok3n"), &[&token]);
+        assert!(!error.to_string().contains("ops_tok3n"), "{error}");
+    }
+
+    #[test]
+    fn an_item_id_follows_the_end_of_the_flags() {
+        assert_eq!(
+            item_args("get", "MUSH", "-x"),
+            [
+                "item", "get", "--vault", "MUSH", "--format", "json", "--", "-x"
+            ]
+        );
     }
 
     #[tokio::test]

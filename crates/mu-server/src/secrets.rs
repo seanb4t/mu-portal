@@ -874,15 +874,12 @@ mod tests {
             .unwrap();
         assert!(status.success());
         let router = Arc::new(router(&fake));
-        let read = tokio::spawn({
+        let mut read = tokio::spawn({
             let router = Arc::clone(&router);
             async move { load_password(router.as_ref(), &reference("op://MUSH/aria/password")).await }
         });
         // The FIFO opens when `op` runs and holds its lock, so the clock stops only then.
-        let ready = fake.path().join("op.ready");
-        let pid = tokio::task::spawn_blocking(move || fs::read_to_string(ready).unwrap())
-            .await
-            .unwrap();
+        let pid = fake.held(&mut read).await;
         assert_ne!(pid, "");
         tokio::time::pause();
         let error = read.await.unwrap().unwrap_err();
@@ -1131,15 +1128,12 @@ mod write_tests {
             .unwrap();
         assert!(status.success());
         let router = Arc::new(op_router(&fake));
-        let write = tokio::spawn({
+        let mut write = tokio::spawn({
             let router = Arc::clone(&router);
             async move { router.store(&aria(), given("s3cret-pw")).await }
         });
         // The FIFO opens when `op` runs and holds its lock, so the clock stops only then.
-        let ready = fake.path().join("op.ready");
-        let pid = tokio::task::spawn_blocking(move || fs::read_to_string(ready).unwrap())
-            .await
-            .unwrap();
+        let pid = fake.held(&mut write).await;
         assert_ne!(pid, "");
         tokio::time::pause();
         let error = write.await.unwrap().unwrap_err();
