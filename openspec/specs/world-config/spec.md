@@ -81,7 +81,7 @@ A game file SHALL name its type with `extends`. A user type file can name anothe
 #### Scenario: A user type extends a built-in type
 - **GIVEN** `types/rp.toml` sets `extends = "tinymux"` and `columns = 78`, and the game `alpha` sets `extends = "rp"`
 - **WHEN** the user runs `mu world show alpha/aria --config <dir>`
-- **THEN** stdout shows `charset = "iso-8859-1"` and `columns = 78`
+- **THEN** stdout shows `charset = "utf-8"` on a line that names `built-in tinymux`, and `columns = 78`
 
 #### Scenario: An unknown type
 - **GIVEN** the game `alpha` sets `extends = "nosuch"`
@@ -192,14 +192,24 @@ The binary SHALL hold the built-in types `tinymux`, `pennmush`, `rhostmush`, `ar
 #### Scenario: A built-in type that extends another
 - **GIVEN** the games `alpha` and `beta` extend `pennmush` and `rhostmush`
 - **WHEN** the user runs `mu world show` for a character of each game with `--config <dir>`
-- **THEN** for each game, stdout shows `charset = "iso-8859-1"` and `line_break = "%r"`
+- **THEN** for each game, stdout shows `charset = "utf-8"` and `line_break = "%r"`
 
 #### Scenario: A built-in type extends only a built-in type
 - **WHEN** a test reads each built-in type
 - **THEN** each `extends` names another built-in type, and no chain of types returns to its start
 
 ### Requirement: The quirks of the built-in types
-The built-in type `tinymux` SHALL set `charset = "iso-8859-1"`. The types `tinymux` and `aresmush` SHALL set `line_break = "%r"`, and `evennia` SHALL set `line_break = "|/"`. A name of a character set SHALL match with no regard to case.
+The built-in type `tinymux` SHALL set `charset = "utf-8"`, and `pennmush` and `rhostmush` SHALL get it from `tinymux`. The types `tinymux` and `aresmush` SHALL set `line_break = "%r"`, and `evennia` SHALL set `line_break = "|/"`. A name of a character set SHALL match with no regard to case.
+
+#### Scenario: The character set of the TinyMUX family
+- **GIVEN** the games `alpha`, `beta` and `gamma` extend `tinymux`, `pennmush` and `rhostmush`
+- **WHEN** the user runs `mu world show` for a character of each game with `--config <dir>`
+- **THEN** for each game, stdout shows `charset = "utf-8"` on a line that names `built-in tinymux`
+
+#### Scenario: A game overrides the character set of its type
+- **GIVEN** the game `alpha` extends `tinymux` and sets `charset = "iso-8859-1"`
+- **WHEN** the user runs `mu world show alpha/aria --config <dir>`
+- **THEN** stdout shows `charset = "iso-8859-1"` on a line that names `games/alpha.toml`
 
 #### Scenario: The line break of each built-in type
 - **GIVEN** the games `alpha`, `beta` and `gamma` extend `tinymux`, `aresmush` and `evennia`

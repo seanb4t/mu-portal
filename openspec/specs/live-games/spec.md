@@ -7,16 +7,20 @@ The live tests connect the engine to real games that run in containers. They sho
 ## Requirements
 
 ### Requirement: The repository holds an image of each Phase 1 game
-The repository SHALL hold one Dockerfile for each of the families TinyMUX, AresMUSH and Evennia, in the tests of `mu-server`. Each base image SHALL carry a digest. The release of each game SHALL be an argument with a comment that Renovate reads.
+The repository SHALL hold one Dockerfile for each of the families TinyMUX, AresMUSH and Evennia, in the tests of `mu-server`. Each base image SHALL carry a digest. The release of each game SHALL be an argument that Renovate reads: a release after a Renovate comment, or a commit of a branch that a `git-refs` custom manager of `renovate.json` reads. The TinyMUX image SHALL pin a commit of the TinyMUX `master` branch.
 
 #### Scenario: Each family has its Dockerfile
 - **WHEN** a reader lists the game directories in the tests of `mu-server`
 - **THEN** the list is exactly `aresmush`, `evennia` and `tinymux`, and each one holds a `Dockerfile`
 
 #### Scenario: Each pin is one that Renovate reads
-- **WHEN** a reader reads each of the three Dockerfiles
+- **WHEN** a reader reads each of the three Dockerfiles and `renovate.json`
 - **THEN** each `FROM` line names an image with a tag and a `sha256` digest
-- **AND** the argument that holds the release of the game follows a `# renovate:` comment that names its datasource and its package
+- **AND** the argument that holds the release of the game follows a `# renovate:` comment that names its datasource and its package, or holds a commit of 40 hex digits that a `git-refs` custom manager of `renovate.json` reads in that Dockerfile
+
+#### Scenario: The TinyMUX image follows master
+- **WHEN** a reader reads `renovate.json`
+- **THEN** one custom manager reads the TinyMUX Dockerfile of the live tests, with the datasource `git-refs`, the package `https://github.com/brazilofmux/tinymux` and the current value `master`
 
 ### Requirement: Renovate reads the game images
 No pattern of `ignorePaths` in `renovate.json` SHALL match a Dockerfile of a game image. `renovate.json` SHALL say why it does not ignore `tests/` directories.
@@ -83,19 +87,6 @@ For each family, the test SHALL resolve a world of the built-in world type of th
 - **GIVEN** a world of any family with a wrong password
 - **WHEN** the world connects and sends `look`
 - **THEN** no line names the start room within 60 seconds, and the test fails
-
-### Requirement: Text reaches the game in the character set of its type
-The test SHALL send a line that holds ASCII text and the text `café ✓ 日本 😀` to each game, with a command that shows the line back. The line that comes back SHALL hold the text in the character set of the world type.
-
-#### Scenario: UTF-8 on AresMUSH and Evennia
-- **GIVEN** a world of type `aresmush` or `evennia` that logged in
-- **WHEN** the world sends the line with `emit` on AresMUSH or `say` on Evennia
-- **THEN** a line from the game holds `café ✓ 日本 😀`
-
-#### Scenario: ISO-8859-1 on TinyMUX
-- **GIVEN** a world of type `tinymux` that logged in
-- **WHEN** the world sends the line with `think`
-- **THEN** a line from the game holds `café ? ?? ?`, because each character outside ISO-8859-1 goes to the game as `?`
 
 ### Requirement: A live session has no protocol error
 From the connect to the end of the session, the engine SHALL report no telnet protocol error for any family.
@@ -172,3 +163,11 @@ WHEN the scripts of a built-in type refuse a line, the journal SHALL hold one ec
 - **THEN** the journal holds one echo event with `Evennia has no pose in a whisper.`
 - **AND** a line from the game holds the second text
 - **AND** no line from the game before it holds the first text
+
+### Requirement: Text reaches each game in UTF-8
+The test SHALL send a line that holds ASCII text and the text `café ✓ 日本 😀` to each game, with a command that shows the line back. The line that comes back SHALL hold the same text, because each family reads and writes UTF-8.
+
+#### Scenario: UTF-8 on each family
+- **GIVEN** a world of type `tinymux`, `aresmush` or `evennia` that logged in
+- **WHEN** the world sends the line with `think` on TinyMUX, `emit` on AresMUSH or `say` on Evennia
+- **THEN** a line from the game holds `café ✓ 日本 😀`
