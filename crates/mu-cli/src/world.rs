@@ -386,7 +386,7 @@ fn run_input(world: &ResolvedWorld) -> ExitCode {
             PlayerSend::LineBreak => crate::warn("world", &LINE_BREAK_ERROR),
         }
     }
-    let printed = crate::print("world", &text);
+    let printed = crate::print_filtered("world", &text);
     if failed_load {
         ExitCode::from(1)
     } else {
@@ -418,7 +418,7 @@ fn run_idle_input(world: &ResolvedWorld) -> ExitCode {
             String::new()
         }
     };
-    let printed = crate::print("world", &text);
+    let printed = crate::print_filtered("world", &text);
     if failed_load {
         ExitCode::from(1)
     } else {

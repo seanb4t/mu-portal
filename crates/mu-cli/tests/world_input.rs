@@ -2,6 +2,7 @@
 
 use std::process::Output;
 
+use support::process::PtyVerb;
 use support::{BASE_GAME, ConfigDir as Config, mu_stdin, stderr, stdout};
 
 mod support;
@@ -940,4 +941,80 @@ fn a_world_with_no_anti_idle_command() {
 fn an_idle_skip() {
     let config = global("a", &on_idle("return false"));
     assert_eq!(clean(&idle(&config)), "");
+}
+
+// The dry run on a terminal.
+
+/// The configuration whose script replaces each line with an escape sequence, a C1 character and
+/// a tab, and whose anti-idle command holds an escape sequence.
+fn escapes() -> Config {
+    let game = format!("{BASE_GAME}\n[anti_idle]\ncommand = \"a\\u001b[2Kb\"\n");
+    function(r"return 'a\tb\27[2K\194\155c'").file("games/alpha.toml", &game)
+}
+
+/// The exact line of the script of [`escapes`], and as a terminal gets it.
+const LINE: (&str, &str) = ("a\tb\u{1b}[2K\u{9b}c", "a\tb\u{fffd}[2K\u{fffd}c");
+
+/// The exact anti-idle command of [`escapes`], and as a terminal gets it.
+const COMMAND: (&str, &str) = ("a\u{1b}[2Kb", "a\u{fffd}[2Kb");
+
+/// Asserts that `verb` writes `text` to its terminal and no control character but those of a
+/// line end and a tab, and that it ends with the status 0.
+async fn shows(mut verb: PtyVerb, text: &str) {
+    verb.wait_text(text).await;
+    assert_eq!(verb.exit_code().await, 0);
+    let shown = String::from_utf8(verb.output()).unwrap();
+    assert!(
+        !shown.contains(['\u{1b}', '\u{9b}']),
+        "no escape character: {shown:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_escape_sequence_on_a_terminal() {
+    let config = escapes();
+    let dir = config.path().to_str().unwrap();
+    let mut verb = PtyVerb::start(&["world", "input", WORLD, "--config", dir]);
+    verb.type_text("hi\n\u{4}");
+    shows(verb, LINE.1).await;
+}
+
+#[tokio::test]
+async fn an_anti_idle_escape_sequence_on_a_terminal() {
+    let config = escapes();
+    let dir = config.path().to_str().unwrap();
+    let verb = PtyVerb::start(&["world", "input", WORLD, "--idle", "--config", dir]);
+    shows(verb, COMMAND.1).await;
+}
+
+#[test]
+fn an_escape_sequence_in_a_pipe() {
+    assert_eq!(clean(&input(&escapes(), &["hi"])), format!("{}\n", LINE.0));
+}
+
+#[test]
+fn an_anti_idle_escape_sequence_in_a_pipe() {
+    assert_eq!(clean(&idle(&escapes())), format!("{}\n", COMMAND.0));
+}
+
+#[tokio::test]
+async fn a_pipe_on_stdin_and_a_terminal_on_stdout() {
+    let config = escapes();
+    let script = r#"printf 'hi\n' | "$0" world input "$1" --config "$2""#;
+    let verb = PtyVerb::start_shell(script, &[WORLD, config.path().to_str().unwrap()]);
+    shows(verb, LINE.1).await;
+}
+
+#[tokio::test]
+async fn a_file_on_stdout_and_a_terminal_on_the_other_streams() {
+    let config = escapes();
+    let dir = config.path().to_str().unwrap();
+    let out = config.path().join("out.txt");
+    let script = r#""$0" world input "$1" --idle --config "$2" > "$3""#;
+    let mut verb = PtyVerb::start_shell(script, &[WORLD, dir, out.to_str().unwrap()]);
+    assert_eq!(verb.exit_code().await, 0);
+    assert_eq!(
+        std::fs::read_to_string(out).unwrap(),
+        format!("{}\n", COMMAND.0)
+    );
 }

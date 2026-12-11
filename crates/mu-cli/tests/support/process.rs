@@ -1253,6 +1253,18 @@ pub struct PtyVerb {
 impl PtyVerb {
     /// Starts `mu <args>` with [`super::test_env`].
     pub fn start(args: &[&str]) -> Self {
+        Self::start_program(env!("CARGO_BIN_EXE_mu"), args)
+    }
+
+    /// Starts the shell script `script` with [`super::test_env`], for a verb whose streams are
+    /// not all the terminal. `$0` of the script is the `mu` binary, and `$1` is the first of
+    /// `args`.
+    pub fn start_shell(script: &str, args: &[&str]) -> Self {
+        let start = ["-c", script, env!("CARGO_BIN_EXE_mu")];
+        Self::start_program("sh", &[start.as_slice(), args].concat())
+    }
+
+    fn start_program(program: &str, args: &[&str]) -> Self {
         use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 
         let pair = native_pty_system()
@@ -1263,7 +1275,7 @@ impl PtyVerb {
                 pixel_height: 0,
             })
             .unwrap();
-        let mut command = CommandBuilder::new(env!("CARGO_BIN_EXE_mu"));
+        let mut command = CommandBuilder::new(program);
         command.args(args);
         for (name, value) in super::test_env() {
             match value {
@@ -1343,8 +1355,12 @@ impl PtyVerb {
     /// Types `text` and a line end, after the output shows `prompt` and the echo is off.
     pub async fn answer(&mut self, prompt: &str, text: &str) {
         self.wait_prompt(prompt).await;
+        self.type_text(&format!("{text}\n"));
+    }
+
+    /// Types `text` at once, with no wait for a prompt.
+    pub fn type_text(&mut self, text: &str) {
         self.writer.write_all(text.as_bytes()).unwrap();
-        self.writer.write_all(b"\n").unwrap();
         self.writer.flush().unwrap();
     }
 
