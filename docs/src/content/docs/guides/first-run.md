@@ -82,7 +82,7 @@ To copy text, drag over it with the left mouse button. The client shows the sele
 
 The client reads the mouse, so a plain drag does not make a selection of the terminal. In Rex, hold Shift while you drag to select text with the terminal.
 
-A world out of focus that gets a line shows `*` after its id. The mark goes when that world gets the focus.
+A world out of focus that gets a line shows `*` after its id. An [anti-idle line](/guides/configuration/#connect-keepalive-anti-idle-and-reconnect) of the server gives no mark. The mark goes when that world gets the focus.
 
 ## Stop the server
 
