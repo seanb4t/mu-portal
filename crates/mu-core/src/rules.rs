@@ -137,7 +137,7 @@ fn template(id: &str, text: &str) -> Result<Template, FieldError> {
         field_error(
             id,
             "stream",
-            format!("`{text}` is not a stream name: {reason}"),
+            format!("the stream `{text}` is refused: {reason}"),
         )
     })
 }
@@ -218,9 +218,12 @@ impl Rule {
         &self.id
     }
 
-    /// The streams of the action `stream` for a match with `captures`, or the bad name. A name
-    /// from a capture that is in [`CLIENT_STREAMS`] is bad.
-    fn streams(&self, captures: &Captures<'_, str>) -> Result<Option<Streams>, String> {
+    /// The streams of the action `stream` for a match with `captures`, or the bad name and the
+    /// reason. A name from a capture that is in [`CLIENT_STREAMS`] is bad.
+    fn streams(
+        &self,
+        captures: &Captures<'_, str>,
+    ) -> Result<Option<Streams>, (String, &'static str)> {
         let Some(templates) = self.actions.iter().find_map(Action::templates) else {
             return Ok(None);
         };
@@ -232,7 +235,7 @@ impl Rule {
                     let mut expanded = String::new();
                     captures.expand(text, &mut expanded);
                     let lower = expanded.to_ascii_lowercase();
-                    names.push(game_stream(&lower).map_err(|_| lower)?);
+                    names.push(game_stream(&lower).map_err(|reason| (lower, reason))?);
                 }
             }
         }
@@ -476,9 +479,9 @@ impl RuleState {
             let streams = match rule.streams(&captures) {
                 Ok(Some(streams)) => streams,
                 Ok(None) => Streams::main(),
-                Err(name) => {
+                Err((name, reason)) => {
                     let text = format!(
-                        "rule {}: `{name}` is not a stream name, so the line goes to main",
+                        "rule {}: the stream `{name}` is refused, so the line goes to main: {reason}",
                         rule.id
                     );
                     self.report(&mut errors, &rule.id, ErrorKind::BadName, text);

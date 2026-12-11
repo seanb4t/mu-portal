@@ -1239,8 +1239,8 @@ fn look_on(screen: &vt100::Screen, text: &str) -> Option<Vec<Look>> {
         .collect()
 }
 
-/// `mu` with some arguments in a pseudo-terminal that is its controlling terminal, as a person
-/// runs it, for a verb that asks for a password.
+/// A verb of `mu`, or a shell script that runs one, in a pseudo-terminal that is its controlling
+/// terminal, as a person runs it.
 pub struct PtyVerb {
     output: Arc<watch::Sender<Vec<u8>>>,
     writer: Box<dyn std::io::Write + Send>,
@@ -1312,7 +1312,8 @@ impl PtyVerb {
         }
     }
 
-    /// Every byte that the verb wrote to the terminal so far: stdout and stderr.
+    /// Every byte that the terminal got so far: each stream of the verb that is the terminal, and
+    /// the typed text while the echo is on.
     pub fn output(&self) -> Vec<u8> {
         self.output.borrow().clone()
     }
@@ -1358,7 +1359,8 @@ impl PtyVerb {
         self.type_text(&format!("{text}\n"));
     }
 
-    /// Types `text` at once, with no wait for a prompt.
+    /// Types `text` at once, with no wait for a prompt. If the echo is on, [`Self::output`] gets
+    /// it too.
     pub fn type_text(&mut self, text: &str) {
         self.writer.write_all(text.as_bytes()).unwrap();
         self.writer.flush().unwrap();

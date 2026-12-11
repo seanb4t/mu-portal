@@ -54,7 +54,7 @@ enum WorldCommand {
         config: ConfigArgs,
     },
     /// Read lines from stdin as lines of input for a world, run its scripts on each, and print
-    /// what the game gets
+    /// what the game gets. A terminal shows each control character but a tab as U+FFFD
     Input {
         /// The id of the world, `<game>/<character>`
         id: String,

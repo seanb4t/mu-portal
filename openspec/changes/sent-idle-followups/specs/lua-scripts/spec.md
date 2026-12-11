@@ -1,5 +1,38 @@
 # Spec Delta
 
+## MODIFIED Requirements
+
+### Requirement: `mu world input` shows what the game gets
+`mu world input <world> --config <dir>` SHALL read lines from stdin, and SHALL run the scripts of that world on each one. It SHALL use the origin `player` and one Lua state for the whole input. It SHALL print each line that the game gets on stdout, and SHALL filter it only for a terminal. It SHALL print each refusal, each script error and each log line on stderr. It SHALL need no server. An unknown world, a bad configuration or a script that does not load SHALL give the exit status 1.
+
+#### Scenario: An unknown world
+- **WHEN** the user runs `mu world input nowhere/nobody --config <dir>` with an empty stdin
+- **THEN** stderr names `nowhere/nobody`
+- **AND** the exit status is 1
+
+#### Scenario: A world with no script
+- **GIVEN** the configuration has no script
+- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin lines `one` and `two`
+- **THEN** stdout is the lines `one` and `two`
+- **AND** the exit status is 0
+
+#### Scenario: A script that keeps a count
+- **GIVEN** `scripts/global/a.lua` adds a count of its calls to each line
+- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin lines `x` and `x`
+- **THEN** stdout is the lines `x1` and `x2`
+
+#### Scenario: A script that does not load
+- **GIVEN** `scripts/global/bad.lua` has a syntax error on its line 3, and `scripts/global/good.lua` adds `!` to the line
+- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin line `hi`
+- **THEN** stdout is the line `hi!`
+- **AND** stderr names `scripts/global/bad.lua` and the line 3
+- **AND** the exit status is 1
+
+#### Scenario: A carriage return in a line
+- **GIVEN** the configuration has no script
+- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin line `h`, a CR, and `i`
+- **THEN** stdout is the line `hi`
+
 ## ADDED Requirements
 
 ### Requirement: A dry run on a terminal shows no control character

@@ -958,8 +958,8 @@ const LINE: (&str, &str) = ("a\tb\u{1b}[2K\u{9b}c", "a\tb\u{fffd}[2K\u{fffd}c");
 /// The exact anti-idle command of [`escapes`], and as a terminal gets it.
 const COMMAND: (&str, &str) = ("a\u{1b}[2Kb", "a\u{fffd}[2Kb");
 
-/// Asserts that `verb` writes `text` to its terminal and no control character but those of a
-/// line end and a tab, and that it ends with the status 0.
+/// Asserts that the terminal of `verb` shows `text`, with no ESC and no U+009B in its output, and
+/// that the verb ends with the status 0.
 async fn shows(mut verb: PtyVerb, text: &str) {
     verb.wait_text(text).await;
     assert_eq!(verb.exit_code().await, 0);

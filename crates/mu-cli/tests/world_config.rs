@@ -2134,7 +2134,11 @@ fn a_capture_names_sent() {
     let text = stderr(&output);
     let named = text
         .lines()
-        .filter(|line| line.contains("chan") && line.contains("sent"))
+        .filter(|line| {
+            ["chan", "`sent`", "only the client writes"]
+                .iter()
+                .all(|part| line.contains(part))
+        })
         .count();
     assert_eq!(
         (succeeds(&output), named),

@@ -32,7 +32,7 @@ A built-in type can also hold Lua scripts, inside the binary. A world gets the s
 
 The files are TOML. The `figment2` crate merges the fields of the layers and records which file set each value. `figment2` is a fork of `figment` with the same API. The project uses the fork because `figment` has had no release for a long time and depends on an old `toml` crate. The rules and the scripts stay out of the merge, because a merge replaces a whole array. A loop in the `extends` chain is an error.
 
-A password is never a value in a file. A character names a secret, and the server reads it through its secret store. A layer from a shared plugin cannot set the host, the port, TLS, the login name, the secret, the login template or the anti-idle line.
+A password is never a value in a file. A character names a secret, and the server reads it through its secret store. A layer from a shared plugin cannot set the host, the port, TLS, the login name, the secret, the login template or a field of the table `anti_idle`.
 
 A later layer source can be Lua. It returns a table of fields, and the same merge rules apply to it. The [Lua decision](/decisions/lua-scripting/) describes it.
 

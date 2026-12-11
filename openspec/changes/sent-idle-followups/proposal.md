@@ -29,7 +29,7 @@ None.
 
 - `line-rules`: a fixed stream and a name from a capture cannot be `sent`. A new requirement says what happens to a hook that names `notices` or `sent`.
 - `terminal-client`: an anti-idle line gives no `*` mark ("Keys move the focus").
-- `lua-scripts`: a new requirement for the dry run on a terminal.
+- `lua-scripts`: a new requirement for the dry run on a terminal, and one sentence of "`mu world input` shows what the game gets".
 - `world-config`: a layer of a shared plugin cannot set `anti_idle.*` ("A shared plugin layer cannot set the connection").
 
 ## Choices the owner will notice
