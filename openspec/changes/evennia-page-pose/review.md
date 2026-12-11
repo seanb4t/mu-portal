@@ -47,7 +47,9 @@ None.
 
 ## Accepted
 
-None.
+| id | severity | disposition | reason | ticket |
+|---|---|---|---|---|
+| R-5 | suggestion | deferred | A proptest of the rewrite of ; over any text is extra assurance past the example lines; the plan review logged it. | https://github.com/seanb4t/mu-portal/issues/430 |
 
 ## Rounds
 
@@ -100,8 +102,8 @@ None.
 
 | id | first | last | severity | scope | consequence | location | disposition | basis | fixed_after | override | judge | claim |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| R-1 | 1 | 1 | blocker | in-change | unmet-requirement | ["artifact",["proposal.md","What Changes"],"The table of the built-in scripts in the guide `guides/configuration.md` says that `mux-page` of `evennia` changes the mark `;` to `:`."] |  |  |  |  |  | The What Changes item for the guide row of mux-page of evennia has no requirement. D3 and task 1.3 build it, but no delta requirement or scenario states what the guide holds. |
-| R-2 | 1 | 1 | should-fix | in-change | false-test | ["artifact",["specs/mux-commands/spec.md","Requirement: Evennia gets the page command it reads"],"IF the mark is `;`, THEN the game SHALL get `:` in its place, whatever text follows it."] |  |  |  |  |  | The rewrite of `;` holds 'whatever text follows it', and no task tests the empty text: `p Bob=;` is not in the planned test, so a script that refuses or passes `;` with no text passes. |
-| R-3 | 1 | 1 | should-fix | in-change | false-test | ["artifact",["design.md","Invariants"],"I3: A page with no mark or with `:` reaches Evennia as before."] |  |  |  |  |  | I3 has no test of the other side of the mark: no Evennia page test holds `;` after the first character, so a rewrite of every `;` in the text passes `pages_on_evennia` and the new test. |
-| R-4 | 1 | 1 | should-fix | in-change | false-test | ["artifact",["specs/live-games/spec.md","Scenario: A refused whisper on Evennia reaches no game"],"**AND** no line from the game before it holds the first text"] |  |  |  |  |  | The THEN 'no line from the game before it holds the first text' needs Evennia to show a whisper to the sender; no task or command proves it does, so the negative check can pass with the whisper delivered. |
-| R-5 | 1 | 1 | suggestion | in-change |  | ["artifact",["design.md","D1: `mux-page` of Evennia sends `;` as `:` before each text"],"The rewrite holds whatever text follows `;`."] |  |  |  |  |  | I1 and the `;` rewrite hold over any text, an unbounded domain that three example lines sample. |
+| R-1 | 1 | 1 | blocker | in-change | unmet-requirement | ["artifact",["proposal.md","What Changes"],"The table of the built-in scripts in the guide `guides/configuration.md` says that `mux-page` of `evennia` changes the mark `;` to `:`."] | fixed | cf51d59fb9a37dcc4c66781f088baf4c00f478e4 | 1 |  |  | The What Changes item for the guide row of mux-page of evennia has no requirement. D3 and task 1.3 build it, but no delta requirement or scenario states what the guide holds. |
+| R-2 | 1 | 1 | should-fix | in-change | false-test | ["artifact",["specs/mux-commands/spec.md","Requirement: Evennia gets the page command it reads"],"IF the mark is `;`, THEN the game SHALL get `:` in its place, whatever text follows it."] | fixed | cf51d59fb9a37dcc4c66781f088baf4c00f478e4 | 1 |  |  | The rewrite of `;` holds 'whatever text follows it', and no task tests the empty text: `p Bob=;` is not in the planned test, so a script that refuses or passes `;` with no text passes. |
+| R-3 | 1 | 1 | should-fix | in-change | false-test | ["artifact",["design.md","Invariants"],"I3: A page with no mark or with `:` reaches Evennia as before."] | fixed | cf51d59fb9a37dcc4c66781f088baf4c00f478e4 | 1 |  |  | I3 has no test of the other side of the mark: no Evennia page test holds `;` after the first character, so a rewrite of every `;` in the text passes `pages_on_evennia` and the new test. |
+| R-4 | 1 | 1 | should-fix | in-change | false-test | ["artifact",["specs/live-games/spec.md","Scenario: A refused whisper on Evennia reaches no game"],"**AND** no line from the game before it holds the first text"] | fixed | cf51d59fb9a37dcc4c66781f088baf4c00f478e4 | 1 |  |  | The THEN 'no line from the game before it holds the first text' needs Evennia to show a whisper to the sender; no task or command proves it does, so the negative check can pass with the whisper delivered. |
+| R-5 | 1 | 1 | suggestion | in-change |  | ["artifact",["design.md","D1: `mux-page` of Evennia sends `;` as `:` before each text"],"The rewrite holds whatever text follows `;`."] | deferred | ticket: https://github.com/seanb4t/mu-portal/issues/430; reason: A proptest of the rewrite of ; over any text is extra assurance past the example lines; the plan review logged it. |  |  |  | I1 and the `;` rewrite hold over any text, an unbounded domain that three example lines sample. |
