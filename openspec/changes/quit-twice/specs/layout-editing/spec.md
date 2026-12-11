@@ -24,6 +24,13 @@ By default, the arrange context SHALL bind these keys, and no other key and no w
 - **WHEN** the user presses Ctrl+D two times
 - **THEN** the client quits
 
+#### Scenario: Another key cancels a quit in arrange mode
+- **GIVEN** no text waits for the server, arrange mode is on, and the user pressed Ctrl+C
+- **WHEN** the user presses Tab, then Ctrl+C
+- **THEN** the client still runs
+- **WHEN** the user presses Ctrl+Z, then Ctrl+C
+- **THEN** the client still runs
+
 #### Scenario: The wheel does nothing in arrange mode
 - **GIVEN** the layout `default` is in use, the output scrolled back, and arrange mode is on
 - **WHEN** the user turns the wheel down one step

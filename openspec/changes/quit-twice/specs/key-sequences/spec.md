@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: A key that is not a next key ends the sequence
-WHILE a sequence waits, a key that is not one of its next steps SHALL end the wait. That key SHALL do nothing else. This SHALL hold for Esc, for Ctrl+C and for a printable key. So Esc SHALL end the wait and SHALL NOT dismiss the alert bar. The next key after the end SHALL act as usual.
+WHILE a sequence waits, a key that is not one of its next steps SHALL end the wait. That key SHALL do nothing else. This SHALL hold for Esc, for Ctrl+C, for Ctrl+D and for a printable key. So Esc SHALL end the wait and SHALL NOT dismiss the alert bar. The next key after the end SHALL act as usual.
 
 #### Scenario: Esc ends the sequence and keeps the alert
 - **GIVEN** the client runs with the built-in keys, and the alert bar shows an error
@@ -22,3 +22,8 @@ WHILE a sequence waits, a key that is not one of its next steps SHALL end the wa
 - **WHEN** the user presses Ctrl+G and Ctrl+C
 - **THEN** the client still runs, and no alert bar shows
 - **AND** two more presses of Ctrl+C quit it
+
+#### Scenario: Ctrl+D ends the sequence and does not disconnect
+- **GIVEN** the client runs with the built-in keys, and `alpha/aria` has the focus and is connected
+- **WHEN** the user presses Ctrl+G, W and Ctrl+D
+- **THEN** the client still runs, `alpha/aria` is still connected, and no alert bar shows

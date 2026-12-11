@@ -23,6 +23,11 @@ By default, Ctrl+C and Ctrl+D SHALL run the entry `quit`. The first press of a k
 - **WHEN** the user presses Ctrl+D again
 - **THEN** the client exits with status 0
 
+#### Scenario: A key sequence of quit
+- **GIVEN** `clients/global.toml` holds `[keys]` with `"leader q" = "quit"`
+- **WHEN** the user presses Ctrl+G, Q, Ctrl+G and Q within 2 seconds
+- **THEN** the client quits
+
 #### Scenario: Two different keys of quit
 - **GIVEN** the client runs with the built-in keys
 - **WHEN** the user presses Ctrl+C and then Ctrl+D
@@ -60,7 +65,7 @@ By default, Ctrl+C and Ctrl+D SHALL run the entry `quit`. The first press of a k
 ## ADDED Requirements
 
 ### Requirement: The first press of a quit shows a hint
-The first press of a key of `quit` SHALL show the warning `press <key> again to quit` in the alert bar, with the key name or the key sequence of that press. IF texts wait for the server, THEN the warning SHALL be `<count> not sent yet; press <key> again to quit and drop them`. The warning SHALL leave the alert bar after 2000 milliseconds. Another key SHALL remove it at once. It SHALL add no line to the notices output.
+The first press of a key of `quit` SHALL show the hint `press <key> again to quit` in the alert bar, with the key name or the key sequence of that press. IF texts wait for the server, THEN the hint SHALL be `<count> not sent yet; press <key> again to quit and drop them`. The hint SHALL show only while the quit is armed. It SHALL replace no notice, and it SHALL add no line to the notices output. When it goes, the alert bar SHALL show what it showed before.
 
 #### Scenario: The hint names the key
 - **GIVEN** the client runs with the built-in keys
@@ -93,3 +98,14 @@ The first press of a key of `quit` SHALL show the warning `press <key> again to 
 - **GIVEN** the layout `default` is in use
 - **WHEN** the user presses Ctrl+C
 - **THEN** no output that shows the stream `notices` holds `press ctrl+c`
+
+#### Scenario: The hint keeps an error of the world
+- **GIVEN** the alert bar shows an error of `alpha/aria`, which has the focus
+- **WHEN** the user presses Ctrl+C, and then types `x`
+- **THEN** after the Ctrl+C the alert bar shows `press ctrl+c again to quit`
+- **AND** after the `x` the alert bar shows the error
+
+#### Scenario: The count follows the lines that wait
+- **GIVEN** the user typed `one` and pressed Enter, the server did not answer yet, and the user pressed Ctrl+C
+- **WHEN** the server takes the line
+- **THEN** the alert bar shows `press ctrl+c again to quit`
