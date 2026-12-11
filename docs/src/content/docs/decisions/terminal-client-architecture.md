@@ -13,8 +13,8 @@ The terminal client uses the Elm architecture (TEA) at the top level, on the Ter
 - Every input becomes a `Msg`: a terminal event, an event of the server, a reply to a call or a reply to a terminal query.
 - A keymap is a table from a key with its modifiers to an entry of the registry. The registry is one table of the entries that the player can run, and a client command chooses an entry too. `update` builds the `Action` of the entry. The client builds the default keymap in code. The client layers of the server can change it, and the client gets them with `GetClientConfig`. The [configuration ownership decision](/decisions/configuration-ownership/) gives the reason.
 - One `update` function changes the model and returns a list of effects. It does no I/O. The event loop performs each effect: a call of `mu-client`, a write to the terminal, or the end of the loop.
-- Only `update` changes the model, with one exception. `view` records what each pane drew, and it returns a scrolled pane to the bottom when the newest row shows.
-- The result of the startup probe is a `Msg` too. The event loop sends it before the first input event, and it draws no frame until `update` has handled it. So the first frame already has the widths and the graphics flag that the probe learned.
+- Only `update` changes the model, with one exception. `view` records what each pane drew. When the newest row shows, it returns a scrolled pane to the bottom.
+- The result of the startup probe is a `Msg` too. The event loop sends it before the first input event, and it draws no frame until `update` handled it. So the first frame already has the widths and the graphics flag that the probe learned.
 - One `view` function walks the layout tree and renders each widget. Each widget is a ratatui `StatefulWidget`, and its state knows nothing of the app.
 - The layout is a tree of data with three node kinds: a split, tabs and a leaf.
 
@@ -50,6 +50,7 @@ One `update` at the top keeps the keymap in one place, and later the Lua scripts
 - The paste of check 2 was the bracketed paste bytes that `rex send` wrote. The paste action of the Rex app did not reach the pane.
 - The comparison ran on an older minor version of termina than the client uses. No check covered the newer termina. To see the version that the client uses, run `cargo tree -p mu-tui -i termina`.
 - The client on Termina ran in Rex only. There, the owner checked the copy by drag, the live resize and the kitty image by hand. No other terminal ran the client.
+- In Rex, the owner also checked the two selections by hand. A drag with no modifier makes the selection of the client. Its copy is the line of the game, with the rows of a wrap joined. Shift with a drag makes the selection of Rex, and the client does not change. That copy holds the rows of the screen: a line break at each wrap, and the cell of the scroll bar at the right edge.
 
 ## Source
 
