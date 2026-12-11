@@ -79,8 +79,78 @@ struct Refusal;
 
 impl UserData for Refusal {}
 
-/// The input function that a script registered, or none.
-type Slot = Arc<Mutex<Option<Function>>>;
+/// The functions that a script registered.
+#[derive(Clone, Default)]
+struct Functions {
+    /// The function of `mu.on_input`, or none.
+    input: Option<Function>,
+    /// The function of `mu.on_idle`, or none.
+    idle: Option<Function>,
+}
+
+/// The functions that the load of a script fills.
+type Slot = Arc<Mutex<Functions>>;
+
+/// A kind of function that a script registers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    /// The function of `mu.on_input`, which runs on each line of the player.
+    Input,
+    /// The function of `mu.on_idle`, which runs on each anti-idle line.
+    Idle,
+}
+
+impl Kind {
+    /// The function of `mu` that registers it.
+    fn register(self) -> &'static str {
+        match self {
+            Self::Input => "mu.on_input",
+            Self::Idle => "mu.on_idle",
+        }
+    }
+
+    /// Its name in a note.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Input => "input function",
+            Self::Idle => "idle function",
+        }
+    }
+}
+
+/// One run of the functions of one kind, with its arguments.
+#[derive(Clone, Copy)]
+enum Call<'a> {
+    /// The input functions on a line of the player.
+    Input(PlayerLine<'a>),
+    /// The idle functions on the anti-idle line.
+    Idle(&'a str),
+}
+
+impl Call<'_> {
+    fn kind(self) -> Kind {
+        match self {
+            Self::Input(_) => Kind::Input,
+            Self::Idle(_) => Kind::Idle,
+        }
+    }
+
+    /// The line of the first function.
+    fn text(&self) -> &str {
+        match self {
+            Self::Input(line) => line.text,
+            Self::Idle(line) => line,
+        }
+    }
+
+    /// Calls `function` on `text`, the line that the function before it gave.
+    fn call(self, function: &Function, text: &str) -> mlua::Result<Value> {
+        match self {
+            Self::Input(line) => function.call::<Value>((text, line.origin.name())),
+            Self::Idle(_) => function.call::<Value>(text),
+        }
+    }
+}
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -178,7 +248,7 @@ impl Shared {
     }
 }
 
-/// Runs one call of an input function, and gives its result with its time.
+/// Runs one call of a function of a script, and gives its result with its time.
 trait Timer {
     fn time<T>(&mut self, script: &str, call: impl FnOnce() -> T) -> (T, Duration);
 }
@@ -194,13 +264,23 @@ impl Timer for Stopwatch {
     }
 }
 
-/// A script with an input function.
+/// A script with an input function, an idle function, or both.
 struct Loaded {
     id: String,
-    function: Function,
+    functions: Functions,
 }
 
-/// What one input function made of a line.
+impl Loaded {
+    /// The function of `kind`, or none.
+    fn function(&self, kind: Kind) -> Option<&Function> {
+        match kind {
+            Kind::Input => self.functions.input.as_ref(),
+            Kind::Idle => self.functions.idle.as_ref(),
+        }
+    }
+}
+
+/// What one function of a script made of a line.
 enum Outcome {
     /// The line goes on as it is.
     Pass,
@@ -218,7 +298,7 @@ enum Outcome {
 
 /// The scripts of one world in one Lua state. Each script has its own environment.
 pub struct LuaHost {
-    /// The scripts with an input function, in the run order.
+    /// The scripts with an input function or an idle function, in the run order.
     scripts: Vec<Loaded>,
     /// The ids of the scripts that did not load, in the run order.
     failed: Vec<String>,
@@ -288,10 +368,11 @@ impl LuaHost {
             notes.append(&mut shared.take_notes());
             match result {
                 Ok(()) => {
-                    if let Some(function) = lock(&slot).clone() {
+                    let functions = lock(&slot).clone();
+                    if functions.input.is_some() || functions.idle.is_some() {
                         scripts.push(Loaded {
                             id: script.id.clone(),
-                            function,
+                            functions,
                         });
                     }
                 }
@@ -322,28 +403,38 @@ impl LuaHost {
     /// function gets the text that the function before it gave. A drop, a refusal and a held
     /// line end the run. A held line is a gag with a note in `notes`.
     pub fn run(&self, line: PlayerLine<'_>, notes: &mut Vec<Note>) -> HookAction {
-        self.run_with(&mut Stopwatch, line, notes)
+        self.run_with(&mut Stopwatch, Call::Input(line), notes)
     }
 
+    /// Runs the idle function of each script that is on, in the run order, on the anti-idle
+    /// line. The runs end as for [`LuaHost::run`]. A refusal is a held line, as a Lua error.
+    pub fn run_idle(&self, line: &str, notes: &mut Vec<Note>) -> HookAction {
+        self.run_with(&mut Stopwatch, Call::Idle(line), notes)
+    }
+
+    /// Runs the functions of the kind of `call`. A script that is off, or has no function of
+    /// that kind, does not run. The two kinds share the off state of a script.
     fn run_with(
         &self,
         timer: &mut impl Timer,
-        line: PlayerLine<'_>,
+        call: Call<'_>,
         notes: &mut Vec<Note>,
     ) -> HookAction {
+        let kind = call.kind();
         let mut off = lock(&self.off);
         let mut changed: Option<String> = None;
         for (place, script) in self.scripts.iter().enumerate() {
+            let Some(function) = script.function(kind) else {
+                continue;
+            };
             if off.contains(&place) {
                 continue;
             }
-            let text = changed.as_deref().unwrap_or(line.text);
+            let text = changed.as_deref().unwrap_or(call.text());
             self.shared.start();
-            let (result, took) = timer.time(&script.id, || {
-                script.function.call::<Value>((text, line.origin.name()))
-            });
+            let (result, took) = timer.time(&script.id, || call.call(function, text));
             notes.append(&mut self.shared.take_notes());
-            let outcome = self.outcome(&script.id, text, result);
+            let outcome = self.outcome(kind, &script.id, text, result);
             let stopped = matches!(outcome, Outcome::Limit(_));
             let slow = (took > SLOW_CALL && !stopped).then(|| {
                 off.insert(place);
@@ -388,8 +479,9 @@ impl LuaHost {
         }
     }
 
-    /// What the result of one call of the script `id` on `line` does.
-    fn outcome(&self, id: &str, line: &str, result: mlua::Result<Value>) -> Outcome {
+    /// What the result of one call of the function of `kind` of the script `id` on `line` does.
+    /// For an idle function, a refusal is a held line.
+    fn outcome(&self, kind: Kind, id: &str, line: &str, result: mlua::Result<Value>) -> Outcome {
         let held = |what: &str| {
             Outcome::Held(Note::Error {
                 kind: NoteKind::Error,
@@ -409,7 +501,10 @@ impl LuaHost {
             Ok(Value::Boolean(false)) => Outcome::Drop,
             Ok(Value::String(text)) => match text.to_str() {
                 Ok(text) => Outcome::Text(text.to_owned()),
-                Err(_) => held("the input function returned a text that is not UTF-8"),
+                Err(_) => held(&format!(
+                    "the {} returned a text that is not UTF-8",
+                    kind.name()
+                )),
             },
             Ok(value) => {
                 let refusal = value
@@ -417,9 +512,13 @@ impl LuaHost {
                     .filter(|data| data.is::<Refusal>())
                     .and_then(|data| data.user_value::<LuaString>().ok());
                 match refusal {
-                    Some(text) => Outcome::Refuse(cut(&text.as_bytes(), REFUSAL_TEXT_MAX)),
+                    Some(text) if kind == Kind::Input => {
+                        Outcome::Refuse(cut(&text.as_bytes(), REFUSAL_TEXT_MAX))
+                    }
+                    Some(_) => held(&format!("the {} returned a refusal", kind.name())),
                     None => held(&format!(
-                        "the input function returned a {}",
+                        "the {} returned a {}",
+                        kind.name(),
                         value.type_name()
                     )),
                 }
@@ -435,6 +534,10 @@ impl LuaHost {
 impl Hook for LuaHost {
     fn on_player_line(&self, line: PlayerLine<'_>, notes: &mut Vec<Note>) -> HookAction {
         self.run(line, notes)
+    }
+
+    fn on_idle(&self, line: &str, notes: &mut Vec<Note>) -> HookAction {
+        self.run_idle(line, notes)
     }
 
     fn on_connect(&self) {
@@ -629,7 +732,7 @@ fn require_function(lua: &Lua, base: &Table, modules: &'static [Module]) -> mlua
     })
 }
 
-/// Runs the text of `script` once in a new environment. `slot` gets its input function.
+/// Runs the text of `script` once in a new environment. `slot` gets its functions.
 #[expect(
     clippy::too_many_arguments,
     reason = "each argument is a part of the state that the load of one script reads"
@@ -680,6 +783,40 @@ fn load_script(
         .exec()
 }
 
+/// The function of `mu` that puts a function of `kind` in `slot`. A value that is not a
+/// function, and a second function of that kind, are errors of the load.
+fn register_function(lua: &Lua, slot: &Slot, kind: Kind) -> mlua::Result<Function> {
+    let slot = Arc::clone(slot);
+    lua.create_function(move |lua, value: Value| {
+        let function = match value {
+            Value::Function(function) => function,
+            other => {
+                let text = format!(
+                    "{} takes a function, but it got {}",
+                    kind.register(),
+                    kind_of(&other)
+                );
+                return Err(caller_error(lua, &text));
+            }
+        };
+        let mut functions = lock(&slot);
+        let place = match kind {
+            Kind::Input => &mut functions.input,
+            Kind::Idle => &mut functions.idle,
+        };
+        if place.is_some() {
+            let text = format!(
+                "{}: this script already has an {}",
+                kind.register(),
+                kind.name()
+            );
+            return Err(caller_error(lua, &text));
+        }
+        *place = Some(function);
+        Ok(())
+    })
+}
+
 /// The table `mu` of the script `id`.
 fn mu_table(
     lua: &Lua,
@@ -689,29 +826,8 @@ fn mu_table(
     slot: &Slot,
 ) -> mlua::Result<Table> {
     let mu = lua.create_table()?;
-    let on_input = {
-        let slot = Arc::clone(slot);
-        lua.create_function(move |lua, value: Value| {
-            let function = match value {
-                Value::Function(function) => function,
-                other => {
-                    let kind = kind_of(&other);
-                    let text = format!("mu.on_input takes a function, but it got {kind}");
-                    return Err(caller_error(lua, &text));
-                }
-            };
-            let mut slot = lock(&slot);
-            if slot.is_some() {
-                return Err(caller_error(
-                    lua,
-                    "mu.on_input: this script already has an input function",
-                ));
-            }
-            *slot = Some(function);
-            Ok(())
-        })?
-    };
-    mu.set("on_input", on_input)?;
+    mu.set("on_input", register_function(lua, slot, Kind::Input)?)?;
+    mu.set("on_idle", register_function(lua, slot, Kind::Idle)?)?;
     mu.set(
         "refuse",
         lua.create_function(|lua, value: Value| {
@@ -1007,7 +1123,14 @@ mod tests {
             text,
             origin: Origin::Player,
         };
-        let action = host.run_with(timer, line, &mut notes);
+        let action = host.run_with(timer, Call::Input(line), &mut notes);
+        (action, notes)
+    }
+
+    /// Runs the idle functions of `host` on the anti-idle line `text`.
+    fn idle(host: &LuaHost, text: &str) -> (HookAction, Vec<Note>) {
+        let mut notes = Vec::new();
+        let action = host.run_idle(text, &mut notes);
         (action, notes)
     }
 
@@ -1074,6 +1197,66 @@ mod tests {
             error,
             "scripts/global/a.lua:2: mu.on_input takes a function, but it got number"
         );
+    }
+
+    #[test]
+    fn a_second_idle_function() {
+        let text = b"mu.on_idle(function() end)\nmu.on_idle(function() return 'x' end)";
+        let (host, error) = load_error_of(&[file("two", text)]);
+        assert!(error.starts_with("scripts/global/two.lua:2: "), "{error}");
+        assert!(error.contains("already has an idle function"), "{error}");
+        assert_eq!(idle(&host, "@@"), (HookAction::Pass, vec![]));
+    }
+
+    #[test]
+    fn an_idle_function_that_is_not_a_function() {
+        let (_, error) = load_error_of(&[file("a", b"local x = 1\nmu.on_idle(5)")]);
+        assert_eq!(
+            error,
+            "scripts/global/a.lua:2: mu.on_idle takes a function, but it got number"
+        );
+    }
+
+    #[test]
+    fn a_script_with_only_an_idle_function() {
+        let host = host(&[("a", "mu.on_idle(function(line) return line .. ' x' end)")]);
+        assert_eq!(idle(&host, "@@"), (change("@@ x"), vec![]));
+        assert_eq!(send(&host, "hi"), (HookAction::Pass, vec![]));
+    }
+
+    #[test]
+    fn an_idle_refusal_is_held() {
+        let host = host(&[("a", "mu.on_idle(function() return mu.refuse('no') end)")]);
+        let (action, notes) = idle(&host, "@@");
+        let wanted =
+            "script a: the idle function returned a refusal, so the engine held the line: @@";
+        assert_eq!(
+            (action, one_error(&notes)),
+            (HookAction::Gag, (NoteKind::Error, wanted))
+        );
+    }
+
+    #[test]
+    fn an_idle_function_over_the_step_budget_turns_the_script_off() {
+        let host = host(&[(
+            "a",
+            "mu.on_idle(function() for i = 1, 1010000 do end end)
+             mu.on_input(function(line) return line .. '!' end)",
+        )]);
+        let (action, notes) = idle(&host, "@@");
+        over_the_budget_of(&action, &notes, "@@");
+        assert_eq!(send(&host, "hi"), (HookAction::Pass, vec![]));
+    }
+
+    #[test]
+    fn an_input_function_over_the_step_budget_turns_off_the_idle_function() {
+        let host = host(&[(
+            "a",
+            "mu.on_input(function() for i = 1, 1010000 do end end)
+             mu.on_idle(function(line) return line .. ' x' end)",
+        )]);
+        over_the_budget(&host, "hi");
+        assert_eq!(idle(&host, "@@"), (HookAction::Pass, vec![]));
     }
 
     #[test]

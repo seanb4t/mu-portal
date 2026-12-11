@@ -855,3 +855,89 @@ fn a_pennmush_game_replaces_the_emit_script_of_tinymux() {
     );
     assert_eq!(lines_of(&config, &["emit hi"]), ["emit hi"]);
 }
+
+// `mu world input --idle`.
+
+/// Runs `mu world input alpha/aria --idle --config <dir>`, with a stdin line that the verb
+/// must not read.
+fn idle(config: &Config) -> Output {
+    let dir = config.path().to_str().unwrap();
+    mu_stdin(
+        &["world", "input", WORLD, "--idle", "--config", dir],
+        &[],
+        b"from stdin\n",
+    )
+}
+
+/// A script whose idle function has the body `body`.
+fn on_idle(body: &str) -> String {
+    format!("mu.on_idle(function(line) {body} end)")
+}
+
+#[test]
+fn a_second_idle_function() {
+    let script = "mu.on_idle(function() end)\nmu.on_idle(function() end)";
+    let (status, _, errors) = result(&idle(&global("two", script)));
+    assert_eq!(status, Some(1));
+    each_holds(&errors, 1, &["scripts/global/two.lua"]);
+}
+
+#[test]
+fn an_idle_function_that_is_not_a_function() {
+    let (status, _, errors) = result(&idle(&global("a", "mu.on_idle(5)")));
+    assert_eq!(status, Some(1));
+    each_holds(&errors, 1, &["scripts/global/a.lua:1:", "number"]);
+}
+
+#[test]
+fn an_idle_function_replaces_the_line() {
+    let config = global("a", &on_idle("return line .. ' x'"));
+    assert_eq!(clean(&idle(&config)), "@@ x\n");
+}
+
+#[test]
+fn the_idle_functions_run_from_the_character_to_the_type() {
+    let config = global("g", &on_idle("return line .. ' g'")).file(
+        "scripts/characters/alpha/aria/c.lua",
+        &on_idle("return 'IDLE'"),
+    );
+    assert_eq!(clean(&idle(&config)), "IDLE g\n");
+}
+
+#[test]
+fn an_idle_function_returns_a_refusal() {
+    let config = global("a", &on_idle("return mu.refuse('no')"));
+    let (status, text, errors) = result(&idle(&config));
+    assert_eq!((status, text.as_str()), (Some(0), ""));
+    each_holds(&errors, 1, &["script a: "]);
+}
+
+#[test]
+fn an_idle_function_returns_an_empty_line() {
+    let config = global("a", &on_idle("return ''"));
+    assert_eq!(clean(&idle(&config)), "");
+}
+
+#[test]
+fn the_idle_command_of_the_type() {
+    let game = BASE_GAME.replace("tinymux", "aresmush");
+    let config = Config::base().file("games/alpha.toml", &game);
+    assert_eq!(clean(&idle(&config)), "keepalive\n");
+}
+
+#[test]
+fn a_world_with_no_anti_idle_command() {
+    let game = BASE_GAME.replace("tinymux", "plain");
+    let config = Config::base()
+        .file("types/plain.toml", "")
+        .file("games/alpha.toml", &game);
+    let (status, text, errors) = result(&idle(&config));
+    assert_eq!((status, text.as_str()), (Some(1), ""));
+    each_holds(&errors, 1, &["anti_idle.command"]);
+}
+
+#[test]
+fn an_idle_skip() {
+    let config = global("a", &on_idle("return false"));
+    assert_eq!(clean(&idle(&config)), "");
+}

@@ -136,6 +136,12 @@ pub trait Hook: Send + Sync + 'static {
         HookAction::Pass
     }
 
+    /// Runs on the anti-idle line at each anti-idle deadline, and for `mu world input --idle`.
+    /// The hook can add to `notes`.
+    fn on_idle(&self, _line: &str, _notes: &mut Vec<Note>) -> HookAction {
+        HookAction::Pass
+    }
+
     /// Runs at the start of each connect of the world, before the connection opens.
     fn on_connect(&self) {}
 }
@@ -258,4 +264,75 @@ fn player_send(hooked: Hooked) -> PlayerSend {
         return PlayerSend::LineBreak;
     }
     PlayerSend::Line(hooked.text)
+}
+
+/// Runs each hook on the anti-idle line `command`, and decides what the game gets.
+pub fn run_idle_hooks(hooks: &[Arc<dyn Hook>], command: &str, notes: &mut Vec<Note>) -> PlayerSend {
+    let hooked = run_hooks(hooks, command, |hook, line| hook.on_idle(line, notes));
+    idle_send(hooked)
+}
+
+/// What the game gets of the anti-idle line after the hooks: the checks of a line from the
+/// player, then a skip for an empty line or a refusal. So the result is [`PlayerSend::Gagged`],
+/// [`PlayerSend::LineBreak`], or a line that is not empty and holds no CR and no LF.
+fn idle_send(hooked: Hooked) -> PlayerSend {
+    match player_send(hooked) {
+        PlayerSend::Line(text) if text.is_empty() => PlayerSend::Gagged,
+        PlayerSend::Refused { .. } => PlayerSend::Gagged,
+        send => send,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    /// A hook whose idle function gives `text`.
+    struct Idle(&'static str);
+
+    impl Hook for Idle {
+        fn on_idle(&self, _line: &str, _notes: &mut Vec<Note>) -> HookAction {
+            HookAction::Change {
+                text: Some(self.0.to_owned()),
+                streams: None,
+            }
+        }
+    }
+
+    fn idle(text: &'static str) -> PlayerSend {
+        let hooks: Vec<Arc<dyn Hook>> = vec![Arc::new(Idle(text))];
+        run_idle_hooks(&hooks, "@@", &mut Vec::new())
+    }
+
+    #[test]
+    fn an_empty_idle_line_is_a_skip() {
+        assert_eq!(idle(""), PlayerSend::Gagged);
+    }
+
+    #[test]
+    fn an_idle_line_break_is_refused() {
+        assert_eq!(idle("a\nb"), PlayerSend::LineBreak);
+    }
+
+    proptest! {
+        #[test]
+        fn idle_send_gives_one_line_or_nothing(
+            // With `(?s)`, `.` also takes a CR and an LF.
+            text in "(?s).{0,8}",
+            gagged in any::<bool>(),
+            refused in proptest::option::of(any::<String>()),
+        ) {
+            let hooked = Hooked { text, streams: None, gagged, refused };
+            match idle_send(hooked) {
+                PlayerSend::Gagged | PlayerSend::LineBreak => {}
+                PlayerSend::Line(line) => {
+                    prop_assert!(!line.is_empty());
+                    prop_assert!(!line.contains(['\r', '\n']), "{line:?}");
+                }
+                send @ PlayerSend::Refused { .. } => prop_assert!(false, "{send:?}"),
+            }
+        }
+    }
 }

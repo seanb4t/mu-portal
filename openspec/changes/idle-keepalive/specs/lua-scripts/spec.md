@@ -108,7 +108,7 @@ IF a call of an idle function ends with a Lua error, THEN the world SHALL send n
 - **AND** the exit status is 0
 
 #### Scenario: A world with no anti-idle command
-- **GIVEN** the game `alpha` has no type, and no layer sets `anti_idle.command`
+- **GIVEN** the game `alpha` extends the user type `plain`, which sets no field, and no layer sets `anti_idle.command`
 - **WHEN** the user runs `mu world input alpha/aria --idle --config <dir>`
 - **THEN** stderr names `anti_idle.command`
 - **AND** the exit status is 1

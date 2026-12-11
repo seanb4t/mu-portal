@@ -12,7 +12,8 @@ use mu_core::rules::RuleState;
 use mu_core::world::{Entry, FIELD_PATHS, Script};
 use mu_core::{
     Framer as _, Hook, Inbound, LINE_BREAK_ERROR, LineFramer, LuaHost, Note, NoteKind, Origin,
-    PlayerLine, PlayerSend, Reconnect, ReconnectMode, ResolvedWorld, run_player_hooks,
+    PlayerLine, PlayerSend, Reconnect, ReconnectMode, ResolvedWorld, run_idle_hooks,
+    run_player_hooks,
 };
 
 use clap::CommandFactory as _;
@@ -57,6 +58,10 @@ enum WorldCommand {
     Input {
         /// The id of the world, `<game>/<character>`
         id: String,
+        /// Read no stdin: run the idle functions once on `anti_idle.command`, and print the
+        /// anti-idle line that the game gets
+        #[arg(long)]
+        idle: bool,
         #[command(flatten)]
         config: ConfigArgs,
     },
@@ -143,7 +148,8 @@ pub fn run(args: &WorldArgs) -> ExitCode {
             Ok(world) => run_match(&world),
             Err(code) => code,
         },
-        WorldCommand::Input { id, config } => match world_of(config, id) {
+        WorldCommand::Input { id, idle, config } => match world_of(config, id) {
+            Ok(world) if *idle => run_idle_input(&world),
             Ok(world) => run_input(&world),
             Err(code) => code,
         },
@@ -380,6 +386,38 @@ fn run_input(world: &ResolvedWorld) -> ExitCode {
             PlayerSend::LineBreak => crate::warn("world", &LINE_BREAK_ERROR),
         }
     }
+    let printed = crate::print("world", &text);
+    if failed_load {
+        ExitCode::from(1)
+    } else {
+        printed
+    }
+}
+
+/// Runs `mu world input --idle`: the idle functions once on `anti_idle.command`, whatever the
+/// mode of `anti_idle`. A skip prints nothing.
+fn run_idle_input(world: &ResolvedWorld) -> ExitCode {
+    let Some(command) = world.anti_idle.command() else {
+        crate::warn(
+            "world",
+            &format_args!("{}: anti_idle.command: no layer sets it", world.id),
+        );
+        return ExitCode::from(1);
+    };
+    let (host, notes) = LuaHost::load(world);
+    let failed_load = report_notes(notes);
+    let hooks: [Arc<dyn Hook>; 1] = [Arc::new(host)];
+    let mut notes = Vec::new();
+    let send = run_idle_hooks(&hooks, command, &mut notes);
+    report_notes(notes);
+    let text = match send {
+        PlayerSend::Line(line) => format!("{line}\n"),
+        PlayerSend::Gagged | PlayerSend::Refused { .. } => String::new(),
+        PlayerSend::LineBreak => {
+            crate::warn("world", &LINE_BREAK_ERROR);
+            String::new()
+        }
+    };
     let printed = crate::print("world", &text);
     if failed_load {
         ExitCode::from(1)

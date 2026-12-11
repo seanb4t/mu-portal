@@ -28,7 +28,7 @@ use crate::registry::Router;
 use crate::rules::{RuleState, Rules};
 use crate::script::{
     DEPTH_LIMIT, Handler, Hook, LINE_BREAK_ERROR, LOG_KIND, LogLevel, Note, PlayerLine, PlayerSend,
-    RATE_PER_SECOND, run_game_hooks, run_player_hooks,
+    RATE_PER_SECOND, run_game_hooks, run_idle_hooks, run_player_hooks,
 };
 use crate::secret::{MASK, Secret, SecretSource};
 use crate::telnet;
@@ -1335,8 +1335,9 @@ impl Session {
         }
     }
 
-    /// Sends the anti-idle line at its deadline `at`, and records it as an input of the
-    /// system. The deadline counts even when no line goes out.
+    /// Runs the idle functions on the anti-idle command at its deadline `at`, sends the line
+    /// that they give, and records it as an input of the system. The deadline counts even when
+    /// no line goes out: a skip, a Lua error or a line break.
     async fn on_anti_idle(&mut self, at: Instant) -> Result<(), PortalError> {
         let Conn::Up {
             phase: Phase::Live(live),
@@ -1349,7 +1350,16 @@ impl Session {
         let Some((command, _)) = self.settings.anti_idle.active() else {
             return Ok(());
         };
-        let text = command.to_owned();
+        let mut notes = Vec::new();
+        let send = run_idle_hooks(&self.settings.hooks, command, &mut notes);
+        self.notes(notes, 0).await?;
+        let text = match send {
+            PlayerSend::Line(text) => text,
+            PlayerSend::Gagged | PlayerSend::Refused { .. } => return Ok(()),
+            PlayerSend::LineBreak => {
+                return self.script_error("line-break", LINE_BREAK_ERROR, 0).await;
+            }
+        };
         // A failed write already recorded the disconnect.
         if self.write_line(&text, 0).await.is_err() {
             return Ok(());
