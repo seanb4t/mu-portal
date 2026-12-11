@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve
 phase: implementation
-reviewed_at: 2026-12-11T17:23:02+00:00
-head: 538a3f117d5eb1f1d82b10c2e2eba8107da452ce
-round: 3
+reviewed_at: 2026-12-11T17:34:28+00:00
+head: 2ad457674fab77a0d265271a592fb903e35ff547
+round: 4
 next_id: 20
 lenses:
   spec-lint: not-applicable
@@ -19,9 +19,6 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-17 | verify | blocker | in-change | ver-1.1: Task 7.3 is not done in tasks.md. Its step is a run of mise run check, not this review or the archive, so the exception does not hold. The recorded run of mise run check exited 0, so only the box is open.; ver-4.1: Task 7.3 is not done: apply.json lists it with done false. It is the whole check after the review, not the review or the archive itself.; ver-6.1: Task 7.3 is not done: its box in tasks.md is open. It is a final check, not this review or the archive, so the exception does not cover it.; ver-7.1: Task 7.3 is not done in apply.json, and it is not this review or the archive.; ver-8.1: Task 7.3 is not done: apply.json lists it with done false, and its box in tasks.md is open.; ver-9.1: Task 7.3 is not done: apply.json lists it with done false, and its box in tasks.md is open, though the recorded run of mise run check exited 0. | tasks.md > 7. Reviews and the whole check — "- [ ] 7.3 Run `mise run check` on the branch. Make sure that it passes. Verify with `mise run check`. Covers: none" | ver-1.1: Run mise run check on the branch after the review fixes, and tick task 7.3 when it exits 0.; ver-4.1: Run `mise run check` on the branch after the review, and tick task 7.3 when it exits 0.; ver-6.1: Run `mise run check` on the branch at the final head, and tick task 7.3 when it exits 0. The controller's run of `mise run check` exited 0 at this head.; ver-7.1: Run `mise run check` on the branch at head and tick task 7.3 when it exits 0.; ver-8.1: Run `mise run check` at the final head after the review, and tick 7.3 when it exits 0.; ver-9.1: Run mise run check on the branch at head, and tick task 7.3 when it exits 0. |  | severity? should-fix 0.68 | unmet-requirement |
-| R-18 | verify | blocker | in-change | Task 7.3 is not done in tasks.md. It is not the review or the archive, so it does not stay open while the review runs. | tasks.md > 7. Reviews and the whole check — "- [ ] 7.3 Run `mise run check` on the branch. Make sure that it passes. Verify with `mise run check`." | Run mise run check on the branch (the controller's run of it exited 0) and tick task 7.3. |  |  | unmet-requirement |
-| R-19 | verify | should-fix | in-change | D3 says Model::alert gives the hint first. At head, Model::alert still gives only the notice, and a new Model::alert_bar gives the hint first. design.md records no deviation. The behaviour matches the requirement, because dismiss_alert must keep using the notice alone. | design.md > D3: The hint is computed from the arm, and is no notice — "`Model::alert` gives the hint first, as a warning of no world, while it shows. Else it gives the notice of today." | Change D3 (and task 2.1) to say that `Model::alert_bar` gives the hint first, and that `Model::alert` stays the notice that `dismiss_alert` removes. |  |  | drift |
 
 ## Repeats
 
@@ -38,10 +35,11 @@ None.
 | 1 | plan | pass | 5b4db0efaa1260ffb0159f8e9c5ae4018e2e3235 | a9b3df20d9c087a30085bca4c52682087b9b28211d811b6c331344cd997d7692 | 3ab1992b5241 | changes-requested | 16 | 0 | 0 | 0 |  |
 | 2 | plan | check | 7228af9a457c69fb77ec71eeedc5c87661f5bc2a | 2345d4ad22426c8c87e02e478b7521f7fe788300bb5f9f01d24a7c8d1f2c0d87 | fe20ecaec549 | approve | 0 | 0 | 0 | 0 |  |
 | 3 | implementation | pass | 538a3f117d5eb1f1d82b10c2e2eba8107da452ce | 985bfca87c8035f4a5fe8558a823d58406ea483b461f4337695d198880bab6cc | c8f5b5f3c5ed | changes-requested | 3 | 0 | 0 | 16 |  |
+| 4 | implementation | retry | 2ad457674fab77a0d265271a592fb903e35ff547 | 565fccdfc79d19bcfee14568bce3dbb89e6bb79a29101d47c4a5b80cc2753ba8 | c8f5b5f3c5ed | approve | 0 | 0 | 0 | 3 |  |
 
 ## Judge
 
-judge: 6 questions, 0.000 USD
+judge: 0 questions, 0.000 USD
 
 ## Requirements
 
@@ -229,33 +227,10 @@ None.
 
 ## Lens notes
 
-- verify: Task 7.1 is open, and its only step is this review, so it gets no open-task finding.
-- verify: D2 and D6 hold at head: run_entry takes Model::press, a run with no name goes to quit_command, and run_command no longer turns a Key arm into a Command arm.
-- verify: Typed keys between two /quit keep the Command arm, because disarm_quit ends only a Key arm. quit_twice_while_a_text_waits proves this on the built binary.
-- verify: Batch 2 grades only its requirement. Task 7.3 (Run `mise run check` on the branch) is still open in apply.json; verification-runs.txt records `mise run check` with exit 0. Completeness findings for the change as a whole are left to batch 1 and are not raised here.
-- verify: The covering test the_guide_lists_every_default_key is not in the diff; it predates the change and compares the guide tables with the four default keymaps. It ran in the passed runs `cargo nextest run -p mu-tui --locked` and `mise run check`.
-- verify: D8 holds at head: the four tables have the ctrl+d row, and the passages on the small screen, the alert-bar hint, the list of commands, the keys of the view and the end of a sequence wait name the two presses or Ctrl+D. first-run.md line 71 says a quit needs two presses within 2 seconds. Neither page names a GitHub issue.
-- verify: ver-1 is a change-wide completeness finding; other verify batches may raise the same open task 7.3.
-- verify: another_key_cancels_a_quit_command submits /quit before any draw, so the screen is unset rather than 80x24; with no screen too_small is false, so it acts as the large screen of the GIVEN.
-- verify: Invariant I2 holds: dispatch_key in crates/mu-tui/src/update.rs routes only the pane keymap's quit entry below the minimum, and no_input_acts_below_the_minimum filters out Ctrl+C and Ctrl+D.
-- verify: The hint is computed from the arm (Model::quit_hint, model.rs:894) and never stored, so it replaces no notice; the_hint_keeps_an_error_of_the_world (app.rs:1527) asserts the error shows again after another key.
-- verify: The hint shows only while armed_key holds (now_ms - since_ms < QUIT_WINDOW_MS, model.rs:885), not for ALERT_WARNING_MS; the_hint_goes_after_2_seconds (app.rs:1478) asserts it at 1999 and 2000 ms.
-- verify: Task 7.1 is open, but its only step is this review, so it gets no open-task finding.
-- verify: No row of prior.json belongs to this batch's requirement in a way that is still open: R-5 (Esc removes two notices) is gone, because run_entry returns after disarm_quit for AlertDismiss while the hint shows (update.rs:1215).
-- verify: ctrl_d_quits_from_the_menu would still pass if Keymap::completion lacked Ctrl+D, because on_menu_key closes the menu and hands an unbound key to the panes keymap, which binds Ctrl+D. The binding itself is asserted by the_guide_lists_every_default_key in crates/mu-tui/tests/keymap.rs, which compares each default keymap with the guide table that lists ctrl+d.
-- verify: Tasks 7.1 (this review) and 7.3 (mise run check) are open in apply.json. 7.1 is the review itself. The verification run of mise run check exited 0. This batch leaves the open-task finding for 7.3 to the batch that checks completeness of the whole change.
-- verify: All ten verification runs exited 0, including cargo nextest run -p mu-tui --locked and cargo nextest run -p mu-cli --test client --locked, which run every test cited here.
-- verify: ver-1 comes from the Completeness check of the whole change. Another batch may raise the same open task. Task 7.1 is this review, so it gets no finding.
-- verify: The entry view takes the keys of `quit` from the panes keymap, because `quit` is not a modal entry (entry_view.rs lines 142-148). So the scenario depends only on the order of the binds in `Keymap::default`, which binds Ctrl+C and then Ctrl+D.
-- verify: Task 7.1 is open, but its only step is this review, so it gets no open-task finding.
-- verify: ctrl_d_ends_the_sequence asserts empty effects and no alert after Ctrl+G, W, Ctrl+D. A run of the default `leader w d` (disconnect) gives Effect::Disconnect or a warning, so the test fails if the fallback to the plain key returns for Ctrl+D.
-- verify: The verification runs `cargo nextest run -p mu-tui --test arrange --locked` and `cargo nextest run -p mu-tui --locked` exited 0, so the four arrange tests passed.
-- verify: another_key_cancels_a_quit_in_arrange_mode runs every press at the clock of support::clocked (0 ms), so each Ctrl+C falls inside the window; dropping the disarm in arrange_key or in the undo branch of arrange_entry makes it fail.
-- verify: Task 7.1 is open, but its only step is this review, so it gets no open-task finding.
-- verify: unlisted-edge: an unbound wheel step in arrange mode between two presses of Ctrl+C does not cancel the quit (update.rs line 979 returns with no disarm_quit). No scenario covers it and Not covered does not list it. No stated scenario is wrong on it, because the scenarios speak of keys.
-- verify: Task 7.1 is open, but its only step is this review, so it is no finding.
-- verify: The hint scenarios that name the top row of the pane of main read Model::shows_an_alert, which is alert_bar().is_some(), the same function draw_alert_bar in view.rs draws from.
-- verify: The Shift+Enter, late-answer and 2027 scenarios are unchanged in substance; their binary tests changed only to send two Ctrl+C bytes in one write.
+- verify: R-17 and R-18: task 7.3 is ticked in tasks.md line 35 and done in apply.json, and the recorded run of mise run check exited 0. No finding.
+- verify: R-19: D3 of design.md now names Model::alert_bar, which gives the hint first (crates/mu-tui/src/model.rs line 864), while Model::alert stays the stored notice that dismiss_alert removes. view.rs draw_alert_bar reads alert_bar. No drift remains.
+- verify: Task 7.1 is open; its only step is this review, so the exception holds and it is no open-task finding.
+- verify: The retry names no requirement to grade, so requirements and matrix are empty; the merge keeps the earlier grades.
 
 ## Ledger
 
@@ -277,9 +252,9 @@ None.
 | R-14 | 1 | 3 | suggestion | in-change |  | ["artifact",["design.md","D3: The hint is a short alert with no line"],"`Model::disarm_quit` removes the alert whose `since` and text equal those of the arm."] | resolved | resolved in round 3 from fixed 12aef574cedf1ec350a5e3b5bd17a58e25380212 | 1 |  | severity? should-fix 0.65 | D3 removes the hint by matching the arm's text, but D1 gives the arm no text. If the server takes a waiting line between the presses, the text built again differs, and another key leaves the hint. |
 | R-15 | 1 | 3 | suggestion | in-change |  | ["path","crates/mu-tui/src/model.rs",859] | resolved | resolved in round 3 from fixed 12aef574cedf1ec350a5e3b5bd17a58e25380212 | 1 |  | severity? should-fix 0.75 | Every first press now places a warning in the alert slot of the focused world, so an error of that world, which stays until a dismiss, is lost from the alert bar by one Ctrl+C. Not covered does not list it. |
 | R-16 | 1 | 3 | suggestion | in-change |  | ["artifact",["design.md","D3: The hint is a short alert with no line"],"The text is `press <key> again to quit`, or `<count> not sent yet; press <key> again to quit and drop them`"] | resolved | resolved in round 3 from fixed 12aef574cedf1ec350a5e3b5bd17a58e25380212 | 1 |  |  | The hint text `press <key> again to quit` is built in D3 (model/update) and again in D5 (view); the shared part can take one helper. |
-| R-17 | 3 | 3 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","7. Reviews and the whole check"],"- [ ] 7.3 Run `mise run check` on the branch. Make sure that it passes. Verify with `mise run check`. Covers: none"] | fixed | 8c3e366568a541c2080b4d42d7cfc5c6dc8ab1da | 3 |  | severity? should-fix 0.68 | ver-1.1: Task 7.3 is not done in tasks.md. Its step is a run of mise run check, not this review or the archive, so the exception does not hold. The recorded run of mise run check exited 0, so only the box is open.; ver-4.1: Task 7.3 is not done: apply.json lists it with done false. It is the whole check after the review, not the review or the archive itself.; ver-6.1: Task 7.3 is not done: its box in tasks.md is open. It is a final check, not this review or the archive, so the exception does not cover it.; ver-7.1: Task 7.3 is not done in apply.json, and it is not this review or the archive.; ver-8.1: Task 7.3 is not done: apply.json lists it with done false, and its box in tasks.md is open.; ver-9.1: Task 7.3 is not done: apply.json lists it with done false, and its box in tasks.md is open, though the recorded run of mise run check exited 0. |
-| R-18 | 3 | 3 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","7. Reviews and the whole check"],"- [ ] 7.3 Run `mise run check` on the branch. Make sure that it passes. Verify with `mise run check`."] | fixed | 8c3e366568a541c2080b4d42d7cfc5c6dc8ab1da | 3 |  |  | Task 7.3 is not done in tasks.md. It is not the review or the archive, so it does not stay open while the review runs. |
-| R-19 | 3 | 3 | should-fix | in-change | drift | ["artifact",["design.md","D3: The hint is computed from the arm, and is no notice"],"`Model::alert` gives the hint first, as a warning of no world, while it shows. Else it gives the notice of today."] | fixed | 600221819fbd8caeaf1b3a6a52b84aa8eb4f417f | 3 |  |  | D3 says Model::alert gives the hint first. At head, Model::alert still gives only the notice, and a new Model::alert_bar gives the hint first. design.md records no deviation. The behaviour matches the requirement, because dismiss_alert must keep using the notice alone. |
+| R-17 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","7. Reviews and the whole check"],"- [ ] 7.3 Run `mise run check` on the branch. Make sure that it passes. Verify with `mise run check`. Covers: none"] | resolved | resolved in round 4 from fixed 8c3e366568a541c2080b4d42d7cfc5c6dc8ab1da | 3 |  | severity? should-fix 0.68 | ver-1.1: Task 7.3 is not done in tasks.md. Its step is a run of mise run check, not this review or the archive, so the exception does not hold. The recorded run of mise run check exited 0, so only the box is open.; ver-4.1: Task 7.3 is not done: apply.json lists it with done false. It is the whole check after the review, not the review or the archive itself.; ver-6.1: Task 7.3 is not done: its box in tasks.md is open. It is a final check, not this review or the archive, so the exception does not cover it.; ver-7.1: Task 7.3 is not done in apply.json, and it is not this review or the archive.; ver-8.1: Task 7.3 is not done: apply.json lists it with done false, and its box in tasks.md is open.; ver-9.1: Task 7.3 is not done: apply.json lists it with done false, and its box in tasks.md is open, though the recorded run of mise run check exited 0. |
+| R-18 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","7. Reviews and the whole check"],"- [ ] 7.3 Run `mise run check` on the branch. Make sure that it passes. Verify with `mise run check`."] | resolved | resolved in round 4 from fixed 8c3e366568a541c2080b4d42d7cfc5c6dc8ab1da | 3 |  |  | Task 7.3 is not done in tasks.md. It is not the review or the archive, so it does not stay open while the review runs. |
+| R-19 | 3 | 4 | should-fix | in-change | drift | ["artifact",["design.md","D3: The hint is computed from the arm, and is no notice"],"`Model::alert` gives the hint first, as a warning of no world, while it shows. Else it gives the notice of today."] | resolved | resolved in round 4 from fixed 600221819fbd8caeaf1b3a6a52b84aa8eb4f417f | 3 |  |  | D3 says Model::alert gives the hint first. At head, Model::alert still gives only the notice, and a new Model::alert_bar gives the hint first. design.md records no deviation. The behaviour matches the requirement, because dismiss_alert must keep using the notice alone. |
 
 ## Reviewed files
 
@@ -298,7 +273,7 @@ None.
 | docs/src/content/docs/guides/first-run.md | 967e624cc9efd949554d2266a9b6367ede599b94 |
 | openspec/changes/quit-twice/.openspec.yaml | 4df70a9fc84b2f2a02755c8822f55ee419ab6e87 |
 | openspec/changes/quit-twice/clarify.md | 7b96030bd2b138df8012855357bd029a13d66fa0 |
-| openspec/changes/quit-twice/design.md | 4c2136ce198d69a4f8bdbf172853bbdf9351d9c7 |
+| openspec/changes/quit-twice/design.md | a5358cbe8c07997db6511ad3be7689aaeb6501f6 |
 | openspec/changes/quit-twice/proposal.md | de60ef32cef58e3204ff9aa2e05bf8ff58529013 |
 | openspec/changes/quit-twice/specs/client-commands/spec.md | 00c421e2632e21ff1864c94533e89110cdd8fb08 |
 | openspec/changes/quit-twice/specs/client-config/spec.md | 664ce39109dc9c6d6d694f5887e6ee7133d3de29 |
@@ -309,7 +284,7 @@ None.
 | openspec/changes/quit-twice/specs/key-sequences/spec.md | 7adb23c10cf2890122616193a6eea4366ba8bcd4 |
 | openspec/changes/quit-twice/specs/layout-editing/spec.md | 30d824566454853910854b8bfb3612a2c882a3fe |
 | openspec/changes/quit-twice/specs/terminal-client/spec.md | 25dcbef56abf0ef1e2921446103a4eb5f60a8708 |
-| openspec/changes/quit-twice/tasks.md | sha256:258b79f467564a89c4172896e70f6bc161875ad77f1d6fd40363d24a9d6f6e5a |
+| openspec/changes/quit-twice/tasks.md | sha256:c6c39c8ddcabb7c7a4294e18094d79c6bed54fc3282ddd2352cb50ac77657793 |
 | openspec/review.json | absent |
 
 ## Plan review (2026-12-11)
