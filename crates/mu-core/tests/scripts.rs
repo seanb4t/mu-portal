@@ -655,25 +655,38 @@ async fn a_hook_sets_the_streams() {
     assert_eq!(event.streams, streams(&["pages"]));
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_hook_cannot_name_the_notices() {
+/// Runs a hook that gives each game line with `hi` the streams `names`, on two lines. Asserts
+/// that both lines go to `main`, and that the one script error names `reserved`.
+async fn refuses_the_stream_of_a_hook(names: &[&str], reserved: &str) {
     let (aria, _game) = world_with_rules("alpha/aria", PW, "");
     let hook = GameHook {
         on: "hi",
-        action: set_streams(&["notices", "pages"]),
+        action: set_streams(names),
     };
     let portal = started(vec![aria.with_hook(Arc::new(hook))]).await;
     portal.send(&id("alpha/aria"), "hi one").await.unwrap();
     portal.send(&id("alpha/aria"), "hi two").await.unwrap();
     let first = game_line(&portal, "You say, \"hi one\"").await;
-    game_line(&portal, "You say, \"hi two\"").await;
+    let second = game_line(&portal, "You say, \"hi two\"").await;
     assert_eq!(
-        (
-            first.streams,
-            of_kind(&portal, EventKind::ScriptError).len()
-        ),
-        (streams(&["main"]), 1)
+        (first.streams, second.streams),
+        (streams(&["main"]), streams(&["main"]))
     );
+    let errors = of_kind(&portal, EventKind::ScriptError);
+    assert!(
+        errors.len() == 1 && errors[0].text.contains(reserved),
+        "{errors:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_hook_cannot_name_the_notices() {
+    refuses_the_stream_of_a_hook(&["notices", "pages"], "notices").await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_hook_cannot_name_sent() {
+    refuses_the_stream_of_a_hook(&["pages", "sent"], "sent").await;
 }
 
 #[tokio::test(start_paused = true)]
