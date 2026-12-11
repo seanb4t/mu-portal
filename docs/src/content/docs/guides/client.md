@@ -41,7 +41,7 @@ The client draws its layout on a screen of at least 40 columns and 8 rows. On a 
 
 When the screen gets smaller than 40 by 8, the client closes an open modal. Arrange mode and a drag of a border end with no save. When the screen is big enough again, a notice says that the screen was too small. A selection of text under way ends, and a key sequence that waits for its next key ends.
 
-While the screen is too small, only Ctrl+C, or another single key of the entry `quit`, acts. A key sequence bound to `quit` does not run there. Every other key, paste and mouse event does nothing. A key still cancels a quit that waits for its second press, also one that `/quit` started. A paste is lost, so paste again after the screen is big enough. If lines wait to be sent, the first quit shows a short warning on the first row until they are sent, for example `1 unsent; quit again drops them`. The editor keeps its text, and the output of your worlds keeps arriving. When the screen is big enough again, the client draws its layout with no modal open.
+While the screen is too small, only Ctrl+C, Ctrl+D, or another single key of the entry `quit`, acts. A key sequence bound to `quit` does not run there. Every other key, paste and mouse event does nothing. A paste is lost, so paste again after the screen is big enough. As on a big screen, a key of `quit` quits only on its second press within 2 seconds. The first press shows a short hint on the first row, for example `press ctrl+c again to quit`. If lines wait to be sent, the hint also counts them, for example `1 unsent; ctrl+c again quits`. A key still cancels a quit that waits for its second press, also one that `/quit` started. If `/quit` started the quit while lines wait, the first row shows a short warning until they are sent, for example `1 unsent; quit again drops them`. The editor keeps its text, and the output of your worlds keeps arriving. When the screen is big enough again, the client draws its layout with no modal open.
 
 ## A fault in the client
 
@@ -175,6 +175,8 @@ Each world keeps its own warning or error, and the client keeps one more for no 
 
 Press Esc to dismiss the notice in the alert bar. If that notice hid an older one, the older notice then shows, and a second Esc dismisses it. The text stays in the block of the notices, and the editor keeps its text. With no alert bar, Esc does nothing. If a modal is open, the first Esc closes the modal, and a second Esc dismisses the notice in the alert bar. The entry is `alert-dismiss`, so a layer can bind it to another key. In arrange mode, Esc keeps its meaning of that mode.
 
+The hint of a quit also shows in the alert bar. The first press of a key of `quit`, such as Ctrl+C or Ctrl+D, shows it, for example `press ctrl+c again to quit`. If lines wait to be sent, the hint counts them, for example `1 line not sent yet; press ctrl+c again to quit and drop them`. The hint is not a notice. It goes to no block, and it replaces no notice. It shows for 2 seconds, or until you press another key. Then the alert bar shows what it showed before. Esc on the hint ends the quit and removes only the hint.
+
 If the server starts again, the client puts each kept notice back in its block once. The alert bar and the statusline notice do not come back.
 
 ## Help and the list of commands
@@ -182,7 +184,7 @@ If the server starts again, the client puts each kept notice back in its block o
 The help and the list of commands are one view in two layouts. The view is a modal: a box that the client draws in the middle of the screen, over the panes. The panes keep their place under it, and the lines of the worlds still arrive.
 
 - Press F1, or run `/help`, to open the help. The help is for reading. It lists each entry of the client under its group, such as Editor, History or Layouts. The heading of a group is a rule with its name, and an empty row separates two groups. Each row shows the name and the argument of the entry, its keys, and what it does. Enter opens the page of the entry and runs nothing.
-- Press Ctrl+Shift+P, or run `/commands`, to open the list of commands. It lists each entry in one flat list, with no keys column. Enter runs the selected entry, as its key or its command does.
+- Press Ctrl+Shift+P, or run `/commands`, to open the list of commands. It lists each entry in one flat list, with no keys column. Enter runs the selected entry, as its command does. So `quit` from the list quits at once, with no second press.
 
 The same key closes its layout, and the other key changes the layout. The view keeps its size while it is open, so a filter does not make it smaller. In arrange mode, F1 does nothing, and Ctrl+Shift+P picks as `p` does, unless `[keys.arrange]` binds it to `none`.
 
@@ -220,7 +222,7 @@ In the list of commands, Enter on an entry that takes an argument opens the argu
 | Home, End | Move the selection to the first or the last row |
 | F1 | Close the help, or change to the help |
 | Ctrl+Shift+P | Close the list of commands, or change to it |
-| Ctrl+C | Leave the client |
+| Ctrl+C, Ctrl+D | Leave the client. The first press closes the view and shows a hint, and a second press within 2 seconds quits |
 
 The table `[keys.modal]` changes these keys. A mouse click does nothing.
 
@@ -454,6 +456,7 @@ The keys of the panes, which `[keys]` changes:
 | Key | Entry |
 |---|---|
 | `ctrl+c` | `quit` |
+| `ctrl+d` | `quit` |
 | `f1` | `help` |
 | `ctrl+shift+p` | `commands` |
 | `esc` | `alert-dismiss` |
@@ -524,6 +527,7 @@ The keys of a modal, which `[keys.modal]` changes:
 | `f1` | `help` |
 | `ctrl+shift+p` | `commands` |
 | `ctrl+c` | `quit` |
+| `ctrl+d` | `quit` |
 | `wheel-up` | `modal-up` |
 | `wheel-down` | `modal-down` |
 
@@ -538,6 +542,7 @@ The keys of the completion menu, which `[keys.completion]` changes:
 | `ctrl+space` | `modal-close` |
 | `backspace` | `modal-erase` |
 | `ctrl+c` | `quit` |
+| `ctrl+d` | `quit` |
 | `wheel-up` | `modal-up` |
 | `wheel-down` | `modal-down` |
 
@@ -584,6 +589,7 @@ The keys of arrange mode, which `[keys.arrange]` changes. No step of the mouse w
 | `plus` | `arrange-add` |
 | `ctrl+z` | `undo` |
 | `ctrl+c` | `quit` |
+| `ctrl+d` | `quit` |
 
 ### Key names
 
@@ -626,7 +632,7 @@ After the first key of a sequence, the client waits for the next key. The wait h
 leader: f Focus  w Worlds  p Panes  l Layouts  s Scroll  h help  c commands
 ```
 
-A key that is not a next key ends the wait. The client then drops that key, so it does nothing else. Esc and Ctrl+C also end the wait and do nothing else. A press of a mouse button, a step of the mouse wheel and a paste also end the wait. Then they act as they do with no wait. A move of the mouse and output from a world do not end the wait. A later key of a sequence with a modifier held, such as Shift+F, runs as the same key with no modifier if no sequence names it.
+A key that is not a next key ends the wait. The client then drops that key, so it does nothing else. Esc, Ctrl+C and Ctrl+D also end the wait and do nothing else. So to quit during a wait, press Ctrl+C two more times. A press of a mouse button, a step of the mouse wheel and a paste also end the wait. Then they act as they do with no wait. A move of the mouse and output from a world do not end the wait. A later key of a sequence with a modifier held, such as Shift+F, runs as the same key with no modifier if no sequence names it.
 
 The help lists each sequence of an entry after its single keys, such as `ctrl+n, ctrl+g f n`. The help shows the word `leader` as the key that runs `leader`.
 

@@ -68,7 +68,7 @@ If the server has no world, the top row shows `no worlds`, and the output shows 
 | Up, Down | Walks through the texts that you sent to the world in focus |
 | Esc | Dismisses the warning or the error in the alert bar |
 | Alt+Home, Alt+End | Scrolls the lines to the oldest line, or back to the bottom |
-| Ctrl+C | Quits the client. The server and its worlds keep running. If lines are not sent yet, the first Ctrl+C shows their count, and a second Ctrl+C quits and drops them. |
+| Ctrl+C, Ctrl+D | Quits the client when you press the key two times within 2 seconds. The first press shows a hint. The server and its worlds keep running. If lines are not sent yet, the hint also shows their count, and the second press drops them. |
 
 The [input editor decision](/decisions/input-editor/) lists the other keys of the pose editor. The guide [The client configuration](/guides/client/) tells how to change the keys.
 
