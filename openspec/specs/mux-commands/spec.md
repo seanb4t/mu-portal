@@ -170,19 +170,22 @@ A pose with the mark `;` can reach the scripts of `evennia`. WHEN its text start
 - **THEN** stdout is the lines `:'s here`, `:,`, `;s here` and `:waves`
 
 ### Requirement: Evennia gets the page command it reads
-WHEN a page reaches the scripts of `evennia`, the scripts SHALL join its names with commas. The game SHALL get `page`, a space, the names, ` = `, the mark and the text. IF the mark is `;`, THEN the scripts SHALL refuse the line with the text `Evennia has no pose with no space in a page.`
+WHEN a page reaches the scripts of `evennia`, the scripts SHALL join its names with commas. The game SHALL get `page`, a space, the names, ` = `, the mark and the text. IF the mark is `;`, THEN the game SHALL get `:` in its place, whatever text follows it. The row of `mux-page` of `evennia` in the guide `guides/configuration.md` SHALL say that the script changes the mark `;` to `:`.
 
 #### Scenario: Pages on Evennia
 - **GIVEN** `games/alpha.toml` sets `extends = "evennia"`
-- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin lines `p Bob Ann=hi`, `PAGE Bob=:waves`, `p hi` and `p`
-- **THEN** stdout is the lines `page Bob,Ann = hi`, `page Bob = :waves`, `p hi` and `p`
+- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin lines `p Bob Ann=hi`, `PAGE Bob=:waves`, `p Bob=hi; bye`, `p Bob=:a;b`, `p hi` and `p`
+- **THEN** stdout is the lines `page Bob,Ann = hi`, `page Bob = :waves`, `page Bob = hi; bye`, `page Bob = :a;b`, `p hi` and `p`
 
 #### Scenario: A pose with no space in a page on Evennia
 - **GIVEN** `games/alpha.toml` sets `extends = "evennia"`
-- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin lines `p Bob=;'s hat`, `p Bob= ;'s hat` and `look`
-- **THEN** stdout is the one line `look`
-- **AND** stderr holds two lines that each hold `Evennia has no pose with no space in a page.`
-- **AND** the first holds `p Bob=;'s hat`, and the second holds `p Bob= ;'s hat`
+- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin lines `p Bob=;'s hat`, `p Bob= ;'s hat`, `p Bob=;s hat` and `p Bob=;`
+- **THEN** stdout is the lines `page Bob = :'s hat`, `page Bob = :'s hat`, `page Bob = :s hat` and `page Bob = :`
+- **AND** stderr is empty
+
+#### Scenario: The guide names the page of Evennia
+- **WHEN** a reader reads `docs/src/content/docs/guides/configuration.md`
+- **THEN** the row of `mux-page` of `evennia` in the table of the built-in scripts says that the script changes the mark `;` to `:`
 
 ### Requirement: Evennia gets the whisper command it reads
 WHEN a whisper reaches the scripts of `evennia`, the scripts SHALL join its names with commas. The game SHALL get `whisper`, a space, the names, ` = ` and the text. IF the text has a mark, THEN the scripts SHALL refuse the line with the text `Evennia has no pose in a whisper.`
