@@ -144,7 +144,7 @@ fn fake_op(dir: &std::path::Path, state: &str) -> std::path::PathBuf {
         "/../mu-server/tests/support/fake_op.py"
     );
     let program = dir.join("op");
-    std::fs::copy(source, &program).unwrap();
+    std::os::unix::fs::symlink(source, &program).unwrap();
     std::fs::write(dir.join("op-state.json"), state).unwrap();
     program
 }

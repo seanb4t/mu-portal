@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A fake `op`, the 1Password CLI, for the tests of mu.
 
-The tests copy this file as `op` into an empty folder. It answers from `op-state.json`
+The tests link this file as `op` into an empty folder. It answers from `op-state.json`
 in that folder and adds one JSON line for each run to `op-runs.jsonl`. Of the
 environment, it reads only `OP_SERVICE_ACCOUNT_TOKEN`.
 
@@ -22,7 +22,8 @@ import signal
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+# The folder of the link, not of this file.
+HERE = Path(__file__).absolute().parent
 
 # Python sets LC_CTYPE (PEP 538) and macOS sets __CF_USER_TEXT_ENCODING inside this process,
 # so they are not part of the environment that the server gave.
@@ -61,6 +62,13 @@ def flag(args, name):
     return None
 
 
+def positional(args):
+    """The first argument after `--`, or else the third argument."""
+    if "--" in args:
+        return args[args.index("--") + 1]
+    return args[2]
+
+
 def field(item, section, label):
     for entry in item.get("fields", []):
         entry_section = entry.get("section", {}).get("label")
@@ -97,15 +105,16 @@ def answer(state, args, stdin):
         item["vault"] = {"id": "v1", "name": flag(args, "--vault")}
         items[item["id"]] = item
     elif command in (["item", "get"], ["item", "edit"], ["item", "delete"]):
-        item = items.get(args[2])
+        item_id = positional(args)
+        item = items.get(item_id)
         if item is None or item["vault"]["name"] != flag(args, "--vault"):
-            return fail(f'"{args[2]}" isn\'t an item in the vault')
+            return fail(f'"{item_id}" isn\'t an item in the vault')
         if command == ["item", "edit"]:
             edited = json.loads(stdin)
             edited["id"], edited["vault"] = item["id"], item["vault"]
-            item = items[args[2]] = edited
+            item = items[item_id] = edited
         elif command == ["item", "delete"]:
-            del items[args[2]]
+            del items[item_id]
             item = None
     else:
         return fail(f"unknown command {args}")
