@@ -37,7 +37,7 @@ Alternative: remove `charset` from `tinymux.toml`, so that the default `utf-8` a
 
 ### D2: The live TinyMUX image builds a commit of `master`
 
-`ARG TINYMUX_VERSION` holds a commit of 40 hex digits on `master` that holds `5d1c811d`. The build stage downloads the GitHub archive of that commit with `curl` and unpacks it with `tar`. The RhostMUSH image of the telnet spike does the same (`spikes/telnet-engine/servers/rhostmush/Dockerfile`). `git` leaves the build stage. The step that gives each file a fixed time stays, because the archive also gives the files arbitrary times for `make`.
+`ARG TINYMUX_VERSION` holds a commit of 40 hex digits on `master` that holds `5d1c811d`. The build stage downloads the GitHub archive of that commit with `curl` and unpacks it with `tar`. The RhostMUSH image of the telnet spike does the same (`spikes/telnet-engine/servers/rhostmush/Dockerfile`). `git` leaves the build stage. The step that gives each file a fixed time stays. The archive gives every file the time of the commit, so the step keeps the order that `make` needs: the generated files are newer than their sources and older than the files that `configure` writes.
 
 Alternative: keep the tag and patch the one line with `sed`. The owner chose the commit pin, as RhostMUSH has (clarify.md, Q3).
 

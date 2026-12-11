@@ -1088,20 +1088,24 @@ fn is_release_argument(line: &str) -> bool {
 /// The capture of a commit in the match string of a `git-refs` custom manager.
 const COMMIT_CAPTURE: &str = "=(?<currentDigest>[0-9a-f]{40})";
 
+/// The custom managers of `renovate` that name `/^<path>$/` in `managerFilePatterns`.
+fn managers_of<'a>(renovate: &'a Json, path: &str) -> impl Iterator<Item = &'a Json> {
+    let pattern = format!("/^{path}$/");
+    let managers = renovate["customManagers"].as_array().into_iter().flatten();
+    managers.filter(move |manager| {
+        manager["managerFilePatterns"]
+            .as_array()
+            .is_some_and(|patterns| patterns.iter().any(|value| *value == *pattern))
+    })
+}
+
 /// The release arguments of the Dockerfile at `path` that a `git-refs` custom manager of
 /// `renovate` reads as a commit: the manager names `/^<path>$/` in `managerFilePatterns`, and a
 /// match string is exactly `ARG <NAME>=` and the capture of a commit.
 fn managed_arguments(renovate: &str, path: &str) -> BTreeSet<String> {
     let renovate: Json = serde_json::from_str(renovate).expect("the text is JSON");
-    let pattern = format!("/^{path}$/");
-    let managers = renovate["customManagers"].as_array().into_iter().flatten();
-    managers
+    managers_of(&renovate, path)
         .filter(|manager| manager["datasourceTemplate"] == "git-refs")
-        .filter(|manager| {
-            manager["managerFilePatterns"]
-                .as_array()
-                .is_some_and(|patterns| patterns.iter().any(|value| *value == *pattern))
-        })
         .filter_map(|manager| manager["matchStrings"].as_array())
         .flatten()
         .filter_map(Json::as_str)
@@ -1111,8 +1115,8 @@ fn managed_arguments(renovate: &str, path: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// Whether `value` is a commit as the capture of [`COMMIT_CAPTURE`] reads it: 40 lowercase
-/// hex digits.
+/// Whether `value` is exactly a commit: 40 lowercase hex digits, the form that
+/// [`COMMIT_CAPTURE`] captures. The capture has no end anchor, so this check is the stricter one.
 fn is_commit(value: &str) -> bool {
     value.len() == 40
         && value
@@ -1281,18 +1285,9 @@ fn managed_arguments_need_each_condition() {
 fn tinymux_image_follows_master() {
     let renovate: Json =
         serde_json::from_str(&repo_file("renovate.json")).expect("renovate.json is JSON");
-    let pattern = format!("/^{GAMES_DIR}/tinymux/Dockerfile$/");
-    let managers: Vec<&Json> = renovate["customManagers"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|manager| {
-            manager["managerFilePatterns"]
-                .as_array()
-                .is_some_and(|patterns| patterns.iter().any(|value| *value == *pattern))
-        })
-        .collect();
-    assert_eq!(managers.len(), 1, "one manager reads {pattern}");
+    let path = format!("{GAMES_DIR}/tinymux/Dockerfile");
+    let managers: Vec<&Json> = managers_of(&renovate, &path).collect();
+    assert_eq!(managers.len(), 1, "one manager reads {path}");
     let manager = managers[0];
     assert_eq!(manager["datasourceTemplate"], "git-refs");
     assert_eq!(

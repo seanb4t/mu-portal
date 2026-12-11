@@ -52,7 +52,7 @@
     },
     {
       "customType": "regex",
-      "description": "The TinyMUX commit of the live game image, which follows the master branch because no tag holds the fix for UTF-8 input on hosts where char is unsigned",
+      "description": "The TinyMUX commit of the live game image, which follows the master branch until a Build tag holds commit 5d1c811d, the fix for UTF-8 input on hosts where char is unsigned",
       "managerFilePatterns": [
         "/^crates/mu-server/tests/games/tinymux/Dockerfile$/"
       ],

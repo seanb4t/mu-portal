@@ -348,8 +348,9 @@ fn charset_is_not_offered() {
     );
 }
 
-/// The CHARSET requests of the `TinyMUX` family, as each server sends them. `RhostMUSH` uses a
-/// space as its separator and names one set.
+/// The CHARSET requests of the `TinyMUX` family, as each server sends them. `PennMUSH` puts the
+/// codeset of its locale after UTF-8, here the name of the C locale. `RhostMUSH` uses a space as
+/// its separator and names one set.
 #[test]
 fn charset_request_of_each_family() {
     for (family, body) in [
@@ -357,7 +358,10 @@ fn charset_request_of_each_family() {
             "tinymux",
             &b";UTF-8;ISO-8859-1;ISO-8859-2;US-ASCII;CP437"[..],
         ),
-        ("pennmush", b";UTF-8;US-ASCII;ASCII;x-penn-def"),
+        (
+            "pennmush",
+            b";UTF-8;ANSI_X3.4-1968;US-ASCII;ASCII;x-penn-def",
+        ),
         ("rhostmush", b" UTF-8"),
     ] {
         assert_eq!(
