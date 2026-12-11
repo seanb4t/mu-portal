@@ -116,6 +116,7 @@ const DEFAULT: &[&str] = &[
     "tabs above main",
     "editor below main",
     "statusline below editor",
+    "quiet sent",
 ];
 const NOTICES_BELOW: &[&str] = &[
     "output",
@@ -172,7 +173,8 @@ fn the_tabs_go_below_the_output() {
             "output",
             "editor below main",
             "statusline below editor",
-            "tabs below main"
+            "tabs below main",
+            "quiet sent"
         ]
     );
     let rows = rows(&mut app);
@@ -210,7 +212,7 @@ fn undo() {
     let mut app = laptop();
     arrange(&mut app);
     keys(&mut app, "a-");
-    assert_eq!(app.layout().lines().len(), 3);
+    assert_eq!(app.layout().lines().len(), 4);
     key(&mut app, KeyCode::Char('z'), Modifiers::CONTROL);
     assert_eq!(app.layout().lines(), DEFAULT);
     assert!(app.arranges());
@@ -291,7 +293,7 @@ fn esc_restores() {
     let mut app = laptop();
     arrange(&mut app);
     keys(&mut app, "a-");
-    assert_eq!(app.layout().lines().len(), 3);
+    assert_eq!(app.layout().lines().len(), 4);
     let effects = key(&mut app, KeyCode::Escape, Modifiers::NONE);
     assert_eq!(effects, []);
     assert!(!app.arranges());
@@ -311,7 +313,8 @@ fn enter_saves() {
             lines: vec![
                 "output".to_owned(),
                 "editor below main".to_owned(),
-                "statusline below editor".to_owned()
+                "statusline below editor".to_owned(),
+                "quiet sent".to_owned()
             ],
             device: "laptop".to_owned(),
             then: Some(mu_config::Choice::Default),
@@ -591,7 +594,7 @@ fn undo_on_another_key() {
     let mut app = laptop_keys(&[("u", "undo")]);
     arrange(&mut app);
     keys(&mut app, "a-");
-    assert_eq!(app.layout().lines().len(), 3);
+    assert_eq!(app.layout().lines().len(), 4);
     keys(&mut app, "u");
     assert!(app.arranges() && app.layout().lines() == DEFAULT);
 }
@@ -688,7 +691,12 @@ fn ctrl_with_a_letter_picks() {
     keys(&mut app, "-");
     assert_eq!(
         app.layout().lines(),
-        ["output", "editor below main", "statusline below editor"]
+        [
+            "output",
+            "editor below main",
+            "statusline below editor",
+            "quiet sent"
+        ]
     );
 }
 

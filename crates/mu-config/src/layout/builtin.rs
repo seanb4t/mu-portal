@@ -32,6 +32,7 @@ pub const BUILT_IN: &[BuiltIn] = &[BuiltIn {
         "tabs above main",
         "editor below main",
         "statusline below editor",
+        "quiet sent",
     ],
 }];
 

@@ -3,14 +3,17 @@
 use std::fmt;
 
 use winnow::ascii::{space0, space1};
-use winnow::combinator::{alt, cut_err, eof, opt, peek, preceded};
+use winnow::combinator::{alt, cut_err, eof, opt, peek, preceded, separated};
 use winnow::error::ContextError;
 use winnow::token::take_while;
 use winnow::{ModalResult, Parser};
 
 use super::block::BlockKind;
 use super::change::Change;
-use super::step::{BlockId, EDITOR_MAX, Edge, PERCENT_MAX, PERCENT_MIN, Place, Side, Size, Step};
+use super::step::{
+    BlockId, EDITOR_MAX, Edge, Line, PERCENT_MAX, PERCENT_MIN, Place, QUIET, Quiet, Side, Size,
+    Step,
+};
 use crate::stream::{Pattern, Scope, Selection};
 
 /// What is wrong with one line, before the line has a number.
@@ -254,6 +257,16 @@ fn line<'a>(input: &mut &'a str) -> ModalResult<Draft<'a>> {
     })
 }
 
+/// The word `quiet` and the patterns after it, with commas between them.
+fn quiet_line<'a>(input: &mut &'a str) -> ModalResult<(&'a str, Vec<&'a str>)> {
+    space0.parse_next(input)?;
+    let at = keyword(QUIET).parse_next(input)?;
+    let patterns: Option<Vec<&str>> =
+        opt(preceded(space1, separated(1.., word, comma))).parse_next(input)?;
+    at_end.parse_next(input)?;
+    Ok((at, patterns.unwrap_or_default()))
+}
+
 /// The column of `part`, a slice of `text`, from 1.
 fn column_of(text: &str, part: &str) -> usize {
     let offset = (part.as_ptr() as usize).saturating_sub(text.as_ptr() as usize);
@@ -290,7 +303,7 @@ impl Draft<'_> {
                     .iter()
                     .map(|each| Pattern::new(each).map_err(|reason| bad(each, reason)))
                     .collect::<Result<Vec<_>, _>>()?;
-                Selection::new(scope, patterns).map_err(|reason| bad(at, reason))?
+                Selection::new(scope, patterns).map_err(|reason| bad(at, &reason))?
             }
         };
         Ok(Step {
@@ -326,13 +339,43 @@ impl Size {
 }
 
 impl Step {
-    /// Reads one line.
+    /// Reads the line of a block.
     ///
     /// # Errors
     ///
-    /// A [`LineError`] that names the word where the reader stopped, and its column.
+    /// A [`LineError`] that names the word that is wrong, and its column.
     pub fn parse(text: &str) -> Result<Self, LineError> {
         read(text).map(|(step, _)| step)
+    }
+}
+
+impl Line {
+    /// Reads one line of a plan: the line of a block, or the `quiet` line.
+    ///
+    /// # Errors
+    ///
+    /// A [`LineError`] that names the word that is wrong, and its column.
+    pub fn parse(text: &str) -> Result<Self, LineError> {
+        checked(text)?;
+        let first = text.trim_start().split(|c: char| !is_word_char(c)).next();
+        if first != Some(QUIET) {
+            return read(text).map(|(step, _)| Self::Block(step));
+        }
+        let (at, texts) = quiet_line
+            .parse(text)
+            .map_err(|error| stopped(text, error.offset(), error.inner()))?;
+        let bad = |part: &str, reason: &str| LineError {
+            word: part.to_owned(),
+            column: column_of(text, part),
+            reason: reason.to_owned(),
+        };
+        let patterns = texts
+            .iter()
+            .map(|each| Pattern::new(each).map_err(|reason| bad(each, reason)))
+            .collect::<Result<Vec<_>, _>>()?;
+        Quiet::new(patterns)
+            .map(Self::Quiet)
+            .map_err(|reason| bad(at, &reason))
     }
 }
 
@@ -354,50 +397,57 @@ impl Change {
     }
 }
 
+/// The checks of each line before the reader: not empty, and not too long.
+fn checked(text: &str) -> Result<(), LineError> {
+    if text.trim().is_empty() {
+        return Err(LineError {
+            word: String::new(),
+            column: 1,
+            reason: "an empty line".to_owned(),
+        });
+    }
+    if text.chars().count() > LINE_MAX {
+        return Err(LineError {
+            word: text.chars().take(16).collect(),
+            column: 1,
+            reason: format!("a line has at most {LINE_MAX} characters"),
+        });
+    }
+    Ok(())
+}
+
+/// The error of a reader that stopped at the byte `offset` of `text`, for `error`.
+fn stopped(text: &str, offset: usize, error: &ContextError) -> LineError {
+    let rest = &text[offset..];
+    let found: String = rest.chars().take_while(|c| is_word_char(*c)).collect();
+    let word = if found.is_empty() {
+        match rest.chars().next() {
+            Some(c) if !c.is_whitespace() => c.to_string(),
+            _ => text
+                .split(|c: char| !is_word_char(c))
+                .rfind(|part| !part.is_empty())
+                .unwrap_or_default()
+                .to_owned(),
+        }
+    } else {
+        found
+    };
+    let reason = error
+        .cause()
+        .map_or_else(|| UNKNOWN_FORM.to_owned(), ToString::to_string);
+    LineError {
+        word,
+        column: text[..offset].chars().count() + 1,
+        reason,
+    }
+}
+
 /// The step of one line, and whether the line names the streams or the scope of an `output`.
 fn read(text: &str) -> Result<(Step, bool), LineError> {
-    {
-        if text.trim().is_empty() {
-            return Err(LineError {
-                word: String::new(),
-                column: 1,
-                reason: "an empty line".to_owned(),
-            });
-        }
-        if text.chars().count() > LINE_MAX {
-            return Err(LineError {
-                word: text.chars().take(16).collect(),
-                column: 1,
-                reason: format!("a line has at most {LINE_MAX} characters"),
-            });
-        }
-        let draft = line.parse(text).map_err(|error| {
-            let offset = error.offset();
-            let rest = &text[offset..];
-            let found: String = rest.chars().take_while(|c| is_word_char(*c)).collect();
-            let word = if found.is_empty() {
-                match rest.chars().next() {
-                    Some(c) if !c.is_whitespace() => c.to_string(),
-                    _ => text
-                        .split(|c: char| !is_word_char(c))
-                        .rfind(|part| !part.is_empty())
-                        .unwrap_or_default()
-                        .to_owned(),
-                }
-            } else {
-                found
-            };
-            let reason = error
-                .inner()
-                .cause()
-                .map_or_else(|| UNKNOWN_FORM.to_owned(), ToString::to_string);
-            LineError {
-                word,
-                column: text[..offset].chars().count() + 1,
-                reason,
-            }
-        })?;
-        let named = draft.showing.is_some() || draft.all_worlds.is_some();
-        draft.finish(text).map(|step| (step, named))
-    }
+    checked(text)?;
+    let draft = line
+        .parse(text)
+        .map_err(|error| stopped(text, error.offset(), error.inner()))?;
+    let named = draft.showing.is_some() || draft.all_worlds.is_some();
+    draft.finish(text).map(|step| (step, named))
 }

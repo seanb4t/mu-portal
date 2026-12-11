@@ -1976,8 +1976,13 @@ fn on_event(model: &mut Model, event: &mu_proto::Event) -> Vec<Effect> {
         effects.push(Effect::ListWorlds);
     }
     let id = model.worlds[index].id.clone();
-    let streams = Streams::from_wire(&event.streams);
-    let (keys, missing) = model.route(Some(&id), streams.names());
+    // The echo of a send has its own stream, whatever streams the server gives the event.
+    let streams = if event.source.as_known() == Some(Source::SOURCE_PLAYER) {
+        Streams::sent()
+    } else {
+        Streams::from_wire(&event.streams)
+    };
+    let (keys, mut missing) = model.route(Some(&id), streams.names());
     let world = &mut model.worlds[index];
     let prompt = event.kind.as_known() == Some(EventKind::EVENT_KIND_PROMPT);
     let rows: Vec<(String, Vec<(usize, Style)>)> = match event.source.as_known() {
@@ -2019,6 +2024,10 @@ fn on_event(model: &mut Model, event: &mu_proto::Event) -> Vec<Effect> {
             model.push_to(key, &owner, text, spans);
         }
     }
+    // A quiet stream of the layout of the world of the line gives no hint. It takes no place in
+    // the memory of the pairs, so it pushes no other pair out.
+    let layout = model.layout_of(Some(&id));
+    missing.retain(|stream| !layout.is_quiet(stream));
     for stream in missing {
         // Not a kept notice, so a game that makes many stream names cannot grow the kept
         // notices.

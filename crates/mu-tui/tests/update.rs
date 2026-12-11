@@ -931,6 +931,7 @@ const DEFAULT: &[&str] = &[
     "tabs above main",
     "editor below main",
     "statusline below editor",
+    "quiet sent",
 ];
 
 fn texts(lines: &[&str]) -> Vec<String> {
@@ -1341,7 +1342,12 @@ fn a_save_from_a_built_in_layout_takes_the_device_name() {
         effects,
         [Effect::SaveLayout {
             name: "laptop".to_owned(),
-            lines: texts(&["output", "editor below main", "statusline below editor"]),
+            lines: texts(&[
+                "output",
+                "editor below main",
+                "statusline below editor",
+                "quiet sent"
+            ]),
             device: "laptop".to_owned(),
             then: Some(Choice::Default),
         }]
@@ -1361,14 +1367,19 @@ fn a_save_from_the_built_in_layout_of_a_world_sets_its_entry() {
         effects,
         [Effect::SaveLayout {
             name: "laptop.alpha.aria".to_owned(),
-            lines: texts(&["output", "editor below main", "statusline below editor"]),
+            lines: texts(&[
+                "output",
+                "editor below main",
+                "statusline below editor",
+                "quiet sent"
+            ]),
             device: "laptop".to_owned(),
             then: Some(aria_entry()),
         }]
     );
     // The other world keeps the layout of the field `layout`.
     press(&mut model, KeyCode::Char('n'), Modifiers::CONTROL);
-    assert_eq!(model.layout().lines().len(), 4);
+    assert_eq!(model.layout().lines(), DEFAULT);
 }
 
 #[test]
@@ -1448,7 +1459,12 @@ fn a_device_with_no_good_layout_name_does_not_save() {
     assert_eq!(effects, []);
     assert_eq!(
         model.layout().lines(),
-        ["output", "editor below main", "statusline below editor"]
+        [
+            "output",
+            "editor below main",
+            "statusline below editor",
+            "quiet sent"
+        ]
     );
     assert_eq!(notices_of(&model, "/layout save"), 1);
 }
@@ -2162,6 +2178,161 @@ fn the_oldest_stream_with_no_output_gives_its_hint_again() {
     let kept = last_hint_names(&mut model, "chan-256");
     send_line(&mut model, "alpha/aria", "a line", &["chan-0"]);
     assert_eq!((kept, last_hint_names(&mut model, "chan-0")), (true, true));
+}
+
+// The quiet streams.
+
+/// The echo of `text`: a player event of `world`, in the stream `main` of the server.
+fn send_echo(model: &mut Model, world: &str, text: &str) {
+    update(
+        model,
+        Msg::Client(ClientEvent::Event(Event {
+            world: world.to_owned(),
+            kind: EventKind::EVENT_KIND_INPUT.into(),
+            source: Source::SOURCE_PLAYER.into(),
+            text: text.to_owned(),
+            streams: vec!["main".to_owned()],
+            ..Default::default()
+        })),
+    );
+}
+
+/// How many notices in the pane of `main` say that no output of `world` shows `stream`.
+fn hints_of(model: &mut Model, world: &str, stream: &str) -> usize {
+    packed_main(model)
+        .matches(&format!("{world}showsthestream{stream},"))
+        .count()
+}
+
+/// The rows of the whole screen, in one string.
+fn whole_screen(model: &mut Model) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    terminal.draw(|frame| view(model, frame)).unwrap();
+    let buffer = terminal.backend().buffer();
+    (0..24)
+        .map(|y| support::row_of(buffer, y, 0..80))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+const QUIET_CHANNELS: &[&str] = &["output", "editor below main", "quiet sent, chan-*"];
+
+#[test]
+fn a_quiet_stream_by_a_glob() {
+    let mut model = model();
+    with_layouts(&mut model, QUIET_CHANNELS, &[]);
+    send_echo(&mut model, "alpha/aria", "[Public] one");
+    send_line(
+        &mut model,
+        "alpha/aria",
+        "You say, \"[Public] one\"",
+        &["chan-public"],
+    );
+    let screen = whole_screen(&mut model);
+    assert!(
+        !screen.contains("chan-public") && !screen.contains("sent"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn an_exclusion_keeps_the_notice() {
+    let mut model = model();
+    with_layouts(
+        &mut model,
+        &[
+            "output",
+            "editor below main",
+            "quiet sent, chan-*, !chan-ooc",
+        ],
+        &[],
+    );
+    send_line(&mut model, "alpha/aria", "[Public] one", &["chan-public"]);
+    send_line(&mut model, "alpha/aria", "[Ooc] two", &["chan-ooc"]);
+    support::dismiss(&mut model);
+    assert_eq!(
+        (
+            hints_of(&mut model, "alpha/aria", "chan-ooc"),
+            hints_of(&mut model, "alpha/aria", "chan-public")
+        ),
+        (1, 0)
+    );
+}
+
+#[test]
+fn the_echo_with_no_quiet_line() {
+    let mut model = model();
+    with_layouts(&mut model, &["output", "editor below main"], &[]);
+    send_echo(&mut model, "alpha/aria", "one");
+    send_echo(&mut model, "alpha/aria", "two");
+    support::dismiss(&mut model);
+    assert_eq!(hints_of(&mut model, "alpha/aria", "sent"), 1);
+}
+
+#[test]
+fn delete_the_quiet_line() {
+    let mut model = model();
+    run_command(&mut model, "/layout delete 5");
+    assert_eq!(model.layout().lines().len(), 4);
+    send_echo(&mut model, "alpha/aria", "hello");
+    support::dismiss(&mut model);
+    assert_eq!(hints_of(&mut model, "alpha/aria", "sent"), 1);
+}
+
+#[test]
+fn a_hidden_echo_gives_no_notice() {
+    let mut model = model();
+    let mut config = layouts(&["output", "editor below main"], &[]);
+    "hide".clone_into(&mut config.echo);
+    model.apply_config(config);
+    send_echo(&mut model, "alpha/aria", "hello");
+    send_line(&mut model, "alpha/aria", "You say, \"hello\"", &["main"]);
+    let screen = whole_screen(&mut model);
+    assert!(
+        screen.contains("You say, \"hello\"") && !screen.contains("sent"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn a_quiet_stream_does_not_fill_the_memory_of_the_notices() {
+    let mut model = model();
+    with_layouts(&mut model, QUIET_CHANNELS, &[]);
+    send_line(&mut model, "alpha/aria", "a line", &["other"]);
+    for number in 0..300 {
+        send_line(
+            &mut model,
+            "alpha/aria",
+            "a line",
+            &[&format!("chan-{number}")],
+        );
+    }
+    send_line(&mut model, "alpha/aria", "a line", &["other"]);
+    support::dismiss(&mut model);
+    assert_eq!(hints_of(&mut model, "alpha/aria", "other"), 1);
+}
+
+#[test]
+fn the_quiet_streams_of_the_layout_of_the_world_of_the_line() {
+    let mut model = model();
+    with_layouts(
+        &mut model,
+        DEFAULT,
+        &[("beta/bryn", &["output", "editor below main"])],
+    );
+    send_echo(&mut model, "beta/bryn", "one");
+    send_echo(&mut model, "alpha/aria", "two");
+    support::dismiss(&mut model);
+    let aria = packed_main(&mut model);
+    focus_next(&mut model);
+    support::dismiss(&mut model);
+    assert_eq!(
+        (
+            aria.contains("sent"),
+            hints_of(&mut model, "beta/bryn", "sent")
+        ),
+        (false, 1)
+    );
 }
 
 // The levels and the kinds of the lines of the client.

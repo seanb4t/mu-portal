@@ -3,10 +3,10 @@
 use std::collections::BTreeSet;
 
 use mu_config::layout::{
-    BLOCKS, BUILT_IN, BlockId, BlockKind, Dir, Edge, Layout, LineRef, Node, PartSize, Place, Side,
-    Size, SizeRule, Step, WORDS,
+    BLOCKS, BUILT_IN, BlockId, BlockKind, Dir, Edge, Layout, Line, LineRef, Node, PartSize, Place,
+    Quiet, Side, Size, SizeRule, Step, WORDS,
 };
-use mu_config::stream::{Pattern, Scope, Selection};
+use mu_config::stream::{Pattern, Scope, Selection, StreamName};
 use proptest::prelude::*;
 use support::{glob, id_of};
 
@@ -199,18 +199,28 @@ fn grown(moves: &[Move]) -> Layout {
 
 proptest! {
     #[test]
-    fn a_line_reads_back(step in step()) {
-        let line = step.to_string();
-        prop_assert_eq!(Step::parse(&line), Ok(step), "{}", line);
+    fn a_line_reads_back(line in line()) {
+        let text = line.to_string();
+        prop_assert_eq!(Line::parse(&text), Ok(line), "{}", text);
     }
 
     #[test]
-    fn any_layout_reads_back(moves in prop::collection::vec(a_move(), 0..24)) {
-        let layout = grown(&moves);
+    fn any_layout_reads_back(
+        moves in prop::collection::vec(a_move(), 0..24),
+        quiet in prop::option::of(quiet()),
+    ) {
+        let grown = grown(&moves);
+        let layout = match quiet {
+            Some(quiet) => with_quiet(&grown, quiet),
+            None => grown,
+        };
         let written = layout.written();
         prop_assert!(written.is_ok(), "{:?}: {:?}", layout.lines(), written);
         let written = written.expect("checked");
         prop_assert_eq!(written.tree(), layout.tree(), "{:?} -> {:?}", layout.lines(), written.lines());
+        prop_assert_eq!(written.quiet(), layout.quiet());
+        let again = Layout::parse(&written.lines());
+        prop_assert_eq!(again.as_ref().map(Layout::quiet), Ok(layout.quiet()));
     }
 }
 
@@ -249,6 +259,36 @@ fn shape_of(lines: &[&str]) -> String {
 
 fn step_of(text: &str) -> Step {
     Step::parse(text).unwrap_or_else(|error| panic!("{text}: {error}"))
+}
+
+fn line_of(text: &str) -> Line {
+    Line::parse(text).unwrap_or_else(|error| panic!("{text}: {error}"))
+}
+
+/// The layout of the blocks of `layout`, with `quiet` as its last line.
+fn with_quiet(layout: &Layout, quiet: Quiet) -> Layout {
+    let lines = layout
+        .steps()
+        .iter()
+        .cloned()
+        .map(Line::Block)
+        .chain([Line::Quiet(quiet)])
+        .collect();
+    Layout::from_lines(lines).expect("a quiet line after good blocks")
+}
+
+fn quiet() -> impl Strategy<Value = Quiet> {
+    prop::collection::vec(glob(), 1..4).prop_filter_map("only exclusions", |texts| {
+        let patterns = texts
+            .iter()
+            .map(|text| Pattern::new(text).expect("the pattern gives a pattern"))
+            .collect();
+        Quiet::new(patterns).ok()
+    })
+}
+
+fn line() -> impl Strategy<Value = Line> {
+    prop_oneof![step().prop_map(Line::Block), quiet().prop_map(Line::Quiet)]
 }
 
 fn ids(layout: &Layout) -> BTreeSet<String> {
@@ -625,7 +665,7 @@ fn a_written_plan_keeps_each_id() {
 fn an_insert_in_the_middle() {
     let plan = layout(&["output", "editor below main"]);
     let next = plan
-        .insert(2, step_of("output as notices right of main"))
+        .insert(2, line_of("output as notices right of main"))
         .expect("good");
     assert_eq!(
         next.lines(),
@@ -641,7 +681,7 @@ fn an_insert_in_the_middle() {
 fn an_insert_at_zero() {
     let plan = layout(&["output", "editor below main"]);
     let text = plan
-        .insert(0, step_of("tabs above main"))
+        .insert(0, line_of("tabs above main"))
         .expect_err("0")
         .to_string();
     assert!(text.contains('0') && text.contains("1 to 3"), "{text}");
@@ -650,7 +690,7 @@ fn an_insert_at_zero() {
 #[test]
 fn an_insert_at_the_end() {
     let plan = layout(&["output", "editor below main"]);
-    let next = plan.insert(3, step_of("tabs above main")).expect("good");
+    let next = plan.insert(3, line_of("tabs above main")).expect("good");
     assert_eq!(next.lines().len(), 3);
 }
 
@@ -658,7 +698,7 @@ fn an_insert_at_the_end() {
 fn an_insert_past_the_end() {
     let plan = layout(&["output", "editor below main"]);
     let text = plan
-        .insert(4, step_of("tabs above main"))
+        .insert(4, line_of("tabs above main"))
         .expect_err("4")
         .to_string();
     assert!(text.contains('4'), "{text}");
@@ -670,13 +710,13 @@ fn a_line_by_its_number_or_its_id() {
     let by_number = plan
         .replace(
             &LineRef::Number(5),
-            step_of("output as notices right of main, 40%"),
+            line_of("output as notices right of main, 40%"),
         )
         .expect("good");
     let by_id = plan
         .replace(
             &LineRef::Id(id_of("notices")),
-            step_of("output as notices right of main, 40%"),
+            line_of("output as notices right of main, 40%"),
         )
         .expect("good");
     assert_eq!(by_number, by_id);
@@ -687,7 +727,7 @@ fn a_line_by_its_number_or_its_id() {
 #[test]
 fn a_replace_of_line_zero() {
     let text = layout(sidebar_lines())
-        .replace(&LineRef::Number(0), step_of("output"))
+        .replace(&LineRef::Number(0), line_of("output"))
         .expect_err("0")
         .to_string();
     assert!(text.contains('0') && text.contains("1 to 5"), "{text}");
@@ -696,7 +736,7 @@ fn a_replace_of_line_zero() {
 #[test]
 fn a_replace_of_a_line_past_the_end() {
     let text = layout(sidebar_lines())
-        .replace(&LineRef::Number(6), step_of("output"))
+        .replace(&LineRef::Number(6), line_of("output"))
         .expect_err("6")
         .to_string();
     assert!(text.contains('6'), "{text}");
@@ -1882,4 +1922,276 @@ fn a_place_with_showing_sets_the_streams() {
         placed("output as comms showing pages right of main")[2],
         "output as comms showing pages right of main"
     );
+}
+
+// The quiet line.
+
+#[test]
+fn a_plan_keeps_the_quiet_line() {
+    let plan = layout(&["output", "editor below main", "quiet sent,chan-*"]);
+    assert_eq!(plan.numbered()[2], "3. quiet sent, chan-*");
+}
+
+#[test]
+fn a_quiet_line_that_is_not_the_last_line() {
+    let text = error(&["output", "quiet sent", "editor below main"]);
+    assert!(text.contains("line 2") && text.contains("quiet"), "{text}");
+}
+
+#[test]
+fn two_quiet_lines() {
+    let text = error(&["output", "editor below main", "quiet sent", "quiet chan-*"]);
+    assert!(text.contains("line 3") && text.contains("quiet"), "{text}");
+}
+
+#[test]
+fn a_quiet_line_alone() {
+    let text = error(&["quiet sent"]);
+    assert!(text.contains("line 1") && text.contains("quiet"), "{text}");
+}
+
+#[test]
+fn a_quiet_line_of_only_exclusions() {
+    let text = error(&["output", "editor below main", "quiet !sent"]);
+    assert!(text.contains("line 3") && text.contains("quiet"), "{text}");
+}
+
+#[test]
+fn a_quiet_line_with_no_pattern() {
+    let text = error(&["output", "editor below main", "quiet"]);
+    assert!(text.contains("line 3") && text.contains("quiet"), "{text}");
+}
+
+#[test]
+fn a_quiet_line_with_a_bad_pattern() {
+    let text = error(&["output", "editor below main", "quiet sent, re:chan"]);
+    assert!(
+        text.contains("line 3") && text.contains("re:chan"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_quiet_line_counts_in_the_limit_of_lines() {
+    let mut lines = vec!["editor"; 32];
+    lines.push("quiet sent");
+    let text = Layout::parse(&lines).expect_err("33 lines").to_string();
+    assert!(text.contains("32") && !text.contains("line 2"), "{text}");
+}
+
+#[test]
+fn a_quiet_line_of_256_characters_is_read() {
+    let line = format!("quiet sent{}", " ".repeat(246));
+    assert_eq!(line.chars().count(), 256);
+    let plan = Layout::parse(&["output".to_owned(), "editor below main".to_owned(), line]);
+    assert!(plan.is_ok(), "{plan:?}");
+}
+
+#[test]
+fn a_quiet_line_of_257_characters_is_refused() {
+    let line = format!("quiet sent{}", " ".repeat(247));
+    let text = Layout::parse(&["output".to_owned(), "editor below main".to_owned(), line])
+        .expect_err("a long line")
+        .to_string();
+    assert!(text.contains("line 3") && text.contains("256"), "{text}");
+}
+
+#[test]
+fn a_quiet_line_that_mu_writes_with_more_than_256_characters() {
+    // 62 patterns of 3 characters with bare commas make 6 + 186 + 61 = 253 characters. mu
+    // writes `, ` between them, which makes 314.
+    let patterns: Vec<String> = (0..62).map(|number| format!("c{number:02}")).collect();
+    let line = format!("quiet {}", patterns.join(","));
+    assert!(line.chars().count() <= 256, "{}", line.chars().count());
+    let text = Layout::parse(&["output".to_owned(), "editor below main".to_owned(), line])
+        .expect_err("the written line is too long")
+        .to_string();
+    assert!(text.contains("line 3") && text.contains("256"), "{text}");
+}
+
+#[test]
+fn the_default_layout_ends_with_quiet_sent() {
+    let default = BUILT_IN[0].layout().expect("valid");
+    assert_eq!(
+        default.lines().last().map(String::as_str),
+        Some("quiet sent")
+    );
+    let sent = StreamName::new("sent").expect("a name");
+    assert!(default.is_quiet(&sent));
+}
+
+const DEFAULT_LINES: &[&str] = &[
+    "output",
+    "tabs above main",
+    "editor below main",
+    "statusline below editor",
+    "quiet sent",
+];
+
+#[test]
+fn insert_a_quiet_line_at_the_end() {
+    let plan = layout(&["output", "editor below main", "statusline below editor"]);
+    let next = plan.insert(4, line_of("quiet sent")).expect("good");
+    assert_eq!(next.lines()[3], "quiet sent");
+}
+
+#[test]
+fn insert_a_quiet_line_in_the_middle() {
+    let plan = layout(&["output", "editor below main", "statusline below editor"]);
+    let text = plan
+        .insert(2, line_of("quiet sent"))
+        .expect_err("not last")
+        .to_string();
+    assert!(text.contains("line 2") && text.contains("quiet"), "{text}");
+}
+
+#[test]
+fn insert_a_block_after_the_quiet_line() {
+    let text = layout(DEFAULT_LINES)
+        .insert(6, line_of("output as notices right of main"))
+        .expect_err("not last")
+        .to_string();
+    assert!(text.contains("line 5") && text.contains("quiet"), "{text}");
+}
+
+#[test]
+fn edit_a_block_line_into_a_quiet_line() {
+    let text = layout(DEFAULT_LINES)
+        .replace(&LineRef::Number(4), line_of("quiet chan-*"))
+        .expect_err("not last")
+        .to_string();
+    assert!(text.contains("line 4") && text.contains("quiet"), "{text}");
+}
+
+#[test]
+fn edit_the_quiet_line() {
+    let next = layout(DEFAULT_LINES)
+        .replace(&LineRef::Number(5), line_of("quiet sent, chan-*"))
+        .expect("good");
+    let mut wanted: Vec<String> = DEFAULT_LINES[..4].iter().map(ToString::to_string).collect();
+    wanted.push("quiet sent, chan-*".to_owned());
+    assert_eq!(next.lines(), wanted);
+}
+
+#[test]
+fn delete_the_quiet_line_by_its_number() {
+    let next = layout(DEFAULT_LINES)
+        .delete(&LineRef::Number(5))
+        .expect("good");
+    assert_eq!(next.lines(), DEFAULT_LINES[..4]);
+}
+
+#[test]
+fn a_rewrite_keeps_the_quiet_line() {
+    let plan = layout(&[
+        "output",
+        "output as notices right of main",
+        "tabs above notices",
+        "editor at bottom",
+        "quiet sent",
+    ]);
+    let changed = plan.hide(&id_of("notices")).expect("good");
+    assert!(changed.rewritten);
+    assert_eq!(
+        changed.layout.lines().last().map(String::as_str),
+        Some("quiet sent")
+    );
+}
+
+#[test]
+fn a_moved_block_goes_before_the_quiet_line() {
+    let plan = layout(&[
+        "output",
+        "editor below main",
+        "output as notices right of main",
+        "quiet sent",
+    ]);
+    let changed = plan.place(step_of("editor below notices")).expect("good");
+    assert_eq!(
+        changed.layout.lines()[2..],
+        ["editor below notices", "quiet sent"]
+    );
+}
+
+#[test]
+fn place_adds_a_block_before_the_quiet_line() {
+    let changed = layout(DEFAULT_LINES)
+        .place(step_of("output as notices right of main, 30%"))
+        .expect("good");
+    assert_eq!(
+        changed.layout.lines()[4..],
+        ["output as notices right of main, 30%", "quiet sent"]
+    );
+}
+
+/// One change of the screen for the property of the quiet line.
+#[derive(Clone, Debug)]
+enum ScreenChange {
+    Hide(usize),
+    Resize(usize, Size),
+    Fill(usize),
+    Move(usize, Move),
+    Add(Move),
+}
+
+fn screen_change() -> impl Strategy<Value = ScreenChange> {
+    prop_oneof![
+        (0_usize..64).prop_map(ScreenChange::Hide),
+        (0_usize..64, size()).prop_map(|(index, size)| {
+            ScreenChange::Resize(index, size.unwrap_or(Size::Percent(50)))
+        }),
+        (0_usize..64).prop_map(ScreenChange::Fill),
+        (0_usize..64, a_move()).prop_map(|(index, each)| ScreenChange::Move(index, each)),
+        a_move().prop_map(ScreenChange::Add),
+    ]
+}
+
+proptest! {
+    #[test]
+    fn a_change_of_the_screen_keeps_the_quiet_line(
+        moves in prop::collection::vec(a_move(), 0..16),
+        quiet in quiet(),
+        change in screen_change(),
+    ) {
+        let before = with_quiet(&grown(&moves), quiet);
+        let steps = before.steps();
+        let pick = |index: usize| steps[index % steps.len()].clone();
+        let placed = |each: &Move, old: Step| {
+            let anchor = pick(each.anchors[0]).id;
+            let place = match each.form {
+                0 => Place::At(each.edge),
+                1 => Place::With(anchor),
+                _ => Place::Beside { side: each.side, anchors: vec![anchor] },
+            };
+            Step { place, size: each.size, ..old }
+        };
+        let apply = |layout: &Layout| match change.clone() {
+            ScreenChange::Hide(index) => layout.hide(&pick(index).id),
+            ScreenChange::Resize(index, size) => layout.resize(&pick(index).id, size),
+            ScreenChange::Fill(index) => layout.fill(&pick(index).id),
+            ScreenChange::Move(index, each) => layout.place(placed(&each, pick(index))),
+            ScreenChange::Add(each) => {
+                let new = step_of_parts(
+                    each.kind,
+                    id_of("added"),
+                    Place::First,
+                    None,
+                    each.scope,
+                    each.patterns.clone(),
+                );
+                layout.place(placed(&each, new))
+            }
+        };
+        // The same change of the layout with no `quiet` line gives the same blocks, or the same
+        // refusal: the `quiet` line never decides a change of the screen.
+        let bare = Layout::from_steps(steps.to_vec()).expect("the blocks of a good layout");
+        let (result, without) = (apply(&before), apply(&bare));
+        prop_assert_eq!(result.is_ok(), without.is_ok(), "{:?} {:?}", result, without);
+        let (Ok(changed), Ok(without)) = (result, without) else { return Ok(()); };
+        prop_assert_eq!(changed.layout.steps(), without.layout.steps());
+        let after = &changed.layout;
+        prop_assert_eq!(after.quiet(), before.quiet());
+        let (after_lines, before_lines) = (after.lines(), before.lines());
+        prop_assert_eq!(after_lines.last(), before_lines.last());
+    }
 }

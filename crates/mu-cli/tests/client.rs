@@ -1031,36 +1031,58 @@ async fn hello(client: &mut PtyClient) {
         .await;
 }
 
-/// Whether a row starts with `> `.
+/// The layout of the tests of the echo: an output of `sent` right of `main`.
+const SENT_BESIDE: &[&str] = &[
+    "output",
+    "editor below main",
+    "output as sent right of main",
+];
+
+/// A configuration directory with the layout [`SENT_BESIDE`], whose `clients/global.toml` then
+/// holds `rest`.
+fn sent_dir(rest: &str) -> ConfigDir {
+    layout_dir(SENT_BESIDE, rest)
+}
+
+/// Whether a row of the pane of `sent`, right of the divider, starts with `> `. It panics if
+/// the screen shows no pane of `sent`, so a check of no echo cannot pass on another layout.
 fn has_echo(client: &PtyClient) -> bool {
-    client.rows().iter().any(|row| row.starts_with("> "))
+    let (_, sent) = sides(&client.rows());
+    assert!(
+        sent.first().is_some_and(|row| row.trim() == "[sent]"),
+        "no pane of sent: {}",
+        client.contents()
+    );
+    sent.iter().any(|row| row.starts_with("> "))
 }
 
 #[tokio::test]
 async fn the_default_dims() {
-    let (_session, mut client, _config) = with_layer(&["alpha/aria"], "").await;
+    let (_session, mut client) = attached_showing(&["alpha/aria"], &sent_dir("")).await;
     hello(&mut client).await;
-    assert_eq!(client.dims("> hello"), [true; 7]);
+    assert_eq!(client.dims_right_of_the_divider("> hello"), [true; 7]);
 }
 
 #[tokio::test]
 async fn show() {
-    let (_session, mut client, _config) = with_layer(&["alpha/aria"], "echo = \"show\"\n").await;
+    let config = sent_dir("echo = \"show\"\n");
+    let (_session, mut client) = attached_showing(&["alpha/aria"], &config).await;
     hello(&mut client).await;
-    assert_eq!(client.dims("> hello"), [false; 7]);
+    assert_eq!(client.dims_right_of_the_divider("> hello"), [false; 7]);
 }
 
 #[tokio::test]
 async fn hide() {
-    let (_session, mut client, _config) = with_layer(&["alpha/aria"], "echo = \"hide\"\n").await;
+    let config = sent_dir("echo = \"hide\"\n");
+    let (_session, mut client) = attached_showing(&["alpha/aria"], &config).await;
     hello(&mut client).await;
     assert!(!has_echo(&client), "{:?}", client.rows());
 }
 
 /// Asserts that the layer `path` with `echo = "hide"` applies to `mu client --device laptop`.
 async fn hides_with(path: &str) {
-    let config = ConfigDir::empty().file(path, "echo = \"hide\"\n");
-    let (_session, mut client) = attached_with(&["alpha/aria"], &config, Answers::Default).await;
+    let config = sent_dir("").file(path, "echo = \"hide\"\n");
+    let (_session, mut client) = attached_showing(&["alpha/aria"], &config).await;
     hello(&mut client).await;
     assert!(!has_echo(&client), "{:?}", client.rows());
 }
@@ -1086,17 +1108,16 @@ async fn the_os_layer_applies() {
 
 #[tokio::test]
 async fn a_bad_device_layer_at_attach() {
-    let config = ConfigDir::empty()
-        .file("clients/global.toml", "echo = \"show\"\n")
-        .file("clients/devices/laptop.toml", "echo = \"loud\"\n");
-    let (_session, mut client) = attached_with(&["alpha/aria"], &config, Answers::Default).await;
+    let config =
+        sent_dir("echo = \"show\"\n").file("clients/devices/laptop.toml", "echo = \"loud\"\n");
+    let (_session, mut client) = attached_showing(&["alpha/aria"], &config).await;
     hello(&mut client).await;
     let screen: String = client.contents().split_whitespace().collect();
     assert!(
         screen.contains("clients/devices/laptop.toml") && screen.contains("echo"),
         "{screen}"
     );
-    assert_eq!(client.dims("> hello"), [false; 7]);
+    assert_eq!(client.dims_right_of_the_divider("> hello"), [false; 7]);
 }
 
 #[tokio::test]
@@ -1501,13 +1522,13 @@ async fn a_reload_across_a_server_restart() {
 
 #[tokio::test]
 async fn a_bad_layer_after_a_reload() {
-    let config = ConfigDir::empty().file("clients/devices/laptop.toml", "echo = \"hide\"\n");
-    let (session, mut client) = attached_with(&["alpha/aria"], &config, Answers::Default).await;
+    let config = sent_dir("").file("clients/devices/laptop.toml", "echo = \"hide\"\n");
+    let (session, mut client) = attached_showing(&["alpha/aria"], &config).await;
     write_layer(&config, "clients/devices/laptop.toml", "echo = \"loud\"\n");
     reload(session.server.socket()).await;
     wait_notice(&client, &["clients/devices/laptop.toml", "echo"]).await;
     hello(&mut client).await;
-    assert_eq!(client.dims("> hello"), [true; 7]);
+    assert_eq!(client.dims_right_of_the_divider("> hello"), [true; 7]);
 }
 
 #[tokio::test]
@@ -2214,7 +2235,12 @@ async fn a_save_from_a_built_in_layout() {
     assert!(shown.contains("#   1. output"), "{shown}");
     assert_eq!(
         place_of(config.path(), "laptop"),
-        ["output", "editor below main", "statusline below editor"]
+        [
+            "output",
+            "editor below main",
+            "statusline below editor",
+            "quiet sent"
+        ]
     );
 }
 
@@ -2311,7 +2337,12 @@ async fn a_save_from_the_built_in_layout_of_one_world() {
     );
     assert_eq!(
         place_of(config.path(), "laptop.alpha.aria"),
-        ["output", "editor below main", "statusline below editor"]
+        [
+            "output",
+            "editor below main",
+            "statusline below editor",
+            "quiet sent"
+        ]
     );
 }
 
@@ -2434,7 +2465,8 @@ async fn save_under_a_name() {
             "output",
             "tabs above main",
             "editor below main",
-            "statusline below editor"
+            "statusline below editor",
+            "quiet sent"
         ]
     );
 }
@@ -2608,7 +2640,8 @@ async fn arrange_mode_saves_through_the_server() {
             "output",
             "editor below main",
             "statusline below editor",
-            "tabs below main"
+            "tabs below main",
+            "quiet sent"
         ]
     );
 }
@@ -2741,6 +2774,7 @@ const SIDEBAR: &[&str] = &[
     "editor below main",
     "statusline below editor",
     "output as notices right of main, 30%",
+    "quiet sent",
 ];
 
 /// A server with the fake world `alpha/aria` and the layout `sidebar` from
@@ -2820,6 +2854,7 @@ async fn the_main_output_is_not_the_first_output_line() {
             "editor",
             "output as notices above editor",
             "output as main showing main left of notices",
+            "quiet sent",
         ],
     )
     .await;
@@ -4006,7 +4041,12 @@ async fn a_rebound_save_key() {
     .await;
     assert_eq!(
         place_of(config.path(), "laptop"),
-        ["output", "editor below main", "statusline below editor"]
+        [
+            "output",
+            "editor below main",
+            "statusline below editor",
+            "quiet sent"
+        ]
     );
     wait_row(&client, 24, "the end of arrange mode", |row| {
         !row.contains("save")

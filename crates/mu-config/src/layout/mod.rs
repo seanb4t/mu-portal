@@ -23,8 +23,8 @@ pub use solve::{Area, Border, Placed, RuleCell, Solved, preview, rule_cells, sol
 pub use solve::{Described, describe};
 pub(crate) use step::is_id_byte;
 pub use step::{
-    BlockId, Dir, EDITOR_MAX, EDITOR_MAX_DEFAULT, Edge, ID_MAX, PERCENT_MAX, PERCENT_MIN, Place,
-    Side, Size, Step, WORDS,
+    BlockId, Dir, EDITOR_MAX, EDITOR_MAX_DEFAULT, Edge, ID_MAX, Line, PERCENT_MAX, PERCENT_MIN,
+    Place, QUIET, Quiet, Side, Size, Step, WORDS,
 };
 pub use tree::{Block, Node, Part, PartSize};
 
@@ -90,10 +90,12 @@ impl fmt::Display for LayoutError {
 
 impl std::error::Error for LayoutError {}
 
-/// A checked layout: its plan, and the tree that the plan builds.
+/// A checked layout: its plan, and the tree that the plan builds. The plan is the lines of the
+/// blocks, and at most one `quiet` line after them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layout {
     steps: Vec<Step>,
+    quiet: Option<Quiet>,
     tree: Node,
 }
 
@@ -106,11 +108,11 @@ impl Layout {
     /// such as too many lines, names no line.
     pub fn parse<S: AsRef<str>>(lines: &[S]) -> Result<Self, LayoutError> {
         count_lines(lines.len())?;
-        let steps = lines
+        let lines = lines
             .iter()
             .enumerate()
             .map(|(index, line)| {
-                Step::parse(line.as_ref()).map_err(|error| LayoutError {
+                Line::parse(line.as_ref()).map_err(|error| LayoutError {
                     line: Some(index + 1),
                     word: error.word,
                     column: Some(error.column),
@@ -118,17 +120,57 @@ impl Layout {
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
-        Self::from_steps(steps)
+        Self::from_lines(lines)
     }
 
-    /// Checks a plan of steps, and builds its tree.
+    /// Checks a plan of lines, and builds its tree. A `quiet` line is the last line, after at
+    /// least one block line, so a plan holds at most one.
+    ///
+    /// # Errors
+    ///
+    /// A [`LayoutError`] that names the line and the word. An error about the plan as a whole
+    /// names no line.
+    pub fn from_lines(lines: Vec<Line>) -> Result<Self, LayoutError> {
+        count_lines(lines.len())?;
+        let last = lines.len().saturating_sub(1);
+        let mut steps = Vec::with_capacity(lines.len());
+        let mut quiet = None;
+        for (index, line) in lines.into_iter().enumerate() {
+            match line {
+                Line::Block(step) => steps.push(step),
+                Line::Quiet(_) if index == 0 => {
+                    return Err(LayoutError::at(
+                        1,
+                        QUIET,
+                        "the first line of a plan places a block",
+                    ));
+                }
+                Line::Quiet(_) if index != last => {
+                    return Err(LayoutError::at(
+                        index + 1,
+                        QUIET,
+                        "the `quiet` line is the last line of a plan",
+                    ));
+                }
+                Line::Quiet(each) => quiet = Some(each),
+            }
+        }
+        Self::from_plan(steps, quiet)
+    }
+
+    /// Checks a plan of steps with no `quiet` line, and builds its tree.
     ///
     /// # Errors
     ///
     /// A [`LayoutError`] that names the line and the id. An error about the plan as a whole
     /// names no line.
     pub fn from_steps(steps: Vec<Step>) -> Result<Self, LayoutError> {
-        count_lines(steps.len())?;
+        Self::from_plan(steps, None)
+    }
+
+    /// Checks the steps and the `quiet` line after them, and builds the tree.
+    pub(crate) fn from_plan(steps: Vec<Step>, quiet: Option<Quiet>) -> Result<Self, LayoutError> {
+        count_lines(steps.len() + usize::from(quiet.is_some()))?;
         let mut root = None;
         for (index, step) in steps.iter().enumerate() {
             let line = index + 1;
@@ -168,7 +210,18 @@ impl Layout {
                 ));
             }
         }
-        Ok(Self { steps, tree })
+        if let Some(quiet) = &quiet
+            && quiet.to_string().chars().count() > LINE_MAX
+        {
+            return Err(LayoutError::at(
+                steps.len() + 1,
+                QUIET,
+                format!(
+                    "a line has at most {LINE_MAX} characters, and mu writes this one with more"
+                ),
+            ));
+        }
+        Ok(Self { steps, quiet, tree })
     }
 
     /// The steps of the plan, in order.
@@ -177,10 +230,32 @@ impl Layout {
         &self.steps
     }
 
-    /// The lines of the plan, in order.
+    /// The `quiet` line, if the plan has one.
+    #[must_use]
+    pub fn quiet(&self) -> Option<&Quiet> {
+        self.quiet.as_ref()
+    }
+
+    /// Whether the `quiet` line of the plan matches the stream `name`.
+    #[must_use]
+    pub fn is_quiet(&self, name: &StreamName) -> bool {
+        self.quiet.as_ref().is_some_and(|quiet| quiet.matches(name))
+    }
+
+    /// The lines of the plan, in order: the lines of the blocks, then the `quiet` line.
     #[must_use]
     pub fn lines(&self) -> Vec<String> {
-        self.steps.iter().map(ToString::to_string).collect()
+        self.plan_lines().iter().map(ToString::to_string).collect()
+    }
+
+    /// The lines of the plan as [`Line`] values, in order.
+    pub(crate) fn plan_lines(&self) -> Vec<Line> {
+        self.steps
+            .iter()
+            .cloned()
+            .map(Line::Block)
+            .chain(self.quiet.clone().map(Line::Quiet))
+            .collect()
     }
 
     /// The tree that the plan builds.
@@ -231,13 +306,19 @@ impl Layout {
         })
     }
 
-    /// The same screen as a plan that mu writes from the tree. Each block keeps its id.
+    /// The same screen as a plan that mu writes from the tree. Each block keeps its id, and the
+    /// `quiet` line stays last.
     ///
     /// # Errors
     ///
     /// A [`LayoutError`] if the written plan does not build, which is a defect of the writer.
     pub fn written(&self) -> Result<Self, LayoutError> {
-        Self::from_steps(write::plan(&self.tree))
+        self.with_steps(write::plan(&self.tree))
+    }
+
+    /// The layout of `steps` with the `quiet` line of this layout after them.
+    pub(crate) fn with_steps(&self, steps: Vec<Step>) -> Result<Self, LayoutError> {
+        Self::from_plan(steps, self.quiet.clone())
     }
 }
 

@@ -1449,7 +1449,7 @@ fn prefixed(owner: &str, text: &str, spans: &[(usize, Style)]) -> (String, Vec<(
 }
 
 /// The plan of the default layout if the built-in default does not build.
-pub const FALLBACK_LAYOUT: &[&str] = &["output", "editor below main"];
+pub const FALLBACK_LAYOUT: &[&str] = &["output", "editor below main", "quiet sent"];
 
 /// The layout of a client whose configuration names none.
 pub(crate) fn default_layout() -> Layout {

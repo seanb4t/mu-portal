@@ -24,10 +24,10 @@ Each layout holds one `output` with the id `main`, and at least one `output` tha
 
 ## The sentences
 
-A layout is a plan: a list of lines in order. Each line is one sentence that places one block.
+A layout is a plan: a list of lines in order. Each block line is one sentence that places one block. A `quiet` line can end the plan, as [Quiet streams](#quiet-streams) describes.
 
 - The first line is one block. It takes the whole screen.
-- Each later line places a new block next to an anchor. The anchor is the id of a block of an earlier line.
+- Each later block line places a new block next to an anchor. The anchor is the id of a block of an earlier line.
 
 | Sentence | Result |
 |---|---|
@@ -67,6 +67,7 @@ $ mu layout show default
 2. tabs above main
 3. editor below main
 4. statusline below editor
+5. quiet sent
 ┌──────────────────────────────────────┐
 │ tabs                                 │
 ├──────────────────────────────────────┤
@@ -138,6 +139,8 @@ The name of the file follows the rule of a device name. A file cannot have the n
 
 If a layout file is bad, the server skips it and writes one notice. The notice names the file, the number of the line and the word. A layer that names that layout gets `default`.
 
+The echo of each line that you send is in the stream `sent`. `default` shows that stream in no pane, and its line `quiet sent` stops the notice about it. To see the echo, add an output for `sent`, as [Quiet streams](#quiet-streams) shows.
+
 ## Several outputs
 
 A stream is a named set of lines. The lines of a world are in the stream `main`, and the notices of the client are in the stream `notices`. The line rules of the server send a line of a game to other streams. The guide [The configuration](/guides/configuration/#line-rules) describes the rules.
@@ -150,7 +153,7 @@ A stream is a named set of lines. The lines of a world are in the stream `main`,
 - A prompt of a world shows as the unfinished last line of each output of that world that shows its stream, which is `main`. An output of all worlds shows no prompt, because the worlds share it.
 - If no output of the layout of a world shows a stream of a line, the client shows one notice that names the stream and the world. The notice goes to the notices of that world. The client shows no other such notice for that stream and that world. It remembers at most 256 pairs of a stream and a world, and forgets the oldest pair past that limit. A forgotten pair gets the notice again. A Reset forgets every pair, so the replay of the journal shows the notice again. The line stays in the journal of the server.
 
-If a layout has its own output for `notices`, write `output as main showing main` as its first line. Without `showing`, the output `main` shows the notices too. For example, this layout file puts the notices beside the output, and its notices show only in the pane of `notices`:
+If a layout has its own output for `notices`, write `output as main showing main` as its first line. Without `showing`, the output `main` shows the notices too. For example, this layout file puts the notices beside the output, and its notices show only in the pane of `notices`. Its last line keeps the echo quiet, as in `default`:
 
 ```toml
 # clients/layouts/sidebar.toml
@@ -160,6 +163,7 @@ place = [
   "editor below main",
   "statusline below editor",
   "output as notices right of main, 30%",
+  "quiet sent",
 ]
 ```
 
@@ -254,6 +258,36 @@ alpha = "evening"
 The client draws the layout of the world in focus. It takes the entry of the world id. With no such entry, it takes the entry of the game. With neither, it takes the field `layout`. So the screen can change when the focus changes.
 
 If an entry names a layout that does not exist, the entry does not apply, and a notice names it.
+
+## Quiet streams
+
+The last line of a plan can be a `quiet` line. It names the quiet streams of the layout: the streams that never give the notice of a stream with no output.
+
+```text
+quiet sent, chan-*
+```
+
+- After `quiet`, a list of patterns separated by commas names the streams. The patterns follow the rules of `showing`: a glob, an exclusion with `!`, and at least one pattern without `!`.
+- The `quiet` line comes after at least one block line, and it is the last line. So a plan holds at most one.
+- The `quiet` line counts in the limit of 32 lines. mu writes `, ` between its patterns, and the line it writes has at most 256 characters.
+- A quiet stream that no output shows gives no notice, and the client does not remember its pair. Its lines show in no pane, and they stay in the journal of the server.
+- An output that shows a quiet stream shows its lines as usual.
+
+For example, this layout shows the echo of your sends beside the output, and keeps the channels quiet:
+
+```toml
+# clients/layouts/echo.toml
+place = [
+  "output",
+  "tabs above main",
+  "editor below main",
+  "statusline below editor",
+  "output as sent right of main",
+  "quiet chan-*",
+]
+```
+
+The command `/place output as sent right of main` adds the same pane to the layout on the screen. `/place` puts a new block after the last block line, before the `quiet` line. `/place` does not take a `quiet` line: use `/layout edit`, `/layout insert` or `/layout delete` to change it.
 
 ## Change the layout in the client
 
