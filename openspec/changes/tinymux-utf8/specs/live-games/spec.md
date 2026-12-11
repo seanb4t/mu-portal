@@ -30,4 +30,4 @@ The test SHALL send a line that holds ASCII text and the text `café ✓ 日本 
 
 ### Requirement: Text reaches the game in the character set of its type
 **Reason**: The type `tinymux` now reads and writes UTF-8, so no family gets `?` in place of a character. The requirement "Text reaches each game in UTF-8" replaces it.
-**Migration**: None.
+**Migration**: A game that needs ISO-8859-1 sets `charset = "iso-8859-1"` in its game file.

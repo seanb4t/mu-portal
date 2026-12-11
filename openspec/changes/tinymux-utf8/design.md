@@ -11,7 +11,8 @@ The facts about the servers come from their sources, read on 2026-12-11:
 - TinyMUX `Build-2.14.0.11`: the server sends the CHARSET request `;UTF-8;ISO-8859-1;ISO-8859-2;US-ASCII;CP437` (`mux/src/telnet.cpp`, `send_charset_request`). The default for a client that does not negotiate is Latin-1, and UTF-8 is not a possible default (`mux/src/net.cpp`, `default_charset_nametab`).
 - TinyMUX up to that tag reads its UTF-8 table through plain `char` (`mux/src/telnet.cpp`, `process_input_helper`). On a host where `char` is unsigned, no command gets an answer after an accept of UTF-8. The TinyMUX commit `5d1c811d` on `master` fixes it, and no tag holds it yet. A run of the live test on an arm64 image showed the failure, and a run with ISO-8859-1 passed.
 - PennMUSH `188p0`: `telnet_charset` offers UTF-8 first, and `telnet_charset_sb` sets `CONN_UTF8` on an accept (`src/bsd.c`).
-- RhostMUSH `9ae9a39`: the server sends a CHARSET request that holds only `UTF-8`, after a space (`src/telnet_io.c`).
+- RhostMUSH `9ae9a39`: the server sends a CHARSET request that holds only `UTF-8`, after a space (`src/telnet_io.c`). After an accept, it sends UTF-8 only to a player with the toggle `UTF8`, or with accents on. Each other player gets text with the accents stripped, in both modes (`src/netcommon.c`).
+- The telnet spike ran PennMUSH `188p0` and RhostMUSH `9ae9a39` after a UTF-8 accept. PennMUSH sent each character outside ASCII as `?`, and RhostMUSH sent `café ✓` as `cafe ?`. For PennMUSH, the cause is the build with no ICU. It checks each input byte with `isprint()` in the C locale, on the UTF-8 path and on the other path (`src/bsd.c`, `save_command`; `hdrs/charclass.h`). So ISO-8859-1 gives the same `?` on that build, and UTF-8 is no worse on either server.
 
 ## Goals / Non-Goals
 
@@ -46,7 +47,11 @@ Alternative: keep the tag and patch the one line with `sed`. The owner chose the
 
 ### D4: The pin test accepts a commit that a custom manager reads
 
-`pin_gaps` gets the set of release arguments that a `git-refs` custom manager of `renovate.json` reads in that Dockerfile. A release argument with no `# renovate:` comment before it is a gap, unless it is in that set and its value is 40 hex digits. `game_images_pin_their_releases` builds the set from `renovate.json`. A manager counts if one of its `managerFilePatterns` is `/^<path>$/`, its `datasourceTemplate` is `git-refs`, and a match string starts with `ARG <NAME>=`. A new test, `tinymux_image_follows_master`, checks the fields of the TinyMUX manager that the requirement names. The cases of `pin_gaps` gain three inputs. A commit with a manager is no gap. A commit with no manager is a gap. A value that is not a commit is a gap, also with a manager.
+`pin_gaps` gets the set of release arguments that a `git-refs` custom manager of `renovate.json` reads in that Dockerfile. A release argument with no `# renovate:` comment before it is a gap, unless it is in that set and its value is 40 lowercase hex digits. `game_images_pin_their_releases` builds the set from `renovate.json`. A manager counts if one of its `managerFilePatterns` is `/^<path>$/`, its `datasourceTemplate` is `git-refs`, and a match string is exactly `ARG <NAME>=(?<currentDigest>[0-9a-f]{40})`. A function `managed_arguments(renovate, path)` builds the set, so that a test can fail each condition alone. A new test, `tinymux_image_follows_master`, finds each manager whose `managerFilePatterns` names the TinyMUX Dockerfile. It asserts that there is exactly one, and checks the fields that the requirement names. The cases of `pin_gaps` gain these inputs. A commit of 40 lowercase hex digits with a manager is no gap. A commit with no manager is a gap. With a manager, 39 digits, 41 digits and 40 digits with one uppercase letter are each a gap. The cases of `managed_arguments` fail each condition alone: another path, the datasource `github-tags`, another argument name, and a match string that captures `currentValue`.
+
+### D7: A framer test sends the request of each family
+
+The framer test file `crates/mu-core/tests/telnet_framer.rs` gets `charset_request_of_each_family`. It gives a UTF-8 framer the CHARSET request of TinyMUX, of PennMUSH and of RhostMUSH, as their sources send them, and asserts ACCEPTED `UTF-8` for each. The RhostMUSH request has a space as its separator and one name. The test changes no code of the framer. It proves that the type `tinymux` gets the UTF-8 that each of the three servers offers.
 
 ### D5: The live test expects UTF-8 back from TinyMUX
 
@@ -62,7 +67,7 @@ The configuration guide (`docs/src/content/docs/guides/configuration.md`) says, 
 |---|---|
 | A layer names its parent with extends | D1 |
 | Built-in types set only quirks | D1 |
-| The quirks of the built-in types | D1 |
+| The quirks of the built-in types | D1, D7 |
 | The repository holds an image of each Phase 1 game | D2, D3, D4 |
 | Text reaches each game in UTF-8 | D2, D5 |
 
@@ -82,6 +87,6 @@ The configuration guide (`docs/src/content/docs/guides/configuration.md`) says, 
 
 - A TinyMUX release before the fix on a host where `char` is unsigned. It logs the user in and answers nothing. The user sets `charset = "iso-8859-1"`. The follow-up issue #431 holds a warning.
 - A game of the family that offers no CHARSET. It reads Latin-1, and mu writes UTF-8, so a character outside ASCII arrives wrong. Each of the three servers offers CHARSET in its source.
-- PennMUSH and RhostMUSH in a live test. The repository has no live image of them, so only the reading of their sources covers them.
+- PennMUSH and RhostMUSH in a live test. The repository has no live image of them. The spike transcripts, the reading of their sources and `charset_request_of_each_family` cover them. A PennMUSH build with no ICU, and a RhostMUSH player with no accent toggle, lose the characters outside ASCII. ISO-8859-1 loses the same characters there.
 - The aarch64 failure on CI. The games workflow runs on x86-64, where the old tag also passes. A run of `mise run test:games` on an arm64 host covers it, and the tasks ask for one.
 - The build of a later `master` commit. Each Renovate pull request runs the games workflow, which builds the image.

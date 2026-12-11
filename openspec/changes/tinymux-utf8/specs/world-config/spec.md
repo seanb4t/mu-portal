@@ -6,7 +6,7 @@ A game file SHALL name its type with `extends`. A user type file can name anothe
 #### Scenario: A user type extends a built-in type
 - **GIVEN** `types/rp.toml` sets `extends = "tinymux"` and `columns = 78`, and the game `alpha` sets `extends = "rp"`
 - **WHEN** the user runs `mu world show alpha/aria --config <dir>`
-- **THEN** stdout shows `charset = "utf-8"` and `columns = 78`
+- **THEN** stdout shows `charset = "utf-8"` on a line that names `built-in tinymux`, and `columns = 78`
 
 #### Scenario: An unknown type
 - **GIVEN** the game `alpha` sets `extends = "nosuch"`
@@ -73,6 +73,11 @@ The built-in type `tinymux` SHALL set `charset = "utf-8"`, and `pennmush` and `r
 - **GIVEN** the games `alpha`, `beta` and `gamma` extend `tinymux`, `pennmush` and `rhostmush`
 - **WHEN** the user runs `mu world show` for a character of each game with `--config <dir>`
 - **THEN** for each game, stdout shows `charset = "utf-8"` on a line that names `built-in tinymux`
+
+#### Scenario: A game overrides the character set of its type
+- **GIVEN** the game `alpha` extends `tinymux` and sets `charset = "iso-8859-1"`
+- **WHEN** the user runs `mu world show alpha/aria --config <dir>`
+- **THEN** stdout shows `charset = "iso-8859-1"` on a line that names `games/alpha.toml`
 
 #### Scenario: The line break of each built-in type
 - **GIVEN** the games `alpha`, `beta` and `gamma` extend `tinymux`, `aresmush` and `evennia`

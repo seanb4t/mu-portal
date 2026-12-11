@@ -16,8 +16,8 @@ The sources of the three servers decide the new value:
 - The live TinyMUX image builds from a commit of the TinyMUX `master` branch, not from the tag `Build-2.14.0.11`. On a host where `char` is unsigned, such as Linux on aarch64, TinyMUX releases up to that tag stop reading input after an accept of UTF-8. The fix is on `master` and in no tag yet. The image of the live tests on an Apple Silicon Mac is such a host.
 - `renovate.json` gets a custom manager that moves the TinyMUX commit along `master`, as it does for the RhostMUSH commit of the telnet spike.
 - **BREAKING**: The live TinyMUX test expects the text `café ✓ 日本 😀` back, not `café ? ?? ?`. The requirement "Text reaches each game in UTF-8" of `live-games` replaces "Text reaches the game in the character set of its type".
-- The configuration guide gives the fix for a TinyMUX game on an ARM host that answers nothing after the login: `charset = "iso-8859-1"` in the game file.
-- The decision page of the telnet engine states the cause of the TinyMUX stall that the telnet spike found. It and the page of the world-type profiles state the new character set.
+
+The configuration guide and two decision pages also change, as D6 of design.md says. They state the new character set, the cause of the TinyMUX stall and the way out for an older TinyMUX on an ARM host. No requirement holds them, because no test reads the prose of a page. Review alone checks them.
 
 Not in this change:
 
@@ -43,7 +43,7 @@ None.
 - A TinyMUX game on a host where `char` is unsigned, with a release before the fix, logs the user in and then answers nothing. The user must set `charset = "iso-8859-1"`. mu does not detect it in this change (#431).
 - A TinyMUX game that offers no CHARSET reads Latin-1, while mu writes UTF-8. TinyMUX always offers CHARSET, so no tested game does this.
 - The live TinyMUX image follows `master`. Each new commit on `master` can bring a Renovate pull request. If a change on `master` breaks the build, the games workflow of that pull request fails.
-- Untested: PennMUSH and RhostMUSH, as before. No live test runs them. The source reading above is the only check.
+- PennMUSH and RhostMUSH get no live test, as before. The telnet spike ran both after a UTF-8 accept. PennMUSH sent each character outside ASCII as `?`, and RhostMUSH sent `café ✓` as `cafe ?`. Their sources show that ISO-8859-1 gives the same result. PennMUSH without ICU checks each input byte with `isprint()` in the C locale on both paths. RhostMUSH strips accents for a player with no accent toggle in both modes. So UTF-8 loses nothing that ISO-8859-1 keeps on these servers.
 - Untested on CI: the aarch64 failure. The games workflow runs on x86-64, where the old tag also passes. Only a run of `mise run test:games` on an ARM host shows the fix.
 
 ## Where this differs from the convention of the field
