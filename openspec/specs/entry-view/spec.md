@@ -91,7 +91,7 @@ The entry view SHALL have a detail area at its bottom, inside the frame. The are
 #### Scenario: The detail of the selected entry
 - **GIVEN** the client runs with the built-in keys on a screen of 80 columns and 24 rows
 - **WHEN** the user presses Ctrl+Shift+P and types `quit`
-- **THEN** the detail area starts with `ctrl+c · leave the client`
+- **THEN** the detail area starts with `ctrl+c, ctrl+d · leave the client`
 - **AND** it ends with `the lines not sent yet`
 
 #### Scenario: An entry with no key
