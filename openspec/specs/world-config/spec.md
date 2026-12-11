@@ -302,7 +302,7 @@ The range of `port`, `columns` and `rows` SHALL be 1 to 65535. The range of `kee
 - **AND** for each other value, stderr names `games/alpha.toml` and `line_break`, and the exit status is 1
 
 ### Requirement: A password is a secret reference
-The field `login.secret` SHALL be a secret reference of the form `env:<NAME>`. No field SHALL hold a password. Neither the resolution of the configuration nor `mu world` SHALL read the secret.
+The field `login.secret` SHALL be a secret reference of a form that the requirement "The forms of a secret reference" of `secret-stores` names: `env:`, `keychain:` or `op://`. No field SHALL hold a password. Neither the resolution of the configuration nor `mu world` SHALL read the secret.
 
 #### Scenario: A password in a file
 - **GIVEN** the character sets `login.password = "hunter2"`
@@ -329,6 +329,12 @@ The field `login.secret` SHALL be a secret reference of the form `env:<NAME>`. N
 - **GIVEN** the character sets `login.name = "Aria"` and `login.secret = "env:ARIA_PW"`, and `ARIA_PW` is not set
 - **WHEN** the user runs `mu world show alpha/aria --config <dir>`
 - **THEN** stdout shows `env:ARIA_PW`
+- **AND** the exit status is 0
+
+#### Scenario: Show does not read a Keychain item
+- **GIVEN** the character sets `login.name = "Aria"` and `login.secret = "keychain:mu/alpha/aria"`, and no such item exists
+- **WHEN** the user runs `mu world show alpha/aria --config <dir>`
+- **THEN** stdout shows `keychain:mu/alpha/aria`
 - **AND** the exit status is 0
 
 ### Requirement: A shared plugin layer cannot set the connection
