@@ -102,7 +102,7 @@ The keepalive keeps the connection open through a router or a proxy that closes 
 
 The anti-idle line keeps the game from booting a player who types nothing. In the mode `"idle"`, the server sends `anti_idle.command` after `anti_idle.seconds` with no line to the game. A NOP is not a line, so it does not delay the anti-idle line. The anti-idle line is a write, so it starts the keepalive time again. In the mode `"off"`, the default, the server sends no anti-idle line.
 
-The mode `"idle"` needs a command. Each built-in type sets one, so a world needs no command of its own. A world whose type chain has no built-in type must set `anti_idle.command`. A command that is empty or holds a line break is an error.
+The mode `"idle"` needs a command. Each built-in type sets one, so a world needs no command of its own. A world in the mode `"idle"` whose type chain has no built-in type must set `anti_idle.command`. A command that is empty or holds a line break is an error.
 
 The journal records each anti-idle line as an input with the origin `system`. A client shows it in the stream `sent`, as it shows the lines that you send. The scripts can change or skip the line, as [The idle function](#the-idle-function) tells.
 
@@ -337,7 +337,7 @@ end)
 
 ### The input function
 
-The server runs the text of a script once when the world loads it. A script calls `mu.on_input` one time at most, with its input function. The server calls that function with each line that a client or a handler sends to the world, and with the origin of the line: `player`, `script` or `system`. The login line, a keepalive NOP and an anti-idle line do not go to the input functions.
+The server runs the text of a script once when the world loads it. A script calls `mu.on_input` one time at most, with its input function. The server calls that function with each line that a client or a handler sends to the world. It also gives the origin of the line: `player`, `script` or `system`. The login line, a keepalive NOP and an anti-idle line do not go to the input functions.
 
 The value that the function returns decides what happens to the line:
 
@@ -361,7 +361,9 @@ A script calls `mu.on_idle` one time at most, with its idle function. A script c
 | `false`, or an empty string | The server skips the line this time |
 | `mu.refuse(text)` | The server sends no line, and records a script error |
 
-If no line goes out, for a skip, a refusal or an error, the anti-idle time still starts again. So the next try comes after `anti_idle.seconds`. A drop, a refusal or an error ends the run, as it does for an input function.
+Any other value is an error of the script.
+
+If no line goes out, for a skip, a refusal or an error, the anti-idle time still starts again. So the next try comes after `anti_idle.seconds`. A skip with `false`, a refusal or an error ends the run. An empty string does not end the run: the next function gets the empty string.
 
 ### The run order
 
@@ -396,7 +398,7 @@ Each script has the same limits, also a script that you wrote:
 - The Lua values of the scripts of one world together use 16 MiB of memory at most.
 - A call of more than 250 ms is slow.
 
-If a function ends with an error, the server holds the line: the game does not get it. The server records one script error that names the script, the place of the error and the held line, and the script stays on. If a call passes the step limit, the time limit or the memory limit, the server also holds the line, and turns the script off. If a call is slow, its result stands for that line, and the server turns the script off. A script that is off does not run, and the other scripts do. When a script is off, both its input function and its idle function are off. It is on again when the world connects again, or when a reload loads the scripts of the world again.
+If a function ends with an error, the server holds the line: the game does not get it. The server records one script error that names the script, the place of the error and the held line, and the script stays on. If a call passes the step limit, the time limit or the memory limit, the server also holds the line, and turns the script off. If a call is slow, its result stands for that line, and the server turns the script off. A script that is off does not run, and the other scripts do. When a script is off, both its input function and its idle function are off. So a script that is off does not change or skip the anti-idle line, and the server sends `anti_idle.command` as it is. It is on again when the world connects again, or when a reload loads the scripts of the world again.
 
 If a function returns text with a line break, the server drops the line and records a script error.
 

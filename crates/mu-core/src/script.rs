@@ -137,7 +137,8 @@ pub trait Hook: Send + Sync + 'static {
     }
 
     /// Runs on the anti-idle line at each anti-idle deadline, and for `mu world input --idle`.
-    /// The hook can add to `notes`.
+    /// The hook can add to `notes`. A refusal is a skip, the same as a gag: no line goes out,
+    /// and the engine adds no note, so the hook adds its own note when it wants one.
     fn on_idle(&self, _line: &str, _notes: &mut Vec<Note>) -> HookAction {
         HookAction::Pass
     }
@@ -214,6 +215,10 @@ pub(crate) fn run_game_hooks(hooks: &[Arc<dyn Hook>], line: &str) -> Hooked {
 pub const LINE_BREAK_ERROR: &str =
     "a hook replaced a line with text that holds a line break, so the engine dropped the line";
 
+/// The text of the script error for an anti-idle line that [`IdleSend::LineBreak`] drops.
+pub const IDLE_LINE_BREAK_ERROR: &str = "the idle functions gave an anti-idle line that holds a \
+     line break, so the engine sent no anti-idle line at this deadline";
+
 /// What the hooks make of one line from the player.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlayerSend {
@@ -266,20 +271,32 @@ fn player_send(hooked: Hooked) -> PlayerSend {
     PlayerSend::Line(hooked.text)
 }
 
+/// What the hooks make of the anti-idle line at one deadline.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IdleSend {
+    /// The game gets this line. It is not empty and holds no CR and no LF.
+    Line(String),
+    /// No line goes out at this deadline: a hook gagged or refused the line, or gave `""`.
+    Skip,
+    /// A hook gave a text that holds a CR or an LF, so no line goes out, with a script error of
+    /// the kind `line-break` and the text [`IDLE_LINE_BREAK_ERROR`].
+    LineBreak,
+}
+
 /// Runs each hook on the anti-idle line `command`, and decides what the game gets.
-pub fn run_idle_hooks(hooks: &[Arc<dyn Hook>], command: &str, notes: &mut Vec<Note>) -> PlayerSend {
+pub fn run_idle_hooks(hooks: &[Arc<dyn Hook>], command: &str, notes: &mut Vec<Note>) -> IdleSend {
     let hooked = run_hooks(hooks, command, |hook, line| hook.on_idle(line, notes));
     idle_send(hooked)
 }
 
 /// What the game gets of the anti-idle line after the hooks: the checks of a line from the
-/// player, then a skip for an empty line or a refusal. So the result is [`PlayerSend::Gagged`],
-/// [`PlayerSend::LineBreak`], or a line that is not empty and holds no CR and no LF.
-fn idle_send(hooked: Hooked) -> PlayerSend {
+/// player, then a skip for a gag, a refusal or an empty line.
+fn idle_send(hooked: Hooked) -> IdleSend {
     match player_send(hooked) {
-        PlayerSend::Line(text) if text.is_empty() => PlayerSend::Gagged,
-        PlayerSend::Refused { .. } => PlayerSend::Gagged,
-        send => send,
+        PlayerSend::Line(text) if text.is_empty() => IdleSend::Skip,
+        PlayerSend::Line(text) => IdleSend::Line(text),
+        PlayerSend::Gagged | PlayerSend::Refused { .. } => IdleSend::Skip,
+        PlayerSend::LineBreak => IdleSend::LineBreak,
     }
 }
 
@@ -289,7 +306,7 @@ mod tests {
 
     use super::*;
 
-    /// A hook whose idle function gives `text`.
+    /// A hook whose idle function gives the text that it holds.
     struct Idle(&'static str);
 
     impl Hook for Idle {
@@ -301,19 +318,19 @@ mod tests {
         }
     }
 
-    fn idle(text: &'static str) -> PlayerSend {
+    fn idle(text: &'static str) -> IdleSend {
         let hooks: Vec<Arc<dyn Hook>> = vec![Arc::new(Idle(text))];
         run_idle_hooks(&hooks, "@@", &mut Vec::new())
     }
 
     #[test]
     fn an_empty_idle_line_is_a_skip() {
-        assert_eq!(idle(""), PlayerSend::Gagged);
+        assert_eq!(idle(""), IdleSend::Skip);
     }
 
     #[test]
     fn an_idle_line_break_is_refused() {
-        assert_eq!(idle("a\nb"), PlayerSend::LineBreak);
+        assert_eq!(idle("a\nb"), IdleSend::LineBreak);
     }
 
     proptest! {
@@ -325,13 +342,9 @@ mod tests {
             refused in proptest::option::of(any::<String>()),
         ) {
             let hooked = Hooked { text, streams: None, gagged, refused };
-            match idle_send(hooked) {
-                PlayerSend::Gagged | PlayerSend::LineBreak => {}
-                PlayerSend::Line(line) => {
-                    prop_assert!(!line.is_empty());
-                    prop_assert!(!line.contains(['\r', '\n']), "{line:?}");
-                }
-                send @ PlayerSend::Refused { .. } => prop_assert!(false, "{send:?}"),
+            if let IdleSend::Line(line) = idle_send(hooked) {
+                prop_assert!(!line.is_empty());
+                prop_assert!(!line.contains(['\r', '\n']), "{line:?}");
             }
         }
     }

@@ -27,8 +27,9 @@ use crate::journal::{Journal, RETRY, RETRY_TOTAL};
 use crate::registry::Router;
 use crate::rules::{RuleState, Rules};
 use crate::script::{
-    DEPTH_LIMIT, Handler, Hook, LINE_BREAK_ERROR, LOG_KIND, LogLevel, Note, PlayerLine, PlayerSend,
-    RATE_PER_SECOND, run_game_hooks, run_idle_hooks, run_player_hooks,
+    DEPTH_LIMIT, Handler, Hook, IDLE_LINE_BREAK_ERROR, IdleSend, LINE_BREAK_ERROR, LOG_KIND,
+    LogLevel, Note, PlayerLine, PlayerSend, RATE_PER_SECOND, run_game_hooks, run_idle_hooks,
+    run_player_hooks,
 };
 use crate::secret::{MASK, Secret, SecretSource};
 use crate::telnet;
@@ -1307,7 +1308,8 @@ impl Session {
     }
 
     /// Sends `IAC NOP` at the deadline `at` of the keepalive, with no event. The NOP is no line,
-    /// so it does not set `last_write`.
+    /// so it does not set `last_write`. The next deadline counts from `at`, or from now when the
+    /// timer ran late.
     async fn on_keepalive(&mut self, at: Instant) {
         if self.settings.keepalive.is_none() {
             return;
@@ -1331,13 +1333,14 @@ impl Session {
             ..
         } = &mut self.conn
         {
-            live.last_keepalive = Some(at);
+            live.last_keepalive = Some(at.max(Instant::now()));
         }
     }
 
     /// Runs the idle functions on the anti-idle command at its deadline `at`, sends the line
     /// that they give, and records it as an input of the system. The deadline counts even when
-    /// no line goes out: a skip, a Lua error or a line break.
+    /// no line goes out: a skip, a Lua error or a line break. The next deadline counts from `at`,
+    /// or from now when the timer ran late.
     async fn on_anti_idle(&mut self, at: Instant) -> Result<(), PortalError> {
         let Conn::Up {
             phase: Phase::Live(live),
@@ -1346,7 +1349,7 @@ impl Session {
         else {
             return Ok(());
         };
-        live.last_anti_idle = Some(at);
+        live.last_anti_idle = Some(at.max(Instant::now()));
         let Some((command, _)) = self.settings.anti_idle.active() else {
             return Ok(());
         };
@@ -1354,10 +1357,15 @@ impl Session {
         let send = run_idle_hooks(&self.settings.hooks, command, &mut notes);
         self.notes(notes, 0).await?;
         let text = match send {
-            PlayerSend::Line(text) => text,
-            PlayerSend::Gagged | PlayerSend::Refused { .. } => return Ok(()),
-            PlayerSend::LineBreak => {
-                return self.script_error("line-break", LINE_BREAK_ERROR, 0).await;
+            IdleSend::Line(text) => text,
+            IdleSend::Skip => {
+                tracing::debug!(mu.world = %self.parts.world, "the idle functions skipped the anti-idle line");
+                return Ok(());
+            }
+            IdleSend::LineBreak => {
+                return self
+                    .script_error("line-break", IDLE_LINE_BREAK_ERROR, 0)
+                    .await;
             }
         };
         // A failed write already recorded the disconnect.
@@ -1376,7 +1384,7 @@ impl Session {
     }
 
     /// Moves the world to `connected`, in this order: sends the login line, sets the state and
-    /// starts the time of the keepalive, records the connect and then the login, and writes the
+    /// starts the times of the keepalive and the anti-idle line, records the connect and then the login, and writes the
     /// mark of each frame that waits. A failed login write ends the connection before the state
     /// changes.
     async fn logged_in(&mut self, depth: u8) -> Result<(), PortalError> {

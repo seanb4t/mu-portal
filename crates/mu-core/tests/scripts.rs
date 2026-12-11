@@ -8,7 +8,7 @@ use mu_core::telnet::{IAC, NOP};
 use mu_core::world::{LayerOrigin, Script};
 use mu_core::{
     AntiIdle, AntiIdleMode, Command, DEPTH_LIMIT, Envelope, Event, EventKind, Framer, Handler,
-    Hook, HookAction, Inbound, Keepalive, LINE_BREAK_ERROR, LineBreak, LineFramer, LuaHost,
+    Hook, HookAction, IDLE_LINE_BREAK_ERROR, Inbound, Keepalive, LineBreak, LineFramer, LuaHost,
     MemoryJournal, Note, Origin, PlayerLine, Portal, Reconnect, ResolvedWorld, Secret, Source,
     WorldSetup, WorldState, WorldStatus,
 };
@@ -992,8 +992,8 @@ async fn anti_idle_started(
     (started(vec![aria]).await, game)
 }
 
-/// Moves the clock to `seconds` after `start`, and waits until the world did its work. At most
-/// one anti-idle deadline ends in the move.
+/// Moves the clock to `seconds` after `start`, and waits until the world did its work. The
+/// caller must choose `seconds` so that at most one anti-idle deadline ends in the move.
 async fn run_to(portal: &Portal, start: tokio::time::Instant, seconds: u64) {
     let to = start + Duration::from_secs(seconds);
     tokio::time::advance(to - tokio::time::Instant::now()).await;
@@ -1084,7 +1084,7 @@ async fn an_idle_function_returns_a_line_break() {
     assert_eq!(input_kinds(&portal), [EventKind::ScriptError]);
     assert_eq!(
         of_kind(&portal, EventKind::ScriptError)[0].text,
-        LINE_BREAK_ERROR
+        IDLE_LINE_BREAK_ERROR
     );
 }
 

@@ -19,7 +19,7 @@ pub(crate) const SERVER_SECRET: &str =
     "names a secret of the server: the Keychain service mu-server is for the server alone";
 
 /// The highest value of `keepalive.seconds` and `anti_idle.seconds`: one day.
-pub(crate) const MAX_KEEPALIVE_SECONDS: u32 = 86_400;
+pub(crate) const MAX_IDLE_SECONDS: u32 = 86_400;
 
 /// The highest value of `reconnect.initial`: one hour.
 const MAX_FIRST_WAIT: u32 = 3_600;
@@ -108,9 +108,9 @@ pub(crate) fn check_anti_idle(
     check_idle_seconds("anti_idle.seconds", seconds)
 }
 
-/// Checks the seconds of the idle timer of `field`: from 1 to [`MAX_KEEPALIVE_SECONDS`].
+/// Checks the seconds of the idle timer of `field`: from 1 to [`MAX_IDLE_SECONDS`].
 fn check_idle_seconds(field: &str, seconds: Option<u32>) -> Result<(), FieldError> {
-    if seconds.is_some_and(|seconds| !(1..=MAX_KEEPALIVE_SECONDS).contains(&seconds)) {
+    if seconds.is_some_and(|seconds| !(1..=MAX_IDLE_SECONDS).contains(&seconds)) {
         return Err(FieldError::new(field, "must be from 1 to 86400"));
     }
     Ok(())
@@ -308,7 +308,7 @@ mod tests {
     fn keepalive_of_one_day_passes() {
         let fields = LayerFields {
             keepalive: Some(KeepaliveFields {
-                seconds: Some(MAX_KEEPALIVE_SECONDS),
+                seconds: Some(MAX_IDLE_SECONDS),
                 ..KeepaliveFields::default()
             }),
             ..LayerFields::default()

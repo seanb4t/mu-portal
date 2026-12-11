@@ -76,9 +76,8 @@ pub struct WorldDefaults {
 
 impl Default for WorldDefaults {
     /// The settings of [`TelnetSettings::default`], no TLS, [`DEFAULT_LOGIN_TEMPLATE`], no
-    /// autoconnect, a keepalive after 60 seconds, no anti-idle line with 600 seconds, and a
-    /// reconnect from 1 to 60 seconds that stops
-    /// after 30 attempts.
+    /// autoconnect, a keepalive after 60 seconds, the anti-idle mode `off` with 600 seconds, and
+    /// a reconnect from 1 to 60 seconds that stops after 30 attempts.
     fn default() -> Self {
         let telnet = TelnetSettings::default();
         Self {
@@ -240,7 +239,7 @@ pub enum KeepaliveMode {
 /// The time of the next deadline of an idle timer: `seconds` after the latest of `connected`
 /// and each time of `lasts`.
 #[must_use]
-pub fn idle_deadline(
+pub(crate) fn idle_deadline(
     connected: Instant,
     lasts: impl IntoIterator<Item = Option<Instant>>,
     seconds: u32,
@@ -323,7 +322,7 @@ impl AntiIdle {
         if mode == AntiIdleMode::Idle && command.is_none() {
             return Err(FieldError::new(
                 "anti_idle.command",
-                "no layer sets it, and anti_idle.mode is \"idle\"",
+                "it is not set, and anti_idle.mode is \"idle\"",
             ));
         }
         Ok(Self {
@@ -357,7 +356,8 @@ impl AntiIdle {
     pub fn active(&self) -> Option<(&str, u32)> {
         match (self.mode, &self.command) {
             (AntiIdleMode::Idle, Some(command)) => Some((command, self.seconds)),
-            _ => None,
+            // `new` refuses the mode `idle` with no command.
+            (AntiIdleMode::Idle, None) | (AntiIdleMode::Off, _) => None,
         }
     }
 }
@@ -564,8 +564,6 @@ pub struct ResolvedWorld {
     pub line_break: Option<LineBreak>,
     /// The login, or none for a world that logs in by hand.
     pub login: Option<Login>,
-    /// The mode of `keepalive.mode`, also for a world with no keepalive.
-    pub keepalive_mode: KeepaliveMode,
     /// The keepalive, or none for the mode `off`.
     pub keepalive: Option<Keepalive>,
     /// The anti-idle line, whatever its mode.
@@ -587,7 +585,8 @@ pub struct ResolvedWorld {
 }
 
 impl ResolvedWorld {
-    /// A world with the values of [`WorldDefaults`], no host, no login and no source.
+    /// A world with the values of [`WorldDefaults`], no host, no login, no keepalive and no
+    /// source.
     #[must_use]
     pub fn new(id: WorldId) -> Self {
         let defaults = WorldDefaults::default();
@@ -606,7 +605,6 @@ impl ResolvedWorld {
             match_kib: defaults.match_kib,
             line_break: None,
             login: None,
-            keepalive_mode: defaults.keepalive_mode,
             keepalive: None,
             anti_idle: AntiIdle::default(),
             reconnect: Reconnect::Backoff(defaults.reconnect),
@@ -640,7 +638,6 @@ impl ResolvedWorld {
             match_kib,
             line_break,
             login,
-            keepalive_mode,
             keepalive,
             anti_idle,
             reconnect,
@@ -660,7 +657,6 @@ impl ResolvedWorld {
             && *match_kib == other.match_kib
             && *line_break == other.line_break
             && *login == other.login
-            && *keepalive_mode == other.keepalive_mode
             && *keepalive == other.keepalive
             && *anti_idle == other.anti_idle
             && *reconnect == other.reconnect

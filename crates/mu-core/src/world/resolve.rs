@@ -470,7 +470,6 @@ fn finish(
         (None, None) => None,
     };
     let keepalive_fields = merged.keepalive.unwrap_or_default();
-    let keepalive_mode = keepalive_fields.mode.unwrap_or_default();
     let keepalive = keepalive(&id, &keepalive_fields)?;
     let anti_idle = anti_idle(&id, merged.anti_idle.unwrap_or_default())?;
     let reconnect = reconnect(&id, &merged.reconnect.unwrap_or_default())?;
@@ -492,7 +491,6 @@ fn finish(
         match_kib,
         line_break,
         login,
-        keepalive_mode,
         keepalive,
         anti_idle,
         reconnect,

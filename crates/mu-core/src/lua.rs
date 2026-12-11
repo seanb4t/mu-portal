@@ -88,6 +88,29 @@ struct Functions {
     idle: Option<Function>,
 }
 
+impl Functions {
+    /// The function of `kind`, or none.
+    fn get(&self, kind: Kind) -> Option<&Function> {
+        match kind {
+            Kind::Input => self.input.as_ref(),
+            Kind::Idle => self.idle.as_ref(),
+        }
+    }
+
+    /// The place of the function of `kind`.
+    fn get_mut(&mut self, kind: Kind) -> &mut Option<Function> {
+        match kind {
+            Kind::Input => &mut self.input,
+            Kind::Idle => &mut self.idle,
+        }
+    }
+
+    /// Whether the script registered no function, so that it does not load.
+    fn is_empty(&self) -> bool {
+        self.input.is_none() && self.idle.is_none()
+    }
+}
+
 /// The functions that the load of a script fills.
 type Slot = Arc<Mutex<Functions>>;
 
@@ -127,7 +150,7 @@ enum Call<'a> {
     Idle(&'a str),
 }
 
-impl Call<'_> {
+impl<'a> Call<'a> {
     fn kind(self) -> Kind {
         match self {
             Self::Input(_) => Kind::Input,
@@ -136,14 +159,14 @@ impl Call<'_> {
     }
 
     /// The line of the first function.
-    fn text(&self) -> &str {
+    fn text(self) -> &'a str {
         match self {
             Self::Input(line) => line.text,
             Self::Idle(line) => line,
         }
     }
 
-    /// Calls `function` on `text`, the line that the function before it gave.
+    /// Calls `function` on `text`: the line, or the text that the function before it gave.
     fn call(self, function: &Function, text: &str) -> mlua::Result<Value> {
         match self {
             Self::Input(line) => function.call::<Value>((text, line.origin.name())),
@@ -273,10 +296,7 @@ struct Loaded {
 impl Loaded {
     /// The function of `kind`, or none.
     fn function(&self, kind: Kind) -> Option<&Function> {
-        match kind {
-            Kind::Input => self.functions.input.as_ref(),
-            Kind::Idle => self.functions.idle.as_ref(),
-        }
+        self.functions.get(kind)
     }
 }
 
@@ -369,7 +389,7 @@ impl LuaHost {
             match result {
                 Ok(()) => {
                     let functions = lock(&slot).clone();
-                    if functions.input.is_some() || functions.idle.is_some() {
+                    if !functions.is_empty() {
                         scripts.push(Loaded {
                             id: script.id.clone(),
                             functions,
@@ -407,7 +427,7 @@ impl LuaHost {
     }
 
     /// Runs the idle function of each script that is on, in the run order, on the anti-idle
-    /// line. The runs end as for [`LuaHost::run`]. A refusal is a held line, as a Lua error.
+    /// line. The run ends as for [`LuaHost::run`]. A refusal is a held line, as a Lua error.
     pub fn run_idle(&self, line: &str, notes: &mut Vec<Note>) -> HookAction {
         self.run_with(&mut Stopwatch, Call::Idle(line), notes)
     }
@@ -800,10 +820,7 @@ fn register_function(lua: &Lua, slot: &Slot, kind: Kind) -> mlua::Result<Functio
             }
         };
         let mut functions = lock(&slot);
-        let place = match kind {
-            Kind::Input => &mut functions.input,
-            Kind::Idle => &mut functions.idle,
-        };
+        let place = functions.get_mut(kind);
         if place.is_some() {
             let text = format!(
                 "{}: this script already has an {}",

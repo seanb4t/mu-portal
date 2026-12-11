@@ -38,8 +38,9 @@ pub use journal::{
 pub use lua::LuaHost;
 pub use portal::{Portal, Retired, WorldSetup};
 pub use script::{
-    DEPTH_LIMIT, Handler, Hook, HookAction, LINE_BREAK_ERROR, LOG_KIND, LogLevel, Note, NoteKind,
-    PlayerLine, PlayerSend, RATE_PER_SECOND, run_idle_hooks, run_player_hooks,
+    DEPTH_LIMIT, Handler, Hook, HookAction, IDLE_LINE_BREAK_ERROR, IdleSend, LINE_BREAK_ERROR,
+    LOG_KIND, LogLevel, Note, NoteKind, PlayerLine, PlayerSend, RATE_PER_SECOND, run_idle_hooks,
+    run_player_hooks,
 };
 pub use secret::{
     BadPassword, BadSecretRef, EnvSecretStore, READ_LIMIT, Secret, SecretError, SecretRef,

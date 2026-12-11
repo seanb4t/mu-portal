@@ -3,8 +3,9 @@
 use mu_core::world::{LayerOrigin, Script};
 use mu_core::{Hook, HookAction, LuaHost, Note, Origin, PlayerLine, ResolvedWorld};
 
-/// Calls both methods of `hook` with the empty line, a line of 8 KiB and a line with characters
-/// of 4 bytes, for each origin. After each connect, the same line gives the same action.
+/// Calls each method of `hook` with the empty line, a line of 8 KiB and a line with characters
+/// of 4 bytes, for each origin of a line from the player. After each connect, the same line
+/// gives the same action.
 fn contract(hook: &impl Hook) {
     let lines = [
         String::new(),
@@ -24,6 +25,10 @@ fn contract(hook: &impl Hook) {
             let again = hook.on_player_line(line, &mut Vec::new());
             assert_eq!(again, from_player, "{origin:?}");
         }
+        hook.on_connect();
+        let idle = hook.on_idle(text, &mut Vec::new());
+        hook.on_connect();
+        assert_eq!(hook.on_idle(text, &mut Vec::new()), idle);
     }
 }
 
@@ -31,7 +36,8 @@ struct Defaults;
 
 impl Hook for Defaults {}
 
-/// Gags each empty line from the game, and refuses each long line from the player.
+/// Gags each empty line from the game, and refuses each long line from the player and each long
+/// anti-idle line.
 struct Picky;
 
 impl Hook for Picky {
@@ -53,6 +59,17 @@ impl Hook for Picky {
             HookAction::Pass
         }
     }
+
+    fn on_idle(&self, line: &str, notes: &mut Vec<Note>) -> HookAction {
+        notes.clear();
+        if line.len() > 100 {
+            HookAction::Refuse {
+                text: "too long".to_owned(),
+            }
+        } else {
+            HookAction::Pass
+        }
+    }
 }
 
 #[test]
@@ -66,9 +83,14 @@ fn the_contract_holds_for_a_test_hook() {
 }
 
 /// A script that changes a short line, and runs with no end on a long one, which turns it off.
+/// Its idle function does the same to the anti-idle line.
 const SCRIPT: &str = "mu.on_input(function(line, origin)
     if #line > 100 then while true do end end
     return origin .. ' ' .. line
+end)
+mu.on_idle(function(line)
+    if #line > 100 then while true do end end
+    return 'idle ' .. line
 end)";
 
 #[test]

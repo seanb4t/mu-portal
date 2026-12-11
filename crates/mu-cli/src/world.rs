@@ -11,9 +11,9 @@ use clap::{Args, Subcommand};
 use mu_core::rules::RuleState;
 use mu_core::world::{Entry, FIELD_PATHS, Script};
 use mu_core::{
-    Framer as _, Hook, Inbound, LINE_BREAK_ERROR, LineFramer, LuaHost, Note, NoteKind, Origin,
-    PlayerLine, PlayerSend, Reconnect, ReconnectMode, ResolvedWorld, run_idle_hooks,
-    run_player_hooks,
+    Framer as _, Hook, IDLE_LINE_BREAK_ERROR, IdleSend, Inbound, KeepaliveMode, LINE_BREAK_ERROR,
+    LineFramer, LuaHost, Note, NoteKind, Origin, PlayerLine, PlayerSend, Reconnect, ReconnectMode,
+    ResolvedWorld, run_idle_hooks, run_player_hooks,
 };
 
 use clap::CommandFactory as _;
@@ -411,10 +411,10 @@ fn run_idle_input(world: &ResolvedWorld) -> ExitCode {
     let send = run_idle_hooks(&hooks, command, &mut notes);
     report_notes(notes);
     let text = match send {
-        PlayerSend::Line(line) => format!("{line}\n"),
-        PlayerSend::Gagged | PlayerSend::Refused { .. } => String::new(),
-        PlayerSend::LineBreak => {
-            crate::warn("world", &LINE_BREAK_ERROR);
+        IdleSend::Line(line) => format!("{line}\n"),
+        IdleSend::Skip => String::new(),
+        IdleSend::LineBreak => {
+            crate::warn("world", &IDLE_LINE_BREAK_ERROR);
             String::new()
         }
     };
@@ -501,7 +501,12 @@ fn value_of(world: &ResolvedWorld, path: &str) -> Option<toml::Value> {
         "login.template" => login?.template().into(),
         "login.name" => login?.name().into(),
         "login.secret" => login?.secret().to_string().into(),
-        "keepalive.mode" => toml::Value::try_from(world.keepalive_mode).ok()?,
+        "keepalive.mode" => toml::Value::try_from(if keepalive.is_some() {
+            KeepaliveMode::Idle
+        } else {
+            KeepaliveMode::Off
+        })
+        .ok()?,
         "keepalive.seconds" => i64::from(keepalive?.seconds()).into(),
         "anti_idle.mode" => toml::Value::try_from(world.anti_idle.mode()).ok()?,
         "anti_idle.command" => world.anti_idle.command()?.into(),

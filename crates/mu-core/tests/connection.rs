@@ -201,8 +201,8 @@ fn anti_idle(mode: AntiIdleMode, seconds: u32) -> AntiIdle {
     AntiIdle::new(mode, Some("@@".to_owned()), seconds).unwrap()
 }
 
-/// Starts a portal with `alpha/aria`, which has no login, `keepalive` and `anti_idle`, on a game
-/// that sends nothing. Connects it, and gives the time of the move to `connected`.
+/// Starts a portal with `alpha/aria`, which has no login, the keepalive `keepalive` and the
+/// anti-idle line `anti_idle`, on a game that sends nothing. Connects it, and gives the time of the move to `connected`.
 async fn idle_world(
     game: &ScriptedGame,
     keepalive: Option<Keepalive>,
@@ -222,8 +222,8 @@ async fn idle_world(
     (portal, start)
 }
 
-/// Sends `hello` to `alpha/aria` at the time `at` after `start`. No timer of the world ends
-/// before `at`.
+/// Sends `hello` to `alpha/aria` at the time `at` after `start`. The caller must choose `at` so
+/// that no timer of the world ends before it.
 async fn hello_at(portal: &Portal, start: Instant, at: u64) {
     tokio::time::advance(start + Duration::from_secs(at) - Instant::now()).await;
     portal.send(&id("alpha/aria"), "hello").await.unwrap();
@@ -249,8 +249,7 @@ async fn none_until(game: &ScriptedGame, start: Instant, needle: &[u8], at: u64)
         .is_err()
 }
 
-/// The keepalive world of the scenario "Idle": a NOP after 60 seconds, no anti-idle line, and
-/// `hello` at the time 30.
+/// A world with the keepalive `keepalive`, no anti-idle line, and `hello` at the time 30.
 async fn keepalive_after_hello(keepalive: Option<Keepalive>) -> (Portal, ScriptedGame, Instant) {
     let game = ScriptedGame::new(Script::new());
     let (portal, start) = idle_world(&game, keepalive, AntiIdle::default()).await;

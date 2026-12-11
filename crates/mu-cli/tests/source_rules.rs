@@ -115,8 +115,8 @@ const ALLOWED: &[Allowed] = &[
         file: "src/session.rs",
         text: "sleep_until",
         count: 1,
-        reason: "the one timer of the session: the login moment, the keepalive and the next \
-                 reconnect attempt",
+        reason: "the one timer of the session: the login moment, the keepalive, the anti-idle \
+                 line and the next reconnect attempt",
     },
     Allowed {
         rule: Rule::Sleep,

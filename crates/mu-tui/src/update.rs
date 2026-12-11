@@ -1937,9 +1937,8 @@ fn on_client(model: &mut Model, item: ClientEvent) -> Vec<Effect> {
     }
 }
 
-/// One event of a world: its state and its times, and its line in the pane of the world.
 /// Whether `event` is the echo of a line to the game, which has its own stream whatever streams
-/// the server gives the event: a send, or an input of the system, which is the anti-idle line.
+/// the server gives the event: a send, or an input of the system, such as the anti-idle line.
 fn is_echo(event: &mu_proto::Event) -> bool {
     match event.source.as_known() {
         Some(Source::SOURCE_PLAYER) => true,
@@ -1948,6 +1947,7 @@ fn is_echo(event: &mu_proto::Event) -> bool {
     }
 }
 
+/// One event of a world: its state and its times, and its line in the pane of the world.
 fn on_event(model: &mut Model, event: &mu_proto::Event) -> Vec<Effect> {
     model.lost = false;
     let count = model.worlds.len();
@@ -2008,7 +2008,8 @@ fn on_event(model: &mut Model, event: &mu_proto::Event) -> Vec<Effect> {
                 .map(|row| (row, spans.clone()))
                 .collect()
         }
-        // The `echo` field is about the lines of the user, so it does not hide this one.
+        // The setting `model.echo` is about the lines of the user, so `Echo::Hide` does not hide
+        // this one.
         Some(Source::SOURCE_SYSTEM) if echo => echo_rows(&event.text, world.line_break.as_deref())
             .into_iter()
             .map(|row| (row, vec![(0, system)]))
