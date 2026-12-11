@@ -1,10 +1,10 @@
 ---
-verdict: changes-requested
+verdict: approve-with-notes
 phase: implementation
-reviewed_at: 2026-12-11T17:04:48+00:00
-head: 4ba196a28dde92584662f4fe82a42acd8a2d5d14
-round: 3
-next_id: 17
+reviewed_at: 2026-12-11T17:35:23+00:00
+head: 2c3f7e233eaf36b61e667a01b086a19c0b559b33
+round: 4
+next_id: 18
 lenses:
   spec-lint: not-applicable
   plan-approach: not-applicable
@@ -19,14 +19,12 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-13 | verify | blocker | in-change | Task 3.2 is not done: apply.json lists it with done false. Its step is the suite review, not this review or the archive. | tasks.md > 3. Reviews and the whole check — "- [ ] 3.2 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding." | Run /sb:suite-review on the branch, fix or triage each blocker and major finding, and tick task 3.2. |  |  | unmet-requirement |
-| R-14 | verify | blocker | in-change | Task 3.3 is not done: apply.json lists it with done false. No verification run records mise run test:games, so the aresmush and evennia live tests have no run at head. | tasks.md > 3. Reviews and the whole check — "- [ ] 3.3 Run `mise run check` and `mise run test:games` on the branch. Make sure that both pass." | Run mise run check and mise run test:games on the branch, and tick task 3.3 when both exit 0. |  | severity? should-fix 0.72 | unmet-requirement |
-| R-15 | verify | blocker | in-change | the requirement 'The repository holds an image of each Phase 1 game' is PARTIAL: The scenarios 'Each pin is one that Renovate reads' and 'The TinyMUX image follows master' hold, and the repo_config run passed. The scenario 'Each family has its Dockerfile' has no assertion that the directory list is exactly aresmush, evennia and tinymux: game_families asserts only a non-empty list, as before this change. The project rule forbids a test that the fixtures of a test exist, so the operator may decide that the scenario is for review alone. | review > requirement — "The repository holds an image of each Phase 1 game" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
-| R-16 | verify | blocker | in-change | the requirement 'Text reaches each game in UTF-8' is PARTIAL: For TinyMUX the scenario holds: the tinymux live test asserts the echoed UTF-8 text and its verification run passed. The scenario also names aresmush and evennia, and no verification run of this round ran their live tests: task 3.3, which runs mise run test:games, is open. A passing run of mise run test:games at head makes this MET. | review > requirement — "Text reaches each game in UTF-8" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
 
 ## Repeats
 
-None.
+| id | lens | severity | claim | evidence |
+|---|---|---|---|---|
+| R-15 | verify | blocker | the requirement 'The repository holds an image of each Phase 1 game' is PARTIAL: The scenarios 'Each pin is one that Renovate reads' and 'The TinyMUX image follows master' hold, and verification runs 5, 8 and 9 passed their tests. The scenario 'Each family has its Dockerfile' says the list is exactly aresmush, evennia and tinymux, and its only test, game_families, asserts a non-empty list. The directories at head are exactly those three, so the code holds the scenario. Only the test is weak. This is the gap of R-15, which the operator accepted: the project rule forbids a test that the fixtures of a test exist, so the spec scenario may be for review alone. | review > requirement — "The repository holds an image of each Phase 1 game" |
 
 ## Accepted
 
@@ -42,17 +40,18 @@ None.
 | 1 | plan | pass | 14dc41918f73f0ab3a7b4d1b59032f53a09e124a | 3fbe9dc02f802a529d9f15f8941855878977038fa6888d27c1cf6cedf9554183 | 513d6c73b090 | changes-requested | 12 | 0 | 0 | 0 |  |
 | 2 | plan | check | 425ef22636b658aa0eb5986a938d976e77730a2c | cad24dce488c8f89f9b02a4db1d42d1ac41bdb5760f6cde9261bb1e91bdfdc2e | 6831a0bc618c | approve | 0 | 0 | 0 | 0 |  |
 | 3 | implementation | pass | 4ba196a28dde92584662f4fe82a42acd8a2d5d14 | e05a0f6812a0936ea500bffcc7c845df847a3e5efd8b68eec140f81e9945c022 | 6831a0bc618c | changes-requested | 4 | 0 | 0 | 11 |  |
+| 4 | implementation | retry | 2c3f7e233eaf36b61e667a01b086a19c0b559b33 | 0af7d3a0f97247ff36c9c69ddf5638e2af52fa33820f2dd778e0078fd7de25f7 | 6831a0bc618c | approve-with-notes | 0 | 1 | 0 | 0 |  |
 
 ## Judge
 
-judge: 4 questions, 0.000 USD
+judge: 0 questions, 0.000 USD
 
 ## Requirements
 
 | requirement | grade | evidence | reason | round |
 |---|---|---|---|---|
-| The repository holds an image of each Phase 1 game | PARTIAL | crates/mu-server/tests/games/tinymux/Dockerfile:6 — "# The custom manager for TinyMUX in renovate.json reads this SHA and follows master."; crates/mu-server/tests/games/tinymux/Dockerfile:16 — "RUN curl -fsSL "https://github.com/brazilofmux/tinymux/archive/${TINYMUX_VERSION}.tar.gz" \\"; renovate.json:60 — ""ARG TINYMUX_VERSION=(?<currentDigest>[0-9a-f]{40})""; renovate.json:65 — ""datasourceTemplate": "git-refs""; crates/mu-cli/tests/repo_config.rs:1184 — "assert_eq!(pin_gaps(&repo_file(&path), &managed), none, "{family}");"; crates/mu-cli/tests/repo_config.rs:1295 — "assert_eq!(managers.len(), 1, "one manager reads {pattern}");"; crates/mu-cli/tests/repo_config.rs:1302 — "assert_eq!(manager["currentValueTemplate"], "master");"; crates/mu-cli/tests/repo_config.rs:1060 — "assert!(!families.is_empty(), "{GAMES_DIR} holds no family");" | The scenarios 'Each pin is one that Renovate reads' and 'The TinyMUX image follows master' hold, and the repo_config run passed. The scenario 'Each family has its Dockerfile' has no assertion that the directory list is exactly aresmush, evennia and tinymux: game_families asserts only a non-empty list, as before this change. The project rule forbids a test that the fixtures of a test exist, so the operator may decide that the scenario is for review alone. | 3 |
-| Text reaches each game in UTF-8 | PARTIAL | crates/mu-server/tests/live_games.rs:43 — "const TEXT: &str = "Plain text, then UTF-8: café ✓ 日本 😀";"; crates/mu-server/tests/live_games.rs:107 — "echoed: "café ✓ 日本 😀","; crates/mu-server/tests/live_games.rs:293 — "event.kind == EventKind::Line && visible(&event.text).contains(game.echoed)"; crates/mu-core/src/world/types/tinymux.toml:1 — "charset = "utf-8"" | For TinyMUX the scenario holds: the tinymux live test asserts the echoed UTF-8 text and its verification run passed. The scenario also names aresmush and evennia, and no verification run of this round ran their live tests: task 3.3, which runs mise run test:games, is open. A passing run of mise run test:games at head makes this MET. | 3 |
+| The repository holds an image of each Phase 1 game | PARTIAL | crates/mu-server/tests/games/tinymux/Dockerfile:17 — "RUN curl -fsSL "https://github.com/brazilofmux/tinymux/archive/${TINYMUX_VERSION}.tar.gz" \\"; renovate.json:65 — ""datasourceTemplate": "git-refs""; crates/mu-cli/tests/repo_config.rs:1188 — "assert_eq!(pin_gaps(&repo_file(&path), &managed), none, "{family}");"; crates/mu-cli/tests/repo_config.rs:1290 — "assert_eq!(managers.len(), 1, "one manager reads {path}");"; crates/mu-cli/tests/repo_config.rs:1060 — "assert!(!families.is_empty(), "{GAMES_DIR} holds no family");" | The scenarios 'Each pin is one that Renovate reads' and 'The TinyMUX image follows master' hold, and verification runs 5, 8 and 9 passed their tests. The scenario 'Each family has its Dockerfile' says the list is exactly aresmush, evennia and tinymux, and its only test, game_families, asserts a non-empty list. The directories at head are exactly those three, so the code holds the scenario. Only the test is weak. This is the gap of R-15, which the operator accepted: the project rule forbids a test that the fixtures of a test exist, so the spec scenario may be for review alone. | 4 |
+| Text reaches each game in UTF-8 | MET | crates/mu-core/src/world/types/tinymux.toml:1 — "charset = "utf-8""; crates/mu-server/tests/live_games.rs:43 — "const TEXT: &str = "Plain text, then UTF-8: café ✓ 日本 😀";"; crates/mu-server/tests/live_games.rs:107 — "echoed: "café ✓ 日本 😀","; crates/mu-server/tests/live_games.rs:293 — "event.kind == EventKind::Line && visible(&event.text).contains(game.echoed)"; crates/mu-server/tests/live_games.rs:396 — "Some(game.family)," |  | 4 |
 | A layer names its parent with extends | MET | crates/mu-core/src/world/types/tinymux.toml:1 — "charset = "utf-8""; crates/mu-core/src/world/layer.rs:55 — "Self::BuiltIn(name) => write!(f, "built-in {name}"),"; crates/mu-cli/tests/world_config.rs:943 — "has_line_from(&text, "charset = \\"utf-8\\"", "built-in tinymux");"; crates/mu-cli/tests/world_config.rs:950 — "fails_naming(&unused.list(), &["types/rp.toml", "nosuch"]);" |  | 3 |
 | Built-in types set only quirks | MET | crates/mu-core/src/world/types/pennmush.toml:1 — "extends = "tinymux""; crates/mu-core/src/world/types/rhostmush.toml:1 — "extends = "tinymux""; crates/mu-core/src/world/builtin.rs:88 — "let mut layer = parse_quirks(built_in.name, built_in.quirks)?;"; crates/mu-cli/tests/world_config.rs:910 — "has_line(&text, "charset = \\"utf-8\\"");"; crates/mu-core/tests/world_config.rs:326 — "current = parent(&next).unwrap_or_else(\|\| panic!("{name}: {next} is not built in"));" |  | 3 |
 | The quirks of the built-in types | MET | crates/mu-core/src/world/types/tinymux.toml:1 — "charset = "utf-8""; crates/mu-core/src/world/types/pennmush.toml:1 — "extends = "tinymux""; crates/mu-cli/tests/world_config.rs:921 — "has_line_from(&text, "charset = \\"utf-8\\"", "built-in tinymux");"; crates/mu-cli/tests/world_config.rs:929 — "has_line_from(&text, "charset = \\"iso-8859-1\\"", "games/alpha.toml");"; crates/mu-core/tests/telnet_framer.rs:361 — "("rhostmush", b" UTF-8")," |  | 3 |
@@ -61,10 +60,10 @@ judge: 4 questions, 0.000 USD
 
 | scenario | covered by | status | verified | added |
 |---|---|---|---|---|
-| Each family has its Dockerfile | crates/mu-cli/tests/repo_config.rs: game_images_pin_their_releases | partial | pass | 3 |
-| Each pin is one that Renovate reads | crates/mu-cli/tests/repo_config.rs: game_images_pin_their_releases | covered | pass | 3 |
-| The TinyMUX image follows master | crates/mu-cli/tests/repo_config.rs: tinymux_image_follows_master | covered | pass | 3 |
-| UTF-8 on each family | crates/mu-server/tests/live_games.rs: tinymux, aresmush, evennia | covered | pass | 3 |
+| Each family has its Dockerfile | crates/mu-cli/tests/repo_config.rs: game_families via game_images_pin_their_releases | partial | not-run | 4 |
+| Each pin is one that Renovate reads | crates/mu-cli/tests/repo_config.rs: game_images_pin_their_releases, managed_arguments_need_each_condition | covered | pass | 4 |
+| The TinyMUX image follows master | crates/mu-cli/tests/repo_config.rs: tinymux_image_follows_master | covered | pass | 4 |
+| UTF-8 on each family | crates/mu-server/tests/live_games.rs: tinymux, aresmush, evennia | covered | pass | 4 |
 | A user type extends a built-in type | crates/mu-cli/tests/world_config.rs: user_type_extends_built_in_type | covered | pass | 3 |
 | An unknown type | crates/mu-cli/tests/world_config.rs: unknown_type | covered | pass | 3 |
 | A game with no type | crates/mu-cli/tests/world_config.rs: game_with_no_type | covered | pass | 3 |
@@ -83,7 +82,7 @@ judge: 4 questions, 0.000 USD
 
 ### Not run
 
-None.
+- Each family has its Dockerfile: game_families lists the game directories and asserts only that the list is not empty. No test asserts that the list is exactly aresmush, evennia and tinymux. game_images_pin_their_releases reads the Dockerfile of each listed family, so each listed one holds a Dockerfile.
 
 ## Verification runs
 
@@ -92,8 +91,8 @@ None.
 - exit 0: `mise run docs:check`
 - exit 0: `docker build crates/mu-server/tests/games/tinymux`
 - exit 0: `cargo nextest run -p mu-cli --test repo_config --locked`
-- exit 0: `cargo nextest run -p mu-server --test live_games --locked --run-ignored only --profile games -E 'test(=tinymux)'`
 - exit 0: `mise run check`
+- exit 0: `mise run test:games`
 - exit 0: `cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=game_images_pin_their_releases)'`
 - exit 0: `cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=tinymux_image_follows_master)'`
 - exit 0: `cargo nextest run -p mu-cli --test world_config --locked -E 'test(=user_type_extends_built_in_type)'`
@@ -114,6 +113,7 @@ None.
 - exit 0: `cargo nextest run -p mu-server --test live_games --locked --run-ignored only --profile games -E 'test(=tinymux)'`
 - exit 0: `cargo nextest run -p mu-server --test live_games --locked --run-ignored only --profile games -E 'test(=aresmush)'`
 - exit 0: `cargo nextest run -p mu-server --test live_games --locked --run-ignored only --profile games -E 'test(=evennia)'`
+- exit 0: `cargo nextest run -p mu-cli --test repo_config --locked -E 'test(=managed_arguments_need_each_condition)'`
 
 ## Dropped
 
@@ -121,15 +121,9 @@ None.
 
 ## Lens notes
 
-- verify: The open-task findings ver-1 and ver-2 are change-wide; batch 1 writes them so that no other batch needs to.
-- verify: Task 3.2 asks for the suite review, which operationGuidance orders after a passing implementation review, so ver-1 cannot close before this review passes.
-- verify: Whether the pinned TinyMUX commit holds 5d1c811d is not checkable by a read; the docker build and the tinymux live run passed, but verification-runs.txt does not record the host architecture of the live run.
-- verify: Invariant I2 holds: renovate.json:60 holds the TinyMUX match string, and game_images_pin_their_releases builds the managed set from renovate.json, so a removed manager makes the TinyMUX Dockerfile a gap.
-- verify: D2, D3 and D4 match the code: the build stage uses curl and tar with no git, the manager has the fields of D3, and the pin_gaps and managed_arguments cases are those D4 lists.
-- verify: All tests cited in the matrix passed in the run of mise run check (run-0c8e12da.log), and the new world_config and framer tests also passed in their own runs.
-- verify: Invariant I1 holds: pennmush.toml and rhostmush.toml set no charset, and character_set_of_the_tinymux_family checks the source comment built-in tinymux for all three types.
-- verify: Prior rows R-3 and R-10 are fixed at head: user_type_extends_built_in_type now checks the built-in tinymux source, and game_overrides_the_charset_of_its_type tests the iso-8859-1 override.
-- verify: Tasks 3.2 and 3.3 are open in apply.json and cover no requirement. This batch leaves the open-task findings to batch 1, which owns rows that belong to no requirement, so that they are not raised twice.
+- verify: Retry rows R-13 and R-14 are gone: apply.json lists tasks 3.2 and 3.3 as done, and verification run 7 records mise run test:games with exit 0. Only task 3.1 is open, and its one step is this review.
+- verify: Retry row R-16 is gone: verification runs 25, 26 and 27 passed the live tests tinymux, aresmush and evennia at head, and each asserts a game Line that holds the UTF-8 text.
+- verify: The PARTIAL grade of 'The repository holds an image of each Phase 1 game' rests on the same gap as R-15, which the operator accepted. The project rule in openspec/config.yaml forbids a test that the fixtures of a test exist, so the operator may decide again that the exact list of the scenario is for review alone. At head, the glob of crates/mu-server/tests/games/*/Dockerfile gives exactly aresmush, evennia and tinymux.
 
 ## Ledger
 
@@ -147,33 +141,33 @@ None.
 | R-10 | 1 | 3 | should-fix | in-change | wrong-behaviour | ["artifact",["proposal.md","Choices the owner will notice"],"A game file that sets `charset = \\"iso-8859-1\\"` keeps it."] | resolved | resolved in round 3 from fixed 425ef22636b658aa0eb5986a938d976e77730a2c | 1 |  |  | The BREAKING change of tinymux to utf-8 has a migration, a game file that sets iso-8859-1 and keeps it. No scenario proves it, and the REMOVED requirement says Migration: None. |
 | R-11 | 1 | 3 | should-fix | in-change | false-test | ["artifact",["specs/live-games/spec.md","Scenario: The TinyMUX image follows master"],"one custom manager reads the TinyMUX Dockerfile of the live tests"] | resolved | resolved in round 3 from fixed 425ef22636b658aa0eb5986a938d976e77730a2c | 1 |  |  | The scenario 'The TinyMUX image follows master' says one custom manager reads the TinyMUX Dockerfile. The planned test checks the fields of 'the TinyMUX manager' and does not assert that exactly one manager matches the path, so a duplicate manager passes. |
 | R-12 | 1 | 1 | suggestion | in-change |  | ["path","crates/mu-core/src/framer.rs",377] | deferred | ticket: https://github.com/seanb4t/mu-portal/issues/434; reason: Decide logs these rows: none of them changes the behaviour or meets a requirement of the change |  |  | scope? deviates-design 0.84 | The CHARSET answer has a property over an unbounded domain: for any separator byte that does not occur in the names, and any position of UTF-8 in the list, a UTF-8 framer answers ACCEPTED with that name. |
-| R-13 | 3 | 3 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","3. Reviews and the whole check"],"- [ ] 3.2 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding."] | fixed | b984e6e2a7aabb3a05470d29e003db2d258bf27f | 3 |  |  | Task 3.2 is not done: apply.json lists it with done false. Its step is the suite review, not this review or the archive. |
-| R-14 | 3 | 3 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","3. Reviews and the whole check"],"- [ ] 3.3 Run `mise run check` and `mise run test:games` on the branch. Make sure that both pass."] | fixed | b984e6e2a7aabb3a05470d29e003db2d258bf27f | 3 |  | severity? should-fix 0.72 | Task 3.3 is not done: apply.json lists it with done false. No verification run records mise run test:games, so the aresmush and evennia live tests have no run at head. |
-| R-15 | 3 | 3 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The repository holds an image of each Phase 1 game"] | accepted | ticket: none; reason: A project rule forbids tests that check that test fixtures exist, and the gap predates this change. The operator accepted the grade. |  | operator override |  | the requirement 'The repository holds an image of each Phase 1 game' is PARTIAL: The scenarios 'Each pin is one that Renovate reads' and 'The TinyMUX image follows master' hold, and the repo_config run passed. The scenario 'Each family has its Dockerfile' has no assertion that the directory list is exactly aresmush, evennia and tinymux: game_families asserts only a non-empty list, as before this change. The project rule forbids a test that the fixtures of a test exist, so the operator may decide that the scenario is for review alone. |
-| R-16 | 3 | 3 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"Text reaches each game in UTF-8"] | fixed | b984e6e2a7aabb3a05470d29e003db2d258bf27f | 3 |  |  | the requirement 'Text reaches each game in UTF-8' is PARTIAL: For TinyMUX the scenario holds: the tinymux live test asserts the echoed UTF-8 text and its verification run passed. The scenario also names aresmush and evennia, and no verification run of this round ran their live tests: task 3.3, which runs mise run test:games, is open. A passing run of mise run test:games at head makes this MET. |
+| R-13 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","3. Reviews and the whole check"],"- [ ] 3.2 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding."] | fixed | b984e6e2a7aabb3a05470d29e003db2d258bf27f | 3 |  |  | Task 3.2 is not done: apply.json lists it with done false. Its step is the suite review, not this review or the archive. |
+| R-14 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","3. Reviews and the whole check"],"- [ ] 3.3 Run `mise run check` and `mise run test:games` on the branch. Make sure that both pass."] | fixed | b984e6e2a7aabb3a05470d29e003db2d258bf27f | 3 |  | severity? should-fix 0.72 | Task 3.3 is not done: apply.json lists it with done false. No verification run records mise run test:games, so the aresmush and evennia live tests have no run at head. |
+| R-15 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The repository holds an image of each Phase 1 game"] | accepted | ticket: none; reason: A project rule forbids tests that check that test fixtures exist, and the gap predates this change. The operator accepted the grade. |  | operator override |  | the requirement 'The repository holds an image of each Phase 1 game' is PARTIAL: The scenarios 'Each pin is one that Renovate reads' and 'The TinyMUX image follows master' hold, and the repo_config run passed. The scenario 'Each family has its Dockerfile' has no assertion that the directory list is exactly aresmush, evennia and tinymux: game_families asserts only a non-empty list, as before this change. The project rule forbids a test that the fixtures of a test exist, so the operator may decide that the scenario is for review alone. |
+| R-16 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"Text reaches each game in UTF-8"] | fixed | b984e6e2a7aabb3a05470d29e003db2d258bf27f | 3 |  |  | the requirement 'Text reaches each game in UTF-8' is PARTIAL: For TinyMUX the scenario holds: the tinymux live test asserts the echoed UTF-8 text and its verification run passed. The scenario also names aresmush and evennia, and no verification run of this round ran their live tests: task 3.3, which runs mise run test:games, is open. A passing run of mise run test:games at head makes this MET. |
 
 ## Reviewed files
 
 | path | content |
 |---|---|
-| crates/mu-cli/tests/repo_config.rs | a4ce8166ecaacc43c53c26aa346c7f89bdbe1457 |
+| crates/mu-cli/tests/repo_config.rs | a933464bd8e9ae8c1dbdc893f8a15de7bac072dc |
 | crates/mu-cli/tests/world_config.rs | da572dce0430162ed51ae428ea2a9fd67cb34dbc |
 | crates/mu-core/src/world/types/tinymux.toml | e872dbd0103c11ee6a44b257b6ca12fb2847b882 |
-| crates/mu-core/tests/telnet_framer.rs | b8184db7b61c2aedfef2b0e042ad081534d82fc1 |
-| crates/mu-server/tests/games/tinymux/Dockerfile | 6b7b63f2da077c6fb18cfb037cef06ec9b162eab |
+| crates/mu-core/tests/telnet_framer.rs | 4ac62de613d50dad4c575e1af136524f51e5980a |
+| crates/mu-server/tests/games/tinymux/Dockerfile | 80b8a91fe7509d3f52f3236d520bab2e52d950e7 |
 | crates/mu-server/tests/live_games.rs | 42445a670c9ddb5780442a563c9d7dc69178bc89 |
 | docs/src/content/docs/decisions/telnet-engine.md | ed83ecac3d13efb2014600c2ead32e8f3e05c58e |
 | docs/src/content/docs/decisions/world-type-profiles.md | cf3c7938263a87b11da07763810be1ac542c88a1 |
 | docs/src/content/docs/guides/configuration.md | e0a733cfaae2c8d8887907f8a6f360101139f68f |
 | openspec/changes/tinymux-utf8/.openspec.yaml | fb5756c2b6caa9b42eb2c0c1915e3377d7169fa0 |
 | openspec/changes/tinymux-utf8/clarify.md | 43e4f20bf8c0d7257797dd8d79d69c35c82c9ff5 |
-| openspec/changes/tinymux-utf8/design.md | 6bbd7499f4868a4e0747145f577b1c2147359869 |
+| openspec/changes/tinymux-utf8/design.md | 6a32e40df82d771917bb6e38c76fc56da16348b8 |
 | openspec/changes/tinymux-utf8/proposal.md | e6ef6e24d4d1a43d2e2f8c4c38cfd746696c0597 |
 | openspec/changes/tinymux-utf8/specs/live-games/spec.md | 82c3b6838b02c8b48a194c569e80fa2b9019b23f |
 | openspec/changes/tinymux-utf8/specs/world-config/spec.md | c18349b2fbdf5aab2eec319b8bfea2ed978f531a |
-| openspec/changes/tinymux-utf8/tasks.md | sha256:dde70d8c09064bc120f8e8a00b027790a4e99e607ecd7386a662a57b3b81aec1 |
+| openspec/changes/tinymux-utf8/tasks.md | sha256:575f8142398fcee6ca75325e1bb76792972425321ad182865f2505e103380d2b |
 | openspec/review.json | absent |
-| renovate.json | a8c3e64b3b58d396521cd87d0b52eb3e5c4671e5 |
+| renovate.json | ddc3f3bb8292907450cfd5f238c8bc831304aa94 |
 
 ## Plan review (2026-12-11)
 
