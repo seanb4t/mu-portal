@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve-with-notes
 phase: implementation
-reviewed_at: 2026-12-11T19:10:14+00:00
-head: 9df01447262f3a515bc59d7841230817a70f1a6e
-round: 3
+reviewed_at: 2026-12-11T19:25:38+00:00
+head: 4fff45ea78f92bb4aa73e735b196116f7a304918
+round: 4
 next_id: 21
 lenses:
   spec-lint: not-applicable
@@ -19,17 +19,13 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-14 | verify | blocker | in-change | ver-1.1: Task 5.2 is not done in apply.json: its box is open at head, though commit f517f755 says it acted on the suite review.; ver-2.1: Task 5.2 is not done in tasks.md at head. The commit 'act on the suite review' suggests the review ran, but the box is not ticked.; ver-6.1: Task 5.2 is not done: its box is open in tasks.md, and apply.json lists it as not done. It is not this review or the archive.; ver-7.1: Task 5.2 is not done in apply.json. It is not this review or the archive. The commit f517f755 acts on a suite review, but the box stays open. | tasks.md > 5. Reviews and the whole check — "- [ ] 5.2 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding." | ver-1.1: Confirm the suite-review report holds no open blocker, run `mise run check`, and tick task 5.2.; ver-2.1: Confirm that the suite review report holds no open blocker, then tick task 5.2.; ver-6.1: Finish the suite review of the branch, confirm that its report holds no open blocker and that `mise run check` passes, then tick 5.2.; ver-7.1: Finish the suite review of the branch with no open blocker, and tick task 5.2. |  |  | unmet-requirement |
-| R-15 | verify | blocker | in-change | ver-1.2: Task 5.3 is not done in apply.json: its box is open at head, though the recorded run of `mise run check` exited 0.; ver-6.2: Task 5.3 is not done: its box is open in tasks.md, and apply.json lists it as not done. It is not this review or the archive. | tasks.md > 5. Reviews and the whole check — "- [ ] 5.3 Run `mise run check` on the branch. Make sure that it passes. Verify with `mise run check`. Covers: none" | ver-1.2: Run `mise run check` on the branch at the final head and tick task 5.3 when it exits 0.; ver-6.2: Run `mise run check` on the branch at its final commit and tick 5.3 when it exits 0. The controller's run of `mise run check` at this head passed. |  | severity? should-fix 0.61 | unmet-requirement |
-| R-16 | verify | blocker | in-change | ver-2.2: Task 5.3 is not done in tasks.md at head, although the recorded run of mise run check exited 0.; ver-7.2: Task 5.3 is not done in apply.json. The recorded run of mise run check exited 0, but the box stays open. | tasks.md > 5. Reviews and the whole check — "- [ ] 5.3 Run `mise run check` on the branch. Make sure that it passes. Verify with `mise run check`." | ver-2.2: Run mise run check at the final head and tick task 5.3 when it exits 0.; ver-7.2: Run mise run check on the branch at the final head and tick task 5.3 when it exits 0. |  | severity? should-fix 0.69 | unmet-requirement |
-| R-20 | verify | blocker | in-change | the requirement 'The built-in layouts' is PARTIAL: Five of six scenarios hold with tests that assert their THEN. The only test of An old built-in name asserts lines 1 to 4 of default and not the new fifth line `quiet sent`, so it is weak for this change (ver-1). The code writes the line: builtin.rs holds it and config_verb.rs prints each line of the reply. | review > requirement — "The built-in layouts" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
-| R-17 | verify | should-fix | in-change | The only test of the scenario An old built-in name asserts four of the five lines of default and never `#   5. quiet sent`. A fallback to default that lost the quiet line in the output of mu config show would pass it. | crates/mu-cli/tests/config_store.rs:1231 — ""#   4. statusline below editor"," | Add "#   5. quiet sent" to the lines that an_old_built_in_name of crates/mu-cli/tests/config_store.rs asserts. |  |  | false-test |
-| R-18 | verify | should-fix | in-change | covered row 'The echo in the guide of the client' has no verification run | review > not-run — "The echo in the guide of the client" | run the covering test and record it in verification-runs.txt |  |  | unmet-requirement |
-| R-19 | verify | should-fix | in-change | covered row 'The quiet line in the guide of the layouts' has no verification run | review > not-run — "The quiet line in the guide of the layouts" | run the covering test and record it in verification-runs.txt |  |  | unmet-requirement |
 
 ## Repeats
 
-None.
+| id | lens | severity | claim | evidence |
+|---|---|---|---|---|
+| R-18 | verify | should-fix | covered row 'The echo in the guide of the client' has no verification run | review > not-run — "The echo in the guide of the client" |
+| R-19 | verify | should-fix | covered row 'The quiet line in the guide of the layouts' has no verification run | review > not-run — "The quiet line in the guide of the layouts" |
 
 ## Accepted
 
@@ -42,10 +38,11 @@ None.
 | 1 | plan | pass | bf49d98707cbf253534e7a6330944b4eba5ddab8 | 476fa03281ce81c42e4a2e1508a8336f47b5ea9f25efe056a509fc1923c5a6bf | b5a4a2b5b0a7 | changes-requested | 13 | 0 | 0 | 0 |  |
 | 2 | plan | check | 2a9f334a960f31383de9bc0466d968c072897a25 | b5d586c89c64ff3af6c11436f58a358f0d5f5024869c1ae9027205ffec3956cd | e34dff4380db | approve | 0 | 0 | 0 | 0 |  |
 | 3 | implementation | pass | 9df01447262f3a515bc59d7841230817a70f1a6e | 499bdb79220b3817e250a99a4b2d4688f0d0cffa2ba1125b77cbc46f4e6e24ea | dede73211759 | changes-requested | 7 | 0 | 0 | 13 |  |
+| 4 | implementation | retry | 4fff45ea78f92bb4aa73e735b196116f7a304918 | eb417e9f7d7db5753ddc7f11a6afaae8fe4712006a6b9c193c587cf693b1612d | dede73211759 | approve-with-notes | 0 | 2 | 0 | 5 |  |
 
 ## Judge
 
-judge: 8 questions, 0.000 USD
+judge: 0 questions, 0.000 USD
 
 ## Requirements
 
@@ -60,7 +57,7 @@ judge: 8 questions, 0.000 USD
 | An output shows the lines of its id | MET | crates/mu-tui/src/update.rs:1981 — "Streams::sent()"; crates/mu-config/src/stream.rs:327 — "vec![Pattern::exactly(MAIN), Pattern::exactly(NOTICES)]"; crates/mu-tui/tests/app.rs:2700 — "assert!(!main.iter().any(\|row\| row.starts_with("> ")), "{main:?}");"; crates/mu-tui/tests/app.rs:3134 — "assert!(notice_lines(&main).is_empty(), "{main:?}");" |  | 3 |
 | A layout is a plan of numbered lines | MET | crates/mu-config/src/layout/mod.rs:257 — ".chain(self.quiet.clone().map(Line::Quiet))"; crates/mu-config/src/layout/builtin.rs:35 — ""quiet sent","; crates/mu-cli/tests/layout.rs:160 — ""5. quiet sent","; crates/mu-cli/tests/client.rs:1699 — "assert_eq!(column_of(&client, 3, "│"), Some(41));" |  | 3 |
 | A plan that mu writes again gives the same screen | MET | crates/mu-config/src/layout/mod.rs:316 — "self.with_steps(write::plan(&self.tree))"; crates/mu-config/src/layout/mod.rs:321 — "Self::from_plan(steps, self.quiet.clone())"; crates/mu-config/tests/layout.rs:220 — "prop_assert_eq!(written.tree(), layout.tree(), "{:?} -> {:?}", layout.lines(), written.lines());"; crates/mu-config/tests/layout.rs:221 — "prop_assert_eq!(written.quiet(), layout.quiet());" |  | 3 |
-| The built-in layouts | PARTIAL | crates/mu-config/src/layout/builtin.rs:35 — ""quiet sent","; crates/mu-cli/tests/client.rs:1838 — "assert_eq!(column_of(&client, 3, "│"), Some(56));"; crates/mu-cli/tests/config_store.rs:1231 — ""#   4. statusline below editor"," | Five of six scenarios hold with tests that assert their THEN. The only test of An old built-in name asserts lines 1 to 4 of default and not the new fifth line `quiet sent`, so it is weak for this change (ver-1). The code writes the line: builtin.rs holds it and config_verb.rs prints each line of the reply. | 3 |
+| The built-in layouts | MET | crates/mu-config/src/layout/builtin.rs:35 — ""quiet sent","; crates/mu-config/src/layout/builtin.rs:25 — "pub const DEFAULT_LAYOUT: &str = "default";"; crates/mu-cli/tests/config_store.rs:1232 — ""#   5. quiet sent","; crates/mu-cli/tests/config_store.rs:1223 — "one_line_with(&output, &["clients/global.toml", "classic"]);"; crates/mu-cli/tests/config_store.rs:1264 — "has_line(&output, "layout = \\"default\\" # default"),"; crates/mu-cli/tests/client.rs:1903 — "assert_eq!(rules, [1, 20, 22], "{}", client.contents());"; crates/mu-cli/tests/client.rs:1838 — "assert_eq!(column_of(&client, 3, "│"), Some(56));"; crates/mu-cli/tests/client.rs:2777 — ""quiet sent","; crates/mu-cli/tests/layout.rs:66 — "assert_eq!(names, ["default (built-in)"], "{text}");" |  | 4 |
 | A stream with no output gets one notice | MET | crates/mu-tui/src/update.rs:2034 — "if model.first_no_output(stream.as_str(), &id) {"; crates/mu-tui/tests/update.rs:2269 — "assert_eq!(hints_of(&mut model, "alpha/aria", "sent"), 1);"; crates/mu-tui/tests/update.rs:2180 — "assert_eq!((kept, last_hint_names(&mut model, "chan-0")), (true, true));" |  | 3 |
 | One output is the main output | MET | crates/mu-config/src/layout/mod.rs:334 — ""a layout holds an `output` with the id `main`","; crates/mu-cli/tests/client.rs:2857 — ""quiet sent","; crates/mu-cli/tests/client.rs:2869 — "(true, 1),"; crates/mu-cli/tests/layout.rs:346 — "bad_layout(&["editor", "output as side above editor"], &[FILE, "main"]).await;" |  | 3 |
 | A line stays in the output where it arrived | MET | crates/mu-tui/src/update.rs:2071 — "model.keep_notice(Owner::World(world), Level::Warning, &notice);"; crates/mu-tui/src/update.rs:2030 — "missing.retain(\|stream\| !layout.is_quiet(stream));"; crates/mu-tui/src/update.rs:1981 — "Streams::sent()"; crates/mu-cli/tests/client.rs:2777 — ""quiet sent","; crates/mu-tui/tests/app.rs:4042 — "assert_eq!(block_rows(&mut app, "notices").last().unwrap(), "🔶 down");"; crates/mu-cli/tests/client.rs:2916 — "(notice_rows(&main), notice_rows(&notices)),"; crates/mu-tui/tests/update.rs:1800 — "assert_eq!(count(&rows, \|row\| row == "🔶 down"), 1, "{rows:?}");"; crates/mu-tui/tests/app.rs:3171 — "assert_eq!(block_rows(&mut app, "notices"), ["[notices]"]);" |  | 3 |
@@ -113,12 +110,12 @@ judge: 8 questions, 0.000 USD
 | A block beside another | crates/mu-cli/tests/client.rs: a_block_beside_another | covered | pass | 3 |
 | The numbers of the lines | crates/mu-cli/tests/layout.rs: the_numbers_of_the_lines | covered | pass | 3 |
 | Any layout reads back | crates/mu-config/tests/layout.rs: any_layout_reads_back | covered | pass | 3 |
-| The default layout | crates/mu-cli/tests/config_store.rs: the_default_layout | covered | pass | 3 |
-| The default screen | crates/mu-cli/tests/client.rs: the_default_screen | covered | pass | 3 |
-| The sidebar layout | crates/mu-cli/tests/client.rs: the_sidebar_layout | covered | pass | 3 |
-| The sidebar keeps notices out of main | crates/mu-cli/tests/client.rs: the_sidebar_keeps_notices_out_of_main | covered | pass | 3 |
-| One built-in layout | crates/mu-cli/tests/layout.rs: one_built_in_layout | covered | pass | 3 |
-| An old built-in name | crates/mu-cli/tests/config_store.rs: an_old_built_in_name | partial | pass | 3 |
+| The default layout | crates/mu-cli/tests/config_store.rs: the_default_layout | covered | pass | 4 |
+| The default screen | crates/mu-cli/tests/client.rs: the_default_screen | covered | pass | 4 |
+| The sidebar layout | crates/mu-cli/tests/client.rs: the_sidebar_layout | covered | pass | 4 |
+| The sidebar keeps notices out of main | crates/mu-cli/tests/client.rs: the_sidebar_keeps_notices_out_of_main | covered | pass | 4 |
+| One built-in layout | crates/mu-cli/tests/layout.rs: one_built_in_layout | covered | pass | 4 |
+| An old built-in name | crates/mu-cli/tests/config_store.rs: an_old_built_in_name | covered | pass | 4 |
 | A channel with no output | crates/mu-tui/tests/update.rs: a_stream_with_no_output_gives_one_notice | covered | pass | 3 |
 | The notice of a stream comes back after a Reset | crates/mu-tui/tests/update.rs: the_hint_of_a_stream_with_no_output_comes_back_after_a_reset | covered | pass | 3 |
 | The notice of a stream goes to the world of the line | crates/mu-tui/tests/update.rs: the_hint_of_a_stream_with_no_output_goes_to_the_world_of_the_line | covered | pass | 3 |
@@ -182,8 +179,8 @@ judge: 8 questions, 0.000 USD
 
 ### Not run
 
-- The echo in the guide of the client: design.md assigns this requirement to review alone, as no test reads the prose of a page. Line 109 names the stream sent and holds the line output as sent right of main. mise run docs:check exited 0.
-- The quiet line in the guide of the layouts: Review alone covers the guide, as design.md What enforces each rule states. The guide lists `5. quiet sent` under default and holds `"output as sent right of main",`; mise run docs:check passed.
+- The echo in the guide of the client: no verification run names this row
+- The quiet line in the guide of the layouts: no verification run names this row
 
 ## Verification runs
 
@@ -305,28 +302,8 @@ None.
 
 ## Lens notes
 
-- verify: Task 5.1 is open but is this review itself, so it gets no open-task finding.
-- verify: Prior rows R-3 and R-8 (fixed) are gone at head: `hide` uses the layout SENT_BESIDE, and `has_echo` reads only the part of each row right of the divider and asserts that the pane of sent is on the screen.
-- verify: has_echo works on the cells right after the divider: `the_default_dims` finds `> hello` at the column after the divider, so `starts_with("> ")` on the right side of `sides` can match, and with a layer ignored the dim echo would make `hides_with` fail.
-- verify: The open-task findings ver-1 and ver-2 apply to the whole change, so another batch may raise them too. Task 5.1 is this review and stays open by rule.
-- verify: Prior rows R-3 and R-8 (hide and hides_with on the layout default, or a check of whole rows) are gone at head. hide and hides_with use sent_dir, and has_echo reads the part right of the divider and panics if the screen shows no pane of sent.
-- verify: The requirement 'The guide of the client names the stream of the echo' has no test by the project rule that no test reads the prose of a page. Its MET grade rests on a read of the page at head and the passed run of mise run docs:check.
-- verify: Tasks 5.2 (suite review) and 5.3 (mise run check) are open in apply.json; this batch leaves the open-task findings to the batch that writes completeness findings, so the merge does not get them twice. Task 5.1 is this review.
-- verify: The verification run of mise run check exited 0 at head, and commit f517f755 acts on a suite review, yet the boxes of 5.2 and 5.3 are not ticked.
-- verify: The delta of this requirement only adds the line `quiet sent` to the layouts of three scenarios. The SIDEBAR constant of crates/mu-cli/tests/client.rs now ends with `quiet sent`, and that line is load-bearing in a_refused_line_of_a_world_that_lost_the_focus: the send of `hello` on beta/bryn makes an echo in `sent`, which without the quiet line would add a notice row and fail the assertion (0, 0).
-- verify: The model tests of mu-tui use sidebar_lines() of crates/mu-tui/tests/support/mod.rs, which has no `quiet sent` line. They feed no player event for the send, so no echo reaches the notice path and the quiet line does not change their result. The binary tests use the exact layout of the scenarios.
-- verify: The binary tests of the refusal use the reason of a disconnect, not `down`. The model tests assert the warning line `down` exactly, so the scenarios hold as written.
-- verify: Open tasks 5.2 and 5.3 of tasks.md, and task 5.1, which is this review, are change-wide and not graded in this batch. No row of prior.json belongs to this requirement.
-- verify: Tasks 5.2 and 5.3 of tasks.md are open in apply.json. This batch grades only its four config-store requirements and leaves the change-wide completeness findings to the batch that checks the whole task list.
-- verify: The three reload scenarios with Alt+N and the unlistable-directory scenario are unchanged by this change; their tests in crates/mu-cli/tests/client.rs are unchanged and passed in the run of cargo nextest run -p mu-cli --test client --locked.
-- verify: dims_right_of_the_divider in crates/mu-cli/tests/support/process.rs panics when no row right of the first divider starts with the text, so the dim checks of the two bad-layer tests also fail if the echo lands in main or is hidden.
-- verify: The requirement 'The plan commands take the quiet line' names `mu layout delete`, but no binary test deletes the quiet line from the command line. No scenario asks for it, and the server sends Change::Delete to the same Layout::delete that crates/mu-config/tests/layout.rs: delete_the_quiet_line_by_its_number tests.
-- verify: Decisions D3, D4 and D7 match the code: from_lines refuses a quiet line before the last line, each screen change builds through with_steps with the old quiet line, Change::place still reads only a placement sentence, and BUILT_IN ends with `quiet sent`. No constructor in a src directory builds a Layout without the quiet line of the old one.
-- verify: ver-1 and ver-2 are change-wide open-task findings. Other verify batches can raise them too, and the merge can collapse them.
-- verify: The model tests inject the player event that the server echoes, in place of typing and Enter; the send path itself is covered by other tests, such as a_line_goes_to_the_world_in_focus and lines_become_one_line.
-- verify: The second check of the_echo_of_a_pose_of_two_lines (no screen row starts with `> ` and holds one%rtwo) reads whole screen rows, where the pane of sent starts mid-row, so it cannot fail by itself; the first check (row `> one`, then `  two`) already fails if the split breaks.
-- verify: The player events of the tests carry no wire streams, which from_wire maps to main, the stream the server gives a player event; no test gives a player event other wire streams, but update.rs ignores them for a player event.
-- verify: The open-task findings ver-1 and ver-2 hold for the whole change; other verify batches may raise the same tasks.
+- verify: R-14, R-15 and R-16 are gone: tasks 5.2 and 5.3 are ticked in tasks.md and done in apply.json at head. Task 5.1 stays open as the step of this review.
+- verify: R-17 and R-20 are gone: an_old_built_in_name now asserts the line `#   5. quiet sent` with lines 1 to 4, and its recorded run exited 0.
 
 ## Ledger
 
@@ -345,19 +322,20 @@ None.
 | R-11 | 1 | 3 | suggestion | in-change |  | ["artifact",["design.md","D5: The quiet patterns reuse the matcher of `showing`"],"moves from `Selection::shows` to one function that `Selection::shows` and `Quiet::matches` both call."] | resolved | resolved in round 3 from fixed 01e84377fd133b00690c3e86efc7a33e43165b44 | 1 |  |  | D5 says quiet patterns follow each rule of `showing` patterns. Agreement between `Quiet::matches` and `Selection::shows` over any list of patterns and any stream name is an unbounded invariant, and one example test (`a_quiet_glob_and_an_exclusion`) checks it. |
 | R-12 | 1 | 3 | suggestion | in-change |  | ["path","crates/mu-tui/src/update.rs",1988] | resolved | resolved in round 3 from fixed 01e84377fd133b00690c3e86efc7a33e43165b44 | 1 |  | severity? should-fix 0.64 | With `echo = "hide"`, a layout with no quiet line and no output for `sent`, on_event returns before the notice loop. The first send gives no notice, which the proposal's statement does not qualify. No scenario covers it and `Not covered` does not list it. |
 | R-13 | 1 | 3 | suggestion | in-change |  | ["artifact",["proposal.md","Choices the owner will notice"],"A pane of `sent` of all worlds, `output as sent of all worlds`, shows the echo of each world with the name of the world in front."] | resolved | resolved in round 3 from fixed 01e84377fd133b00690c3e86efc7a33e43165b44 | 1 |  |  | The proposal promises that `output as sent of all worlds` shows the echo of each world with its name in front. No scenario or task tests a pane of `sent` of all worlds. |
-| R-14 | 3 | 3 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","5. Reviews and the whole check"],"- [ ] 5.2 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding."] | fixed | 8e79e587cb4b1df29810ae08bcbddb49e25c5b01 | 3 |  |  | ver-1.1: Task 5.2 is not done in apply.json: its box is open at head, though commit f517f755 says it acted on the suite review.; ver-2.1: Task 5.2 is not done in tasks.md at head. The commit 'act on the suite review' suggests the review ran, but the box is not ticked.; ver-6.1: Task 5.2 is not done: its box is open in tasks.md, and apply.json lists it as not done. It is not this review or the archive.; ver-7.1: Task 5.2 is not done in apply.json. It is not this review or the archive. The commit f517f755 acts on a suite review, but the box stays open. |
-| R-15 | 3 | 3 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","5. Reviews and the whole check"],"- [ ] 5.3 Run `mise run check` on the branch. Make sure that it passes. Verify with `mise run check`. Covers: none"] | fixed | 8e79e587cb4b1df29810ae08bcbddb49e25c5b01 | 3 |  | severity? should-fix 0.61 | ver-1.2: Task 5.3 is not done in apply.json: its box is open at head, though the recorded run of `mise run check` exited 0.; ver-6.2: Task 5.3 is not done: its box is open in tasks.md, and apply.json lists it as not done. It is not this review or the archive. |
-| R-16 | 3 | 3 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","5. Reviews and the whole check"],"- [ ] 5.3 Run `mise run check` on the branch. Make sure that it passes. Verify with `mise run check`."] | fixed | 8e79e587cb4b1df29810ae08bcbddb49e25c5b01 | 3 |  | severity? should-fix 0.69 | ver-2.2: Task 5.3 is not done in tasks.md at head, although the recorded run of mise run check exited 0.; ver-7.2: Task 5.3 is not done in apply.json. The recorded run of mise run check exited 0, but the box stays open. |
-| R-17 | 3 | 3 | should-fix | in-change | false-test | ["path","crates/mu-cli/tests/config_store.rs",1231] | fixed | 66764847ad5f19683517a97a4f8348abfe137aae | 3 |  |  | The only test of the scenario An old built-in name asserts four of the five lines of default and never `#   5. quiet sent`. A fallback to default that lost the quiet line in the output of mu config show would pass it. |
-| R-18 | 3 | 3 | should-fix | in-change | unmet-requirement | ["artifact",["review","not-run"],"The echo in the guide of the client"] | refuted | The covering row is a review of guide prose; the project rule xd1vy27jtn and design keep page prose out of tests, so no test exists to run. mise run docs:check passed at head. |  |  |  | covered row 'The echo in the guide of the client' has no verification run |
-| R-19 | 3 | 3 | should-fix | in-change | unmet-requirement | ["artifact",["review","not-run"],"The quiet line in the guide of the layouts"] | refuted | The covering row is a review of guide prose; the project rule xd1vy27jtn and design keep page prose out of tests, so no test exists to run. mise run docs:check passed at head. |  |  |  | covered row 'The quiet line in the guide of the layouts' has no verification run |
-| R-20 | 3 | 3 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The built-in layouts"] | fixed | 66764847ad5f19683517a97a4f8348abfe137aae | 3 |  |  | the requirement 'The built-in layouts' is PARTIAL: Five of six scenarios hold with tests that assert their THEN. The only test of An old built-in name asserts lines 1 to 4 of default and not the new fifth line `quiet sent`, so it is weak for this change (ver-1). The code writes the line: builtin.rs holds it and config_verb.rs prints each line of the reply. |
+| R-14 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","5. Reviews and the whole check"],"- [ ] 5.2 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding."] | resolved | resolved in round 4 from fixed 8e79e587cb4b1df29810ae08bcbddb49e25c5b01 | 3 |  |  | ver-1.1: Task 5.2 is not done in apply.json: its box is open at head, though commit f517f755 says it acted on the suite review.; ver-2.1: Task 5.2 is not done in tasks.md at head. The commit 'act on the suite review' suggests the review ran, but the box is not ticked.; ver-6.1: Task 5.2 is not done: its box is open in tasks.md, and apply.json lists it as not done. It is not this review or the archive.; ver-7.1: Task 5.2 is not done in apply.json. It is not this review or the archive. The commit f517f755 acts on a suite review, but the box stays open. |
+| R-15 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","5. Reviews and the whole check"],"- [ ] 5.3 Run `mise run check` on the branch. Make sure that it passes. Verify with `mise run check`. Covers: none"] | resolved | resolved in round 4 from fixed 8e79e587cb4b1df29810ae08bcbddb49e25c5b01 | 3 |  | severity? should-fix 0.61 | ver-1.2: Task 5.3 is not done in apply.json: its box is open at head, though the recorded run of `mise run check` exited 0.; ver-6.2: Task 5.3 is not done: its box is open in tasks.md, and apply.json lists it as not done. It is not this review or the archive. |
+| R-16 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["tasks.md","5. Reviews and the whole check"],"- [ ] 5.3 Run `mise run check` on the branch. Make sure that it passes. Verify with `mise run check`."] | resolved | resolved in round 4 from fixed 8e79e587cb4b1df29810ae08bcbddb49e25c5b01 | 3 |  | severity? should-fix 0.69 | ver-2.2: Task 5.3 is not done in tasks.md at head, although the recorded run of mise run check exited 0.; ver-7.2: Task 5.3 is not done in apply.json. The recorded run of mise run check exited 0, but the box stays open. |
+| R-17 | 3 | 4 | should-fix | in-change | false-test | ["path","crates/mu-cli/tests/config_store.rs",1231] | resolved | resolved in round 4 from fixed 66764847ad5f19683517a97a4f8348abfe137aae | 3 |  |  | The only test of the scenario An old built-in name asserts four of the five lines of default and never `#   5. quiet sent`. A fallback to default that lost the quiet line in the output of mu config show would pass it. |
+| R-18 | 3 | 4 | should-fix | in-change | unmet-requirement | ["artifact",["review","not-run"],"The echo in the guide of the client"] | refuted | The covering row is a review of guide prose; the project rule xd1vy27jtn and design keep page prose out of tests, so no test exists to run. mise run docs:check passed at head. |  |  |  | covered row 'The echo in the guide of the client' has no verification run |
+| R-19 | 3 | 4 | should-fix | in-change | unmet-requirement | ["artifact",["review","not-run"],"The quiet line in the guide of the layouts"] | refuted | The covering row is a review of guide prose; the project rule xd1vy27jtn and design keep page prose out of tests, so no test exists to run. mise run docs:check passed at head. |  |  |  | covered row 'The quiet line in the guide of the layouts' has no verification run |
+| R-20 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The built-in layouts"] | resolved | resolved in round 4 from fixed 66764847ad5f19683517a97a4f8348abfe137aae | 3 |  |  | the requirement 'The built-in layouts' is PARTIAL: Five of six scenarios hold with tests that assert their THEN. The only test of An old built-in name asserts lines 1 to 4 of default and not the new fifth line `quiet sent`, so it is weak for this change (ver-1). The code writes the line: builtin.rs holds it and config_verb.rs prints each line of the reply. |
 
 ## Reviewed files
 
 | path | content |
 |---|---|
 | crates/mu-cli/tests/client.rs | 367e9a49cd2b18908d6876d5eec972f84866b27d |
+| crates/mu-cli/tests/config_store.rs | e32bcae38829f55044e223e969b351059230fd5c |
 | crates/mu-cli/tests/layout.rs | 1ffe6c468563e4ea9dc0ff91965b8fb88038d5db |
 | crates/mu-cli/tests/support/process.rs | d18060b313adc52f2895657002673bad38fcd249 |
 | crates/mu-config/src/layout/builtin.rs | 9da6c8b628fa81a4a6dbc21225dfa10636c9c298 |
