@@ -84,6 +84,7 @@ The change uses no new fact about a third-party tool.
 | A bad name is reported once | D1 |
 | A hook cannot name a stream of the client | D1, D2 |
 | Keys move the focus | D3 |
+| `mu world input` shows what the game gets | D4 |
 | A dry run on a terminal shows no control character | D4 |
 | A shared plugin layer cannot set the connection | D5 |
 
