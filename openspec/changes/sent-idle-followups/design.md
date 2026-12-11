@@ -65,7 +65,7 @@ The two decision pages that list what a shared plugin cannot set get the anti-id
 - The streams of a hook: the tests of `crates/mu-core/tests/scripts.rs`, through a test hook, because no Lua function reaches this path.
 - The mark: the model tests of `crates/mu-tui/tests/app.rs`, which read the rows of the screen.
 - The filter: the binary tests of `crates/mu-cli/tests/world_input.rs`, through a pseudo-terminal and through a pipe.
-- The trust check: the test `plugin_cannot_set_the_connection` of `crates/mu-core/tests/world_config.rs`, because no file makes a layer of a shared plugin.
+- The trust check: the test `plugin_cannot_set_the_anti_idle_line` of `crates/mu-core/tests/world_config.rs`, because no file makes a layer of a shared plugin.
 - The guide of the configuration and the two decision pages: review alone, because no test reads the prose of a page.
 
 The change uses no new fact about a third-party tool.
@@ -103,7 +103,7 @@ The change uses no new fact about a third-party tool.
 - I2: An event of the kind `input` with the source `system` never changes the mark of a world. Enforced: `crates/mu-tui/src/update.rs`. Test: `an_anti_idle_line_gives_no_mark` and `an_anti_idle_line_keeps_a_mark` in `crates/mu-tui/tests/app.rs`.
 - I3: The dry run writes no control character but a tab and a line end to a terminal. Enforced: `crates/mu-cli/src/lib.rs`. Test: `an_escape_sequence_on_a_terminal`, `an_anti_idle_escape_sequence_on_a_terminal` and `a_pipe_on_stdin_and_a_terminal_on_stdout` in `crates/mu-cli/tests/world_input.rs`.
 - I4: The dry run writes the exact text of each line to a pipe and to a file, whatever stdin and stderr are. Enforced: `crates/mu-cli/src/lib.rs`. Test: `an_escape_sequence_in_a_pipe`, `an_anti_idle_escape_sequence_in_a_pipe` and `a_file_on_stdout_and_a_terminal_on_the_other_streams` in `crates/mu-cli/tests/world_input.rs`.
-- I5: No layer with `Trust::SharedPlugin` sets a field of the table `anti_idle`. Enforced: `crates/mu-core/src/world/check.rs`. Test: `plugin_cannot_set_the_connection` in `crates/mu-core/tests/world_config.rs`.
+- I5: No layer with `Trust::SharedPlugin` sets a field of the table `anti_idle`. Enforced: `crates/mu-core/src/world/check.rs`. Test: `plugin_cannot_set_the_anti_idle_line` in `crates/mu-core/tests/world_config.rs`.
 
 ## Not covered
 
