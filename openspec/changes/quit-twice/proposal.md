@@ -29,7 +29,7 @@ None.
 
 ### Modified Capabilities
 
-- `terminal-client`: "Ctrl+C quits the client only" needs two presses of a key of `quit` within 2 seconds, with the hint, and Ctrl+D quits too.
+- `terminal-client`: "Ctrl+C quits the client only" needs two presses of a key of `quit` within 2 seconds, with the hint, and Ctrl+D quits too. The scenarios of "The client restores the terminal" and "The client turns on the kitty keyboard protocol" press Ctrl+C two times.
 - `client-commands`: "Quit by command" no longer does what Ctrl+C does. If no text waits, `/quit` quits at once.
 - `client-notices`: a new requirement says that the hint of a quit is no notice, and that Esc on it ends only the quit.
 - `client-layout`: the row of a screen under the minimum shows the hint of an armed quit, and its scenarios press twice.

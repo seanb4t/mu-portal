@@ -98,6 +98,8 @@ The four tables of the part "Default keys" of `docs/src/content/docs/guides/clie
 | Requirement | Decision |
 |---|---|
 | Ctrl+C quits the client only | D1, D2, D4, D7 |
+| The client restores the terminal | D1 |
+| The client turns on the kitty keyboard protocol | D1 |
 | The first press of a quit shows a hint | D2, D3, D7 |
 | Quit by command | D2, D6 |
 | The hint of a quit is no notice | D3, D7 |
