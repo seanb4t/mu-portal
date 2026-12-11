@@ -1448,6 +1448,21 @@ fn the_hint_names_a_key_sequence() {
 }
 
 #[test]
+fn the_hint_names_the_sequence_that_ran() {
+    let mut app = two_worlds();
+    support::bind_keys(
+        &mut app,
+        &[(
+            mu_config::KeyContext::Panes,
+            &[("leader q", "quit"), ("leader x", "quit")],
+        )],
+    );
+    press_all(&mut app, &[ctrl_g(), letter('x')]);
+    let alert = alert_text(&mut app);
+    assert!(alert.contains("press leader x again to quit"), "{alert}");
+}
+
+#[test]
 fn the_hint_with_a_text_that_waits() {
     let mut app = one_line_waits();
     press(&mut app, ctrl('c'));

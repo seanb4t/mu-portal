@@ -329,12 +329,13 @@ pub const MIN_ROWS: u16 = 8;
 /// What set the arm of a quit, which decides what cancels it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum QuitArm {
-    /// A press of a key of `quit` at the time `since_ms`, by the name `key` of the key or the
-    /// key sequence. It runs out after [`QUIT_WINDOW_MS`]. The next key or action that is not a
-    /// quit cancels it, except `leader` and a key that a sequence waits for.
+    /// A press of a key of `quit` at the time `since_ms`, by the name `key` of the key, the key
+    /// sequence or the wheel step. It runs out after [`QUIT_WINDOW_MS`]. The next key or action
+    /// that is not a quit cancels it, except `leader` and a key that a sequence waits for.
     Key { since_ms: i64, key: String },
-    /// The command `/quit`. A `/quit` or a quit key leaves. Any other submitted text or command
-    /// cancels it, and another key does not, except on a screen under the minimum.
+    /// A run of `quit` with no key, by `/quit` or the list of commands, while lines wait to be
+    /// sent. A second quit of any kind leaves. Any other submitted text or command cancels it,
+    /// and another key does not, except on a screen under the minimum.
     Command,
 }
 
@@ -402,11 +403,11 @@ pub struct Model {
     pub(crate) no_output: VecDeque<(String, String)>,
     /// True if a late answer gave mode 2027 as set before the probe.
     pub(crate) keeps_grapheme_mode: bool,
-    /// Set by the first press of a key of `quit`, or by a `/quit` while a send has no reply yet,
-    /// the send with the server included. A second quit then leaves.
+    /// The armed quit, if any. [`QuitArm`] says what sets and what ends each kind.
     pub(crate) quit_arm: Option<QuitArm>,
     /// The name of the key, the key sequence or the wheel step that the client handles now, or
-    /// none outside of one. The first `run_entry` of the input takes it.
+    /// none outside of one. The first `run_entry` of the input takes it, so an entry that a modal
+    /// runs, such as `quit` from the list of commands, runs with no key.
     pub(crate) press: Option<String>,
     pub(crate) listing: Listing,
     /// True until the first list of the worlds ends. While it is set, no world gets the focus.
@@ -868,8 +869,8 @@ impl Model {
             .map(|shown| (shown.level, shown.text.as_str().into()))
     }
 
-    /// Whether a press of a key of `quit` quits now: `/quit` armed the quit, or a key armed it
-    /// less than [`QUIT_WINDOW_MS`] ago.
+    /// Whether the next quit leaves at once: a run of `quit` with no key armed the quit, or a
+    /// key armed it less than [`QUIT_WINDOW_MS`] ago.
     pub(crate) fn quit_armed(&self) -> bool {
         match &self.quit_arm {
             Some(QuitArm::Command) => true,
@@ -902,7 +903,7 @@ impl Model {
         })
     }
 
-    /// Ends a quit that a key armed.
+    /// Ends a quit that a key armed. A quit that a run with no key armed stays.
     pub(crate) fn disarm_quit(&mut self) {
         if matches!(self.quit_arm, Some(QuitArm::Key { .. })) {
             self.quit_arm = None;

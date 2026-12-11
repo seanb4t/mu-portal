@@ -254,24 +254,40 @@ impl Keymap {
     /// each ends a wait and does not run the sequence of `c` or `d`.
     #[must_use]
     pub fn next(&self, waiting: &[Step], key: &KeyEvent) -> Next {
+        let Some(step) = self.step_of(waiting, key) else {
+            return Next::Stop;
+        };
+        self.sequence_at(waiting, step)
+            .map_or(Next::Wait(step), |(_, entry)| Next::Run(*entry))
+    }
+
+    /// The sequence that `key` after the steps `waiting` runs, when [`Self::next`] gives
+    /// [`Next::Run`].
+    #[must_use]
+    pub fn run_by(&self, waiting: &[Step], key: &KeyEvent) -> Option<&KeySequence> {
+        let step = self.step_of(waiting, key)?;
+        self.sequence_at(waiting, step)
+            .map(|(sequence, _)| sequence)
+    }
+
+    /// The step that `key` makes after the steps `waiting`, as [`Self::next`] describes.
+    fn step_of(&self, waiting: &[Step], key: &KeyEvent) -> Option<Step> {
         let exact = Chord::of_key(key);
         let plain = Chord::plain(exact.code);
-        let found = self.next_step(waiting, exact).or_else(|| {
+        self.next_step(waiting, exact).or_else(|| {
             (!waiting.is_empty() && exact != Chord::ctrl('c') && exact != Chord::ctrl('d'))
                 .then(|| self.next_step(waiting, plain))
                 .flatten()
-        });
-        let Some(step) = found else {
-            return Next::Stop;
-        };
+        })
+    }
+
+    /// The bound sequence that the steps `waiting` and then `step` make whole.
+    fn sequence_at(&self, waiting: &[Step], step: Step) -> Option<&(KeySequence, EntryId)> {
         let place = waiting.len();
-        self.sequences
-            .iter()
-            .find(|(sequence, _)| {
-                let steps = sequence.steps();
-                steps.len() == place + 1 && steps.starts_with(waiting) && steps[place] == step
-            })
-            .map_or(Next::Wait(step), |(_, entry)| Next::Run(*entry))
+        self.sequences.iter().find(|(sequence, _)| {
+            let steps = sequence.steps();
+            steps.len() == place + 1 && steps.starts_with(waiting) && steps[place] == step
+        })
     }
 
     /// The step of a sequence after `waiting` whose key is `chord`.
@@ -607,12 +623,12 @@ impl Keymap {
 }
 
 impl Default for Keymap {
-    /// Ctrl+C and Ctrl+D quit, Ctrl+N and Ctrl+P move the focus, and Alt+1 to Alt+9 give it to the world at
-    /// that place. F1 opens the help, and Ctrl+Shift+P the list of commands. Alt+E gives the input
-    /// focus to the next editor, and Alt+L starts arrange mode. Ctrl+G starts a leader sequence,
-    /// and [`Keymap::DEFAULT_SEQUENCES`] lists the sequences after it. Alt+Home and Alt+End scroll
-    /// the pane to its ends. The page keys scroll one page, and each step of the mouse wheel
-    /// scrolls three rows.
+    /// Ctrl+C and Ctrl+D quit, Ctrl+N and Ctrl+P move the focus, and Alt+1 to Alt+9 give it to
+    /// the world at that place. F1 opens the help, and Ctrl+Shift+P the list of commands. Alt+E
+    /// gives the input focus to the next editor, and Alt+L starts arrange mode. Ctrl+G starts a
+    /// leader sequence, and [`Keymap::DEFAULT_SEQUENCES`] lists the sequences after it. Alt+Home
+    /// and Alt+End scroll the pane to its ends. The page keys scroll one page, and each step of
+    /// the mouse wheel scrolls three rows.
     ///
     /// Enter and Ctrl+M send the text of the pose editor as one command. Alt+Enter and Ctrl+Enter
     /// send each line as its own command. Shift+Enter and Ctrl+J insert a line break. Alt+R joins

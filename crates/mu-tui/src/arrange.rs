@@ -455,7 +455,8 @@ impl Model {
     }
 
     /// Runs `entry` in arrange mode. `undo` undoes the last change of the mode, and not the text
-    /// of the editor, and cancels a quit that a key armed.
+    /// of the editor. Each entry but `quit` and `leader` cancels a quit that a key armed, and
+    /// `undo` does it here because it does not run through `run_entry`.
     pub(crate) fn arrange_entry(&mut self, entry: EntryId) -> Vec<Effect> {
         if entry == EntryId::of("undo") {
             self.disarm_quit();

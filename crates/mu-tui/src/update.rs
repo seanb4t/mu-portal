@@ -691,7 +691,10 @@ fn dispatch_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
                 return Vec::new();
             }
             Next::Run(entry) => {
-                model.press = sequence_name(model, entry);
+                model.press = model
+                    .keymap
+                    .run_by(&model.waiting, &key)
+                    .map(ToString::to_string);
                 model.waiting.clear();
                 return run_key_entry(model, entry, None);
             }
@@ -729,20 +732,6 @@ fn dispatch_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
         }
     }
     Vec::new()
-}
-
-/// The name of the key sequence of `entry` that the waiting steps of `model` and one more step
-/// make.
-fn sequence_name(model: &Model, entry: EntryId) -> Option<String> {
-    model
-        .keymap
-        .sequences_of(entry)
-        .into_iter()
-        .find(|sequence| {
-            let steps = sequence.steps();
-            steps.len() == model.waiting.len() + 1 && steps.starts_with(&model.waiting)
-        })
-        .map(ToString::to_string)
 }
 
 /// Runs `entry`, which the single key `key` runs, or the last key of a sequence with `None`. In
@@ -1199,16 +1188,17 @@ fn wheel(model: &mut Model, step: Wheel) -> Vec<Effect> {
 }
 
 /// Builds the action of `entry` with `arg` and runs it. An entry that needs an argument and has
-/// none, or that takes none and has one, runs nothing and gives a hint. A quit by the key of
-/// `Model::press` runs [`quit_key`], and any other quit [`quit_command`]. Every action but a
-/// quit and `leader` cancels a quit that a key armed. While its hint shows, `alert-dismiss`
-/// only cancels it.
+/// none, or that takes none and has one, runs nothing and gives a hint. A quit while
+/// `Model::press` holds a name runs [`quit_key`] with that name. A quit with no name runs
+/// [`quit_command`]. Every action but a quit and `leader` cancels a quit that a key armed, and
+/// so does an entry that runs nothing. While the hint shows, `alert-dismiss` only cancels it.
 pub(crate) fn run_entry(model: &mut Model, entry: EntryId, arg: Option<String>) -> Vec<Effect> {
     let press = model.press.take();
     let name = entry.entry().name;
     let arg = match arity(entry, arg, name) {
         Ok(arg) => arg,
         Err(reason) => {
+            model.disarm_quit();
             model.hint(Level::Warning, &reason);
             return Vec::new();
         }
@@ -1231,10 +1221,10 @@ pub(crate) fn run_entry(model: &mut Model, entry: EntryId, arg: Option<String>) 
     act(model, &action)
 }
 
-/// A press of a key of `quit`, by the name `key` of the key or the key sequence. It quits if a
-/// quit is armed. Else it arms the quit for [`QUIT_WINDOW_MS`](crate::model::QUIT_WINDOW_MS)
-/// and closes an open modal, so the alert bar shows the hint. Each mode that lets the entry
-/// `quit` act runs its keys through here.
+/// A press of a key of `quit`, by the name `key` of the key, the key sequence or the wheel step.
+/// It quits if a quit is armed. Else it arms the quit for
+/// [`QUIT_WINDOW_MS`](crate::model::QUIT_WINDOW_MS) and closes an open modal, so the alert bar
+/// shows the hint.
 pub(crate) fn quit_key(model: &mut Model, key: String) -> Vec<Effect> {
     if model.quit_armed() {
         return vec![Effect::Quit];
@@ -1247,8 +1237,9 @@ pub(crate) fn quit_key(model: &mut Model, key: String) -> Vec<Effect> {
     Vec::new()
 }
 
-/// A quit by `/quit` or by a run of the entry `quit` with no key. It quits at once, unless lines
-/// wait to be sent and no quit is armed. Then it arms the quit and warns of the lines.
+/// A quit by `/quit`, by the list of commands or by another run of `quit` with no key. It quits
+/// at once, unless lines wait to be sent and no quit is armed. Then it arms the quit and warns of
+/// the lines.
 fn quit_command(model: &mut Model) -> Vec<Effect> {
     if model.waiting_lines() == 0 || model.quit_armed() {
         return vec![Effect::Quit];

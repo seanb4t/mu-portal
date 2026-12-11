@@ -164,8 +164,8 @@ pub fn view(model: &mut Model, frame: &mut Frame) {
 }
 
 /// The one row of a screen under the minimum: the short hint of a quit that a key armed, a
-/// short warning of a quit that `/quit` armed while lines wait to be sent, or else the size that
-/// the client needs. The frame sets no cursor, so the cursor hides.
+/// short warning of a quit that a run with no key armed while lines wait to be sent, or else the
+/// size that the client needs. The frame sets no cursor, so the cursor hides.
 fn draw_too_small(model: &Model, frame: &mut Frame) {
     let area = frame.area();
     let waiting = model.waiting_lines();
@@ -486,9 +486,9 @@ fn draw_detail(
     );
 }
 
-/// The alert bar: the hint or the notice that `Model::alert_bar` gives, over the top row of the lines of the
-/// pane of `main`, in the style of its level with `reverse` added. The alert bar moves no pane.
-/// With no pane of `main` on the screen, it does not draw.
+/// The alert bar: the hint or the notice that `Model::alert_bar` gives, over the top row of the
+/// lines of the pane of `main`, in the style of its level with `reverse` added. The alert bar
+/// moves no pane. With no pane of `main` on the screen, it does not draw.
 fn draw_alert_bar(model: &Model, solved: &Solved, frame: &mut Frame) {
     let Some((level, text)) = model.alert_bar() else {
         return;
