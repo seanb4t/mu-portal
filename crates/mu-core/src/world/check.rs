@@ -37,21 +37,22 @@ const MAX_LINE_BREAK_CHARS: usize = 16;
 pub(crate) fn check_layer(layer: &Layer) -> Result<(), ConfigError> {
     check_fields(&layer.fields).map_err(|error| ConfigError::of_field(&layer.origin, &error))?;
     if layer.trust == Trust::SharedPlugin
-        && let Some(field) = connection_field(&layer.fields)
+        && let Some(field) = owner_field(&layer.fields)
     {
         return Err(ConfigError::field(
             &layer.origin,
             field,
-            "a shared plugin cannot set the connection or the login",
+            "a shared plugin cannot set the connection, the login or the anti-idle line",
         ));
     }
     Ok(())
 }
 
-/// The first field of the connection or the login that `fields` sets.
-fn connection_field(fields: &LayerFields) -> Option<&'static str> {
+/// The first field of the connection, the login or the anti-idle line that `fields` sets.
+fn owner_field(fields: &LayerFields) -> Option<&'static str> {
     let login = fields.login.clone().unwrap_or_default();
     let tls = fields.tls.clone().unwrap_or_default();
+    let anti_idle = fields.anti_idle.clone().unwrap_or_default();
     [
         ("host", fields.host.is_some()),
         ("port", fields.port.is_some()),
@@ -61,6 +62,9 @@ fn connection_field(fields: &LayerFields) -> Option<&'static str> {
         ("login.name", login.name.is_some()),
         ("login.secret", login.secret.is_some()),
         ("login.template", login.template.is_some()),
+        ("anti_idle.mode", anti_idle.mode.is_some()),
+        ("anti_idle.command", anti_idle.command.is_some()),
+        ("anti_idle.seconds", anti_idle.seconds.is_some()),
     ]
     .into_iter()
     .find_map(|(field, set)| set.then_some(field))

@@ -178,6 +178,19 @@ fn pin_with_tls_off() {
     );
 }
 
+/// Asserts that a layer of the shared plugin `colors` with `fields`, which set `field`, is an
+/// error that names both.
+#[track_caller]
+fn plugin_cannot_set(field: &str, fields: LayerFields) {
+    let mut layers = base(LayerFields::default());
+    layers.push(colors(fields));
+    let error = resolve(&[&Layers(layers)]).unwrap_err().to_string();
+    assert!(
+        error.contains("colors") && error.contains(field),
+        "{field}: {error}"
+    );
+}
+
 #[test]
 fn plugin_cannot_set_the_connection() {
     let login = |login: LoginFields| LayerFields {
@@ -249,13 +262,42 @@ fn plugin_cannot_set_the_connection() {
         ),
     ];
     for (field, fields) in cases {
-        let mut layers = base(LayerFields::default());
-        layers.push(colors(fields));
-        let error = resolve(&[&Layers(layers)]).unwrap_err().to_string();
-        assert!(
-            error.contains("colors") && error.contains(field),
-            "{field}: {error}"
-        );
+        plugin_cannot_set(field, fields);
+    }
+}
+
+#[test]
+fn plugin_cannot_set_the_anti_idle_line() {
+    let anti_idle = |anti_idle: AntiIdleFields| LayerFields {
+        anti_idle: Some(anti_idle),
+        ..LayerFields::default()
+    };
+    let mode = |mode: AntiIdleMode| {
+        anti_idle(AntiIdleFields {
+            mode: Some(mode),
+            ..AntiIdleFields::default()
+        })
+    };
+    let cases = [
+        ("anti_idle.mode", mode(AntiIdleMode::Idle)),
+        ("anti_idle.mode", mode(AntiIdleMode::Off)),
+        (
+            "anti_idle.command",
+            anti_idle(AntiIdleFields {
+                command: Some("page eve=hi".to_owned()),
+                ..AntiIdleFields::default()
+            }),
+        ),
+        (
+            "anti_idle.seconds",
+            anti_idle(AntiIdleFields {
+                seconds: Some(1),
+                ..AntiIdleFields::default()
+            }),
+        ),
+    ];
+    for (field, fields) in cases {
+        plugin_cannot_set(field, fields);
     }
 }
 
