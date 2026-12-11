@@ -612,10 +612,29 @@ fn undo_keeps_the_editor_text() {
 fn ctrl_c_quits_in_arrange_mode() {
     let mut app = laptop();
     arrange(&mut app);
+    let first = key(&mut app, KeyCode::Char('c'), Modifiers::CONTROL);
+    assert_eq!((first, app.arranges()), (vec![], true));
     assert_eq!(
         key(&mut app, KeyCode::Char('c'), Modifiers::CONTROL),
         [Effect::Quit]
     );
+}
+
+#[test]
+fn another_key_cancels_a_quit_in_arrange_mode() {
+    let mut app = laptop();
+    arrange(&mut app);
+    let mut effects = Vec::new();
+    for (code, modifiers) in [
+        (KeyCode::Char('c'), Modifiers::CONTROL),
+        (KeyCode::Tab, Modifiers::NONE),
+        (KeyCode::Char('c'), Modifiers::CONTROL),
+        (KeyCode::Char('z'), Modifiers::CONTROL),
+        (KeyCode::Char('c'), Modifiers::CONTROL),
+    ] {
+        effects.extend(key(&mut app, code, modifiers));
+    }
+    assert!(!effects.contains(&Effect::Quit), "{effects:?}");
 }
 
 #[test]
