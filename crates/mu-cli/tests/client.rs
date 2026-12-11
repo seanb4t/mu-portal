@@ -28,7 +28,7 @@ async fn a_client_with_no_server_starts_one() {
         .wait_top("no worlds", |top| top.trim() == "no worlds")
         .await;
     assert_eq!(mode(&run), 0o700);
-    client.send(b"\x03");
+    client.send(b"\x03\x03");
     assert!(
         client
             .exit_within(BOUND)
@@ -215,7 +215,7 @@ async fn ctrl_c_quits_client_only() {
     let server = ServerBuilder::new().fake_worlds(TWO_WORLDS).start().await;
     let mut client = PtyClient::start(server.socket(), server.dir().path());
     client.wait_greeting().await;
-    client.send(b"\x03");
+    client.send(b"\x03\x03");
     let status = client.exit_within(BOUND).await.expect("the client exits");
     assert!(status.success(), "{status:?}");
     let worlds = server.client().list_worlds().await.unwrap();
@@ -451,7 +451,7 @@ async fn output_at_exit(answers: Answers) -> Vec<u8> {
     );
     client.wait_greeting().await;
     let started = client.output().len();
-    client.send(b"\x03");
+    client.send(b"\x03\x03");
     assert!(
         client
             .exit_within(BOUND)
@@ -592,7 +592,7 @@ async fn bracketed_paste_at_the_start_and_at_exit() {
     // The greeting is in the first frame with a world, so the mode came before it.
     assert!(holds(&client.output(), b"\x1b[?2004h"));
     assert!(!holds(&client.output(), b"\x1b[?2004l"));
-    client.send(b"\x03");
+    client.send(b"\x03\x03");
     assert!(client.exit_within(BOUND).await.is_some());
     client
         .wait_output("bracketed paste off", b"\x1b[?2004l")
@@ -715,7 +715,7 @@ async fn terminal_with_kitty_keyboard() {
     client.wait_greeting().await;
     assert!(holds(&client.output(), PUSH_FLAG));
     assert!(!holds(&client.output(), POP_FLAG));
-    client.send(b"\x03");
+    client.send(b"\x03\x03");
     assert!(client.exit_within(BOUND).await.is_some());
     client.wait_output("the pop of the flag", POP_FLAG).await;
 }
@@ -762,7 +762,7 @@ async fn late_kitty_keyboard_answer() {
     client
         .wait_rows("only z in the editor", |rows| editor_rows(rows, 1) == ["z"])
         .await;
-    client.send(b"\x03");
+    client.send(b"\x03\x03");
     assert!(client.exit_within(BOUND).await.is_some());
     client
         .wait_output("the exit from the alternate screen", b"\x1b[?1049l")
@@ -1260,7 +1260,7 @@ async fn the_started_server_finds_the_default_directory() {
     client
         .wait_top("no worlds", |top| top.trim() == "no worlds")
         .await;
-    client.send(b"\x03");
+    client.send(b"\x03\x03");
     client.exit_within(BOUND).await.expect("the client exits");
     // The server writes any warning before it serves, and the client waited until it served.
     let log = std::fs::read_to_string(&log).unwrap();
@@ -3845,6 +3845,32 @@ async fn ctrl_c_still_quits() {
     let (_session, mut client) = attached().await;
     open_help(&mut client).await;
     client.send(b"\x03");
+    help_closed(&client).await;
+    wait_for_the_hint(&client, "ctrl+c").await;
+    client.send(b"\x03");
+    let status = client.exit_within(BOUND).await.expect("the client exits");
+    assert!(status.success(), "{status:?}");
+}
+
+/// Waits for the hint of a quit by `key` in a row of the screen.
+async fn wait_for_the_hint(client: &PtyClient, key: &str) {
+    let hint = format!("press {key} again to quit");
+    client
+        .wait_rows(&format!("the hint {hint}"), |rows| {
+            rows.iter().any(|row| row.contains(&hint))
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn ctrl_d_quits_with_text_in_the_editor() {
+    let (_session, mut client) = attached().await;
+    client.send(b"hi");
+    editor_holds(&client, "hi").await;
+    client.send(b"\x04");
+    wait_for_the_hint(&client, "ctrl+d").await;
+    editor_holds(&client, "hi").await;
+    client.send(b"\x04");
     let status = client.exit_within(BOUND).await.expect("the client exits");
     assert!(status.success(), "{status:?}");
 }
@@ -4414,7 +4440,7 @@ async fn a_screen_one_column_too_narrow_hides_the_cursor() {
 #[tokio::test]
 async fn quit_works_on_a_small_screen() {
     let (_session, mut client) = attached_small(30).await;
-    client.send(b"\x03");
+    client.send(b"\x03\x03");
     assert!(
         client
             .exit_within(BOUND)
