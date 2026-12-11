@@ -42,7 +42,7 @@ Alternative: a variant `Action::QuitKey(String)`. Rejected: the registry builds 
 
 The hint is not stored. `Model::quit_hint` gives it while a `Key` arm is armed, from the key of the arm, `Model::waiting_lines` and the clock. One builder in `crates/mu-tui/src/model.rs` makes both forms of its text: the long form for the alert bar and the short form for the row of a small screen. The long form is `press <key> again to quit`, or `<count> not sent yet; press <key> again to quit and drop them` while texts wait. `<count>` comes from the existing `line_count`, so the count follows the lines that still wait.
 
-`Model::alert` gives the hint first, as a warning of no world, while it shows. Else it gives the notice of today. So the hint replaces no notice and removes no notice. When the arm ends, by its time or by another key, the notice under it shows again. The hint adds no line to any output.
+`Model::alert_bar` gives what the alert bar shows. It gives the hint first, as a warning of no world, while the hint shows. Else it gives the notice of `Model::alert`. `Model::alert` stays the stored notice, which `dismiss_alert` removes. So the hint replaces no notice and removes no notice. When the arm ends, by its time or by another key, the notice under it shows again. The hint adds no line to any output.
 
 A press arms the quit, so it closes an open modal, as the warning does today. Arrange mode stays on.
 
