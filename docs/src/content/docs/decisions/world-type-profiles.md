@@ -9,7 +9,7 @@ sidebar:
 
 A world is one character on one game. A game is one server, for example one TinyMUX game. One game can have several characters.
 
-Each world has a type, for example TinyMUX, AresMUSH or Evennia. A profile for each type holds the differences between the servers. Examples are the login command, the keepalive, the text encoding and the supported telnet options.
+Each world has a type, for example TinyMUX, AresMUSH or Evennia. A profile for each type holds the differences between the servers. Examples are the login command, the anti-idle command, the text encoding and the supported telnet options.
 
 The configuration of a world comes from five layers. Each layer names its parent with `extends`.
 
@@ -26,7 +26,7 @@ The layers merge in this order, from global to character:
 - A field, for example the window width `columns`, takes its value from the last layer that sets it.
 - Rules, macros and scripts accumulate. Each layer adds to the ones before it. A layer removes an inherited rule with `disable` and the id of the rule.
 
-Of the fields, a built-in type sets only quirk fields, for example the encoding, the telnet options, the login and the keepalive. It does not set a preference such as `columns`. Thus a global default reaches every world, but a global default cannot override a quirk of a type by accident.
+Of the fields, a built-in type sets only quirk fields, for example the encoding, the telnet options, the login and the anti-idle command. It does not set a preference such as `columns`. Thus a global default reaches every world, but a global default cannot override a quirk of a type by accident.
 
 A built-in type can also hold Lua scripts, inside the binary. A world gets the scripts of each built-in type of its chain, as it gets the scripts of a user type. A layer removes such a script with `disable`, or replaces it with a script of the same id. No built-in type holds a script now.
 

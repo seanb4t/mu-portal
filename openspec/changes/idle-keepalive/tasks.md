@@ -31,8 +31,8 @@
 
 ## 6. The live games and the documentation
 
-- [ ] 6.1 In `crates/mu-server/tests/live_games.rs`, add one anti-idle check for each of TinyMUX, Evennia and AresMUSH, as D9 says. Each check sets `anti_idle.mode = "idle"` and `anti_idle.seconds = 1`, and waits for the `input` event of the anti-idle line. Then it sends a marker command, and requires no line of the game between the two. Make sure that the three checks pass. Verify with `mise run test:games`. Covers: Each built-in type sets an anti-idle command
-- [ ] 6.2 Change `docs/src/content/docs/guides/configuration.md` and `docs/src/content/docs/decisions/world-type-profiles.md` as D9 says. Make sure that no page names a GitHub issue and that no page states a version literal. Review alone covers the pages. Verify with `mise run docs:check`. Covers: none
+- [x] 6.1 In `crates/mu-server/tests/live_games.rs`, add one anti-idle check for each of TinyMUX, Evennia and AresMUSH, as D9 says. Each check sets `anti_idle.mode = "idle"` and `anti_idle.seconds = 1`, and waits for the `input` event of the anti-idle line. Then it sends a marker command, and requires no line of the game between the two. Make sure that the three checks pass. Verify with `mise run test:games`. Covers: Each built-in type sets an anti-idle command
+- [x] 6.2 Change `docs/src/content/docs/guides/configuration.md` and `docs/src/content/docs/decisions/world-type-profiles.md` as D9 says. Make sure that no page names a GitHub issue and that no page states a version literal. Review alone covers the pages. Verify with `mise run docs:check`. Covers: none
 
 ## 7. The whole change
 
