@@ -1044,12 +1044,16 @@ fn sent_dir(rest: &str) -> ConfigDir {
     layout_dir(SENT_BESIDE, rest)
 }
 
-/// Whether a row of the pane of `sent`, right of the divider, starts with `> `.
+/// Whether a row of the pane of `sent`, right of the divider, starts with `> `. It panics if
+/// the screen shows no pane of `sent`, so a check of no echo cannot pass on another layout.
 fn has_echo(client: &PtyClient) -> bool {
-    sides(&client.rows())
-        .1
-        .iter()
-        .any(|row| row.starts_with("> "))
+    let (_, sent) = sides(&client.rows());
+    assert!(
+        sent.first().is_some_and(|row| row.trim() == "[sent]"),
+        "no pane of sent: {}",
+        client.contents()
+    );
+    sent.iter().any(|row| row.starts_with("> "))
 }
 
 #[tokio::test]

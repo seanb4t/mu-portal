@@ -108,7 +108,8 @@ const SENT_BESIDE: &[&str] = &[
 ];
 
 /// An output of `sent` below `main`, with the tabs, for a test that reads the label of a tab.
-/// Each output is as wide as the screen, so that a line of 42 characters takes one row.
+/// Each output is as wide as the screen, so that a line of `no_control_character_is_drawn`, of
+/// at most 40 characters and its prefix, takes one row.
 const SENT_WITH_TABS: &[&str] = &[
     "output",
     "tabs above main",

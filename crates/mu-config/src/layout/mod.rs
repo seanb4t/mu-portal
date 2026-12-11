@@ -306,7 +306,8 @@ impl Layout {
         })
     }
 
-    /// The same screen as a plan that mu writes from the tree. Each block keeps its id.
+    /// The same screen as a plan that mu writes from the tree. Each block keeps its id, and the
+    /// `quiet` line stays last.
     ///
     /// # Errors
     ///

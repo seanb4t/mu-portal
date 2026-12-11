@@ -2024,8 +2024,8 @@ fn on_event(model: &mut Model, event: &mu_proto::Event) -> Vec<Effect> {
             model.push_to(key, &owner, text, spans);
         }
     }
-    // A quiet stream of the layout of the world of the line gives no notice, and the memory of
-    // the notices does not hold it.
+    // A quiet stream of the layout of the world of the line gives no hint. It takes no place in
+    // the memory of the pairs, so it pushes no other pair out.
     let layout = model.layout_of(Some(&id));
     missing.retain(|stream| !layout.is_quiet(stream));
     for stream in missing {

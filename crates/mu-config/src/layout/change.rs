@@ -206,7 +206,7 @@ impl Layout {
         let index = self.index(line)?;
         let mut lines = self.plan_lines();
         let Some(id) = self.steps.get(index).map(|step| &step.id) else {
-            // The `quiet` line: no block names it.
+            // The `quiet` line places no block, so no line names it as an anchor.
             lines.remove(index);
             return Self::from_lines(lines);
         };

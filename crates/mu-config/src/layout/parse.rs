@@ -343,7 +343,7 @@ impl Step {
     ///
     /// # Errors
     ///
-    /// A [`LineError`] that names the word where the reader stopped, and its column.
+    /// A [`LineError`] that names the word that is wrong, and its column.
     pub fn parse(text: &str) -> Result<Self, LineError> {
         read(text).map(|(step, _)| step)
     }
@@ -354,7 +354,7 @@ impl Line {
     ///
     /// # Errors
     ///
-    /// A [`LineError`] that names the word where the reader stopped, and its column.
+    /// A [`LineError`] that names the word that is wrong, and its column.
     pub fn parse(text: &str) -> Result<Self, LineError> {
         checked(text)?;
         let first = text.trim_start().split(|c: char| !is_word_char(c)).next();

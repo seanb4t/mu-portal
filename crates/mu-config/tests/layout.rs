@@ -2128,7 +2128,7 @@ fn place_adds_a_block_before_the_quiet_line() {
 #[derive(Clone, Debug)]
 enum ScreenChange {
     Hide(usize),
-    Resize(usize, Option<Size>),
+    Resize(usize, Size),
     Fill(usize),
     Move(usize, Move),
     Add(Move),
@@ -2137,7 +2137,9 @@ enum ScreenChange {
 fn screen_change() -> impl Strategy<Value = ScreenChange> {
     prop_oneof![
         (0_usize..64).prop_map(ScreenChange::Hide),
-        (0_usize..64, size()).prop_map(|(index, size)| ScreenChange::Resize(index, size)),
+        (0_usize..64, size()).prop_map(|(index, size)| {
+            ScreenChange::Resize(index, size.unwrap_or(Size::Percent(50)))
+        }),
         (0_usize..64).prop_map(ScreenChange::Fill),
         (0_usize..64, a_move()).prop_map(|(index, each)| ScreenChange::Move(index, each)),
         a_move().prop_map(ScreenChange::Add),
@@ -2163,13 +2165,11 @@ proptest! {
             };
             Step { place, size: each.size, ..old }
         };
-        let result = match change {
-            ScreenChange::Hide(index) => before.hide(&pick(index).id),
-            ScreenChange::Resize(index, size) => {
-                before.resize(&pick(index).id, size.unwrap_or(Size::Percent(50)))
-            }
-            ScreenChange::Fill(index) => before.fill(&pick(index).id),
-            ScreenChange::Move(index, each) => before.place(placed(&each, pick(index))),
+        let apply = |layout: &Layout| match change.clone() {
+            ScreenChange::Hide(index) => layout.hide(&pick(index).id),
+            ScreenChange::Resize(index, size) => layout.resize(&pick(index).id, size),
+            ScreenChange::Fill(index) => layout.fill(&pick(index).id),
+            ScreenChange::Move(index, each) => layout.place(placed(&each, pick(index))),
             ScreenChange::Add(each) => {
                 let new = step_of_parts(
                     each.kind,
@@ -2179,10 +2179,16 @@ proptest! {
                     each.scope,
                     each.patterns.clone(),
                 );
-                before.place(placed(&each, new))
+                layout.place(placed(&each, new))
             }
         };
-        let Ok(changed) = result else { return Ok(()); };
+        // The same change of the layout with no `quiet` line gives the same blocks, or the same
+        // refusal: the `quiet` line never decides a change of the screen.
+        let bare = Layout::from_steps(steps.to_vec()).expect("the blocks of a good layout");
+        let (result, without) = (apply(&before), apply(&bare));
+        prop_assert_eq!(result.is_ok(), without.is_ok(), "{:?} {:?}", result, without);
+        let (Ok(changed), Ok(without)) = (result, without) else { return Ok(()); };
+        prop_assert_eq!(changed.layout.steps(), without.layout.steps());
         let after = &changed.layout;
         prop_assert_eq!(after.quiet(), before.quiet());
         let (after_lines, before_lines) = (after.lines(), before.lines());

@@ -298,7 +298,7 @@ impl fmt::Display for Step {
 /// The word of a `quiet` line.
 pub const QUIET: &str = "quiet";
 
-/// The quiet streams of a layout: the streams that never give the notice of a stream with no
+/// The quiet streams of a layout: the streams that never give the hint of a stream with no
 /// output.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Quiet(Patterns);

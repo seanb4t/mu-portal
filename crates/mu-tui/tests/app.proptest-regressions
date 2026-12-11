@@ -8,4 +8,3 @@ cc d34b8d5970fbb8a87d52c3a73b213bef692ff2800366616dde7fa8e8e9ad8b26 # shrinks to
 cc 1e4279613b2043b2a77b4a802727f9c50866cd203ffce1bcd8acab1da2867425 # shrinks to start = 0, steps = [Line(0)]
 cc ffa85a2728cb452f055c11e062de448283f456143b0069f623ed9f246042b599 # shrinks to steps = [Enter, Next, Type("a"), Refuse(0)]
 cc d6a133e13cb833674d309d8e1bca1dc311a8764c54793fd4d2e76786942e3c91 # shrinks to code = Char('m'), modifiers = Modifiers(CONTROL)
-cc 76d76e12c00c66c441724ba8b05aac9aa34daaca490c22371abd2d8aef398f0f # shrinks to character = "\0", line = "\0\0a\u{7f}\0a\u{7f}\u{7f}\0\u{7f}\u{7f}\0\0a\0a\u{7f}a\0\u{7f}\0\u{7f}a\0aaa\u{7f}\u{7f}aa\u{7f}a\0a\0\0\u{7f}", source = SOURCE_PLAYER
