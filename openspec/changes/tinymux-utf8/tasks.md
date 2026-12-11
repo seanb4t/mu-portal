@@ -1,0 +1,24 @@
+# Tasks
+
+## 1. The character set of the TinyMUX family
+
+- [ ] 1.1 Load the `rust-best-practices` skill. In `crates/mu-core/src/world/types/tinymux.toml`, set `charset = "utf-8"`, as D1 says. Leave `[keepalive]` and the files `pennmush.toml` and `rhostmush.toml` as they are. In `crates/mu-cli/tests/world_config.rs`, change `user_type_extends_built_in_type` and `built_in_type_that_extends_another` to expect `charset = "utf-8"`. Add `character_set_of_the_tinymux_family` for the new scenario and invariant I1: games of `tinymux`, `pennmush` and `rhostmush` each show `charset = "utf-8"` on a line that ends with `# built-in tinymux`. If `pennmush.toml` sets a `charset` of its own, make sure that `character_set_of_the_tinymux_family` fails. Make sure that the tests pass. The tests are `user_type_extends_built_in_type` for "A user type extends a built-in type", `built_in_type_that_extends_another` for "A built-in type that extends another", and `character_set_of_the_tinymux_family` for "The character set of the TinyMUX family". The other scenarios of the three modified requirements do not change, and their tests stay as they are. Verify with `cargo nextest run -p mu-cli --test world_config --locked`. Covers: A layer names its parent with extends; Built-in types set only quirks; The quirks of the built-in types
+- [ ] 1.2 Edit the part on the built-in types of `docs/src/content/docs/guides/configuration.md`, as D6 says. It says that the TinyMUX family reads and writes UTF-8. It gives `charset = "iso-8859-1"` in the game file as the fix for a TinyMUX game on an ARM host that answers nothing after the login. Edit `docs/src/content/docs/decisions/telnet-engine.md` and keep the table of the spike. Its list of quirks and its part "Not tested" state the cause of the stall and the new character set. Edit `docs/src/content/docs/decisions/world-type-profiles.md`: replace the example "TinyMUX reads input as Latin-1" and the sentence on the stall. Make sure that no page names a GitHub issue or a commit, and that no page states a version. Review alone covers the prose. Verify with `mise run docs:check`. Covers: none
+
+## 2. The live TinyMUX image
+
+- [ ] 2.1 Edit `crates/mu-server/tests/games/tinymux/Dockerfile` as D2 says. Set `ARG TINYMUX_VERSION` to the newest commit of the TinyMUX `master` branch. With `git merge-base --is-ancestor`, make sure that the commit holds `5d1c811d`. Remove the `# renovate:` comment. Fetch the archive of the commit with `curl` in place of `git clone`, and keep the step that gives each file a fixed time. In `renovate.json`, add the custom manager of D3. Verify with `docker build crates/mu-server/tests/games/tinymux`. Make sure that the build passes. Covers: The repository holds an image of each Phase 1 game
+- [ ] 2.2 In `crates/mu-cli/tests/repo_config.rs`, change `pin_gaps` and `game_images_pin_their_releases` as D4 says, with the three new cases. Add `tinymux_image_follows_master`. If the TinyMUX manager leaves `renovate.json`, make sure that `game_images_pin_their_releases` fails. Make sure that the tests pass. The tests are `game_images_pin_their_releases` for "Each pin is one that Renovate reads" and `tinymux_image_follows_master` for "The TinyMUX image follows master". The scenario "Each family has its Dockerfile" keeps its test. Verify with `cargo nextest run -p mu-cli --test repo_config --locked`. Covers: The repository holds an image of each Phase 1 game
+- [ ] 2.3 In `crates/mu-server/tests/live_games.rs`, set the `echoed` text of `TINYMUX` to `café ✓ 日本 😀`, as D5 says, and remove the comment about ISO-8859-1. On an arm64 host with Docker, run the TinyMUX live test. Make sure that it passes, and that it failed with the old tag and UTF-8. The run of 2026-12-11 showed that failure. The tests `tinymux`, `aresmush` and `evennia` cover the scenario "UTF-8 on each family", and `mise run test:games` runs all three. Verify with `cargo nextest run -p mu-server --test live_games --locked --run-ignored only --profile games -E 'test(=tinymux)'`. Covers: Text reaches each game in UTF-8
+
+## 3. Reviews and the whole check
+
+- [ ] 3.1 Run `/sb:openspec-review tinymux-utf8 implementation`, and fix each row that asks for changes. Make sure that the verdict is not changes-requested. Verify with `rg -n '^verdict:' openspec/changes/tinymux-utf8/review.md`. Covers: none
+- [ ] 3.2 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding. Make sure that the report holds no open blocker. Verify with `mise run check`. Covers: none
+- [ ] 3.3 Run `mise run check` and `mise run test:games` on the branch. Make sure that both pass. Verify with `mise run check`. Covers: none
+
+## Workflow follow-up
+
+- Open the pull request with `Closes #413` in its body, after the owner agrees to the push.
+- After the merge, archive the change and run the tracking-audit skill.
+- The follow-up issue #431 holds the warning for a silent TinyMUX world.
