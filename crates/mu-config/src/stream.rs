@@ -11,6 +11,9 @@ pub const MAIN: &str = "main";
 /// The stream of the notices of the client.
 pub const NOTICES: &str = "notices";
 
+/// The stream of the echo of each line that the player sends.
+pub const SENT: &str = "sent";
+
 /// The most names of one list of streams.
 pub const STREAMS_MAX: usize = 8;
 
@@ -38,6 +41,12 @@ impl StreamName {
     #[must_use]
     pub fn notices() -> Self {
         Self(BlockId::notices())
+    }
+
+    /// The stream [`SENT`].
+    #[must_use]
+    pub fn sent() -> Self {
+        Self(BlockId::sent())
     }
 
     /// The name.
@@ -97,6 +106,12 @@ impl Streams {
     #[must_use]
     pub fn main() -> Self {
         Self(vec![StreamName::main()])
+    }
+
+    /// The list of the one stream [`SENT`].
+    #[must_use]
+    pub fn sent() -> Self {
+        Self(vec![StreamName::sent()])
     }
 
     /// The streams of an event as the wire gives them. A list that is empty, too long, or holds a
@@ -231,12 +246,67 @@ impl fmt::Display for Pattern {
     }
 }
 
+/// The patterns of one line after `showing` or `quiet`, in the order of the line: at least one,
+/// and at least one without `!`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Patterns(Vec<Pattern>);
+
+impl Patterns {
+    /// The list of `patterns` after the word `word` of a line.
+    ///
+    /// # Errors
+    ///
+    /// The reason, which names `word`, when the list is empty or holds only exclusions.
+    pub fn new(word: &str, patterns: Vec<Pattern>) -> Result<Self, String> {
+        if patterns.is_empty() {
+            return Err(format!("`{word}` takes at least 1 pattern"));
+        }
+        if patterns.iter().all(Pattern::excludes) {
+            return Err(format!("`{word}` takes at least 1 pattern without `!`"));
+        }
+        Ok(Self(patterns))
+    }
+
+    /// The patterns, in the order of the line.
+    #[must_use]
+    pub fn as_slice(&self) -> &[Pattern] {
+        &self.0
+    }
+
+    /// Whether one pattern without `!` matches `name`, and no pattern with `!` does.
+    #[must_use]
+    pub fn matches(&self, name: &StreamName) -> bool {
+        let mut matched = false;
+        for pattern in &self.0 {
+            if pattern.matches(name) {
+                if pattern.excludes() {
+                    return false;
+                }
+                matched = true;
+            }
+        }
+        matched
+    }
+}
+
+impl fmt::Display for Patterns {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (index, pattern) in self.0.iter().enumerate() {
+            if index > 0 {
+                f.write_str(", ")?;
+            }
+            write!(f, "{pattern}")?;
+        }
+        Ok(())
+    }
+}
+
 /// The streams that an `output` shows, and for which worlds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Selection {
     /// The worlds.
     pub scope: Scope,
-    patterns: Vec<Pattern>,
+    patterns: Patterns,
 }
 
 impl Selection {
@@ -245,14 +315,8 @@ impl Selection {
     /// # Errors
     ///
     /// The reason when the list is empty or holds only exclusions.
-    pub fn new(scope: Scope, patterns: Vec<Pattern>) -> Result<Self, &'static str> {
-        if patterns.is_empty() {
-            return Err("`showing` takes at least 1 pattern");
-        }
-        if patterns.iter().all(Pattern::excludes) {
-            return Err("`showing` takes at least 1 pattern without `!`");
-        }
-        Ok(Self { scope, patterns })
+    pub fn new(scope: Scope, patterns: Vec<Pattern>) -> Result<Self, String> {
+        Patterns::new("showing", patterns).map(|patterns| Self { scope, patterns })
     }
 
     /// The selection of an `output` with no `showing`: its id, or [`MAIN`] and [`NOTICES`] for
@@ -264,13 +328,16 @@ impl Selection {
         } else {
             vec![Pattern::exactly(id.as_str())]
         };
-        Self { scope, patterns }
+        Self {
+            scope,
+            patterns: Patterns(patterns),
+        }
     }
 
     /// The patterns, in the order of the line.
     #[must_use]
     pub fn patterns(&self) -> &[Pattern] {
-        &self.patterns
+        self.patterns.as_slice()
     }
 
     /// Whether the patterns are the default of the output `id`.
@@ -283,15 +350,6 @@ impl Selection {
     /// pattern with `!` does.
     #[must_use]
     pub fn shows(&self, name: &StreamName) -> bool {
-        let mut shown = false;
-        for pattern in &self.patterns {
-            if pattern.matches(name) {
-                if pattern.excludes() {
-                    return false;
-                }
-                shown = true;
-            }
-        }
-        shown
+        self.patterns.matches(name)
     }
 }

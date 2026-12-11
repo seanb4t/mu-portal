@@ -1,7 +1,7 @@
 //! The changes of the layout in the client: each one changes the plan on the screen at once,
 //! and returns the effect that saves it on the server.
 
-use mu_config::layout::{Block, BlockId, Change, Layout, LineRef, REWRITTEN, Step};
+use mu_config::layout::{Block, BlockId, Change, Layout, Line, LineRef, REWRITTEN};
 use mu_config::{Choice, LayoutName, SaveTarget, WorldKey, save_target};
 
 use crate::model::{Level, Model};
@@ -174,10 +174,10 @@ impl Model {
     /// The change of `/layout insert <number> <sentence>`.
     pub(crate) fn layout_insert(&mut self, text: &str) -> Vec<Effect> {
         let parsed = text.split_once(' ').and_then(|(number, sentence)| {
-            Some((number.parse::<usize>().ok()?, Step::parse(sentence.trim())))
+            Some((number.parse::<usize>().ok()?, Line::parse(sentence.trim())))
         });
         match parsed {
-            Some((number, Ok(step))) => self.change_layout(Change::Insert(number, step)),
+            Some((number, Ok(new))) => self.change_layout(Change::Insert(number, new)),
             Some((_, Err(error))) => {
                 self.notice(Level::Warning, &format!("{text}: {error}"));
                 Vec::new()
@@ -212,8 +212,8 @@ impl Model {
         let change = LineRef::parse(line)
             .map_err(str::to_owned)
             .and_then(|line| {
-                Step::parse(sentence.trim())
-                    .map(|step| Change::Replace(line, step))
+                Line::parse(sentence.trim())
+                    .map(|new| Change::Replace(line, new))
                     .map_err(|error| error.to_string())
             });
         match change {

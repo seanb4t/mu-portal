@@ -1,7 +1,7 @@
 //! The changes of a plan: the edits of one line, and the changes of the screen.
 
 use super::block::BlockKind;
-use super::step::{BlockId, Dir, PERCENT_MAX, PERCENT_MIN, Place, Size, Step};
+use super::step::{BlockId, Dir, Line, PERCENT_MAX, PERCENT_MIN, Place, Size, Step};
 use super::tree::{self, Node};
 use super::{Layout, LayoutError, write};
 use crate::names::listed;
@@ -57,10 +57,10 @@ pub enum Change {
     Size(BlockId, Size),
     /// Remove the size from the line of this block, so that it shares the rest of its split.
     Fill(BlockId),
-    /// Put this step at the line of this number.
-    Insert(usize, Step),
-    /// Replace this line with this step.
-    Replace(LineRef, Step),
+    /// Put this line at the line of this number.
+    Insert(usize, Line),
+    /// Replace this line with that line.
+    Replace(LineRef, Line),
     /// Remove this line.
     Delete(LineRef),
 }
@@ -129,8 +129,8 @@ impl Layout {
             Change::Hide(id) => self.hide(&id),
             Change::Size(id, size) => self.resize(&id, size),
             Change::Fill(id) => self.fill(&id),
-            Change::Insert(number, step) => self.insert(number, step).map(edited),
-            Change::Replace(line, step) => self.replace(&line, step).map(edited),
+            Change::Insert(number, new) => self.insert(number, new).map(edited),
+            Change::Replace(line, new) => self.replace(&line, new).map(edited),
             Change::Delete(line) => self.delete(&line).map(edited),
         }
     }
@@ -152,49 +152,48 @@ impl Layout {
             .ok_or_else(|| LayoutError::whole(id.as_str(), "no block of the layout has this id"))
     }
 
-    /// The index of `line`, which is a number from 1 to the count of the lines, or an id.
+    /// The index of `line` in the lines of the plan, the `quiet` line included. `line` is a
+    /// number from 1 to the count of the lines, or the id of a block.
     fn index(&self, line: &LineRef) -> Result<usize, LayoutError> {
+        let count = self.plan_lines().len();
         match line {
             LineRef::Id(id) => self.index_of(id),
-            LineRef::Number(number) if (1..=self.steps.len()).contains(number) => Ok(number - 1),
+            LineRef::Number(number) if (1..=count).contains(number) => Ok(number - 1),
             LineRef::Number(number) => Err(LayoutError::whole(
                 number.to_string(),
-                format!("the plan has the lines 1 to {}", self.steps.len()),
+                format!("the plan has the lines 1 to {count}"),
             )),
         }
     }
 
-    /// Puts `step` at line `number`, from 1 to one more than the count of the lines.
+    /// Puts `new` at line `number`, from 1 to one more than the count of the lines.
     ///
     /// # Errors
     ///
     /// A [`LayoutError`] for a number outside that range, and for a plan that does not build.
-    pub fn insert(&self, number: usize, step: Step) -> Result<Self, LayoutError> {
-        if !(1..=self.steps.len() + 1).contains(&number) {
+    pub fn insert(&self, number: usize, new: Line) -> Result<Self, LayoutError> {
+        let mut lines = self.plan_lines();
+        if !(1..=lines.len() + 1).contains(&number) {
             return Err(LayoutError::whole(
                 number.to_string(),
-                format!(
-                    "a new line takes a number from 1 to {}",
-                    self.steps.len() + 1
-                ),
+                format!("a new line takes a number from 1 to {}", lines.len() + 1),
             ));
         }
-        let mut steps = self.steps.clone();
-        steps.insert(number - 1, step);
-        Self::from_steps(steps)
+        lines.insert(number - 1, new);
+        Self::from_lines(lines)
     }
 
-    /// Replaces `line` with `step`.
+    /// Replaces `line` with `new`.
     ///
     /// # Errors
     ///
     /// A [`LayoutError`] for a line that the plan does not have, and for a plan that does not
     /// build.
-    pub fn replace(&self, line: &LineRef, step: Step) -> Result<Self, LayoutError> {
+    pub fn replace(&self, line: &LineRef, new: Line) -> Result<Self, LayoutError> {
         let index = self.index(line)?;
-        let mut steps = self.steps.clone();
-        steps[index] = step;
-        Self::from_steps(steps)
+        let mut lines = self.plan_lines();
+        lines[index] = new;
+        Self::from_lines(lines)
     }
 
     /// Removes `line`.
@@ -205,7 +204,12 @@ impl Layout {
     /// names as an anchor, and for a plan that does not build.
     pub fn delete(&self, line: &LineRef) -> Result<Self, LayoutError> {
         let index = self.index(line)?;
-        let id = &self.steps[index].id;
+        let mut lines = self.plan_lines();
+        let Some(id) = self.steps.get(index).map(|step| &step.id) else {
+            // The `quiet` line: no block names it.
+            lines.remove(index);
+            return Self::from_lines(lines);
+        };
         let users: Vec<String> = self
             .steps
             .iter()
@@ -223,15 +227,15 @@ impl Layout {
                 format!("line {} names this block as an anchor", listed(&users)),
             ));
         }
-        let mut steps = self.steps.clone();
-        steps.remove(index);
-        Self::from_steps(steps)
+        lines.remove(index);
+        Self::from_lines(lines)
     }
 
-    /// The first of `plans` that builds `wanted`, or the plan that the writer gives for it.
-    fn settle(wanted: &Node, plans: Vec<Vec<Step>>) -> Result<Changed, LayoutError> {
+    /// The first of `plans` that builds `wanted`, or the plan that the writer gives for it. Each
+    /// keeps the `quiet` line of this layout.
+    fn settle(&self, wanted: &Node, plans: Vec<Vec<Step>>) -> Result<Changed, LayoutError> {
         for steps in plans {
-            if let Ok(layout) = Self::from_steps(steps)
+            if let Ok(layout) = self.with_steps(steps)
                 && &layout.tree == wanted
             {
                 return Ok(Changed {
@@ -240,7 +244,7 @@ impl Layout {
                 });
             }
         }
-        let layout = Self::from_steps(write::plan(wanted))?;
+        let layout = self.with_steps(write::plan(wanted))?;
         if &layout.tree != wanted {
             return Err(LayoutError::whole(
                 "plan",
@@ -263,7 +267,7 @@ impl Layout {
             let mut steps = self.steps.clone();
             steps.push(step);
             return Ok(Changed {
-                layout: Self::from_steps(steps)?,
+                layout: self.with_steps(steps)?,
                 rewritten: false,
             });
         };
@@ -280,7 +284,7 @@ impl Layout {
         let mut at_end = self.steps.clone();
         at_end.remove(index);
         at_end.push(step);
-        Self::settle(&wanted, vec![in_place, at_end])
+        self.settle(&wanted, vec![in_place, at_end])
     }
 
     /// Takes the block `id` off the screen.
@@ -311,7 +315,7 @@ impl Layout {
         };
         let mut steps = self.steps.clone();
         steps.remove(index);
-        Self::settle(&wanted, vec![steps])
+        self.settle(&wanted, vec![steps])
     }
 
     /// Sets the size on the line of the block `id`.
@@ -354,7 +358,7 @@ impl Layout {
         let mut steps = self.steps.clone();
         steps[index].size = Some(size);
         Ok(Changed {
-            layout: Self::from_steps(steps)?,
+            layout: self.with_steps(steps)?,
             rewritten: false,
         })
     }
@@ -369,7 +373,7 @@ impl Layout {
         let mut steps = self.steps.clone();
         steps[index].size = None;
         Ok(Changed {
-            layout: Self::from_steps(steps)?,
+            layout: self.with_steps(steps)?,
             rewritten: false,
         })
     }

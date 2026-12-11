@@ -992,6 +992,39 @@ impl PtyClient {
         self.cells_of(text, vt100::Cell::dim)
     }
 
+    /// The dim flag of each cell of `text`, in the first row whose part right of the divider
+    /// `│` starts with `text`. A blank cell reads as a space.
+    pub fn dims_right_of_the_divider(&self, text: &str) -> Vec<bool> {
+        let parser = self.screen.borrow();
+        let screen = parser.screen();
+        let width = u16::try_from(text.chars().count()).unwrap();
+        let (rows, columns) = screen.size();
+        let (rows, columns) = (rows.get(), columns.get());
+        for row in 0..rows {
+            let Some(divider) = (0..columns).find(|&col| {
+                screen
+                    .cell(row, col)
+                    .is_some_and(|cell| cell.contents() == "│")
+            }) else {
+                continue;
+            };
+            let cells: Vec<&vt100::Cell> = (divider + 1..divider + 1 + width)
+                .filter_map(|col| screen.cell(row, col))
+                .collect();
+            let shown: String = cells
+                .iter()
+                .map(|cell| match cell.contents() {
+                    "" => " ",
+                    contents => contents,
+                })
+                .collect();
+            if shown == text {
+                return cells.iter().map(|cell| cell.dim()).collect();
+            }
+        }
+        panic!("no row right of the divider starts with {text:?}");
+    }
+
     /// The foreground color and the bold flag of each cell of the first row that starts with
     /// `text`, one for each char of `text`.
     pub fn looks(&self, text: &str) -> Vec<(vt100::Color, bool)> {

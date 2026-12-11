@@ -135,6 +135,7 @@ async fn the_picture_of_default() {
         "2. tabs above main",
         "3. editor below main",
         "4. statusline below editor",
+        "5. quiet sent",
     ] {
         assert!(text.lines().any(|each| each == line), "{text}");
     }
@@ -156,6 +157,7 @@ async fn the_numbers_of_the_lines() {
         "2. tabs above main",
         "3. editor below main",
         "4. statusline below editor",
+        "5. quiet sent",
     ] {
         assert!(text.lines().any(|each| each == line), "{text}");
     }
@@ -416,6 +418,75 @@ async fn a_pattern_that_starts_with_a_digit() {
         &["line 2", "`30`"],
     )
     .await;
+}
+
+// The quiet line.
+
+#[tokio::test]
+async fn a_plan_keeps_the_quiet_line() {
+    shown_line(
+        &["output", "editor below main", "quiet sent,chan-*"],
+        3,
+        "quiet sent, chan-*",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_quiet_line_that_is_not_the_last_line() {
+    bad_layout(
+        &["output", "quiet sent", "editor below main"],
+        &["line 2", "quiet"],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn two_quiet_lines() {
+    bad_layout(
+        &["output", "editor below main", "quiet sent", "quiet chan-*"],
+        &["line 3", "quiet"],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_quiet_line_alone() {
+    bad_layout(&["quiet sent"], &["line 1", "quiet"]).await;
+}
+
+#[tokio::test]
+async fn a_quiet_line_of_only_exclusions() {
+    bad_layout(
+        &["output", "editor below main", "quiet !sent"],
+        &["line 3", "quiet"],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_quiet_line_with_no_pattern() {
+    bad_layout(
+        &["output", "editor below main", "quiet"],
+        &["line 3", "quiet"],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_quiet_line_with_a_bad_pattern() {
+    bad_layout(
+        &["output", "editor below main", "quiet sent, re:chan"],
+        &["line 3", "re:chan"],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_quiet_line_counts_in_the_limit_of_lines() {
+    let mut lines = vec!["editor"; 32];
+    lines.push("quiet sent");
+    bad_layout(&lines, &[FILE, "32"]).await;
 }
 
 #[tokio::test]
@@ -804,7 +875,12 @@ async fn an_edit_of_a_built_in_layout() {
     assert!(output.status.success(), "{}", stderr(&output));
     assert_eq!(
         place_of(dir.path(), "laptop"),
-        ["output", "editor below main", "statusline below editor"]
+        [
+            "output",
+            "editor below main",
+            "statusline below editor",
+            "quiet sent"
+        ]
     );
     let shown = show_config(&server).await;
     assert!(
@@ -836,7 +912,7 @@ async fn an_edit_of_the_built_in_layout_of_one_world() {
     )
     .await;
     assert!(output.status.success(), "{}", stderr(&output));
-    assert_eq!(place_of(dir.path(), "laptop.alpha.aria").len(), 4);
+    assert_eq!(place_of(dir.path(), "laptop.alpha.aria").len(), 5);
     let shown = show_config(&server).await;
     for line in [
         "world-layouts.\"alpha/aria\" = \"laptop.alpha.aria\" # clients/devices/laptop.toml",
@@ -874,6 +950,31 @@ async fn an_insert_from_the_command_line() {
     for line in ["2. output as notices right of main", "3. editor below main"] {
         assert!(text.lines().any(|each| each == line), "{text}");
     }
+}
+
+#[tokio::test]
+async fn an_insert_of_a_quiet_line_from_the_command_line() {
+    let dir = mine(TWO_LINES);
+    let server = start(dir.path()).await;
+    let output = layout(&server, &["insert", "mine", "3", "quiet sent"]).await;
+    assert!(output.status.success(), "{}", stderr(&output));
+    let shown = layout(&server, &["show", "mine"]).await;
+    let text = stdout(&shown);
+    assert!(text.lines().any(|each| each == "3. quiet sent"), "{text}");
+}
+
+#[tokio::test]
+async fn an_edit_of_the_quiet_line_from_the_command_line() {
+    let dir = mine(&["output", "editor below main", "quiet sent"]);
+    let server = start(dir.path()).await;
+    let output = layout(&server, &["edit", "mine", "3", "quiet sent, chan-*"]).await;
+    assert!(output.status.success(), "{}", stderr(&output));
+    let shown = layout(&server, &["show", "mine"]).await;
+    let text = stdout(&shown);
+    assert!(
+        text.lines().any(|each| each == "3. quiet sent, chan-*"),
+        "{text}"
+    );
 }
 
 #[tokio::test]

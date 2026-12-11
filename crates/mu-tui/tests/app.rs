@@ -100,6 +100,62 @@ fn rows(app: &mut Model) -> Vec<String> {
     support::block_rows(app, "main")
 }
 
+/// The layout of the scenarios that show the echo: an output of `sent` right of `main`.
+const SENT_BESIDE: &[&str] = &[
+    "output",
+    "editor below main",
+    "output as sent right of main",
+];
+
+/// An output of `sent` below `main`, with the tabs, for a test that reads the label of a tab.
+/// Each output is as wide as the screen, so that a line of 42 characters takes one row.
+const SENT_WITH_TABS: &[&str] = &[
+    "output",
+    "tabs above main",
+    "editor below main",
+    "output as sent below main",
+];
+
+/// Uses the layout of `lines`, with the echo style `echo`.
+fn with_echo_layout(app: &mut Model, lines: &[&str], echo: &str) {
+    let mut config = config_with(lines, &[], "{world}", &["world", "state"], &["idle"]);
+    echo.clone_into(&mut config.echo);
+    app.apply_config(config);
+}
+
+/// Uses the layout [`SENT_BESIDE`], with the echo style `echo`.
+fn with_sent(app: &mut Model, echo: &str) {
+    with_echo_layout(app, SENT_BESIDE, echo);
+}
+
+/// The rows of the pane of `id` below its title row, with no empty row. A layout of two
+/// outputs gives each pane a title row.
+fn pane_lines(app: &mut Model, id: &str) -> Vec<String> {
+    let title = format!("[{id}]");
+    support::block_rows(app, id)
+        .into_iter()
+        .skip_while(|row| *row == title)
+        .collect()
+}
+
+/// The rows of the pane of `sent` below its title row.
+fn sent_rows(app: &mut Model) -> Vec<String> {
+    pane_lines(app, "sent")
+}
+
+/// The cells of the first row of the pane of `sent` that starts with `text`, one for each
+/// char of `text`.
+fn sent_cells(app: &mut Model, text: &str) -> Vec<Cell> {
+    let buffer = draw(app);
+    let (left, right, top, bottom) = support::rect_of(app, "sent");
+    let y = (top - 1..bottom)
+        .find(|&y| support::row_of(&buffer, y, left - 1..right).starts_with(text))
+        .unwrap_or_else(|| panic!("no row of sent starts with {text:?}"));
+    (0..u16::try_from(text.chars().count()).unwrap())
+        .map(|x| buffer[(left - 1 + x, y)].clone())
+        .collect()
+}
+
 fn event(world: &str, source: Source, text: &str) -> ClientEvent {
     let kind = match source {
         Source::SOURCE_PLAYER => EventKind::EVENT_KIND_INPUT,
@@ -248,6 +304,7 @@ fn notice_shows_once_after_a_reset_that_follows_the_first_world_event() {
 #[test]
 fn line_prefixes() {
     let mut app = app(&["alpha/aria"]);
+    with_sent(&mut app, "dim");
     on_event(
         &mut app,
         event("alpha/aria", Source::SOURCE_CREDENTIAL, "connect aria ****"),
@@ -257,9 +314,10 @@ fn line_prefixes() {
         event("alpha/aria", Source::SOURCE_PLAYER, "hello"),
     );
     on_event(&mut app, game("alpha/aria", "You say, \"hello\""));
+    assert_eq!(sent_rows(&mut app), ["> hello"]);
     assert_eq!(
-        rows(&mut app),
-        ["🔌 connect aria ****", "> hello", "You say, \"hello\""]
+        pane_lines(&mut app, "main"),
+        ["🔌 connect aria ****", "You say, \"hello\""]
     );
 }
 
@@ -288,6 +346,7 @@ fn control_characters_are_replaced() {
 fn control_characters_are_replaced_in_every_part() {
     let world = "alpha/a\u{1b}x";
     let mut app = app(&[world]);
+    with_echo_layout(&mut app, SENT_WITH_TABS, "dim");
     on_event(&mut app, event(world, Source::SOURCE_PLAYER, "hi\u{7}"));
     on_event(&mut app, event(world, Source::SOURCE_SYSTEM, "up\u{9b}"));
     on_event(
@@ -295,9 +354,10 @@ fn control_characters_are_replaced_in_every_part() {
         event(world, Source::SOURCE_CREDENTIAL, "pw\u{7f}"),
     );
     assert_eq!(top(&mut app), "[alpha/a\u{fffd}x]");
+    assert_eq!(sent_rows(&mut app), ["> hi\u{fffd}"]);
     assert_eq!(
-        rows(&mut app),
-        ["> hi\u{fffd}", "🔌 up\u{fffd}", "🔌 pw\u{fffd}"]
+        pane_lines(&mut app, "main"),
+        ["🔌 up\u{fffd}", "🔌 pw\u{fffd}"]
     );
 }
 
@@ -510,10 +570,15 @@ proptest! {
     ) {
         let world = format!("alpha/{character}");
         let mut app = app(&[&world]);
+        with_echo_layout(&mut app, SENT_WITH_TABS, "dim");
         on_event(&mut app, event(&world, source, &line));
-        let prefix = if source == Source::SOURCE_PLAYER { "> " } else { support::SYSTEM };
+        let (prefix, pane) = if source == Source::SOURCE_PLAYER {
+            ("> ", sent_rows(&mut app))
+        } else {
+            (support::SYSTEM, pane_lines(&mut app, "main"))
+        };
         let want = format!("{prefix}{}", shown(&line));
-        let drawn = rows(&mut app).first().cloned().unwrap_or_default();
+        let drawn = pane.first().cloned().unwrap_or_default();
         prop_assert_eq!(drawn, want.trim_end());
         let top_want = format!("[alpha/{}]", shown(&character));
         prop_assert_eq!(top(&mut app), top_want.trim_end());
@@ -2516,8 +2581,9 @@ fn player(world: &str, text: &str) -> ClientEvent {
 #[test]
 fn the_default_dims() {
     let mut app = two_worlds();
+    with_sent(&mut app, "dim");
     on_event(&mut app, player("alpha/aria", "hello"));
-    let cells = cells_of(&mut app, "> hello");
+    let cells = sent_cells(&mut app, "> hello");
     assert!(
         cells
             .iter()
@@ -2528,9 +2594,10 @@ fn the_default_dims() {
 
 #[test]
 fn show() {
-    let mut app = two_worlds().with_echo(mu_tui::Echo::Show);
+    let mut app = two_worlds();
+    with_sent(&mut app, "show");
     on_event(&mut app, player("alpha/aria", "hello"));
-    let cells = cells_of(&mut app, "> hello");
+    let cells = sent_cells(&mut app, "> hello");
     assert!(
         cells
             .iter()
@@ -2541,11 +2608,12 @@ fn show() {
 
 #[test]
 fn hide() {
-    let mut app = two_worlds().with_echo(mu_tui::Echo::Hide);
+    let mut app = two_worlds();
+    with_sent(&mut app, "hide");
     on_event(&mut app, player("alpha/aria", "hello"));
     on_event(&mut app, game("alpha/aria", "You say, \"hello\""));
     assert!(shows(&mut app, "You say, \"hello\""));
-    assert!(!screen(&mut app).iter().any(|row| row.starts_with("> ")));
+    assert_eq!(sent_rows(&mut app), Vec::<String>::new());
 }
 
 #[test]
@@ -2561,15 +2629,16 @@ fn a_hidden_echo_marks_a_world_out_of_focus() {
 #[test]
 fn the_echo_of_a_pose_of_two_lines() {
     let mut app = listed();
+    with_sent(&mut app, "dim");
     on_event(&mut app, player("alpha/aria", "one%rtwo"));
-    let screen = screen(&mut app);
-    let at = screen
+    let sent = sent_rows(&mut app);
+    let at = sent
         .iter()
         .position(|row| row == "> one")
-        .unwrap_or_else(|| panic!("{screen:?}"));
-    assert_eq!(screen[at + 1], "  two");
+        .unwrap_or_else(|| panic!("{sent:?}"));
+    assert_eq!(sent[at + 1], "  two");
     assert!(
-        !screen
+        !screen(&mut app)
             .iter()
             .any(|row| row.starts_with("> ") && row.contains("one%rtwo"))
     );
@@ -2582,16 +2651,74 @@ fn an_echo_with_no_line_break() {
         (app(&["alpha/aria"]), "alpha/aria"),
         (listed(), "beta/bryn"),
     ] {
+        with_sent(&mut app, "dim");
         if world == "beta/bryn" {
             press(&mut app, ctrl('n'));
         }
         on_event(&mut app, player(world, "one%rtwo"));
-        let rows: Vec<String> = rows(&mut app)
+        let rows: Vec<String> = sent_rows(&mut app)
             .into_iter()
             .filter(|row| row.starts_with("> ") || row.starts_with("  "))
             .collect();
         assert_eq!(rows, ["> one%rtwo"], "{world}");
     }
+}
+
+#[test]
+fn the_default_layout_shows_no_echo() {
+    let mut app = two_worlds();
+    on_event(&mut app, player("alpha/aria", "hello"));
+    on_event(&mut app, game("alpha/aria", "You say, \"hello\""));
+    assert!(rows(&mut app).contains(&"You say, \"hello\"".to_owned()));
+    support::dismiss(&mut app);
+    let screen = screen(&mut app);
+    assert!(
+        !screen
+            .iter()
+            .any(|row| row.starts_with("> ") || row.contains("sent")),
+        "{screen:?}"
+    );
+}
+
+#[test]
+fn an_output_for_the_echo() {
+    let mut app = two_worlds();
+    with_sent(&mut app, "dim");
+    on_event(&mut app, player("alpha/aria", "hello"));
+    on_event(&mut app, game("alpha/aria", "You say, \"hello\""));
+    assert_eq!(sent_rows(&mut app), ["> hello"]);
+    assert!(pane_lines(&mut app, "main").contains(&"You say, \"hello\"".to_owned()));
+}
+
+#[test]
+fn the_main_output_shows_no_echo() {
+    let mut app = two_worlds();
+    with_sent(&mut app, "dim");
+    on_event(&mut app, player("alpha/aria", "hello"));
+    let main = rows(&mut app);
+    assert!(!main.iter().any(|row| row.starts_with("> ")), "{main:?}");
+}
+
+#[test]
+fn an_output_for_the_echo_of_all_worlds() {
+    let mut app = two_worlds();
+    app.apply_config(config_with(
+        &[
+            "output",
+            "editor below main",
+            "output as sent of all worlds right of main",
+        ],
+        &[],
+        "{world}",
+        &["world", "state"],
+        &["idle"],
+    ));
+    on_event(&mut app, player("alpha/aria", "one"));
+    on_event(&mut app, player("beta/bryn", "two"));
+    assert_eq!(
+        sent_rows(&mut app),
+        ["alpha/aria: > one", "beta/bryn: > two"]
+    );
 }
 
 proptest! {
@@ -3458,7 +3585,20 @@ fn add_the_notices() {
     let effects = run_command(&mut app, "/place output as notices right of main, 30%");
     assert_eq!(divider_column(&mut app), Some(56));
     assert_eq!(block_rows(&mut app, "notices"), ["[notices]"]);
-    assert_eq!(saved(&effects, "laptop").len(), 5);
+    let lines = saved(&effects, "laptop");
+    assert_eq!(
+        lines[4..],
+        ["output as notices right of main, 30%", "quiet sent"]
+    );
+}
+
+#[test]
+fn a_quiet_line_is_no_placement_sentence() {
+    let mut app = laptop();
+    let before = app.layout().lines();
+    assert_eq!(run_command(&mut app, "/place quiet chan-*"), []);
+    assert!(notice_with(&mut app, &["quiet"]));
+    assert_eq!(app.layout().lines(), before);
 }
 
 #[test]
@@ -3498,7 +3638,7 @@ fn the_editor_stays() {
     let mut app = laptop();
     assert_eq!(run_command(&mut app, "/pane hide editor"), []);
     assert!(notice_with(&mut app, &["editor"]));
-    assert_eq!(app.layout().lines().len(), 4);
+    assert_eq!(app.layout().lines().len(), 5);
 }
 
 #[test]
@@ -3601,9 +3741,29 @@ fn list_the_plan() {
         "💬 2. tabs above main",
         "💬 3. editor below main",
         "💬 4. statusline below editor",
+        "💬 5. quiet sent",
     ] {
         assert!(rows.iter().any(|row| row == line), "{rows:?}");
     }
+}
+
+#[test]
+fn edit_the_quiet_line() {
+    let mut app = laptop();
+    let before = app.layout().lines();
+    run_command(&mut app, "/layout edit 5 quiet sent, chan-*");
+    let lines = app.layout().lines();
+    assert_eq!(lines[4], "quiet sent, chan-*");
+    assert_eq!(lines[..4], before[..4]);
+}
+
+#[test]
+fn insert_a_quiet_line_in_the_middle() {
+    let plan = ["output", "editor below main", "statusline below editor"];
+    let mut app = laptop_with(&plan);
+    assert_eq!(run_command(&mut app, "/layout insert 2 quiet sent"), []);
+    assert!(notice_with(&mut app, &["line 2", "quiet"]));
+    assert_eq!(app.layout().lines(), plan);
 }
 
 #[test]
@@ -3634,7 +3794,7 @@ fn edit_a_line_by_its_id() {
 fn delete_a_line_that_others_need() {
     let mut app = laptop();
     assert_eq!(run_command(&mut app, "/layout delete 1"), []);
-    assert_eq!(app.layout().lines().len(), 4);
+    assert_eq!(app.layout().lines().len(), 5);
     assert!(notice_with(&mut app, &["line 2", "main"]));
 }
 

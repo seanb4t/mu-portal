@@ -3,7 +3,7 @@
 use std::fmt;
 
 use super::block::BlockKind;
-use crate::stream::{NOTICES, Scope, Selection};
+use crate::stream::{NOTICES, Pattern, Patterns, SENT, Scope, Selection, StreamName};
 
 /// Whether `byte` can be in an id after its first letter: a to z, 0 to 9 or `-`.
 pub(crate) fn is_id_byte(byte: u8) -> bool {
@@ -57,6 +57,11 @@ impl BlockId {
     /// The id [`NOTICES`].
     pub(crate) fn notices() -> Self {
         Self(NOTICES.to_owned())
+    }
+
+    /// The id [`SENT`].
+    pub(crate) fn sent() -> Self {
+        Self(SENT.to_owned())
     }
 
     /// The id.
@@ -287,5 +292,60 @@ impl fmt::Display for Step {
             write!(f, ", {size}")?;
         }
         Ok(())
+    }
+}
+
+/// The word of a `quiet` line.
+pub const QUIET: &str = "quiet";
+
+/// The quiet streams of a layout: the streams that never give the notice of a stream with no
+/// output.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Quiet(Patterns);
+
+impl Quiet {
+    /// The quiet streams of `patterns`.
+    ///
+    /// # Errors
+    ///
+    /// The reason when the list is empty or holds only exclusions.
+    pub fn new(patterns: Vec<Pattern>) -> Result<Self, String> {
+        Patterns::new(QUIET, patterns).map(Self)
+    }
+
+    /// The patterns, in the order of the line.
+    #[must_use]
+    pub fn patterns(&self) -> &[Pattern] {
+        self.0.as_slice()
+    }
+
+    /// Whether `name` is a quiet stream.
+    #[must_use]
+    pub fn matches(&self, name: &StreamName) -> bool {
+        self.0.matches(name)
+    }
+}
+
+impl fmt::Display for Quiet {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{QUIET} {}", self.0)
+    }
+}
+
+/// One line of a plan: the line of a block, or the `quiet` line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Line {
+    /// The line of a block.
+    Block(Step),
+    /// The `quiet` line, which places no block.
+    Quiet(Quiet),
+}
+
+impl fmt::Display for Line {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Block(step) => step.fmt(f),
+            Self::Quiet(quiet) => quiet.fmt(f),
+        }
     }
 }

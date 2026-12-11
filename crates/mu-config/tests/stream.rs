@@ -1,6 +1,6 @@
 //! The names of streams, the lists of them, and the selections of the outputs.
 
-use mu_config::layout::BlockId;
+use mu_config::layout::{BlockId, Quiet};
 use mu_config::stream::{MAIN, NOTICES, Pattern, Scope, Selection, StreamName, Streams};
 use proptest::prelude::*;
 use support::{glob, id_of};
@@ -238,6 +238,34 @@ proptest! {
         for text in &names {
             let stream = name(text);
             prop_assert_eq!(chosen.shows(&stream), other.shows(&stream));
+        }
+    }
+}
+
+#[test]
+fn a_quiet_glob_and_an_exclusion() {
+    let patterns = ["sent", "chan-*", "!chan-ooc"].map(pattern).to_vec();
+    let quiet = Quiet::new(patterns).expect("good");
+    assert_eq!(
+        ["sent", "chan-public", "chan-ooc", "main"].map(|text| quiet.matches(&name(text))),
+        [true, true, false, false]
+    );
+}
+
+proptest! {
+    #[test]
+    fn quiet_and_showing_agree(
+        globs in prop::collection::vec(glob(), 1..5),
+        names in prop::collection::vec("[a-c][a-c0-9-]{0,4}", 1..8),
+    ) {
+        let patterns: Vec<Pattern> = globs.iter().filter_map(|text| Pattern::new(text).ok()).collect();
+        let shown = Selection::new(Scope::World, patterns.clone());
+        let quiet = Quiet::new(patterns);
+        prop_assert_eq!(shown.is_ok(), quiet.is_ok());
+        let (Ok(shown), Ok(quiet)) = (shown, quiet) else { return Ok(()); };
+        for text in &names {
+            let stream = name(text);
+            prop_assert_eq!(quiet.matches(&stream), shown.shows(&stream));
         }
     }
 }

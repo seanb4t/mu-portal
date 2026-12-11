@@ -25,7 +25,7 @@ use crate::secrets::{
 use crate::store::{
     AddWorld, ClientPart, NamedLayout, Notice, Reloaded, Store, WorldChange, WriteError,
 };
-use mu_config::layout::{BlockId, Change, Layout, LineRef, Step, describe};
+use mu_config::layout::{BlockId, Change, Layout, Line, LineRef, describe};
 use mu_core::secret::SecretRef;
 use mu_core::world::{Login, NewLogin, character_path};
 use mu_core::{BadSecretRef, ResolvedWorld, Secret, Ulid, check_new_password, load_password};
@@ -508,7 +508,7 @@ fn change_of(change: Option<EditChange>) -> Result<Change, ConnectError> {
     let refused = |error: &dyn std::fmt::Display| ConnectError::invalid_argument(error.to_string());
     let named =
         |text: &str, error: &dyn std::fmt::Display| refused(&format!("{}: {error}", shown(text)));
-    let step = |line: &str| Step::parse(line).map_err(|error| named(line, &error));
+    let line_of = |line: &str| Line::parse(line).map_err(|error| named(line, &error));
     let id = |text: &str| BlockId::new(text).map_err(|error| named(text, &error));
     let line_ref = |text: &str| LineRef::parse(text).map_err(|error| named(text, &error));
     match change {
@@ -520,11 +520,11 @@ fn change_of(change: Option<EditChange>) -> Result<Change, ConnectError> {
         }
         Some(EditChange::Insert(insert)) => Ok(Change::Insert(
             usize::try_from(insert.number).unwrap_or(usize::MAX),
-            step(&insert.line)?,
+            line_of(&insert.line)?,
         )),
         Some(EditChange::Replace(replace)) => Ok(Change::Replace(
             line_ref(&replace.line)?,
-            step(&replace.sentence)?,
+            line_of(&replace.sentence)?,
         )),
         Some(EditChange::Delete(line)) => Ok(Change::Delete(line_ref(&line)?)),
     }
