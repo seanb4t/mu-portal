@@ -38,7 +38,7 @@ Alternative: a `quiet` line at any place after the first line. Rejected: each bl
 
 A new type `Line` in `crates/mu-config/src/layout/step.rs` has two variants: `Block(Step)` and `Quiet(Quiet)`. `Line::parse` reads one line. `Layout` keeps `steps` and a new field `quiet: Option<Quiet>`. `Layout::lines` and `Layout::numbered` give the block lines and then the `quiet` line.
 
-- `Layout::parse` reads each line to a `Line`, and `Layout::from_lines` checks D3 and builds the layout. `Layout::from_steps` stays for a plan with no `quiet` line, which the writer and the tests use.
+- `Layout::parse` reads each line to a `Line`, and `Layout::from_lines` checks D3 and builds the layout. It also refuses a `quiet` line whose text, as mu writes it, has more than 256 characters, as `from_steps` does for a block line. mu writes `, ` between the patterns, so a line read with bare commas can grow. `Layout::from_steps` stays for a plan with no `quiet` line, which the writer and the tests use.
 - `Change::Insert` and `Change::Replace` carry a `Line`. `insert`, `replace` and `delete` edit the list of lines, and build the result with `from_lines`. So the rules of D3 decide each plan edit, and a number names the `quiet` line as it names a block line.
 - The changes of the screen are `place`, `hide`, `resize`, `fill` and the rewrite of `settle`. Each builds its new layout from new steps and the `quiet` line of the old layout. So a new block goes after the last block line, and the `quiet` line stays last.
 - `Change::place` still reads only a placement sentence, so `/place quiet ...` stays an unknown block.
@@ -46,13 +46,15 @@ A new type `Line` in `crates/mu-config/src/layout/step.rs` has two variants: `Bl
 
 ### D5: The quiet patterns reuse the matcher of `showing`
 
-`Quiet` holds a list of `Pattern`. The rule "one pattern without `!` matches, and no pattern with `!` matches" moves from `Selection::shows` to one function that `Selection::shows` and `Quiet::matches` both call.
+`Quiet` holds a list of `Pattern`. A new type `Patterns` in `crates/mu-config/src/stream.rs` owns the list. `Patterns::new` takes the word of the line, `showing` or `quiet`, for its messages, and checks that the list holds a pattern and a pattern without `!`. `Patterns::matches` holds the rule "one pattern without `!` matches, and no pattern with `!` matches". `Selection` and `Quiet` both hold a `Patterns`, so neither copies a check or the rule.
 
 Alternative: the crate `globset`, which the issue names as an example. Rejected: the workspace already matches stream names with `wildmatch` behind `Pattern`. A second crate gives two match rules for one kind of name, against the house rule to reuse what fits. The Context7 documentation of `wildmatch` states that a pattern matches the whole text, that `*` matches any text and that `?` matches one character. That is the rule that the guide of the layouts states for `showing`.
 
 ### D6: A quiet stream skips the notice and the memory
 
 `Model::route` returns the streams that no output shows. In `on_event`, if the layout of the world of the line has such a stream as a quiet stream, the stream gives no notice. The check comes before `Model::first_no_output`, so the pair does not enter the memory of 256 pairs.
+
+With `echo = "hide"`, `on_event` returns before the notice, as now. So a hidden echo gives no notice, also in a layout with no output for `sent` and no `quiet` line. The notice says that lines do not show, and the user chose that.
 
 Alternative: `Model::route` leaves out the quiet streams. Rejected: `route` is the one rule of where a line goes, and its result names the streams that no output shows. The notice is a separate rule.
 
@@ -80,7 +82,9 @@ Alternative: `Model::route` leaves out the quiet streams. Rejected: `route` is t
 | A change keeps the other lines of the plan | D4 |
 | Each finished change saves the layout | D7 |
 | The name of a layout saved from a built-in layout | D7 |
-| The echo field sets the echo line | D1 |
+| The echo field sets the echo line | D1, D6 |
+| The guide of the layouts describes the quiet line | D2, D7 |
+| The guide of the client names the stream of the echo | D1 |
 | An attached client gets a new configuration | D1 |
 | A client gets the notices of its bad layers at attach | D1 |
 | mu layout prints layouts | D7 |
@@ -101,16 +105,17 @@ Alternative: `Model::route` leaves out the quiet streams. Rejected: `route` is t
 - I1: A checked layout holds at most one `quiet` line, and only as its last line after at least one block line. Enforced: `crates/mu-config/src/layout/mod.rs`. Test: `a_quiet_line_that_is_not_the_last_line`, `two_quiet_lines` and `a_quiet_line_alone` in `crates/mu-config/tests/layout.rs`.
 - I2: The plan that mu writes from a layout reads back to an equal layout, with the same quiet streams. Enforced: `crates/mu-config/src/layout/mod.rs`. Test: the property `any_layout_reads_back` in `crates/mu-config/tests/layout.rs`, with a `quiet` line in some layouts.
 - I3: Each line of a plan reads back from the text that mu writes for it, a `quiet` line too. Enforced: `crates/mu-config/src/layout/parse.rs`. Test: the property `a_line_reads_back` in `crates/mu-config/tests/layout.rs`, over block lines and `quiet` lines.
-- I4: A change of the screen keeps the `quiet` line of the layout as its last line. Enforced: `crates/mu-config/src/layout/change.rs`. Test: the property `a_change_of_the_screen_keeps_the_quiet_line` in `crates/mu-config/tests/layout.rs`.
+- I4: A change of the screen keeps the `quiet` line of the layout as its last line. Enforced: `crates/mu-config/src/layout/change.rs`. Test: the property `a_change_of_the_screen_keeps_the_quiet_line` in `crates/mu-config/tests/layout.rs`, over hides, resizes, fills, moves and places of new blocks.
+- I7: A `quiet` line and a `showing` list with the same patterns agree on each stream name. Enforced: `crates/mu-config/src/stream.rs`. Test: the property `quiet_and_showing_agree` in `crates/mu-config/tests/stream.rs`.
 - I5: The echo of a player event goes only to the outputs that show `sent`, whatever streams its event carries. Enforced: `crates/mu-tui/src/update.rs`. Test: `an_output_for_the_echo` and `the_default_layout_shows_no_echo` in `crates/mu-tui/tests/app.rs`.
-- I6: A quiet stream never gives the notice of a stream with no output, and never enters the memory of those notices. Enforced: `crates/mu-tui/src/update.rs`. Test: `a_quiet_stream_by_a_glob` and `a_quiet_stream_does_not_fill_the_memory_of_the_notices` in `crates/mu-tui/tests/app.rs`.
+- I6: A quiet stream never gives the notice of a stream with no output, and never enters the memory of those notices. Enforced: `crates/mu-tui/src/update.rs`. Test: `a_quiet_stream_by_a_glob`, `a_quiet_stream_does_not_fill_the_memory_of_the_notices` and `the_quiet_streams_of_the_layout_of_the_world_of_the_line` in `crates/mu-tui/tests/update.rs`.
 
 ## What enforces each rule
 
 - The rules of the `quiet` line, its patterns and its place: the tests of `crates/mu-config/tests/layout.rs` and the binary tests of `crates/mu-cli/tests/layout.rs`.
 - The stream of the echo and the notice of a quiet stream: the model tests of `crates/mu-tui/tests/app.rs` and the binary tests of `crates/mu-cli/tests/client.rs`.
 - The plan commands and the changes of the screen: the tests of `crates/mu-config/tests/layout.rs` and of `crates/mu-tui/tests/update.rs`, and the binary tests of `crates/mu-cli/tests/layout.rs` for `mu layout insert`, `edit` and `delete`.
-- The guides of the client and of the layouts: review alone.
+- The guides of the client and of the layouts, and the requirements "The guide of the layouts describes the quiet line" and "The guide of the client names the stream of the echo": review alone, because no test reads the prose of a page.
 - No new third-party crate: review alone. The facts about `wildmatch` above come from its current documentation, which Context7 served on 2026-12-11, so no task reads it again.
 
 ## Not covered

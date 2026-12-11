@@ -1,7 +1,12 @@
 ## ADDED Requirements
 
 ### Requirement: The plan commands take the quiet line
-`/layout insert`, `/layout edit` and `/layout delete` SHALL take a `quiet` line as they take the line of a block. The new plan SHALL follow the rules of a plan, so a `quiet` line SHALL stay the last line.
+`/layout insert`, `/layout edit` and `/layout delete` SHALL take a `quiet` line as they take the line of a block. The new plan SHALL follow the rules of a plan, so a `quiet` line SHALL stay the last line. The verbs `mu layout insert`, `mu layout edit` and `mu layout delete` SHALL do the same.
+
+#### Scenario: An edit of the quiet line from the command line
+- **GIVEN** `clients/layouts/mine.toml` holds the lines `output`, `editor below main` and `quiet sent`, and a server serves that directory
+- **WHEN** the user runs `mu layout edit mine 3 quiet sent, chan-*`
+- **THEN** `mu layout show mine` prints `3. quiet sent, chan-*`
 
 #### Scenario: Edit the quiet line
 - **GIVEN** the layout `default` is in use

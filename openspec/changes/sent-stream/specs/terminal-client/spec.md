@@ -15,6 +15,11 @@ The client SHALL give the echo line of each player event the one stream `sent`, 
 - **THEN** the pane of `sent` shows `> hello`
 - **AND** the pane of `main` shows `You say, "hello"` and no row that starts with `> `
 
+#### Scenario: An output for the echo of all worlds
+- **GIVEN** the layout in use holds the lines `output`, `editor below main` and `output as sent of all worlds right of main`, and the fake worlds `alpha/aria` and `beta/bob` exist
+- **WHEN** the user sends `one` to `alpha/aria` and `two` to `beta/bob`
+- **THEN** the pane of `sent` shows `alpha/aria: > one` and `beta/bob: > two`
+
 ## MODIFIED Requirements
 
 ### Requirement: Lines show their source

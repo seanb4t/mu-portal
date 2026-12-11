@@ -31,9 +31,9 @@ None.
 ### Modified Capabilities
 
 - `terminal-client`: the echo of a send is in the stream `sent`. The scenarios of "Lines show their source" and "The echo line shows each line of a pose" place an output for `sent`.
-- `client-layout`: the output `main` with no `showing` does not show `sent` ("An output shows the lines of its id"). A plan can end with a `quiet` line ("A layout is a plan of numbered lines", a new requirement for the `quiet` line). A quiet stream gives no notice ("A stream with no output gets one notice"). The built-in layout `default` ends with `quiet sent`. A plan that mu writes again keeps the `quiet` line.
+- `client-layout`: the output `main` with no `showing` does not show `sent` ("An output shows the lines of its id"). A plan can end with a `quiet` line ("A layout is a plan of numbered lines", a new requirement for the `quiet` line). A quiet stream gives no notice ("A stream with no output gets one notice"). The built-in layout `default` ends with `quiet sent`. A plan that mu writes again keeps the `quiet` line. A new requirement says what the guide of the layouts holds about the `quiet` line.
 - `layout-editing`: `/place` adds a new block before the `quiet` line. The plan commands take the `quiet` line. A change keeps the `quiet` line last.
-- `client-config`: the scenarios of "The echo field sets the echo line" place an output for `sent` first.
+- `client-config`: the scenarios of "The echo field sets the echo line" place an output for `sent` first, and a hidden echo gives no notice. A new requirement says what the guide of the client holds about the stream `sent`.
 - `config-store`: the scenarios "A bad layer after a reload" and "A bad device layer at attach" place an output for `sent` first.
 - `client-bootstrap`: the scenarios of "The client names itself to the server" place an output for `sent` first. Then a hidden echo still proves that the layer applies.
 
@@ -47,6 +47,7 @@ None.
 - The `quiet` line counts in the limit of 32 lines and in the limit of 256 characters of a line.
 - `/layout insert <number> quiet ...` takes only the number after the last line. `/layout edit` replaces any line with any line, and the new plan follows the same rules. So a `quiet` line can replace only the last line, and a block line can replace the `quiet` line. `/layout delete` removes the `quiet` line by its number.
 - `/place quiet ...` is refused as an unknown block, as today.
+- With `echo = "hide"`, the echo gives no notice, also in a layout with no output for `sent` and no `quiet` line.
 - A pane of `sent` of all worlds, `output as sent of all worlds`, shows the echo of each world with the name of the world in front.
 - Untested: the look of a pane of `sent` beside `main` in a real terminal. The tests read the cells of the screen.
 

@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: A layout names its quiet streams
-The last line of a plan SHALL be a `quiet` line or the line of a block. The form is `quiet <pattern>, ...`. Its patterns SHALL follow each rule of the patterns after `showing`. A stream that the `quiet` line matches SHALL be a quiet stream of the layout. A `quiet` line SHALL place no block.
+The last line of a plan SHALL be a `quiet` line or the line of a block. The form is `quiet <pattern>, ...`. Its patterns SHALL follow each rule of the patterns after `showing`. A stream that the `quiet` line matches SHALL be a quiet stream of the layout. A `quiet` line SHALL place no block. The limits of a line SHALL hold for it as mu writes it.
 
 #### Scenario: A plan keeps the quiet line
 - **GIVEN** `clients/layouts/mine.toml` holds the lines `output`, `editor below main` and `quiet sent, chan-*`
@@ -38,6 +38,11 @@ The last line of a plan SHALL be a `quiet` line or the line of a block. The form
 - **WHEN** the user runs `mu layout show mine`
 - **THEN** stderr holds one line that contains `line 3` and `re:chan`
 
+#### Scenario: A quiet line that mu writes with more than 256 characters
+- **GIVEN** `clients/layouts/mine.toml` holds the lines `output`, `editor below main` and a `quiet` line of 256 characters whose patterns have bare commas between them
+- **WHEN** the user runs `mu layout show mine`
+- **THEN** stderr holds one line that contains `line 3` and `256`
+
 #### Scenario: A quiet line counts in the limit of lines
 - **GIVEN** `clients/layouts/mine.toml` holds 32 lines that place blocks, and then the line `quiet sent`
 - **WHEN** the user runs `mu layout show mine`
@@ -64,6 +69,21 @@ A stream that no output of the layout of its world shows, and that is a quiet st
 - **WHEN** lines of `alpha/aria` come in the streams `chan-0` to `chan-299`, one stream for each line
 - **AND** a line of `other` comes for `alpha/aria` again
 - **THEN** the client shows no second notice of `other`
+
+#### Scenario: The quiet streams of the layout of the world of the line
+- **GIVEN** the layout `default` is in use for `alpha/aria`, and `beta/bob` has a world layout with the lines `output` and `editor below main`
+- **AND** `alpha/aria` has the focus
+- **WHEN** a player event of `beta/bob` and a player event of `alpha/aria` come
+- **THEN** the pane of `main` of `alpha/aria` shows no line that contains `sent`
+- **AND** after the command `/focus beta/bob`, the pane of `main` shows one warning line that contains `sent` and `beta/bob`
+
+### Requirement: The guide of the layouts describes the quiet line
+The guide `docs/src/content/docs/guides/layouts.md` SHALL describe the `quiet` line and its rules, and SHALL list the five lines of the layout `default`. It SHALL show a line that places an output for the stream `sent`.
+
+#### Scenario: The quiet line in the guide of the layouts
+- **GIVEN** the file `docs/src/content/docs/guides/layouts.md` of the repository
+- **WHEN** a reader reads the guide
+- **THEN** it holds the line `quiet sent` among the lines of `default`, and the line `output as sent right of main`
 
 ## MODIFIED Requirements
 
@@ -93,7 +113,7 @@ Each line of text SHALL have one or more streams. The client SHALL take the stre
 - **THEN** the pane of `main` shows no row that starts with `> `
 
 ### Requirement: A layout is a plan of numbered lines
-A layout SHALL be a plan: a list of 1 to 32 lines in order. mu SHALL show each line with its number, from 1, and each error about a line SHALL name its number. The first line SHALL be one block, which takes the whole screen. Each later line SHALL place one new block next to an anchor, a block of an earlier line: `<block> above <anchor>`, `below`, `left of` or `right of`. The new block SHALL take a part of the pane of the anchor, on that side.
+A layout SHALL be a plan: a list of 1 to 32 lines in order. mu SHALL show each line with its number, from 1, and each error about a line SHALL name its number. The first line SHALL be one block, which takes the whole screen. Each later block line SHALL place one new block next to an anchor, a block of an earlier line: `<block> above <anchor>`, `below`, `left of` or `right of`. The new block SHALL take a part of the pane of the anchor, on that side. A `quiet` line can end the plan.
 
 #### Scenario: The output above the tabs
 - **GIVEN** the layout in use holds the lines `output`, `tabs below main` and `editor below tabs`
