@@ -621,6 +621,17 @@ fn ctrl_c_quits_in_arrange_mode() {
 }
 
 #[test]
+fn ctrl_d_quits_in_arrange_mode() {
+    let mut app = laptop();
+    arrange(&mut app);
+    let first = key(&mut app, KeyCode::Char('d'), Modifiers::CONTROL);
+    assert_eq!(
+        (first, key(&mut app, KeyCode::Char('d'), Modifiers::CONTROL)),
+        (vec![], vec![Effect::Quit])
+    );
+}
+
+#[test]
 fn another_key_cancels_a_quit_in_arrange_mode() {
     let mut app = laptop();
     arrange(&mut app);

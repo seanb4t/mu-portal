@@ -3091,7 +3091,7 @@ fn the_keys_of_an_entry() {
     };
     let (send, quit) = (row_of("send"), row_of("quit"));
     assert!(
-        send.contains("enter, ctrl+m") && quit.contains("ctrl+c") && !quit.contains("ctrl+c,"),
+        send.contains("enter, ctrl+m") && quit.contains("ctrl+c, ctrl+d"),
         "{send} / {quit}"
     );
 }
@@ -3917,8 +3917,8 @@ fn input_that_is_not_quit() -> impl proptest::strategy::Strategy<Value = Msg> {
         Modifiers::SHIFT,
     ]);
     let key = (code, modifiers)
-        .prop_filter("Ctrl+C is the quit", |(code, modifiers)| {
-            !(*code == KeyCode::Char('c') && *modifiers == Modifiers::CONTROL)
+        .prop_filter("Ctrl+C and Ctrl+D are the quit", |(code, modifiers)| {
+            !(matches!(code, KeyCode::Char('c' | 'd')) && *modifiers == Modifiers::CONTROL)
         })
         .prop_map(|(code, modifiers)| {
             Msg::Terminal(TermEvent::Key(termina::event::KeyEvent::new(

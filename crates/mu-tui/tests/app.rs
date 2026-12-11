@@ -1560,6 +1560,56 @@ fn esc_on_the_hint_shows_the_older_notice() {
 }
 
 #[test]
+fn the_hint_names_the_key() {
+    let mut app = two_worlds();
+    press(&mut app, ctrl('d'));
+    let alert = alert_text(&mut app);
+    assert!(alert.contains("press ctrl+d again to quit"), "{alert}");
+}
+
+#[test]
+fn ctrl_c_then_ctrl_d_quits() {
+    let mut app = two_worlds();
+    let first = quits(&mut app, ctrl('c'));
+    assert_eq!((first, quits(&mut app, ctrl('d'))), (false, true));
+}
+
+#[test]
+fn ctrl_d_quits_from_a_modal() {
+    let mut app = two_worlds();
+    help_on(&mut app, 80, 24);
+    let first = quits(&mut app, ctrl('d'));
+    let (closed, alert) = (app.modal().is_none(), alert_text(&mut app));
+    assert!(
+        !first && closed && alert.contains("press ctrl+d again to quit"),
+        "{alert}"
+    );
+    assert!(quits(&mut app, ctrl('d')));
+}
+
+#[test]
+fn ctrl_d_quits_from_the_menu() {
+    let mut app = two_worlds();
+    draw(&mut app);
+    type_text(&mut app, "/la");
+    ctrl_space(&mut app);
+    assert!(menu_rows(&app).is_some());
+    let first = quits(&mut app, ctrl('d'));
+    assert_eq!((first, quits(&mut app, ctrl('d'))), (false, true));
+}
+
+#[test]
+fn ctrl_d_ends_the_sequence() {
+    let mut app = two_worlds();
+    press_all(&mut app, &[ctrl_g(), letter('w')]);
+    let effects = press(&mut app, ctrl('d'));
+    assert_eq!(
+        (effects, app.waiting().is_empty(), app.shows_an_alert()),
+        (vec![], true, false)
+    );
+}
+
+#[test]
 fn a_key_quits_after_a_quit_command() {
     let mut app = one_line_waits();
     update(&mut app, Msg::Clock(0));
@@ -5309,7 +5359,7 @@ fn the_detail_of_the_selected_entry() {
     let keys = modal_cells(&app, &buffer, area.bottom() - 3, "ctrl+c");
     assert!(
         rule.chars().all(|c| c == '─')
-            && detail.starts_with("ctrl+c · leave the client")
+            && detail.starts_with("ctrl+c, ctrl+d · leave the client")
             && detail.ends_with("the lines not sent yet")
             && keys.iter().all(|cell| cell.fg == xterm(0xe5, 0xc0, 0x7b)),
         "{rule} / {detail}"

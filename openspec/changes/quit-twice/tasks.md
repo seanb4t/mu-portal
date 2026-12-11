@@ -14,7 +14,7 @@
 
 ## 3. Ctrl+D in the default keymaps
 
-- [ ] 3.1 Bind Ctrl+D to `quit` in the four default keymaps of `crates/mu-tui/src/keymap.rs`, as D4 says. Give Ctrl+D the rule of Ctrl+C in `Keymap::next`. Change the doc comments. Add these tests to `crates/mu-tui/tests/app.rs`: `the_hint_names_the_key`, `ctrl_c_then_ctrl_d_quits`, `ctrl_d_quits_from_a_modal`, `ctrl_d_quits_from_the_menu` and `ctrl_d_ends_the_sequence`. Add `ctrl_d_quits_in_arrange_mode` to `crates/mu-tui/tests/arrange.rs`. Change `the_detail_of_the_selected_entry` in `crates/mu-tui/tests/app.rs` to `ctrl+c, ctrl+d · leave the client`, and `the_keys_of_an_entry` in `crates/mu-tui/tests/update.rs` to `ctrl+c, ctrl+d`. Leave Ctrl+D out of `input_that_is_not_quit` in `crates/mu-tui/tests/update.rs`, as I2 says. If a keymap misses Ctrl+D, make sure that its test fails. If `quit_key` compares the key of the arm, make sure that `ctrl_c_then_ctrl_d_quits` fails. Make sure that the tests pass. Verify with `cargo nextest run -p mu-tui --locked`. Covers: Ctrl+C quits the client only; The first press of a quit shows a hint; The default keys of the modal context; The default keys of the completion context; The default keys of arrange mode; A key that is not a next key ends the sequence; The detail area shows the selected entry
+- [x] 3.1 Bind Ctrl+D to `quit` in the four default keymaps of `crates/mu-tui/src/keymap.rs`, as D4 says. Give Ctrl+D the rule of Ctrl+C in `Keymap::next`. Change the doc comments. Add these tests to `crates/mu-tui/tests/app.rs`: `the_hint_names_the_key`, `ctrl_c_then_ctrl_d_quits`, `ctrl_d_quits_from_a_modal`, `ctrl_d_quits_from_the_menu` and `ctrl_d_ends_the_sequence`. Add `ctrl_d_quits_in_arrange_mode` to `crates/mu-tui/tests/arrange.rs`. Change `the_detail_of_the_selected_entry` in `crates/mu-tui/tests/app.rs` to `ctrl+c, ctrl+d · leave the client`, and `the_keys_of_an_entry` in `crates/mu-tui/tests/update.rs` to `ctrl+c, ctrl+d`. Leave Ctrl+D out of `input_that_is_not_quit` in `crates/mu-tui/tests/update.rs`, as I2 says. If a keymap misses Ctrl+D, make sure that its test fails. If `quit_key` compares the key of the arm, make sure that `ctrl_c_then_ctrl_d_quits` fails. Make sure that the tests pass. Verify with `cargo nextest run -p mu-tui --locked`. Covers: Ctrl+C quits the client only; The first press of a quit shows a hint; The default keys of the modal context; The default keys of the completion context; The default keys of arrange mode; A key that is not a next key ends the sequence; The detail area shows the selected entry
 
 ## 4. The screen under the minimum
 
@@ -26,7 +26,7 @@
 
 ## 6. Documentation
 
-- [ ] 6.1 Change `docs/src/content/docs/guides/client.md` and `docs/src/content/docs/guides/first-run.md` as D8 says. Make sure that no page names a GitHub issue. Review alone covers the pages. Verify with `mise run docs:check`. Covers: The guide lists the default keys of each context
+- [x] 6.1 Change `docs/src/content/docs/guides/client.md` and `docs/src/content/docs/guides/first-run.md` as D8 says. Make sure that no page names a GitHub issue. Review alone covers the pages. Verify with `mise run docs:check`. Covers: The guide lists the default keys of each context
 
 ## 7. Reviews and the whole check
 
