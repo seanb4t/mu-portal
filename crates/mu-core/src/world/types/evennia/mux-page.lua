@@ -1,5 +1,5 @@
--- Evennia: `page`, the names with commas, ` = ` and the text. It has no pose with no space in
--- a page.
+-- Evennia: `page`, the names with commas, ` = ` and the text. A pose in a page is `:` before the
+-- text, so the mark `;` becomes `:`.
 local mux = require("@mu/mux")
 
 mu.on_input(function(line)
@@ -7,8 +7,6 @@ mu.on_input(function(line)
 	if page == nil then
 		return nil
 	end
-	if page.mark == ";" then
-		return mu.refuse("Evennia has no pose with no space in a page.")
-	end
-	return "page " .. mux.join(page.names, ",", false) .. " = " .. (page.mark or "") .. page.text
+	local mark = page.mark and ":" or ""
+	return "page " .. mux.join(page.names, ",", false) .. " = " .. mark .. page.text
 end)

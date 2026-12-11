@@ -403,7 +403,7 @@ You type page, whisper, pose and emit in their TinyMUX form on each game. The bu
 | `rhostmush` | `mux-page` | For a page with a comma in its list, joins the names with commas |
 | `aresmush` | `mux-page` | Joins the names of a page with spaces. It refuses a page to a name with a space |
 | `evennia` | `mux-pose` | Changes `;` to `:` before `'`, `,` or `:` |
-| `evennia` | `mux-page` | Writes `page`, the names with commas, ` = ` and the text. It refuses a page with the mark `;` |
+| `evennia` | `mux-page` | Writes `page`, the names with commas, ` = ` and the text. It changes the mark `;` to `:` |
 | `evennia` | `mux-whisper` | Writes `whisper`, the names with commas, ` = ` and the text. It refuses a whisper with a pose |
 
 `pennmush` and `rhostmush` extend `tinymux`, so they also get the scripts of `tinymux`. A script rewrites only a clear form, and each other line goes on as you typed it:
