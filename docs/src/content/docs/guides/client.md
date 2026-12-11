@@ -632,7 +632,7 @@ After the first key of a sequence, the client waits for the next key. The wait h
 leader: f Focus  w Worlds  p Panes  l Layouts  s Scroll  h help  c commands
 ```
 
-A key that is not a next key ends the wait. The client then drops that key, so it does nothing else. Esc, Ctrl+C and Ctrl+D also end the wait and do nothing else. So to quit during a wait, press Ctrl+C two more times. A press of a mouse button, a step of the mouse wheel and a paste also end the wait. Then they act as they do with no wait. A move of the mouse and output from a world do not end the wait. A later key of a sequence with a modifier held, such as Shift+F, runs as the same key with no modifier if no sequence names it.
+A key that is not a next key ends the wait. The client then drops that key, so it does nothing else. Esc, Ctrl+C and Ctrl+D also end the wait and do nothing else. So to quit during a wait, press Ctrl+C two more times. A press of a mouse button, a step of the mouse wheel and a paste also end the wait. Then they act as they do with no wait. A move of the mouse and output from a world do not end the wait. A later key of a sequence can have a modifier held, such as Shift+F. If no sequence names it, it runs as the same key with no modifier.
 
 The help lists each sequence of an entry after its single keys, such as `ctrl+n, ctrl+g f n`. The help shows the word `leader` as the key that runs `leader`.
 
