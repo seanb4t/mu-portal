@@ -1,0 +1,3 @@
+schema: spec-driven-reviewed
+created: 2026-12-11
+goal: "Fix GitHub issue #413 in seanb4t/mu-portal: the built-in type `tinymux` sets `charset = \"iso-8859-1\"`, so mu loses the UTF-8 that the game offers. Decision from the owner (2026-12-11): take option A. Make UTF-8 the default charset of the built-in type `tinymux` (and so of `pennmush` and `rhostmush`, which extend it). Do not change the telnet framer (option B)."

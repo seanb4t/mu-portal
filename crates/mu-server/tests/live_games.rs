@@ -104,8 +104,7 @@ const TINYMUX: Game = Game {
     before_look: &[],
     room: "Auxiliary Room(#11RF)",
     echo: "think",
-    // TinyMUX gets each character outside ISO-8859-1 as `?`, and 日本 is two characters.
-    echoed: "café ? ?? ?",
+    echoed: "café ✓ 日本 😀",
     commands: &[
         Command {
             line: "emit mux-emit-1",

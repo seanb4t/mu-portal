@@ -16,7 +16,7 @@ The configuration of a world comes from five layers. Each layer names its parent
 | Layer | Holds | Example |
 |---|---|---|
 | Global | The defaults of the owner for every world | `columns = 100` |
-| Built-in type | The quirks of one server family. It ships inside the binary. | TinyMUX reads input as Latin-1 |
+| Built-in type | The quirks of one server family. It ships inside the binary. | TinyMUX reads `%r` as a line break |
 | User type | Defaults that several games share | a set of roleplay highlights |
 | Game | One server | the host, the port and TLS |
 | Character | One login | the login name and a reference to the password |
@@ -38,7 +38,7 @@ A later layer source can be Lua. It returns a table of fields, and the same merg
 
 ## Reason
 
-The game servers differ in small ways that break a client that treats them alike. The telnet spike found examples. TinyMUX stops reading input after it accepts UTF-8 through CHARSET. AresMUSH asks for `utf-8` in lowercase. Evennia starts compression in the middle of a read. A profile puts those differences in data and keeps them out of the connection code. A new server type then needs a new profile and no new code path.
+The game servers differ in small ways that break a client that treats them alike. The telnet spike found examples. TinyMUX takes a GMCP message from the client before the login as a failed connect. AresMUSH asks for `utf-8` in lowercase. Evennia starts compression in the middle of a read. A profile puts those differences in data and keeps them out of the connection code. A new server type then needs a new profile and no new code path.
 
 The owner plays several characters on one server. Without a character layer, each character repeats the whole game configuration.
 

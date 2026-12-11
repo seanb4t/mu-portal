@@ -1085,11 +1085,51 @@ fn is_release_argument(line: &str) -> bool {
         .is_some_and(|(name, value)| name.ends_with("_VERSION") && !value.is_empty())
 }
 
+/// The capture of a commit in the match string of a `git-refs` custom manager.
+const COMMIT_CAPTURE: &str = "=(?<currentDigest>[0-9a-f]{40})";
+
+/// The custom managers of `renovate` that name `/^<path>$/` in `managerFilePatterns`.
+fn managers_of<'a>(renovate: &'a Json, path: &str) -> impl Iterator<Item = &'a Json> {
+    let pattern = format!("/^{path}$/");
+    let managers = renovate["customManagers"].as_array().into_iter().flatten();
+    managers.filter(move |manager| {
+        manager["managerFilePatterns"]
+            .as_array()
+            .is_some_and(|patterns| patterns.iter().any(|value| *value == *pattern))
+    })
+}
+
+/// The release arguments of the Dockerfile at `path` that a `git-refs` custom manager of
+/// `renovate` reads as a commit: the manager names `/^<path>$/` in `managerFilePatterns`, and a
+/// match string is exactly `ARG <NAME>=` and the capture of a commit.
+fn managed_arguments(renovate: &str, path: &str) -> BTreeSet<String> {
+    let renovate: Json = serde_json::from_str(renovate).expect("the text is JSON");
+    managers_of(&renovate, path)
+        .filter(|manager| manager["datasourceTemplate"] == "git-refs")
+        .filter_map(|manager| manager["matchStrings"].as_array())
+        .flatten()
+        .filter_map(Json::as_str)
+        .filter_map(|text| text.strip_prefix("ARG ")?.strip_suffix(COMMIT_CAPTURE))
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Whether `value` is exactly a commit: 40 lowercase hex digits, the form that
+/// [`COMMIT_CAPTURE`] captures. The capture has no end anchor, so this check is the stricter one.
+fn is_commit(value: &str) -> bool {
+    value.len() == 40
+        && value
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 /// The gaps of the pins of a game Dockerfile: a `FROM` image with no tag or no `sha256`
 /// digest, a release argument with no Renovate comment on the line before it, a Renovate
 /// comment with no release argument on the line after it, and no release argument at all. A
-/// `FROM` that names an earlier stage needs no digest.
-fn pin_gaps(dockerfile: &str) -> Vec<String> {
+/// `FROM` that names an earlier stage needs no digest. A release argument in `managed` needs no
+/// comment when its value is a commit.
+fn pin_gaps(dockerfile: &str, managed: &BTreeSet<String>) -> Vec<String> {
     let lines: Vec<&str> = dockerfile.lines().map(str::trim_end).collect();
     let mut gaps = Vec::new();
     let mut stages = BTreeSet::new();
@@ -1118,7 +1158,11 @@ fn pin_gaps(dockerfile: &str) -> Vec<String> {
         let after = lines.get(index + 1).copied();
         if is_release_argument(line) {
             releases += 1;
-            if !before.is_some_and(is_renovate_comment) {
+            let managed_commit = line
+                .strip_prefix("ARG ")
+                .and_then(|rest| rest.split_once('='))
+                .is_some_and(|(name, value)| managed.contains(name) && is_commit(value));
+            if !managed_commit && !before.is_some_and(is_renovate_comment) {
                 gaps.push(format!("{line} has no Renovate comment before it"));
             }
         }
@@ -1137,16 +1181,36 @@ fn pin_gaps(dockerfile: &str) -> Vec<String> {
 #[test]
 fn game_images_pin_their_releases() {
     let none: Vec<String> = Vec::new();
+    let renovate = repo_file("renovate.json");
     for family in game_families() {
-        let dockerfile = repo_file(&format!("{GAMES_DIR}/{family}/Dockerfile"));
-        assert_eq!(pin_gaps(&dockerfile), none, "{family}");
+        let path = format!("{GAMES_DIR}/{family}/Dockerfile");
+        let managed = managed_arguments(&renovate, &path);
+        assert_eq!(pin_gaps(&repo_file(&path), &managed), none, "{family}");
     }
 
+    let unmanaged = BTreeSet::new();
+    let managed = BTreeSet::from(["TINYMUX_VERSION".to_owned()]);
     let digest = "a".repeat(64);
     let from = format!("FROM debian:trixie-slim@sha256:{digest} AS build\nFROM build\n");
     let comment = "# renovate: datasource=github-tags depName=brazilofmux/tinymux";
     let good = format!("{from}{comment}\nARG TINYMUX_VERSION=Build-2.14.0.11\n");
-    assert_eq!(pin_gaps(&good), none);
+    assert_eq!(pin_gaps(&good, &unmanaged), none);
+    let commit = "0123456789abcdef0123456789abcdef01234567";
+    let pinned = format!("{from}ARG TINYMUX_VERSION={commit}\n");
+    assert_eq!(pin_gaps(&pinned, &managed), none, "a managed commit");
+    assert_ne!(
+        pin_gaps(&pinned, &unmanaged),
+        none,
+        "a commit with no manager"
+    );
+    for (case, value) in [
+        ("39 digits", &commit[1..]),
+        ("41 digits", &format!("{commit}0")),
+        ("an uppercase digit", &format!("A{}", &commit[1..])),
+    ] {
+        let text = format!("{from}ARG TINYMUX_VERSION={value}\n");
+        assert_ne!(pin_gaps(&text, &managed), none, "{case} is no commit");
+    }
 
     for (case, text) in [
         (
@@ -1171,8 +1235,66 @@ fn game_images_pin_their_releases() {
             format!("{from}{comment}\nARG TINYMUX_RELEASE=1\n"),
         ),
     ] {
-        assert_ne!(pin_gaps(&text), none, "{case} breaks the rule");
+        assert_ne!(pin_gaps(&text, &unmanaged), none, "{case} breaks the rule");
     }
+}
+
+/// A `renovate.json` with one custom manager of the `TinyMUX` image, with `fields` in place of
+/// the fields that the cases of [`managed_arguments_need_each_condition`] change.
+fn tinymux_manager(fields: &str) -> String {
+    format!(r#"{{"customManagers": [{{"customType": "regex", {fields}}}]}}"#)
+}
+
+#[test]
+fn managed_arguments_need_each_condition() {
+    let path = format!("{GAMES_DIR}/tinymux/Dockerfile");
+    let pattern = format!(r#""managerFilePatterns": ["/^{path}$/"]"#);
+    let capture = r#""ARG TINYMUX_VERSION=(?<currentDigest>[0-9a-f]{40})""#;
+    let good =
+        format!(r#"{pattern}, "matchStrings": [{capture}], "datasourceTemplate": "git-refs""#);
+    assert_eq!(
+        managed_arguments(&tinymux_manager(&good), &path),
+        BTreeSet::from(["TINYMUX_VERSION".to_owned()])
+    );
+    for (case, fields) in [
+        (
+            "another path",
+            good.replace(&path, "spikes/telnet-engine/servers/rhostmush/Dockerfile"),
+        ),
+        (
+            "another datasource",
+            good.replace("git-refs", "github-tags"),
+        ),
+        (
+            "another argument",
+            good.replace("TINYMUX_VERSION", "RHOSTMUSH_VERSION"),
+        ),
+        (
+            "a capture of currentValue",
+            good.replace("(?<currentDigest>[0-9a-f]{40})", "(?<currentValue>\\\\S+)"),
+        ),
+    ] {
+        assert!(
+            !managed_arguments(&tinymux_manager(&fields), &path).contains("TINYMUX_VERSION"),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn tinymux_image_follows_master() {
+    let renovate: Json =
+        serde_json::from_str(&repo_file("renovate.json")).expect("renovate.json is JSON");
+    let path = format!("{GAMES_DIR}/tinymux/Dockerfile");
+    let managers: Vec<&Json> = managers_of(&renovate, &path).collect();
+    assert_eq!(managers.len(), 1, "one manager reads {path}");
+    let manager = managers[0];
+    assert_eq!(manager["datasourceTemplate"], "git-refs");
+    assert_eq!(
+        manager["packageNameTemplate"],
+        "https://github.com/brazilofmux/tinymux"
+    );
+    assert_eq!(manager["currentValueTemplate"], "master");
 }
 
 /// The gaps of `renovate.json` for the game images of `families`: no own `ignorePaths`, so the

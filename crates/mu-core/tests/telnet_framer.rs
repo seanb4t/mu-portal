@@ -348,6 +348,30 @@ fn charset_is_not_offered() {
     );
 }
 
+/// The CHARSET requests of the `TinyMUX` family, as each server sends them. `PennMUSH` puts the
+/// codeset of its locale after UTF-8, here the name of the C locale. `RhostMUSH` uses a space as
+/// its separator and names one set.
+#[test]
+fn charset_request_of_each_family() {
+    for (family, body) in [
+        (
+            "tinymux",
+            &b";UTF-8;ISO-8859-1;ISO-8859-2;US-ASCII;CP437"[..],
+        ),
+        (
+            "pennmush",
+            b";UTF-8;ANSI_X3.4-1968;US-ASCII;ASCII;x-penn-def",
+        ),
+        ("rhostmush", b" UTF-8"),
+    ] {
+        assert_eq!(
+            charset_reply(body),
+            charset_answer(&[&[charset::ACCEPTED][..], b"UTF-8"].concat()),
+            "{family}"
+        );
+    }
+}
+
 #[test]
 fn ttable_prefix_with_no_version() {
     assert_eq!(

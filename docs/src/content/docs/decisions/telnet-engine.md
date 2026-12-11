@@ -69,14 +69,17 @@ No family sent GA or EOR after a line in these sessions. A profile cannot use th
 
 These quirks go into the world-type profiles:
 
-- The character set that the client accepts. It is UTF-8 for every family except TinyMUX. For TinyMUX it is ISO-8859-1.
+- The character set that the client accepts. It is UTF-8 for every family. The spike first chose ISO-8859-1 for TinyMUX, because of the stall in the table. The part "The TinyMUX stall" gives its cause.
 - The time to send GMCP. For TinyMUX the client sends GMCP only after the login.
 - A line end can be a bare LF. The client reads LF alone as the end of a line for every family.
 - The client ignores data after GMCP `Core.Goodbye`.
 
+### The TinyMUX stall
+
+TinyMUX reads each input byte in UTF-8 through a table of states, and it read that table through the C type `char`. On a host where `char` is unsigned, such as Linux on ARM, no byte passes the table. So after `ACCEPTED UTF-8` the server answers no command. The spike ran its images on such a host. On x86-64 the same release reads UTF-8. The fix is in the TinyMUX source after its newest release, and the live TinyMUX image builds from a commit that holds it.
+
 ## Not tested
 
-- The cause of the TinyMUX stall after `ACCEPTED UTF-8`. The source handles the answer, so a report to TinyMUX needs a build outside Docker first.
 - The cause of `?` for UTF-8 in PennMUSH. The image has no ICU, because the configure script of PennMUSH looks for `icu-config`, and Debian no longer ships it.
 - Prompts with GA or EOR. A game must turn them on, for example with a prompt command.
 - MCCP3 (compression from the client), TLS, MXP and MSDP. The client refused MXP and MSDP.

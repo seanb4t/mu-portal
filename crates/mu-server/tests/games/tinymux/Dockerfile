@@ -1,22 +1,26 @@
 # TinyMUX built from upstream source, telnet on port 4201.
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS build
 
-# renovate: datasource=github-tags depName=brazilofmux/tinymux
-ARG TINYMUX_VERSION=Build-2.14.0.11
+# A commit of the master branch. The tags up to Build-2.14.0.11 cannot read UTF-8 input on a
+# host where char is unsigned, such as an arm64 image. The fix is upstream commit 5d1c811d. When
+# a Build tag holds that commit, go back to the tag and a renovate comment. Until then, the custom
+# manager for TinyMUX in renovate.json reads this SHA and follows master.
+ARG TINYMUX_VERSION=e6db10bb8c920137f1d7287db3d49bd6d7409ae9
 
 # Toolchain plus the libraries configure requires: OpenSSL and PCRE2.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      ca-certificates git build-essential pkg-config libssl-dev libpcre2-dev \
+      ca-certificates curl build-essential pkg-config libssl-dev libpcre2-dev \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /src
-RUN git clone --depth 1 --branch "${TINYMUX_VERSION}" https://github.com/brazilofmux/tinymux.git .
+RUN curl -fsSL "https://github.com/brazilofmux/tinymux/archive/${TINYMUX_VERSION}.tar.gz" \
+      | tar -xz --strip-components=1
 
-# The repository ships the generated autotools files, but a git checkout gives them
-# arbitrary mtimes and make would try to regenerate them. So each file gets an old fixed
-# time, and the generated files one second later. Both times are in the past, so the files
-# that configure writes are newer than all of them, however fast configure runs.
+# The repository ships the generated autotools files. An unpacked archive gives every file the
+# time of the commit, so nothing orders a generated file after its sources. So each file gets an
+# old fixed time, and the generated files one second later. Both times are in the past, so the
+# files that configure writes are newer than all of them, however fast configure runs.
 #
 # Default configure options. `make install` puts netmux in game/bin and symlinks
 # libmux.so and engine.so there from the build tree.
