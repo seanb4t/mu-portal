@@ -760,7 +760,7 @@ The client SHALL draw a rule of one column of `│` between two parts of a split
 - **THEN** column 1 and column 80 hold no `│`, and row 1 and row 24 hold no `─`
 
 ### Requirement: The client needs a screen of 40 columns and 8 rows
-`mu client` SHALL draw its layout only on a screen of at least 40 columns and 8 rows. On a smaller screen it SHALL keep running, hide the cursor, and draw only the notice `need 40x8, have <columns>x<rows>` on the first row, cut at the right edge. WHILE a quit waits for its second press and lines wait to be sent, that row SHALL show `<count> unsent; quit again drops them` instead. The next draw on a big enough screen SHALL show the layout.
+`mu client` SHALL draw its layout only on a screen of at least 40 columns and 8 rows. On a smaller screen it SHALL keep running, hide the cursor, and draw only the notice `need 40x8, have <columns>x<rows>` on the first row, cut at the right edge. WHILE a quit is armed, that row SHALL show the hint of the requirement "A small screen shows the hint of a quit" instead. The next draw on a big enough screen SHALL show the layout.
 
 #### Scenario: A screen at the minimum
 - **GIVEN** the layout `default` is in use, and a server has the fake world `alpha/aria`
@@ -785,12 +785,12 @@ The client SHALL draw a rule of one column of `│` between two parts of a split
 #### Scenario: A quit warning on a small screen
 - **GIVEN** the client runs in a terminal of 30 columns and 24 rows, and one line of `alpha/aria` waits to be sent
 - **WHEN** the user presses Ctrl+C
-- **THEN** the client is still running, and row 1 starts with `1 unsent; quit again drops`
+- **THEN** the client is still running, and row 1 shows `1 unsent; ctrl+c again quits`
 
 #### Scenario: The line is sent while a quit waits
 - **GIVEN** the client runs in a terminal of 30 columns and 24 rows, one line of `alpha/aria` waits to be sent, and the user pressed Ctrl+C
 - **WHEN** the server takes the line
-- **THEN** row 1 shows `need 40x8, have 30x24`
+- **THEN** row 1 shows `press ctrl+c again to quit`
 
 #### Scenario: The screen grows back
 - **GIVEN** the client runs in a terminal of 30 columns and 24 rows, and shows the notice
@@ -812,7 +812,7 @@ On a screen under 40 columns or under 8 rows, a key that runs the entry `quit` S
 
 #### Scenario: Quit works
 - **GIVEN** the client runs in a terminal of 30 columns and 24 rows, and no line waits to be sent
-- **WHEN** the user presses Ctrl+C
+- **WHEN** the user presses Ctrl+C two times
 - **THEN** the client exits with status 0
 
 #### Scenario: Another key cancels a quit
@@ -842,3 +842,18 @@ When the screen goes under 40 columns or under 8 rows, the client SHALL close an
 - **GIVEN** the client shows the fake world `alpha/aria` in a terminal of 30 columns and 24 rows
 - **WHEN** a test sends `ping` to `alpha/aria` through the API, and then the terminal becomes 80 columns and 24 rows
 - **THEN** the pane of `alpha/aria` shows `ping` as its newest line
+
+### Requirement: A small screen shows the hint of a quit
+On a screen under 40 columns or under 8 rows, WHILE a key armed a quit, the first row SHALL show `press <key> again to quit`. IF lines also wait to be sent, THEN it SHALL show `<count> unsent; <key> again quits`. WHILE `/quit` armed a quit and lines wait to be sent, the row SHALL show `<count> unsent; quit again drops them`. The row SHALL show the size again after the arm ends.
+
+#### Scenario: A quit hint on a small screen
+- **GIVEN** the client runs in a terminal of 30 columns and 24 rows, and no line waits to be sent
+- **WHEN** the user presses Ctrl+C at the time 0 of the clock of the client
+- **THEN** the client is still running, and row 1 shows `press ctrl+c again to quit`
+- **WHEN** the clock of the client reaches 2000 milliseconds
+- **THEN** row 1 shows `need 40x8, have 30x24`
+
+#### Scenario: A /quit warning on a small screen
+- **GIVEN** the client runs in a terminal of 80 columns and 24 rows, one line of `alpha/aria` waits to be sent, and the user submitted `/quit`
+- **WHEN** the terminal becomes 30 columns and 24 rows
+- **THEN** row 1 starts with `1 unsent; quit again drops`
