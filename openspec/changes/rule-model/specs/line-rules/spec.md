@@ -94,6 +94,11 @@ If a rule has `until`, the line that matches `pattern` SHALL start a capture of 
 - **WHEN** the user runs `mu world match alpha/aria --config <dir>` with the stdin lines `WHO a b` and `Aria`
 - **THEN** the first fields of the two lines on stdout are `main` and `main`
 
+#### Scenario: A bad name beside a good name starts a capture
+- **GIVEN** `global.toml` has the rule `who` with `pattern = '^WHO (.+)$'`, `until = '^End'` and `stream = ["who-$1", "who"]`
+- **WHEN** the user runs `mu world match alpha/aria --config <dir>` with the stdin lines `WHO a b`, `Aria`, `End` and `x`
+- **THEN** the first fields of the four lines on stdout are `who`, `who`, `who` and `main`
+
 ### Requirement: A capture ends at its line limit
 A capture SHALL hold at most `lines` lines, the first included. `lines` SHALL default to 100. When a capture reaches that count, it SHALL end, and each other capture SHALL go on. The server SHALL then match the `pattern` of its rule again on the next line.
 
@@ -189,6 +194,12 @@ IF one match of a rule takes more than 250 ms, THEN the server SHALL turn that r
 - **WHEN** the rules of the world match the lines `Aria` and `Bob`
 - **THEN** the streams of the two lines are `who` and `main`
 - **AND** the line `Aria` gives one error whose text contains `who` and `250 ms`
+
+#### Scenario: A slow rule with stop
+- **GIVEN** the rule `slow` with `pattern = '^a'`, `stream = "slow"` and `stop = true`, and then the rule `all` with `pattern = '^a'` and `stream = "rest"`
+- **AND** the match of `slow` on the line `a1` takes more than 250 ms
+- **WHEN** the rules of one world match the lines `a1` and `a2`
+- **THEN** the streams of the two lines are `slow` and `rest`
 
 ## ADDED Requirements
 

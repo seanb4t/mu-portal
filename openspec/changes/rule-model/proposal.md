@@ -31,9 +31,9 @@ The issue leaves these points to the design. The design gives the reason for eac
 - An id in the wrong list is an error, as an id that names nothing is today.
 - If `global.toml` and a built-in type hold a rule with one id, the rule of `global.toml` stays. No built-in type holds a rule yet.
 - An id in `disable` of `global.toml` must name something that a built-in type holds. If not, it is an error for the whole directory. A world whose type does not hold it ignores it.
-- `disable` in `global.toml` does not touch a user type, a game or a character. If one of them has an entry with that id, the entry runs.
+- `disable` in `global.toml` removes only entries of the built-in types. If `global.toml` itself or another layer has an entry with that id, the entry runs.
 - If `global.toml` turns a built-in script off, and a game also names it in `disable`, the game has an error. The script is no longer there to disable. Two layers that disable one id already give this error today.
-- If a file has two bad fields, the error names the first one in the file. Today it names the first one in alphabetical order.
+- If a file has two fields of a wrong type, the error names the first one in the file. Today it names the first one in alphabetical order.
 - A file with an id twice in `rules` is an error of the TOML format. The error names the file and the line, and not the id.
 - `mu world show` prints the fields of a rule in the order of its file. Today it prints them in alphabetical order.
 - There is no help for the old form. A file with `[[rules]]` is an error that names the file and `rules`.

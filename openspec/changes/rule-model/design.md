@@ -47,9 +47,9 @@ Alternative: read each key with its place in the file, and sort by the place. Re
 
 ### D2: A rule is the table `rules.<id>`
 
-`LayerFile` and `LayerFields` hold `rules` as one `toml::Table`. `check_rules` in `crates/mu-core/src/world/check.rs` makes sure that each value is a table. The error names `rules.<id>` and quotes no value, because a layer error never quotes the file. `Rule::compile` gets the id from the key. `id` leaves the list `FIELDS`, so an `id` in a rule with an action is an unknown field. `Entry` no longer holds the id in its table.
+`LayerFile` and `LayerFields` hold `rules` as one `toml::Table`. `check_rules` in `crates/mu-core/src/world/check.rs` makes sure that each value is a table. This error names `rules.<id>` and quotes no value, because the value can be a secret in the wrong place. `Rule::compile` gets the id from the key. `id` leaves the list `FIELDS`, so an `id` in a rule with an action is an unknown field. `Entry` no longer holds the id in its table.
 
-The old form `[[rules]]` gives the type error of the parser, with the file and `rules`. There is no special text for it, because no release read the old form. An id twice in one file is an error of the parser, so `check_ids` goes away. The files of one directory have unique names, so a script id cannot repeat there.
+The old form `[[rules]]` gives the type error of the parser, with the file and `rules`. There is no special text for it, because no release read the old form. An id twice in one file is an error of the parser, so `check_ids` no longer looks at the rules. It keeps the check for a repeated script id in one layer. The scripts of a built-in type come from a list in the code and not from files, and this is the only check on that list.
 
 ### D3: The resolver sorts the rules by the order of the check
 
@@ -114,13 +114,13 @@ rules = ["hl-ooc"]
 scripts = ["mux-page"]
 ```
 
-A new type `DisableFields` in `crates/mu-core/src/world/layer.rs` holds both lists and refuses an unknown field, as `NamesFields` does. An error names `disable.rules` or `disable.scripts`. The script errors need no change, because each text already starts with `rule <id>` or `script <id>`.
+A new type `DisableFields` in `crates/mu-core/src/world/layer.rs` holds both lists and refuses an unknown field, as `NamesFields` does. The field `disable` of `LayerFile` has the guard `deserialize_with = "table"`, as the other tables do. Without it, a derived struct also reads an array, so `disable = []` loads with no error. An error names `disable.rules` or `disable.scripts`. The script errors need no change, because each text already starts with `rule <id>` or `script <id>`.
 
 Alternative: one list with a prefix, such as `disable = ["rules.page"]`. Rejected: it is a small language inside a string, and an id can itself hold a dot. Alternative: `disable = true` in the table of a rule. Rejected: a script has no table, so it needs a second way.
 
 ### D10: `disable` in `global.toml` reaches the built-in types
 
-`global.toml` comes before the types in the merge order, so a plain walk finds nothing to remove. So `resolve_layers` in `crates/mu-core/src/world/resolve.rs` handles this layer apart. It checks one time that each id of the global lists names an entry of its kind in some built-in type. Then both functions of D3 leave out an entry of a built-in type whose id is in the global list. They do not look at that list again.
+`global.toml` comes before the types in the merge order, so a plain walk finds nothing to remove. So `resolve_layers` in `crates/mu-core/src/world/resolve.rs` handles this layer apart. It checks one time that each id of the global lists names an entry of its kind in some built-in type. Then both functions of D3 leave out an entry of a built-in type whose id is in the global list. They do not look at that list again. An entry of `global.toml` itself with that id stays, as an entry of each later layer does.
 
 The check uses all built-in types and not the chain of one world. So a typing error is an error, and a world of another type still loads. A fake world takes only `global.toml` and gets nothing from a built-in type, so a good id has no effect on it.
 
