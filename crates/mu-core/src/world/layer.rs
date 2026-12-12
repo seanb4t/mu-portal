@@ -146,9 +146,9 @@ pub struct LayerFields {
     /// The table `names`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub names: Option<NamesFields>,
-    /// The entries of `rules`.
+    /// The table `rules`: the table of each rule by its id, in the order of the file.
     #[serde(skip)]
-    pub rules: Vec<toml::Table>,
+    pub rules: toml::Table,
     /// The Lua scripts of the layer, which are no field of the TOML text.
     #[serde(skip)]
     pub scripts: Vec<ScriptFile>,
@@ -267,7 +267,7 @@ pub(crate) struct LayerFile {
     #[serde(default, deserialize_with = "table")]
     names: Option<NamesFields>,
     #[serde(default)]
-    rules: Vec<toml::Table>,
+    rules: toml::Table,
     #[serde(default)]
     disable: Vec<String>,
 }

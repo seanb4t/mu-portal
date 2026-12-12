@@ -623,8 +623,7 @@ async fn game_line(portal: &Portal, text: &str) -> Event {
 }
 
 const WHO_RULE: &str = r#"
-[[rules]]
-id = "who"
+[rules.who]
 pattern = '^You say, "WHO'
 until = 'End"$'
 stream = "who"
@@ -632,7 +631,7 @@ stream = "who"
 
 #[tokio::test(start_paused = true)]
 async fn a_wider_cut_in_the_session() {
-    let rules = "match_kib = 32\n[[rules]]\nid = \"end\"\npattern = 'b\"$'\nstream = \"x\"\n";
+    let rules = "match_kib = 32\n[rules.end]\npattern = 'b\"$'\nstream = \"x\"\n";
     let (aria, _game) = world_with_rules("alpha/aria", PW, rules);
     let portal = started(vec![aria]).await;
     let text = format!("{}b", "a".repeat(9000));
@@ -643,7 +642,7 @@ async fn a_wider_cut_in_the_session() {
 
 #[tokio::test(start_paused = true)]
 async fn a_hook_sets_the_streams() {
-    let rule = "[[rules]]\nid = \"chat\"\npattern = 'hi'\nstream = \"chat\"\n";
+    let rule = "[rules.chat]\npattern = 'hi'\nstream = \"chat\"\n";
     let (aria, _game) = world_with_rules("alpha/aria", PW, rule);
     let hook = GameHook {
         on: "hi",
@@ -691,7 +690,7 @@ async fn a_hook_cannot_name_sent() {
 
 #[tokio::test(start_paused = true)]
 async fn a_rule_never_puts_the_password_in_a_stream() {
-    let rule = "[[rules]]\nid = \"pw\"\npattern = '^You say, \"pw (\\S+)\"'\nstream = \"$1\"\n";
+    let rule = "[rules.pw]\npattern = '^You say, \"pw (\\S+)\"'\nstream = \"$1\"\n";
     let (aria, _game) = world_with_rules("alpha/aria", PW, rule);
     let portal = started(vec![aria]).await;
     portal

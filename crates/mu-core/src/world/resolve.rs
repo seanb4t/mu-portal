@@ -373,15 +373,10 @@ fn accumulate(chain: &[&Layer]) -> Result<(Vec<Entry>, Vec<Script>), ConfigError
             };
             items.remove(position);
         }
-        for table in &layer.fields.rules {
-            let id = table
-                .get("id")
-                .and_then(toml::Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
+        for (id, rule) in &layer.fields.rules {
             let entry = Entry {
-                id,
-                table: table.clone(),
+                id: id.clone(),
+                table: rule.as_table().cloned().unwrap_or_default(),
                 origin: layer.origin.clone(),
             };
             match items.iter_mut().find(|old| old.id() == entry.id) {
@@ -664,11 +659,7 @@ mod tests {
         let rules = step
             .rules
             .iter()
-            .map(|id| {
-                let mut table = toml::Table::new();
-                table.insert("id".to_owned(), id.clone().into());
-                table
-            })
+            .map(|id| (id.clone(), toml::Table::new().into()))
             .collect();
         Layer {
             key: LayerKey::Global,

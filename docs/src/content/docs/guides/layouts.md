@@ -173,13 +173,11 @@ An output that shows the streams of a rule is a spawn. This example sends each c
 
 ```toml
 # global.toml
-[[rules]]
-id = "chan"
+[rules.chan]
 pattern = '^\[([\w-]+)\] '
 stream = "chan-$1"
 
-[[rules]]
-id = "page"
+[rules.page]
 pattern = '^\w+ pages: '
 stream = "pages"
 ```

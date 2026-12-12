@@ -577,8 +577,7 @@ fn each_kind_of_a_lua_script_error() {
 fn rule_error_names_its_kind() {
     let memory = Memory::new();
     run_paused(memory.subscriber(), async {
-        let rule =
-            "[[rules]]\nid = \"chan\"\npattern = '^\\[([^\\]]+)\\] '\nstream = \"chan-$1\"\n";
+        let rule = "[rules.chan]\npattern = '^\\[([^\\]]+)\\] '\nstream = \"chan-$1\"\n";
         let (aria, game) = world_with_rules("alpha/aria", PW, rule);
         let portal = started(vec![aria]).await;
         assert!(game.say("[Role Play] hi"));

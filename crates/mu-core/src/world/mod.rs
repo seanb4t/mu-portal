@@ -508,12 +508,12 @@ impl Reconnect {
     }
 }
 
-/// One rule: its id, the rest of its table, and the layer that added it.
+/// One rule: its id, its table, and the layer that added it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     /// The id, unique among the rules and the scripts of a world.
     pub id: String,
-    /// The whole table of the entry, with its `id`.
+    /// The table of the rule, without its id.
     pub table: toml::Table,
     /// The layer that added the entry.
     pub origin: LayerOrigin,

@@ -39,7 +39,7 @@ const BACKTRACK_LIMIT: usize = 1_000_000;
 pub(crate) const SLOW_CALL: Duration = Duration::from_millis(250);
 
 /// The fields of a rule with an action.
-const FIELDS: &[&str] = &["id", "pattern", "until", "lines", "stream"];
+const FIELDS: &[&str] = &["pattern", "until", "lines", "stream"];
 
 /// The fields that are actions.
 const ACTIONS: &[&str] = &["stream"];

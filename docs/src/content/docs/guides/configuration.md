@@ -72,7 +72,7 @@ secret = "env:ARIA_PW"
 | `reconnect.mode`, `reconnect.initial`, `reconnect.max`, `reconnect.attempts` | Whether the world connects again after a drop, and how long it waits |
 | `names.commands` | The commands of the game that take a list of players, such as `page` |
 | `names.patterns` | The patterns that find the sender of a page or a whisper |
-| `rules` | The line rules, each with an `id` |
+| `rules` | The line rules: one table `[rules.<id>]` for each rule |
 | `disable` | The ids of inherited rules and scripts to remove |
 
 A password is never a value in a file. `login.secret` names a place that holds it. The guide [Secrets and passwords](/guides/secrets/) tells the forms of a reference. Each world must set a host and a port. `login.name` and `login.secret` go together. A world with neither of them logs in by hand.
@@ -224,7 +224,7 @@ A file in `types/` cannot have the name of a built-in type. A loop in the chain 
 
 ## Rules, scripts and disable
 
-A rule is an entry of the array `rules` of a layer. A script is a Lua file in the directory of a layer, and the name of the file without `.lua` is its id. Rules and scripts do not replace each other. Each layer adds its entries to the entries of the layers before it. An entry with the id of an inherited entry replaces that entry in its place. To remove an inherited entry, put its id in `disable`:
+A rule is the table `[rules.<id>]` of a layer, and the name of the table is its id. A script is a Lua file in the directory of a layer, and the name of the file without `.lua` is its id. Rules and scripts do not replace each other. Each layer adds its entries to the entries of the layers before it. An entry with the id of an inherited entry replaces that entry in its place. To remove an inherited entry, put its id in `disable`:
 
 ```toml
 # characters/alpha/aria.toml
@@ -239,8 +239,7 @@ A line rule sends a line from the game to one or more streams. A stream is a nam
 
 ```toml
 # global.toml
-[[rules]]
-id = "chan"
+[rules.chan]
 pattern = '^\[([\w-]+)\] '
 stream = "chan-$1"
 ```
@@ -298,8 +297,7 @@ If a rule has `until`, the line that matches `pattern` starts a capture. Each la
 
 ```toml
 # global.toml
-[[rules]]
-id = "who"
+[rules.who]
 pattern = '^Player Name'
 until = 'players are connected\.$'
 stream = "who"
