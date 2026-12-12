@@ -495,7 +495,7 @@ async fn connected_with(script: &str) -> (ScriptedGame, Listening, ConfigDir, Se
     let (game, listening) = game().await;
     let dir = ConfigDir::tcp_world(listening.addr().port(), ON).file(A, script);
     let server = serving(&dir).start().await;
-    connected(&game, 1).await;
+    server.up(WORLD).await;
     (game, listening, dir, server)
 }
 
@@ -504,6 +504,7 @@ async fn reconnect(server: &ServerProcess, game: &ScriptedGame, count: usize) {
     server.client().disconnect(WORLD).await.unwrap();
     server.client().connect(WORLD).await.unwrap();
     connected(game, count).await;
+    server.up(WORLD).await;
 }
 
 /// The texts of the script errors of `alpha/aria` in `events`.
@@ -573,7 +574,7 @@ async fn a_world_that_is_not_connected() {
     let dir = dir.file(A, &adds("?"));
     reload(server.socket()).await;
     server.client().connect(WORLD).await.unwrap();
-    connected(&game, 1).await;
+    server.up(WORLD).await;
     assert_eq!(game_gets(&server, &game, "hi").await, "hi?");
     drop(dir);
 }
@@ -849,12 +850,12 @@ async fn a_reload_with_no_change_of_a_script_records_no_system_line() {
 #[tokio::test]
 async fn a_reload_that_adds_a_world_records_no_system_line() {
     let (_game, _listening, dir, server) = connected_with(&adds("!")).await;
-    let (game_b, listening_b) = game().await;
+    let (_game_b, listening_b) = game().await;
     let dir = dir
         .file("games/beta.toml", &game_file(listening_b.addr().port()))
         .file("characters/beta/ben.toml", ON);
     reload(server.socket()).await;
-    connected(&game_b, 1).await;
+    server.up("beta/ben").await;
     server.client().send("beta/ben", "hi").await.unwrap();
     let events = events_until(server, "beta/ben", "hi!").await;
     assert_eq!(system_lines(&events, "beta/ben").len(), 0, "{events:?}");
@@ -876,7 +877,7 @@ async fn the_name_commands_of_an_open_session() {
         "autoconnect = true\n[names]\ncommands = [\"page\"]\n",
     );
     let server = serving(&dir).start().await;
-    connected(&game, 1).await;
+    server.up(WORLD).await;
     let mut watch = server.client().watch_config().await.unwrap();
     let mut changes = async || {
         wait_until(BOUND, "message of the watch", watch.next())

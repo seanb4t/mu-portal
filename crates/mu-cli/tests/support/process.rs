@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mu_client::PortalClient;
+use mu_proto::WorldState;
 use tempfile::TempDir;
 use tokio::io::{AsyncBufReadExt as _, BufReader};
 use tokio::net::{UnixListener, UnixStream};
@@ -385,6 +386,24 @@ impl ServerProcess {
     /// A client of the server.
     pub fn client(&self) -> PortalClient {
         PortalClient::unix(&self.socket)
+    }
+
+    /// Waits until the server has `world` as connected. The session takes a line only then, and
+    /// a game sees the connection earlier.
+    pub async fn up(&self, world: &str) {
+        let client = self.client();
+        wait_until(BOUND, format_args!("connect of {world}"), async {
+            while !client
+                .list_worlds()
+                .await
+                .unwrap()
+                .iter()
+                .any(|entry| entry.id == world && entry.state == WorldState::WORLD_STATE_CONNECTED)
+            {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await;
     }
 
     /// The lines of stderr so far.
