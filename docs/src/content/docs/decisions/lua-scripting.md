@@ -9,7 +9,7 @@ sidebar:
 
 Scripts use Luau, a dialect of Lua that comes from Lua 5.1. Each script runs with limits, and a script of the owner has them too. A script gets only the libraries `string`, `table`, `math` and `utf8`. It has no file access, no process access and no bytecode. It loads only the built-in modules of the binary. It has a memory limit, a step limit and a time check. It reaches the server only through the table `mu`, which holds the log, the clock and the values of its world.
 
-Simple triggers and highlights do not need a script. A rule file in TOML states them. The rules use the priority and fall-through model of TinyFugue.
+Simple triggers and highlights do not need a script. A rule in TOML states them. Each rule that matches a line applies, and a rule with `stop = true` ends the check of the line. The guide [The configuration](/guides/configuration/#line-rules) describes the rules.
 
 Scripts run on the server and never block a client.
 

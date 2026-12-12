@@ -271,13 +271,45 @@ A rule has a match part and actions:
 | Field | What it does |
 |---|---|
 | `pattern` | A regular expression. A line that it matches gets the actions |
-| `stream` | The action: a name, or a list of 1 to 8 names, for the streams of the line |
+| `stream` | An action: a name, or a list of 1 to 8 names, for the streams of the line |
+| `stop` | An action: with `true`, no later rule runs on the line. The default is `false` |
 | `until` | A regular expression that ends a capture of several lines |
 | `lines` | The most lines of a capture, the first included: 1 to 1000. The default is 100. A rule with `lines` must have `until` |
 
-A rule with no `stream` does nothing, and mu checks only its id. A rule with `stream` must have `pattern`, and another field in it is an error.
+A rule with no action does nothing, and mu checks only its id. A rule with an action must have `pattern`, and another field in it is an error.
 
-The rules run on each line from the game, in their merged order. The first rule whose `pattern` matches applies, and no later rule runs on that line. The server matches only the lines from the game. A prompt, a line that the player sends and a notice of the server are always in `main`.
+The rules run on each line from the game, in this order:
+
+1. The rules of the character.
+2. The rules of the game.
+3. The rules of your types. The type that the game names comes first, and then each type that it extends.
+4. The rules of `global.toml`.
+5. The rules of the built-in types.
+
+In one file, the rules run in the order of the file. A rule that replaces an inherited rule runs in the place of its own file. `mu world show` lists the rules of a world in this order.
+
+Each rule whose `pattern` matches applies, and the line gets the streams of all of them. So a line can be in the stream of its channel and in the stream of a friend. A line that gets no stream is in `main`. To keep a line in `main` too, add `main` to the list of `stream`.
+
+A line has at most 8 streams. If the rules give it more, the line keeps the first 8. The server records one script error that names the rule and its first dropped name. It records no other such error for that rule until the world connects again.
+
+If a rule with `stop = true` matches, no later rule runs on that line. The line keeps the streams of the rules before it. A rule with `stop` needs no `stream`. In this example, a page from Bob goes only to the stream `bob`, because the rules of the character run before the rules of `global.toml`:
+
+```toml
+# characters/alpha/aria.toml
+[rules.bob]
+pattern = '^Bob pages: '
+stream = "bob"
+stop = true
+```
+
+```toml
+# global.toml
+[rules.page]
+pattern = '^\w+ pages: '
+stream = "pages"
+```
+
+The server matches only the lines from the game. A prompt, a line that the player sends and a notice of the server are always in `main`.
 
 A pattern has the full syntax of fancy-regex: named groups, lookahead, lookbehind, back-references and flags such as `(?i)`. Case counts unless a flag says otherwise. A pattern sees the text of the line without its color codes, as the screen shows it, and with the password of the world masked.
 
@@ -294,12 +326,12 @@ The server records one script error that names the rule in each of these cases:
 
 | Case | A `pattern` | An `until` | The rule |
 |---|---|---|---|
-| A match passes the backtrack limit of 1,000,000 backtracks | Counts as no match, and the next rule runs | Counts as no match, and the capture goes on | Stays on |
-| The regex engine fails in another way | Counts as no match, and the next rule runs | Counts as no match, and the capture goes on | Stays on |
+| A match passes the backtrack limit of 1,000,000 backtracks | Counts as no match | Counts as no match, and the capture goes on | Stays on |
+| The regex engine fails in another way | Counts as no match | Counts as no match, and the capture goes on | Stays on |
 | One match takes more than 250 ms | Keeps the result of the match, and starts no capture | Keeps the result of the match, and the capture ends | Off until the world connects again |
-| The regex engine panics | Counts as no match, and the next rule runs | The capture ends | Off until the world connects again |
+| The regex engine panics | Counts as no match | The capture ends | Off until the world connects again |
 
-A match that passes the backtrack limit or fails, and also takes more than 250 ms, records both errors, and its rule goes off. The server records each kind of error once for each rule, until the world connects again. A rule that is off does not run, and a reload of the configuration does not turn it on. A capture whose rule goes off ends at that line, and that line keeps the streams of the capture. `mu world match` applies the same rules, and prints each error on stderr.
+In each case, the later rules still run on the line, unless the rule applies to the line and has `stop = true`. A match that passes the backtrack limit or fails, and also takes more than 250 ms, records both errors, and its rule goes off. The server records each kind of error once for each rule, until the world connects again. A rule that is off does not run, and a reload of the configuration does not turn it on. A capture whose rule goes off ends at that line, and that line keeps the streams of the capture. `mu world match` applies the same rules, and prints each error on stderr.
 
 mu does not stop a match in the middle. It measures the time of each match after the match ends. So the first slow match of a rule still holds up the world until it ends, and only then does the rule go off.
 
@@ -311,11 +343,13 @@ A stream name has 1 to 32 characters from `a` to `z`, `0` to `9` and `-`, and st
 
 Only the client writes the streams `notices` and `sent`. So a fixed name of a rule cannot be `notices` or `sent`, and such a rule is an error.
 
-If a template gives a name that is not valid, such as `chan-role play`, the line goes to `main`. The names `notices` and `sent` from a template are also bad. The server records one script error that names the rule and the name. It records no other such error for that rule until the world connects again.
+If a template gives a name that is not valid, such as `chan-role play`, the rule does not add that name. The other names of the rule and the streams of the other rules stay. The names `notices` and `sent` from a template are also bad. The server records one script error that names the rule and the name. It records no other such error for that rule until the world connects again.
 
 ### Captures of several lines
 
-If a rule has `until`, the line that matches `pattern` starts a capture. Each later line from the game gets the same streams, and no other rule runs. The first later line that matches `until` is in the capture and ends it. The line that starts a capture does not end it. A capture also ends when it holds `lines` lines, and when the world disconnects.
+If a rule has `until`, the line that matches `pattern` starts a capture. The rule adds the same streams to each later line from the game. The first later line that matches `until` is in the capture and ends it. The line that starts a capture does not end it. A capture also ends when it holds `lines` lines, and when the world disconnects. If all names of the first line are bad, the rule starts no capture.
+
+The other rules still run on the lines of a capture. So several captures can run at one time, and each one ends on its own. If the rule of the capture has `stop = true`, no later rule runs on its lines. If an earlier rule with `stop = true` matches a line, the capture does not see that line. The line does not count against `lines`, and cannot end the capture.
 
 ```toml
 # global.toml
