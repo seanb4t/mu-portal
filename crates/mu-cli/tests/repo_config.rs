@@ -284,6 +284,112 @@ fn test_task_runs_doc_tests(mise: &str) -> bool {
     has("cargo nextest run", "--workspace") && has("cargo test", "--doc")
 }
 
+/// One task of a `mise.toml`.
+fn task_of(mise: &str, task: &str) -> Option<toml::Value> {
+    toml(mise).get("tasks")?.get(task).cloned()
+}
+
+/// Each string in a TOML value, also inside its arrays and tables.
+fn strings(value: &toml::Value) -> Vec<&str> {
+    match value {
+        toml::Value::String(text) => vec![text],
+        toml::Value::Array(items) => items.iter().flat_map(strings).collect(),
+        toml::Value::Table(table) => table.values().flat_map(strings).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Each text that can name a signing identity: a name after one of the two kinds of certificate,
+/// and each word of 40 hex digits, the form of a certificate hash. A kind with no name after it is
+/// not a hit.
+fn identity_names(text: &str) -> Vec<&str> {
+    let names = ["Developer ID Application:", "Apple Development:"]
+        .into_iter()
+        .flat_map(|kind| text.split(kind).skip(1))
+        .map(|rest| rest.split(['"', '\'', '\n']).next().unwrap_or("").trim())
+        .filter(|name| !name.is_empty());
+    let hashes = text
+        .split(|character: char| !character.is_ascii_alphanumeric())
+        .filter(|word| word.len() == 40 && word.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    names.chain(hashes).collect()
+}
+
+/// True if a table of a TOML value sets `key`, at any depth.
+fn sets_key(value: &toml::Value, key: &str) -> bool {
+    match value {
+        toml::Value::Table(table) => {
+            table.contains_key(key) || table.values().any(|value| sets_key(value, key))
+        }
+        toml::Value::Array(items) => items.iter().any(|item| sets_key(item, key)),
+        _ => false,
+    }
+}
+
+/// What lets `check` or `test` sign a build: the `build` task, a `codesign` command, or a part
+/// that this rule cannot follow. The rule follows only the exact name of a task, so a command that
+/// calls `mise` and a name that is no task are a hit.
+fn signing_checks(mise: &str) -> BTreeSet<String> {
+    let mut left = vec!["check".to_owned(), "test".to_owned()];
+    let mut seen = BTreeSet::new();
+    let mut found = BTreeSet::new();
+    while let Some(name) = left.pop() {
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        let Some(task) = task_of(mise, &name).filter(|_| name != "build") else {
+            found.insert(name);
+            continue;
+        };
+        let parts = |key: &str| match task.get(key) {
+            Some(toml::Value::Array(items)) => items.clone(),
+            Some(value) => vec![value.clone()],
+            None => Vec::new(),
+        };
+        let (commands, calls): (Vec<_>, Vec<_>) =
+            parts("run").into_iter().partition(toml::Value::is_str);
+        let signs = |command: &str| {
+            command.contains("codesign") || command.split_whitespace().any(|word| word == "mise")
+        };
+        if commands.iter().flat_map(strings).any(signs) {
+            found.insert(name);
+        }
+        for part in [calls, parts("depends"), parts("depends_post")].concat() {
+            left.extend(strings(&part).into_iter().map(str::to_owned));
+        }
+    }
+    found
+}
+
+/// What keeps the `rust` job of a workflow from a run of the `build` task on Linux and on macOS.
+fn build_job_gaps(workflow: &str) -> Vec<&'static str> {
+    let workflow = yaml(workflow);
+    let job = &workflow["jobs"]["rust"];
+    let can_skip = |part: &Json| !part["if"].is_null() || !part["continue-on-error"].is_null();
+    let mut gaps = Vec::new();
+    let mut steps = job["steps"].as_array().into_iter().flatten();
+    match steps.find(|step| step["run"] == "mise run build") {
+        None => gaps.push("no step"),
+        Some(step) if can_skip(step) || can_skip(job) => gaps.push("a step that can be skipped"),
+        Some(_) => {}
+    }
+    let systems = job["strategy"]["matrix"]["os"].as_array();
+    let runs_on = |system: &str| {
+        job["runs-on"] == "${{ matrix.os }}"
+            && systems
+                .into_iter()
+                .flatten()
+                .filter_map(Json::as_str)
+                .any(|runner| runner.starts_with(system))
+    };
+    if !runs_on("ubuntu-") {
+        gaps.push("not on Linux");
+    }
+    if !runs_on("macos-") {
+        gaps.push("not on macOS");
+    }
+    gaps
+}
+
 /// What a `deny.toml` holds against the dependency policy of the project.
 fn dependency_policy_gaps(deny: &str) -> Vec<&'static str> {
     const COPYLEFT: [&str; 4] = ["GPL", "AGPL", "LGPL", "SSPL"];
@@ -720,6 +826,93 @@ fn test_task_runs_the_doc_tests() {
     assert!(!test_task_runs_doc_tests(&test(
         "\"cargo test --workspace --doc --locked\""
     )));
+}
+
+#[test]
+fn mise_names_no_identity() {
+    let mise = repo_file("mise.toml");
+    assert_eq!(identity_names(&mise), Vec::<&str>::new());
+    assert!(!sets_key(&toml(&mise).into(), "MU_SIGN_IDENTITY"));
+
+    let name = "Example Person (ABCDE12345)";
+    for text in [
+        format!("run = 'codesign --sign \"Developer ID Application: {name}\" mu'"),
+        format!("run = 'identity=\"Developer ID Application: {name}\"'"),
+        format!("[env]\nIDENTITY = \"Apple Development: {name}\""),
+    ] {
+        assert_eq!(identity_names(&text), [name], "{text}");
+    }
+    for digits in ["0123456789ABCDEF", "0123456789abcdef"] {
+        let hash = &digits.repeat(3)[..40];
+        let text = format!("run = 'codesign --sign {hash} mu'");
+        assert_eq!(identity_names(&text), [hash]);
+    }
+    for text in [
+        "[env]\nMU_SIGN_IDENTITY = \"Example Person\"",
+        "[tasks.build]\nenv = { MU_SIGN_IDENTITY = \"ABCDE12345\" }",
+    ] {
+        assert!(sets_key(&toml(text).into(), "MU_SIGN_IDENTITY"), "{text}");
+    }
+}
+
+#[test]
+fn checks_sign_nothing() {
+    assert_eq!(signing_checks(&repo_file("mise.toml")), BTreeSet::new());
+
+    let found = |check: &str, test: &str| {
+        let mise = format!(
+            "[tasks.check]\ndepends = [{check}]\n[tasks.test]\n{test}\n[tasks.build]\nrun = \"true\""
+        );
+        signing_checks(&mise).into_iter().collect::<Vec<_>>()
+    };
+    let test = "run = \"cargo nextest run\"";
+    assert_eq!(found("\"test\"", test), Vec::<String>::new());
+    assert_eq!(found("\"test\", \"build\"", test), ["build"]);
+    assert_eq!(found("\"test\", \"buil*\"", test), ["buil*"]);
+    for (signs, hit) in [
+        ("run = \"codesign --sign - target/debug/mu\"", "test"),
+        ("run = [\"cargo nextest run\", \"mise run build\"]", "test"),
+        ("run = \"mise r build\"", "test"),
+        ("run = [{ task = \"build\" }]", "build"),
+        ("depends = [\"build\"]", "build"),
+        ("depends_post = \"build\"", "build"),
+    ] {
+        assert_eq!(found("\"test\"", signs), [hit], "{signs}");
+    }
+}
+
+#[test]
+fn ci_runs_the_build_task() {
+    let none: Vec<&str> = Vec::new();
+    assert_eq!(build_job_gaps(&repo_file(".github/workflows/ci.yml")), none);
+
+    let job = |systems: &str, step: &str| {
+        format!(
+            "jobs:\n  rust:\n    runs-on: ${{{{ matrix.os }}}}\n    strategy:\n      matrix:\n        os: [{systems}]\n    steps:\n      - {step}\n"
+        )
+    };
+    let both = "ubuntu-latest, macos-latest";
+    let build = "run: mise run build";
+    assert_eq!(build_job_gaps(&job(both, build)), none);
+    assert_eq!(
+        build_job_gaps(&job(both, "run: mise run check")),
+        ["no step"]
+    );
+    for key in ["if: runner.os == 'Linux'", "continue-on-error: true"] {
+        assert_eq!(
+            build_job_gaps(&job(both, &format!("{build}\n        {key}"))),
+            ["a step that can be skipped"],
+            "{key}"
+        );
+    }
+    assert_eq!(
+        build_job_gaps(&job("ubuntu-latest", build)),
+        ["not on macOS"]
+    );
+    assert_eq!(
+        build_job_gaps(&job("macos-latest", build)),
+        ["not on Linux"]
+    );
 }
 
 #[test]

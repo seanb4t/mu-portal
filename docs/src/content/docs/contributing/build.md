@@ -35,7 +35,39 @@ mise run check
 
 This task runs the formatting check, the lints, the tests, the documentation build and the dependency policy. To see each task and its command, run `mise tasks`.
 
-The build writes the binary to `target/debug/mu`.
+The build writes the binary to `target/debug/mu`. The checks do not sign it.
+
+## Build a mu to use
+
+```sh
+mise run build
+```
+
+This task builds `mu` and puts a copy at `target/local/mu`. Run your server and your client from that path. A later `cargo build` or `cargo test` writes only `target/debug/mu`, so it does not change the copy. `cargo clean` deletes the copy. After a clean, run the task again.
+
+If a step fails, the older file stays at `target/local/mu`. A server that runs from the older file continues to run it. To run the new file, use `mu server restart`.
+
+## Sign your builds on macOS
+
+On macOS, `mise run build` also signs the copy. A signed build can read the Keychain items that an earlier signed build made. The guide [Secrets and passwords](/guides/secrets/#a-new-build-of-mu-and-the-keychain) tells why. On Linux, the task signs nothing and says so.
+
+The signature needs a Developer ID Application certificate, with its private key, in your Keychain. You get one with a paid membership of the Apple Developer Program. To see if you have one, run this command:
+
+```sh
+security find-identity -v -p codesigning
+```
+
+The task finds the certificate by its kind. To use another identity, set `MU_SIGN_IDENTITY` to its name or to its hash, which the command above prints. If your Keychain has two Developer ID Application certificates, set the variable to the hash of one. Set it in the configuration of your shell. Do not commit the name or the hash of your certificate.
+
+The first signature can open a dialog, because `codesign` asks for your private key. Select "Allow" to permit one signature. If you select "Always Allow", macOS does not ask again, but each program of your account can then sign with your key through `codesign`. Such a program can sign itself as `mu` and read its Keychain items.
+
+A debugger cannot attach to a signed build. To debug `mu`, use `target/debug/mu`.
+
+With no identity, the task says on stderr that `mu` is not signed, and puts the copy in place. That build works, but it cannot read the Keychain items of another build. If `MU_SIGN_IDENTITY` names an identity that does not exist, the task fails.
+
+Each build that you sign can read all Keychain items of mu, also a build of a branch from another person. Read the code of such a branch before you run `mise run build` on it. To build a branch that you did not read, run `MU_SIGN_IDENTITY=- mise run build`. The build is then unsigned.
+
+The [decision about the code signature](/decisions/code-signature/) gives the identifier and the kind of the certificate.
 
 ## Check the documentation site
 

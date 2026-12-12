@@ -12,10 +12,11 @@ This guide starts `mu server` with two fake worlds and attaches `mu client` to i
 Build the binary from the root of the repository:
 
 ```bash
-cargo build -p mu-cli
+mise install
+mise run build
 ```
 
-The binary is `target/debug/mu`. The steps below use two terminals.
+The binary is `target/local/mu`. On macOS, the task also signs it if your Keychain has a signing identity. A signed build can read all Keychain items of mu, so read the code before you build it. The page [Build and test](/contributing/build/#build-a-mu-to-use) tells how. The steps below use two terminals.
 
 ## Start the server
 
@@ -25,7 +26,7 @@ In the first terminal, set the two passwords and start the server:
 
 ```bash
 export ALPHA_PW='s3cret-pw' BETA_PW='s3cret-pw'
-target/debug/mu server \
+target/local/mu server \
   --fake-world alpha/aria=env:ALPHA_PW \
   --fake-world beta/bryn=env:BETA_PW
 ```
@@ -41,7 +42,7 @@ The server also holds the worlds of the [configuration directory](../configurati
 In the second terminal, start the client:
 
 ```bash
-target/debug/mu client
+target/local/mu client
 ```
 
 `mu` with no verb also starts the client. The client finds the server on the same default socket. To name another socket, give the client a server URL, such as `--server unix:///tmp/mu/s.sock`. If no server answers, the client starts one in the background with only the configured worlds. That server writes its output to `server.log` next to the socket.
