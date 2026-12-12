@@ -1,16 +1,17 @@
 ---
 title: Code signature
-description: Each signed build of mu for macOS has one identifier and a Developer ID Application certificate.
+description: Each signed build of mu for macOS has one identifier, a Developer ID Application certificate and the hardened runtime.
 sidebar:
   order: 30
 ---
 
 ## Decision
 
-Each signed build of `mu` for macOS has the same two properties. This holds for a build on the machine of a contributor and for a released build.
+Each signed build of `mu` for macOS has the same three properties. This holds for a build on the machine of a contributor and for a released build.
 
 - The signing identifier is `io.github.mu-portal.mu-portal`.
 - The certificate is of the kind Developer ID Application.
+- The hardened runtime is on, with no entitlement (an exception from its rules).
 
 The signature keeps the default designated requirement. That is the rule by which macOS decides that two builds are the same program.
 
@@ -26,10 +27,13 @@ An Apple Development certificate also keeps the access from one build to the nex
 
 The task sets the identifier, because `codesign` takes it from the file name by default. Then a new name of the binary makes a new program in the view of macOS, and the access is gone. The identifier of this decision stays the same if the binary gets another name.
 
+The hardened runtime is a protection of macOS against foreign code in a program. Without it, another program of the same user can start the signed `mu` with a library of its own, and that library reads the Keychain items of mu with no dialog. All signed builds share one identity, so one build without the protection opens the items of every build.
+
 A check that signs uses the private key of a person in each test run. No test needs the signature, so the checks do not sign.
 
 ## Consequences
 
+- A debugger cannot attach to a signed build. To debug `mu`, use `target/debug/mu`.
 - A change of the identifier or of the kind of the certificate takes the access from each existing Keychain item. Each user must then make the items again.
 - Each build with the signature can read all Keychain items of mu. A contributor must trust the code before a signed build.
 - A contributor with no certificate can build and test the whole project. Only the access to the Keychain items does not last.

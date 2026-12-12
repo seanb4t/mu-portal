@@ -37,7 +37,7 @@ else
   if [ -z "$identity" ]; then
     echo "mu is not signed, because there is no signing identity: a later build cannot read its Keychain items" >&2
   else
-    codesign --force --sign "$identity" --identifier io.github.mu-portal.mu-portal --timestamp=none "$new/mu"
+    codesign --force --sign "$identity" --identifier io.github.mu-portal.mu-portal --options runtime --timestamp=none "$new/mu"
   fi
 fi
 mv -f "$new/mu" target/local/mu

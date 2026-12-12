@@ -394,6 +394,15 @@ fn signing_gaps(mise: &str) -> Vec<&'static str> {
     if !has("--timestamp=none") {
         gaps.push("a timestamp");
     }
+    if !words
+        .windows(2)
+        .any(|pair| pair == ["--options", "runtime"])
+    {
+        gaps.push("no hardened runtime");
+    }
+    if words.iter().any(|word| word.starts_with("--entitlements")) {
+        gaps.push("an entitlement");
+    }
     if words
         .iter()
         .any(|word| word.starts_with("-r") || word.starts_with("--requirements"))
@@ -967,7 +976,7 @@ else
   if [ -z "$identity" ]; then
     echo "mu is not signed: no identity" >&2
   else
-    codesign --force --sign "$identity" --identifier io.github.mu-portal.mu-portal --timestamp=none "$new/mu"
+    codesign --force --sign "$identity" --identifier io.github.mu-portal.mu-portal --options runtime --timestamp=none "$new/mu"
   fi
 fi
 mv -f "$new/mu" target/local/mu
@@ -1053,6 +1062,14 @@ fn build_task_signs_with_the_identifier() {
         ["a timestamp"]
     );
     assert_eq!(signing_gaps(&build_with(" --force", "")), ["no --force"]);
+    assert_eq!(
+        signing_gaps(&build_with(" --options runtime", "")),
+        ["no hardened runtime"]
+    );
+    assert_eq!(
+        signing_gaps(&build_with("--force", "--force --entitlements own.plist")),
+        ["an entitlement"]
+    );
     assert_eq!(
         signing_gaps(&build_with("--force", "--force --requirements own.txt")),
         ["a requirement"]

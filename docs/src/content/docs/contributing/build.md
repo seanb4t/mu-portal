@@ -61,6 +61,8 @@ The task finds the certificate by its kind. To use another identity, set `MU_SIG
 
 The first signature can open a dialog, because `codesign` asks for your private key. If you select "Always Allow", macOS does not ask again.
 
+A debugger cannot attach to a signed build. To debug `mu`, use `target/debug/mu`.
+
 With no identity, the task says on stderr that `mu` is not signed, and puts the copy in place. That build works, but a later build cannot read its Keychain items. If `MU_SIGN_IDENTITY` names an identity that does not exist, the task fails.
 
 Each build that you sign can read all Keychain items of mu, also a build of a branch from another person. Read the code of such a branch before you run `mise run build` on it.

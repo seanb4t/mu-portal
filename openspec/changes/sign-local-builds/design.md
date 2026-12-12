@@ -51,9 +51,11 @@ Alternative: a cargo `runner`. Rejected: cargo calls it only for `cargo run` and
 
 ### D2: One signing command with a fixed identifier
 
-The command is `codesign --force --sign "$identity" --identifier io.github.mu-portal.mu-portal --timestamp=none <copy>`. `--force` replaces the ad hoc signature of the linker. The explicit identifier keeps the file name out of the code identity, so #20 can rename the binary. The task sets no requirement, because the default one of `codesign` is what D3 needs.
+The command is `codesign --force --sign "$identity" --identifier io.github.mu-portal.mu-portal --options runtime --timestamp=none <copy>`. `--force` replaces the ad hoc signature of the linker. The explicit identifier keeps the file name out of the code identity, so #20 can rename the binary. The task sets no requirement, because the default one of `codesign` is what D3 needs.
 
-The command sets no hardened runtime. Notarization needs it, so #257 adds it for the released builds. The default requirement names only the identifier and the certificate, so that difference does not change the code identity.
+The command turns on the hardened runtime and gives no entitlement. Without it, another program of the same user can start the signed `mu` with a library of its own (`DYLD_INSERT_LIBRARIES`) and read the Keychain items of mu with no dialog. The released builds of #257 have the same code identity, so a local build without the protection also opens their items. The owner approved this on 2026-12-12, after a security review of the first version of the task, which left the option to #257.
+
+The hardened runtime does not change the default requirement. `mu` links only system libraries, and its Luau engine is built without the JIT, so it needs no entitlement. A debugger cannot attach to `target/local/mu`. `target/debug/mu` stays open to one.
 
 ### D3: The certificate is Developer ID Application
 
@@ -89,7 +91,7 @@ Task 1.1 adds these tests:
 |---|---|---|
 | `build_task_builds_and_places_mu` | The build task builds and places the binary | a rename before the signature, and a copy straight to `target/local/mu` |
 | `build_task_ends_at_a_failed_step` | A failed step ends the build task | `codesign ... \|\| true`, `set +e` and a `shell` key |
-| `build_task_signs_with_the_identifier` | The signing command | another identifier, a longer identifier with the same start, no `--timestamp=none`, and a `--requirements` option |
+| `build_task_signs_with_the_identifier` | The signing command | another identifier, a longer identifier with the same start, no `--timestamp=none`, no `--options runtime`, a `--requirements` option and an `--entitlements` option |
 | `build_task_takes_the_identity_from_outside` | The source of the identity | no test for an empty value, and the assigned identity `Apple Development` |
 | `build_task_reports_an_unsigned_build` | The task reports an unsigned build | one of the two messages is absent, and a message goes to stdout |
 | `mise_names_no_identity` | No name of an identity and A file with a name fails | the name in a command, in a shell assignment and in `[env]`, and a hash of 40 digits in uppercase and in lowercase |

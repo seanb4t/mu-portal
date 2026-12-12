@@ -20,12 +20,12 @@ The repository SHALL provide one task, `build`, that builds the `mu` binary and 
 - **THEN** one step runs `mise run build`, and the job runs on Linux and on macOS
 
 ### Requirement: The build task signs mu on macOS
-WHERE the host is macOS and a signing identity is at hand, the `build` task SHALL sign the copy before it puts it in place. The signing identifier SHALL be `io.github.mu-portal.mu-portal`, whatever the name of the binary is. The designated requirement SHALL be the default of `codesign`. The signature SHALL need no network.
+WHERE the host is macOS and a signing identity is at hand, the `build` task SHALL sign the copy before it puts it in place. The signing identifier SHALL be `io.github.mu-portal.mu-portal`, whatever the name of the binary is. The designated requirement SHALL be the default of `codesign`. The signature SHALL turn on the hardened runtime with no entitlement, so that another program cannot load its own code into the signed `mu`. The signature SHALL need no network.
 
 #### Scenario: The signing command
 - **WHEN** a reader reads the `codesign` commands of the `build` task in `mise.toml`
-- **THEN** exactly one command signs, and it has `--identifier io.github.mu-portal.mu-portal`, `--force` and `--timestamp=none`
-- **AND** it has no option for a requirement: neither `-r` nor `--requirements`
+- **THEN** exactly one command signs, and it has `--identifier io.github.mu-portal.mu-portal`, `--force`, `--options runtime` and `--timestamp=none`
+- **AND** it has no option for a requirement, neither `-r` nor `--requirements`, and no `--entitlements`
 
 ### Requirement: The signing identity stays out of the repository
 The `build` task SHALL take the signing identity from the variable `MU_SIGN_IDENTITY`. WHERE the variable is empty or not set, it SHALL take the `Developer ID Application` identity of the Keychain. WHERE no identity is at hand, the task SHALL not sign, SHALL say so on stderr and SHALL exit with status 0. `mise.toml` SHALL hold no name of a person, no team id and no certificate hash.
@@ -59,7 +59,7 @@ The tasks `check` and `test` SHALL run no signing command and SHALL NOT depend o
 - **AND** none of them depends on the `build` task or runs it
 
 ### Requirement: The documentation covers the signed build
-The documentation SHALL tell how to make a signed build and where it is, how to set up the signing identity, and which builds share their Keychain items. It SHALL tell what to do with an item that an unsigned build made. A decision page SHALL record the signing identifier and the kind of the certificate, with the reason for each.
+The documentation SHALL tell how to make a signed build and where it is, how to set up the signing identity, and which builds share their Keychain items. It SHALL tell what to do with an item that an unsigned build made. A decision page SHALL record the signing identifier, the kind of the certificate and the hardened runtime, with the reason for each.
 
 #### Scenario: A contributor sets up the signature
 - **WHEN** a contributor with a certificate reads the contributing page "Build and test"
@@ -73,5 +73,5 @@ The documentation SHALL tell how to make a signed build and where it is, how to 
 
 #### Scenario: A reader looks for the decision
 - **WHEN** a reader opens the decision page on the code signature
-- **THEN** the page names `io.github.mu-portal.mu-portal` and Developer ID Application, and gives the reason for each
-- **AND** it says that the released builds use the same two
+- **THEN** the page names `io.github.mu-portal.mu-portal`, Developer ID Application and the hardened runtime, and gives the reason for each
+- **AND** it says that the released builds use the same three
