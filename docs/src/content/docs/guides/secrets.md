@@ -128,4 +128,4 @@ The server turns off each dialog of the Keychain. So if a build has no access to
 1. In Keychain Access, delete the item. The item of a world has the name `mu: <game>/<character>`. A secret of the server has the service `mu-server`.
 2. Set the value again with `mu world password` or `mu secret set`. The server makes a new item that this build owns.
 
-Delete the item first. The server cannot replace an item that it cannot read, so without the delete the command fails. If the build is signed, the next signed build can read the new item, and you do these steps only once.
+Delete the item first. The server cannot replace an item that it cannot read, so without the delete the command fails. The next signed build can read the new item of a signed build, so you do these steps only once.

@@ -11,6 +11,7 @@ The GitHub issue #420 tracks this change, and the change closes it. macOS ties a
 - The task takes the signing identity from the variable `MU_SIGN_IDENTITY`. Without the variable, it takes the one `Developer ID Application` identity of the Keychain. No file of the repository holds the name of an identity or a team id.
 - If macOS has no such identity, and on Linux, the task does not sign. It says so on stderr, puts the copy at the same path and exits with status 0.
 - `mise run check` and `mise run test` do not change and sign nothing. The CI job of the Rust checks gets one more step, `mise run build`, on Linux and on macOS.
+- The signature turns on the hardened runtime, so that another program cannot load its own code into the signed `mu`. The owner approved this after the plan.
 - The documentation tells how to make a signed build, how to set up the signing identity, and what to do with the items of an unsigned build. The guides "Secrets and passwords" and "First run" and the contributing page "Build and test" change. A new decision page records the identifier and the kind of the certificate. A requirement asks for this text, and review alone decides it, because no test reads a page.
 
 Not in this change:
@@ -44,9 +45,11 @@ None.
 
 ## Choices the owner will notice
 
+- A debugger cannot attach to `target/local/mu`, because of the hardened runtime. `target/debug/mu` stays open to one.
+- `MU_SIGN_IDENTITY=-` gives an unsigned build, for a branch that the owner did not read.
 - The path of daily use moves from `target/debug/mu` to `target/local/mu`. A `mu` at `target/debug/mu` stays unsigned, and it cannot read the Keychain items of the signed one.
 - The first signed server cannot read the items of the older builds. Each password of a world and the token of 1Password need one more delete and one more set.
-- At the first signature, macOS can ask for the use of the signing key. With "Always Allow", it does not ask again.
+- At the first signature, macOS can ask for the use of the signing key. With "Always Allow", it does not ask again, and then each program of the user can sign with that key.
 - The task makes a debug build, as `cargo build` does today. It has no release mode.
 - The signature has no timestamp from Apple, so the task works with no network. After the certificate expires, a rebuild with a new certificate of the same team keeps the access.
 - If `MU_SIGN_IDENTITY` names no identity, or the Keychain holds two `Developer ID Application` identities, then `codesign` fails. The task then fails too and leaves the old `target/local/mu` in place.

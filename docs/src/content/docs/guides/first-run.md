@@ -16,7 +16,7 @@ mise install
 mise run build
 ```
 
-The binary is `target/local/mu`. On macOS, the task also signs it if your Keychain has a signing identity. The page [Build and test](/contributing/build/#build-a-mu-to-use) tells how. The steps below use two terminals.
+The binary is `target/local/mu`. On macOS, the task also signs it if your Keychain has a signing identity. A signed build can read all Keychain items of mu, so read the code before you build it. The page [Build and test](/contributing/build/#build-a-mu-to-use) tells how. The steps below use two terminals.
 
 ## Start the server
 

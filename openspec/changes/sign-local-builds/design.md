@@ -33,7 +33,7 @@ The facts about the tools come from these reads on 2026-12-12:
 
 ### D1: A task builds, signs a copy and puts it at its own path
 
-The task `build` in `mise.toml` is an inline script, as `lint:pr-title` is. It runs in the root of the repository under the default shell of mise, `sh -o errexit -c`, so the first failed command ends it. Its steps are:
+The task `build` in `mise.toml` is an inline script, as `lint:pr-title` is. It runs in the root of the repository. It starts with `set -eu`, so the first failed command ends it, also if a user changed the default shell of mise. No command that can fail is in a condition or on the left of a pipe. The script removes `CARGO_BUILD_TARGET` from its environment, because cargo then writes the binary to another directory and the task signs an old file. Its steps are:
 
 1. Run `cargo build -p mu-cli --locked --target-dir "${CARGO_TARGET_DIR:-target}"`. The option puts the output at a known place, also if a Cargo configuration names another one.
 2. Make a new directory under `target/local` with `mktemp -d`, and remove it at the exit with a `trap`.
@@ -73,29 +73,32 @@ The released builds of #257 use Developer ID Application, because notarization n
 
 The task uses `MU_SIGN_IDENTITY` if it is not empty. It gives the value to `codesign` as it is, so a common name, a part of one or a hash works. If that value matches nothing, `codesign` fails and the task fails. A person who names an identity wants a signature.
 
-Without the variable, the task runs `security find-identity -v -p codesigning`. That command only reads certificates and opens no dialog. If its output holds `"Developer ID Application: `, the identity is the text `Developer ID Application`, and `codesign` finds the certificate by that part of the name. So the repository needs no name of a person. The task sends the output only to `grep -q`, so no name reaches the terminal. Two such certificates make `codesign` fail, and the contributing page tells to set the variable to a hash.
+Without the variable, the task runs `security find-identity -v -p codesigning`. That command only reads certificates and opens no dialog. The script reads the output into a variable, so a failed command ends the task and does not count as "no identity". If the output holds `"Developer ID Application: `, the identity is the text `Developer ID Application`, and `codesign` finds the certificate by that part of the name. So the repository needs no name of a person. The task prints nothing of the output, so no name reaches the terminal. Two such certificates make `codesign` fail, and the contributing page tells to set the variable to a hash.
 
-With no identity, the task writes one line to stderr. The line says that `mu` is not signed and that a later build cannot read its Keychain items. On Linux, the line says only that the task signs on macOS alone.
+With no identity, the task writes one line to stderr. The line says that `mu` is not signed and that it cannot read the Keychain items of another build. The value `-` in `MU_SIGN_IDENTITY` does the same, so a person can build a branch that they did not read without their identity. Before a signature, the task also writes one line, which says what the build can read. On Linux, the line says only that the task signs on macOS alone.
 
 ### D5: The checks stay as they are, and CI runs the task
 
 No test needs a signature (clarify.md Q3). So `test` and `check` do not change. The job `rust` of `ci.yml` runs `mise run build` after `mise run check`, on both systems. The runners have no identity, so this step runs the build, the copy, the skip and the rename. Nothing on CI runs the signing command.
 
-### D6: The tests read the files, and the owner proves the signature once
+### D6: The tests run the script with stand-ins, and the owner proves the signature once
 
-New rules in `crates/mu-cli/tests/repo_config.rs` decide the scenarios of the delta spec. Each rule takes the text of `mise.toml` or of the workflow. Each test also gives the rule a text that breaks it, as the tests of the file do today. The rules use `commands_of` and `jobs` of that file where a list of commands is enough. `commands_of` drops each shell assignment, splits at `|` and `&`, and drops a `run` entry that is a table. So the rules for a name, for `||`, for stderr and for a run of `build` read the raw text or the raw TOML value.
+The new test file `crates/mu-cli/tests/build_task.rs` takes the script of the task from `mise.toml` and runs it in a temporary directory. Stand-ins for `cargo`, `uname`, `security` and `codesign` come first on its `PATH`. Each one writes its arguments to a file, so a test can read what the script did. No test builds `mu`, reads a keychain or uses a signing key. The shell of the tests has no `errexit`, so the script must stop by itself. Before a run, the test refuses a script that calls a tool by its path, because such a call goes past the stand-in to the real key.
 
-Task 1.1 adds these tests:
+The first version had rules over the text of the script. The suite review found many broken scripts that kept each rule, such as a rename of the unsigned file. A run of the script finds them.
 
-| Test | Scenarios | Breaking texts |
+The rules for the other files stay in `crates/mu-cli/tests/repo_config.rs`, as functions over the text of a file. Each of their tests also gives the rule a text that breaks it.
+
+| Test | File | Scenarios |
 |---|---|---|
-| `build_task_builds_and_places_mu` | The build task builds and places the binary | a rename before the signature, and a copy straight to `target/local/mu` |
-| `build_task_ends_at_a_failed_step` | A failed step ends the build task | `codesign ... \|\| true`, `set +e` and a `shell` key |
-| `build_task_signs_with_the_identifier` | The signing command | another identifier, a longer identifier with the same start, no `--timestamp=none`, no `--options runtime`, a `--requirements` option and an `--entitlements` option |
-| `build_task_takes_the_identity_from_outside` | The source of the identity | no test for an empty value, and the assigned identity `Apple Development` |
-| `build_task_reports_an_unsigned_build` | The task reports an unsigned build | one of the two messages is absent, and a message goes to stdout |
-| `mise_names_no_identity` | No name of an identity and A file with a name fails | the name in a command, in a shell assignment and in `[env]`, and a hash of 40 digits in uppercase and in lowercase |
-| `checks_sign_nothing` | The check tasks hold no signature | In the task `test`: a `codesign` command, `mise run build`, `run = [{ task = "build" }]`, and `build` in `depends` and in `depends_post`. One more text has `build` in the `depends` of `check` |
+| `build_task_builds_signs_and_places_mu`, `build_task_places_the_mu_that_cargo_built` | `build_task.rs` | The build task builds and places the binary |
+| `build_task_keeps_the_older_mu_after_a_failure` | `build_task.rs` | A failed step keeps the older file |
+| `build_task_signs_with_the_identifier` | `build_task.rs` | The signing command |
+| `build_task_takes_the_identity_from_outside` | `build_task.rs` | The source of the identity |
+| `build_task_reports_an_unsigned_build` | `build_task.rs` | The task reports an unsigned build |
+| `mise_names_no_identity` | `repo_config.rs` | No name of an identity and A file with a name fails |
+| `checks_sign_nothing` | `repo_config.rs` | The check tasks hold no signature |
+| `ci_runs_the_build_task` | `repo_config.rs` | CI runs the build task |
 
 No test proves that macOS keeps the access, because that is the behavior of macOS and needs an identity. The owner proves it once with a real signature and one throwaway item, as task 3.1 says. That run uses its own server on its own socket with an empty configuration directory. The shell of the run exports that socket and that directory, because a verb with neither reaches the default socket. The server of the owner is not part of it.
 
@@ -112,11 +115,11 @@ The requirement "The documentation covers the signed build" holds what the pages
 
 | Rule | What enforces it |
 |---|---|
-| The steps of the task, the signing command and the source of the identity | Tests in `crates/mu-cli/tests/repo_config.rs` |
+| The steps of the task, the signing command and the source of the identity | Tests in `crates/mu-cli/tests/build_task.rs` |
 | No name of an identity in `mise.toml` | A test in `crates/mu-cli/tests/repo_config.rs`, on the whole text of the file |
 | No name of an identity in another file, an issue or a commit | Review alone |
 | The task works with no identity, on Linux and on macOS | The CI step `mise run build` |
-| A failed signature keeps the older file | Tests of the order of the steps and of the end at a failed command. Task 3.3 proves it once |
+| A failed signature keeps the older file | A test in `crates/mu-cli/tests/build_task.rs`. Task 3.3 proves it once with the real `codesign` |
 | A rebuild keeps the access | The run of the owner in task 3.1, once |
 | The requirement for the documentation | Review alone. `mise run docs:check` only builds the pages |
 
@@ -146,7 +149,7 @@ The requirement "The documentation covers the signed build" holds what the pages
 
 ## Invariants
 
-- I1: `target/local/mu` is never a half-written file or a file whose signature failed. Enforced: `mise.toml`. Test: `build_task_builds_and_places_mu`, `build_task_ends_at_a_failed_step`.
+- I1: `target/local/mu` is never a half-written file or a file whose signature failed. Enforced: `mise.toml`. Test: `build_task_builds_signs_and_places_mu`, `build_task_keeps_the_older_mu_after_a_failure`.
 - I2: Each signature has the identifier `io.github.mu-portal.mu-portal`. Enforced: `mise.toml`. Test: `build_task_signs_with_the_identifier`.
 - I3: `mise.toml` holds no name of an identity and no certificate hash. Enforced: `mise.toml`. Test: `mise_names_no_identity`.
 - I4: No check uses a signing key. Enforced: `mise.toml`. Test: `checks_sign_nothing`.
@@ -155,8 +158,8 @@ The requirement "The documentation covers the signed build" holds what the pages
 
 - A `mu` from a plain `cargo build`, `cargo run` or `cargo install`. The owner chose one signed path.
 - A release build. The daily use is a debug build, and #19 covers the release builds.
-- A `CARGO_BUILD_TARGET` in the environment, or a `build.target` in a Cargo configuration. Cargo then writes the binary under the name of that target, and the task does not look there. `mu` has no cross build today.
-- The value `-` in `MU_SIGN_IDENTITY`. `codesign` reads it as an ad hoc signature, so the person who sets it gets one.
+- A `build.target` in a Cargo configuration. Cargo then writes the binary under the name of that target, and the task does not look there. `mu` has no cross build today.
+- A program of the same user that does not need the identity of mu. After "Always Allow" for `codesign`, such a program can sign itself as mu. A configuration directory of its own can also make `mu` give the 1Password token to a program of its choice. The pages name both limits.
 - A locked login keychain, or a refused use of the signing key. `codesign` fails, and the task fails with its error.
 - The items of older unsigned builds. Nothing but the user can delete them, so the guide gives the steps.
 - Two runs of the task at the same time in one workspace. Each run has its own directory, and the last rename wins.

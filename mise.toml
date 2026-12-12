@@ -19,9 +19,11 @@ yq = "4.54.3"
 
 [tasks.build]
 description = "Build mu, sign it on macOS and put it at target/local/mu"
-# The default shell of mise stops at the first failed command. The rename is last, so a failure
-# keeps the older file.
+# The rename to target/local/mu stays last, and each command before it can end the task. So a
+# failure keeps the older file.
 run = '''
+set -eu
+unset CARGO_BUILD_TARGET
 cargo build -p mu-cli --locked --target-dir "${CARGO_TARGET_DIR:-target}"
 mkdir -p target/local
 new="$(mktemp -d target/local/new.XXXXXX)"
@@ -31,12 +33,17 @@ if [ "$(uname)" != Darwin ]; then
   echo "mu is not signed, because this task signs on macOS only" >&2
 else
   identity="${MU_SIGN_IDENTITY:-}"
-  if [ -z "$identity" ] && security find-identity -v -p codesigning | grep -q '"Developer ID Application: '; then
-    identity="Developer ID Application"
-  fi
   if [ -z "$identity" ]; then
-    echo "mu is not signed, because there is no signing identity: a later build cannot read its Keychain items" >&2
+    found="$(security find-identity -v -p codesigning)"
+    case "$found" in
+      *'"Developer ID Application: '*) identity="Developer ID Application" ;;
+      *) identity=- ;;
+    esac
+  fi
+  if [ "$identity" = - ]; then
+    echo "mu is not signed, because there is no signing identity. It cannot read the Keychain items of another build" >&2
   else
+    echo "mu gets a signature, so it can read the Keychain items of each signed build" >&2
     codesign --force --sign "$identity" --identifier io.github.mu-portal.mu-portal --options runtime --timestamp=none "$new/mu"
   fi
 fi
