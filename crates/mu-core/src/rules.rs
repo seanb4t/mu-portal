@@ -53,25 +53,6 @@ pub enum Template {
     Expand(String),
 }
 
-/// What a rule does to a line that matches.
-#[derive(Clone, Debug)]
-pub enum Action {
-    /// Send the line to the streams of the templates.
-    Stream(Vec<Template>),
-    /// Run no later rule on the line.
-    Stop,
-}
-
-impl Action {
-    /// The templates of a `Stream` action, and `None` for each other action.
-    fn templates(&self) -> Option<&[Template]> {
-        match self {
-            Self::Stream(templates) => Some(templates),
-            Self::Stop => None,
-        }
-    }
-}
-
 /// The match part of a rule.
 #[derive(Clone, Debug)]
 struct Match {
@@ -85,7 +66,10 @@ struct Match {
 pub struct Rule {
     id: String,
     matcher: Match,
-    actions: Vec<Action>,
+    /// The names of the action `stream`.
+    streams: Vec<Template>,
+    /// The action `stop`: no later rule runs on the line.
+    stop: bool,
 }
 
 fn regex(id: &str, field: &str, value: &toml::Value) -> Result<Regex, FieldError> {
@@ -118,6 +102,15 @@ fn lines(id: &str, value: &toml::Value) -> Result<u16, FieldError> {
                 format!("must be an integer from 1 to {LINES_MAX}"),
             )
         })
+}
+
+/// Whether `value` is a table that holds an action, at any depth.
+fn holds_action(value: &toml::Value) -> bool {
+    value.as_table().is_some_and(|table| {
+        table
+            .iter()
+            .any(|(key, value)| ACTIONS.contains(&key.as_str()) || holds_action(value))
+    })
 }
 
 /// `text` in lower case as the name of a stream of a line from the game, or the reason that it is
@@ -174,14 +167,22 @@ fn templates(id: &str, value: &toml::Value) -> Result<Vec<Template>, FieldError>
 }
 
 impl Rule {
-    /// The rule `id` of `table`, or none for a table with no action, which does nothing.
+    /// The rule `id` of `table`, or none for a table with no action, which does nothing. TOML
+    /// reads `[rules.a.b]` as the table `b` of the rule `a`, so an action in there is an error.
     ///
     /// # Errors
     ///
     /// A [`FieldError`] that names the id and the field.
     pub fn compile(id: &str, table: &toml::Table) -> Result<Option<Self>, FieldError> {
         if !table.keys().any(|key| ACTIONS.contains(&key.as_str())) {
-            return Ok(None);
+            return match table.iter().find(|(_, value)| holds_action(value)) {
+                Some((key, _)) => Err(field_error(
+                    id,
+                    key,
+                    "is a rule inside a rule. Put an id with a dot in quotes",
+                )),
+                None => Ok(None),
+            };
         }
         if let Some(key) = table.keys().find(|key| !FIELDS.contains(&key.as_str())) {
             return Err(field_error(id, key, "is not a field of a rule"));
@@ -204,20 +205,19 @@ impl Rule {
         if table.contains_key("lines") && matcher.until.is_none() {
             return Err(field_error(id, "lines", "takes effect only with until"));
         }
-        let mut actions = Vec::new();
-        if let Some(stream) = table.get("stream") {
-            actions.push(Action::Stream(templates(id, stream)?));
-        }
-        if let Some(stop) = table.get("stop") {
-            let stop = stop
-                .as_bool()
-                .ok_or_else(|| field_error(id, "stop", "must be true or false"))?;
-            actions.extend(stop.then_some(Action::Stop));
-        }
-        Ok(Some(Self {
+        let streams = table
+            .get("stream")
+            .map_or_else(|| Ok(Vec::new()), |stream| templates(id, stream))?;
+        let stop = table.get("stop").map_or(Ok(false), |stop| {
+            stop.as_bool()
+                .ok_or_else(|| field_error(id, "stop", "must be true or false"))
+        })?;
+        // A rule with only `stop = false` has no action.
+        Ok((stop || !streams.is_empty()).then(|| Self {
             id: id.to_owned(),
             matcher,
-            actions,
+            streams,
+            stop,
         }))
     }
 
@@ -225,13 +225,6 @@ impl Rule {
     #[must_use]
     pub fn id(&self) -> &str {
         &self.id
-    }
-
-    /// Whether the rule has the action `stop`.
-    fn stops(&self) -> bool {
-        self.actions
-            .iter()
-            .any(|action| matches!(action, Action::Stop))
     }
 
     /// The good names of the action `stream` for a match with `captures`, and the first bad
@@ -242,7 +235,7 @@ impl Rule {
     ) -> (Vec<StreamName>, Option<(String, &'static str)>) {
         let mut names = Vec::new();
         let mut bad = None;
-        for template in self.actions.iter().filter_map(Action::templates).flatten() {
+        for template in &self.streams {
             match template {
                 Template::Fixed(name) => names.push(name.clone()),
                 Template::Expand(text) => {
@@ -284,10 +277,19 @@ impl Rules {
     ///
     /// # Errors
     ///
-    /// A [`ConfigError`] at the layer of the first entry whose rule does not compile.
+    /// A [`ConfigError`] at the layer of the first entry whose rule does not compile, or whose id
+    /// an earlier entry has. The open captures have the id of the rule as the key.
     pub fn new(entries: Vec<Entry>) -> Result<Self, ConfigError> {
         let mut compiled = Vec::new();
+        let mut ids = BTreeSet::new();
         for entry in &entries {
+            if !ids.insert(&entry.id) {
+                return Err(ConfigError::field(
+                    &entry.origin,
+                    format!("rules.{}", entry.id),
+                    "an earlier rule has this id",
+                ));
+            }
             let rule = Rule::compile(&entry.id, &entry.table)
                 .map_err(|error| ConfigError::of_field(&entry.origin, &error))?;
             compiled.extend(rule);
@@ -555,6 +557,8 @@ impl Default for RuleState {
 impl RuleState {
     /// The streams of the line `text` from the game, by `rules`. The rules see the first
     /// `match_kib` KiB of the text of the line without its colors.
+    ///
+    /// Give the same `rules` at each call. Before other rules, call [`Self::reset`].
     pub fn route(&mut self, rules: &Rules, text: &str, match_kib: MatchKib) -> Route {
         self.route_with(&mut Watch, rules, text, match_kib)
     }
@@ -578,7 +582,7 @@ impl RuleState {
                 continue;
             };
             self.add(&mut errors, &mut streams, rule, names);
-            if rule.stops() {
+            if rule.stop {
                 break;
             }
         }
@@ -848,6 +852,19 @@ mod tests {
     // The order of the rules.
 
     #[test]
+    fn a_repeated_id_is_refused() {
+        let entry = Entry {
+            id: "who".to_owned(),
+            table: toml::Table::new(),
+            origin: LayerOrigin::File("global.toml".to_owned()),
+        };
+        let error = Rules::new(vec![entry.clone(), entry])
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("rules.who"), "{error}");
+    }
+
+    #[test]
     fn two_rules_match() {
         let rules = rules(&[
             ("pub", "pattern = '^\\[Public\\]'\nstream = 'public'"),
@@ -1110,7 +1127,8 @@ mod tests {
 
     // The limit of a line.
 
-    /// The rule `full` with 8 streams on each line, and then the rule `who` with a capture.
+    /// The rule `full` with 8 streams on each line that starts with `W` or `A`, and then the rule
+    /// `who` with a capture.
     fn full_then_who() -> Rules {
         rules(&[
             (

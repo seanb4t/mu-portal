@@ -51,6 +51,8 @@ Alternative: read each key with its place in the file, and sort by the place. Re
 
 The old form `[[rules]]` gives the type error of the parser, with the file and `rules`. There is no special text for it, because no release read the old form. An id twice in one file is an error of the parser, so `check_ids` no longer looks at the rules. It keeps the check for a repeated script id in one layer. The scripts of a built-in type come from a list in the code and not from files, and this is the only check on that list.
 
+TOML reads `[rules.chan.public]` with no quotes as a table `public` inside the rule `chan`. The old form had no such trap, because the id was a text. That outer rule has no action, so mu would ignore it with no error. `Rule::compile` refuses a table with an action inside a rule with no action, at any depth. Alternative: only a sentence in the guide. Rejected: the player loses a rule with no message, and `mu world show` prints the rule as if it were correct.
+
 ### D3: The resolver sorts the rules by the order of the check
 
 `accumulate` splits into one function for the rules and one for the scripts, because the two kinds no longer meet (D9). The enum `Item` goes away. Both walk the merge order, because `disable` acts on what a layer inherits. The function for the rules gives each rule a key of two parts: whether its layer is a built-in type, and the place of its layer in the chain. The built-in types come last. In each of the two groups, a later place in the chain comes first. `global.toml` is first in the chain, so it comes after the character, the plugin, the game and the user types. After the walk, a stable sort by this key gives the order of the check. Rules of one layer keep the order of the file.
@@ -151,6 +153,7 @@ Review alone covers these pages. Each other rule of this change has a test, whic
 | Requirement | Decision |
 |---|---|
 | A rule is a match part and actions | D2, D5 |
+| An id with a dot needs quotes | D2 |
 | Each rule that matches applies | D4 |
 | The rules run from the character to the built-in type | D1, D3 |
 | A rule with stop ends the check | D5, D8 |
@@ -169,6 +172,7 @@ Review alone covers these pages. Each other rule of this change has a test, whic
 | A built-in type holds scripts | D9 |
 | A layer turns a command script off or replaces it | D9 |
 | A pass changes only the scripts | D9 |
+| A fake world takes the rules of global.toml | D10 |
 | The tables and arrays of a layer | D2, D9 |
 | Show lists the rules of a world in the order of the check | D1, D3, D11 |
 | A script error names its kind | D7 |

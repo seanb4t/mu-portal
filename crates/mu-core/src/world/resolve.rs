@@ -346,20 +346,27 @@ fn rank(chain: &[&Layer], place: usize) -> usize {
     }
 }
 
-/// Removes the inherited entries of `ids`, which `layer` lists in the field `field`.
+/// Removes the inherited entries of `ids`, which `layer` lists in the field `field`. The global
+/// layer disables the entries of `off`.
 fn remove<T>(
     items: &mut Vec<T>,
     id_of: fn(&T) -> &str,
     layer: &Layer,
     field: &str,
     ids: &[String],
+    off: &[String],
 ) -> Result<(), ConfigError> {
     for id in ids {
         let Some(place) = items.iter().position(|item| id_of(item) == id) else {
+            let reason = if off.contains(id) {
+                ", because global.toml disables it"
+            } else {
+                ""
+            };
             return Err(ConfigError::field(
                 &layer.origin,
                 field,
-                format!("{id} names no inherited entry of this kind"),
+                format!("{id} names no inherited entry of this kind{reason}"),
             ));
         };
         items.remove(place);
@@ -429,15 +436,19 @@ fn accumulate_rules(chain: &[&Layer]) -> Result<Vec<Entry>, ConfigError> {
                 layer,
                 DISABLE_RULES,
                 &fields.disable.rules,
+                &off,
             )?;
         }
         for (id, rule) in &fields.rules {
             if is_built_in(layer) && off.contains(id) {
                 continue;
             }
+            let table = rule.as_table().ok_or_else(|| {
+                ConfigError::field(&layer.origin, format!("rules.{id}"), "must be a table")
+            })?;
             let entry = Entry {
                 id: id.clone(),
-                table: rule.as_table().cloned().unwrap_or_default(),
+                table: table.clone(),
                 origin: layer.origin.clone(),
             };
             if let Some(old) = rules.iter().position(|(_, old)| old.id == entry.id) {
@@ -467,6 +478,7 @@ fn accumulate_scripts(chain: &[&Layer]) -> Result<Vec<Script>, ConfigError> {
                 layer,
                 DISABLE_SCRIPTS,
                 &fields.disable.scripts,
+                &off,
             )?;
         }
         for file in &fields.scripts {

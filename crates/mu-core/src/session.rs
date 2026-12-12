@@ -507,8 +507,8 @@ struct Session {
     failed: u32,
     /// Whether the last connect was an attempt of the reconnect, not a `Connect` call.
     attempt: bool,
-    /// The capture of the rules and the errors already reported. A connect and a disconnect
-    /// reset it.
+    /// The open captures of the rules, the errors already reported and the rules that are off. A
+    /// connect and a disconnect reset it.
     route: RuleState,
     /// Why the journal failed for too long. The step that sets it ends, and then the world
     /// disconnects.
@@ -1457,7 +1457,7 @@ impl Session {
                     // The rules see the masked line, so no stream name and no error holds the
                     // password.
                     let masked = self.masked(&hooked.text);
-                    // A capture counts each line from the game, a gagged one too.
+                    // The rules run on a gagged line too, so a capture counts it.
                     let mut route =
                         self.route
                             .route(&self.settings.rules, &masked, self.settings.match_kib);

@@ -245,15 +245,7 @@ scripts = ["mux-page"]
 
 An id in this table must name a rule or a script of a built-in type. A world whose type does not have the entry is not changed. An entry with the same id in one of your files still runs.
 
-The rules of a world run in this order:
-
-1. The rules of the character
-2. The rules of the game
-3. The rules of your types, from the type that the game names to the last type that it extends
-4. The rules of `global.toml`
-5. The rules of the built-in types
-
-The rules of one file run in the order of the file. A rule that replaces an inherited rule runs with the file that holds the new version. If `global.toml` and a built-in type have a rule with the same id, the rule of `global.toml` stays. This order is for the rules alone. The fields keep the order of the layers, so a field of a built-in type still wins over a field of `global.toml`.
+The rules of a world run in an order of their own. The section [Line rules](#line-rules) gives it.
 
 ## Line rules
 
@@ -276,7 +268,9 @@ A rule has a match part and actions:
 | `until` | A regular expression that ends a capture of several lines |
 | `lines` | The most lines of a capture, the first included: 1 to 1000. The default is 100. A rule with `lines` must have `until` |
 
-A rule with no action does nothing, and mu checks only its id. A rule with an action must have `pattern`, and another field in it is an error.
+A rule with no action does nothing, and mu checks none of its fields. A rule with an action must have `pattern`, and another field in it is an error.
+
+If an id holds a dot, put it in quotes, as in `[rules."chan.public"]`. Without the quotes, TOML reads a table `public` inside the rule `chan`, and mu gives an error.
 
 The rules run on each line from the game, in this order:
 
@@ -286,7 +280,9 @@ The rules run on each line from the game, in this order:
 4. The rules of `global.toml`.
 5. The rules of the built-in types.
 
-In one file, the rules run in the order of the file. A rule that replaces an inherited rule runs in the place of its own file. `mu world show` lists the rules of a world in this order.
+In one file, the rules run in the order of the file. A rule that replaces an inherited rule runs in the place of its own file. If `global.toml` and a built-in type have a rule with the same id, the rule of `global.toml` stays. `mu world show` lists the rules of a world in this order.
+
+This order is for the rules alone. The fields keep the order of the layers, so a field of a built-in type still wins over a field of `global.toml`.
 
 Each rule whose `pattern` matches applies, and the line gets the streams of all of them. So a line can be in the stream of its channel and in the stream of a friend. A line that gets no stream is in `main`. To keep a line in `main` too, add `main` to the list of `stream`.
 
@@ -367,6 +363,15 @@ stream = "who"
 $ printf '[Public] hi\nBob says, "hi"\n' | mu world match alpha/aria
 chan-public	[Public] hi
 main	Bob says, "hi"
+```
+
+A line of a channel inside a WHO list gets the streams of both rules:
+
+```text
+$ printf 'Player Name\n[Public] hi\n2 players are connected.\n' | mu world match alpha/aria
+who	Player Name
+chan-public,who	[Public] hi
+who	2 players are connected.
 ```
 
 ## The names of players

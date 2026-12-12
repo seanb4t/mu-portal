@@ -24,3 +24,24 @@ A pass SHALL NOT add, remove, connect or disconnect a world. It SHALL NOT change
 - **WHEN** the user sets `disable.scripts = ["a"]` in `characters/alpha/aria.toml`, and then writes a script that adds `?` to `scripts/global/b.lua`
 - **AND** the journal of `alpha/aria` holds the echo event `scripts changed, applied`, and a client sends `hi`
 - **THEN** the game gets the line `hi?`
+
+### Requirement: A fake world takes the rules of global.toml
+If `mu server` runs with `--config <dir>`, each fake world SHALL take the rules of `global.toml` in that directory. It SHALL also take the scripts of `scripts/global` in that directory. A fake world SHALL take no other field of a layer. A bad rule in `global.toml` SHALL stop the start, as for a configured world.
+
+#### Scenario: A fake world with a rule
+- **GIVEN** `global.toml` has the rule `chan` with `pattern = '^You say, "\['` and `stream = "chat"`
+- **AND** a server runs with `--config <dir>` and the fake world `alpha/aria`
+- **WHEN** a client sends `[Public] hi` to `alpha/aria` and reads the stream
+- **THEN** the game event `You say, "[Public] hi"` has the one stream `chat`
+
+#### Scenario: A fake world with no rules
+- **GIVEN** `global.toml` has no rule
+- **AND** a server runs with `--config <dir>` and the fake world `alpha/aria`
+- **WHEN** a client sends `[Public] hi` to `alpha/aria` and reads the stream
+- **THEN** the game event `You say, "[Public] hi"` has the one stream `main`
+
+#### Scenario: A fake world with a script
+- **GIVEN** `scripts/global/a.lua` adds `!` to each line of input
+- **AND** a server runs with `--config <dir>` and the fake world `alpha/aria`
+- **WHEN** a client sends `hi` to `alpha/aria`
+- **THEN** the game gets the line `hi!`

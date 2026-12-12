@@ -69,7 +69,7 @@ fn has_line_from(text: &str, start: &str, source: &str) {
     );
 }
 
-/// The ids of the entries of `array` in the output of `show`.
+/// The ids of the entries of `kind`, `rules` or `scripts`, in the output of `show`.
 fn ids(text: &str, kind: &str) -> Vec<String> {
     let table: toml::Table = text.parse().expect("show prints TOML");
     match table.get(kind) {
@@ -1497,7 +1497,12 @@ fn a_second_disable_of_a_built_in_script() {
     let off = "disable.scripts = [\"mux-page\"]\n";
     fails_naming(
         &global_on(off, "evennia", off).list(),
-        &["games/alpha.toml", "disable.scripts", "mux-page"],
+        &[
+            "games/alpha.toml",
+            "disable.scripts",
+            "mux-page",
+            "global.toml",
+        ],
     );
 }
 
@@ -1834,6 +1839,20 @@ fn a_rule_with_a_stream_loads() {
 fn a_rule_with_an_unknown_field() {
     let config = game_rule("pattern = \"x\"\nstream = \"chat\"\ncolour = \"red\"");
     fails_naming(&config.list(), &["games/alpha.toml", "chan", "colour"]);
+}
+
+#[test]
+fn an_id_with_a_dot() {
+    let config = |id: &str| with_rules(&rule(id, "pattern = \"hi\"\nstream = \"chat\""));
+    fails_naming(
+        &config("chan.public").list(),
+        &["global.toml", "rules.chan.public"],
+    );
+    fails_naming(&config("a.b.c").list(), &["global.toml", "rules.a.b"]);
+    assert_eq!(
+        match_lines(&config("\"chan.public\""), &["hi"]),
+        "chat\thi\n"
+    );
 }
 
 #[test]

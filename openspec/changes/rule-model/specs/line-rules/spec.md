@@ -9,7 +9,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: A rule is a match part and actions
-A rule SHALL be a table `rules.<id>` of a layer, and the name of the table SHALL be its id. It SHALL have a match part, with `pattern`, `until` and `lines`, and actions. The actions SHALL be `stream` and `stop`. A rule with no action SHALL do nothing, and the server SHALL check none of its fields. A rule with an action SHALL hold `pattern`. Another field in a rule with an action SHALL be an error that names the file, the id and the field.
+A rule SHALL be a table `rules.<id>` of a layer, and the name of the table SHALL be its id. It SHALL have a match part, with `pattern`, `until` and `lines`, and actions. The actions SHALL be `stream` and `stop`. A rule with no action SHALL do nothing, and the server SHALL check none of its fields, except a table with an action. A rule with an action SHALL hold `pattern`. Another field in a rule with an action SHALL be an error that names the file, the id and the field.
 
 #### Scenario: A rule with a stream loads
 - **GIVEN** `global.toml` has the rule `chan` with `pattern = '^\[(\w+)\] '` and `stream = "chan-$1"`
@@ -202,6 +202,20 @@ IF one match of a rule takes more than 250 ms, THEN the server SHALL turn that r
 - **THEN** the streams of the two lines are `slow` and `rest`
 
 ## ADDED Requirements
+
+### Requirement: An id with a dot needs quotes
+TOML reads `[rules.a.b]` as a table `b` inside the rule `a`. If a rule with no action holds a table with an action, at any depth, that table SHALL be an error. The error SHALL name the file, the id of the rule and the table.
+
+#### Scenario: An id with a dot and no quotes
+- **GIVEN** `global.toml` has the table `[rules.chan.public]` with `pattern = "hi"` and `stream = "chat"`
+- **WHEN** the user runs `mu world list --config <dir>`
+- **THEN** stderr names `global.toml` and `rules.chan.public`
+- **AND** the exit status is 1
+
+#### Scenario: An id with a dot in quotes
+- **GIVEN** `global.toml` has the table `[rules."chan.public"]` with `pattern = "hi"` and `stream = "chat"`
+- **WHEN** the user runs `mu world match alpha/aria --config <dir>` with the stdin line `hi`
+- **THEN** stdout is the line `chat` TAB `hi`
 
 ### Requirement: Each rule that matches applies
 The server SHALL run the rules of a world that have an action on each line from the game. The rules SHALL run after the hooks, in the order of the check. Each rule whose `pattern` matches SHALL apply its actions. The line SHALL have the streams of all of these rules, in the order of the check, with each name once. A line that gets no stream SHALL have the one stream `main`.

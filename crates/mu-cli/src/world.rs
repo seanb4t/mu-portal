@@ -430,7 +430,7 @@ fn run_idle_input(world: &ResolvedWorld) -> ExitCode {
     }
 }
 
-/// Runs `mu world match`: one capture state for the whole of stdin.
+/// Runs `mu world match`: one state of the rules for the whole of stdin.
 fn run_match(world: &ResolvedWorld) -> ExitCode {
     let lines = match stdin_lines() {
         Ok(lines) => lines,
@@ -470,8 +470,8 @@ fn run_match_names(world: &ResolvedWorld) -> ExitCode {
 
 /// The world as TOML. Each field ends with a comment that names its source, and each rule
 /// and each script has a comment line with its source above it. The fields come in the order
-/// of [`FIELD_PATHS`], and the scripts in their run order. A field with no recorded source
-/// has the comment `unknown`.
+/// of [`FIELD_PATHS`], the rules in the order of the check, and the scripts in their run order. A
+/// field with no recorded source has the comment `unknown`.
 ///
 /// # Errors
 ///

@@ -64,7 +64,7 @@ None.
 
 - `line-rules`: the order of the check, the combined matches, `stop`, several captures at one time, a bad name that drops only itself, and the limit of streams for a line.
 - `world-config`: the table `rules`, the rule that stays when two layers hold one id, the separate ids, the table `disable`, and the order of the rules in `mu world show`.
-- `mux-commands` and `world-sessions`: the new form of `disable`.
+- `mux-commands` and `world-sessions`: the new form of `disable`. A fake world takes each rule of `global.toml`, because `disable` of that file acts on the built-in types.
 - `telemetry`: a new kind of script error, for a line with too many streams.
 
 ## Impact
