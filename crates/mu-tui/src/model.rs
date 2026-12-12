@@ -18,6 +18,7 @@ use crate::config::Echo;
 use crate::editor::EditorState;
 use crate::history::History;
 use crate::keymap::Keymap;
+use crate::names::KnownNames;
 use crate::pane::{Caps, PaneState};
 use crate::text::Kind;
 
@@ -270,6 +271,10 @@ pub(crate) struct World {
     pub(crate) connected_ms: Option<i64>,
     /// The time of the last send to the world from any client.
     pub(crate) sent_ms: Option<i64>,
+    /// The command words of the game that take a list of players, from the list of the worlds.
+    pub(crate) name_commands: Vec<String>,
+    /// The names of the players that the events of the world gave.
+    pub(crate) names: KnownNames,
 }
 
 /// Whether a world is connected.
@@ -1226,7 +1231,7 @@ impl Model {
         self.pane_of(self.focused(), id)
     }
 
-    /// Takes the line break of each world of a list of the worlds. A listed world that the
+    /// Takes the line break and the name commands of each world of a list of the worlds. A listed world that the
     /// model does not hold yet comes in, and a world that the list does not hold is gone until
     /// a later list holds it.
     pub(crate) fn learn(&mut self, worlds: Vec<ProtoWorld>) {
@@ -1242,6 +1247,7 @@ impl Model {
                 .line_break
                 .filter(|text| !text.is_empty() && !text.chars().any(char::is_control));
             world.listed = true;
+            world.name_commands = listed.name_commands;
             world.state = match listed.state.as_known() {
                 Some(mu_proto::WorldState::WORLD_STATE_CONNECTING) => WorldStatus::Connecting,
                 Some(mu_proto::WorldState::WORLD_STATE_CONNECTED) => WorldStatus::Connected,
@@ -1291,6 +1297,8 @@ impl Model {
                         state: WorldStatus::Unknown,
                         connected_ms: None,
                         sent_ms: None,
+                        name_commands: Vec::new(),
+                        names: KnownNames::default(),
                     },
                 );
                 self.pose_of(id);

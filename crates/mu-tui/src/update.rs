@@ -25,7 +25,7 @@ use crate::history::HISTORY_LIMIT;
 use crate::keymap::{Chord, Next, Wheel};
 use crate::modal::Modal;
 use crate::model::{
-    ConfigRetry, Drag, HintForm, Late, Level, Listing, Model, Owner, QuitArm, TickWait,
+    ConfigRetry, Drag, HintForm, Late, Level, Listing, Model, Owner, QuitArm, TickWait, World,
     WorldStatus, line_count,
 };
 use crate::pane::{Caps, PaneState};
@@ -1890,6 +1890,7 @@ fn on_client(model: &mut Model, item: ClientEvent) -> Vec<Effect> {
                 world.state = WorldStatus::Unknown;
                 world.connected_ms = None;
                 world.sent_ms = None;
+                world.names.clear();
             }
             // The replay of the journal fills the panes of the worlds again. The panes of no
             // world keep their lines, so their notices are still there.
@@ -1949,21 +1950,8 @@ fn is_anti_idle(event: &mu_proto::Event) -> bool {
         && event.kind.as_known() == Some(EventKind::EVENT_KIND_INPUT)
 }
 
-/// One event of a world: its state and its times, and its line in the pane of the world.
-fn on_event(model: &mut Model, event: &mu_proto::Event) -> Vec<Effect> {
-    model.lost = false;
-    let count = model.worlds.len();
-    let index = model.world(&event.world);
-    let effects = if model.worlds.len() > count {
-        list_worlds(model).into_iter().collect()
-    } else {
-        Vec::new()
-    };
-    let mut effects: Vec<Effect> = effects;
-    // An anti-idle line is no activity.
-    let unseen = model.focus != Some(index) && !is_anti_idle(event);
-    let world = &mut model.worlds[index];
-    world.unseen |= unseen;
+/// Takes the state, the times and the names of players from an event of `world`.
+fn note(world: &mut World, event: &mu_proto::Event) {
     match event.kind.as_known() {
         Some(EventKind::EVENT_KIND_CONNECTED) => {
             world.state = WorldStatus::Connected;
@@ -1978,6 +1966,26 @@ fn on_event(model: &mut Model, event: &mu_proto::Event) -> Vec<Effect> {
     if event.source.as_known() == Some(Source::SOURCE_PLAYER) {
         world.sent_ms = Some(event.time_ms);
     }
+    let of_game = event.source.as_known() == Some(Source::SOURCE_GAME);
+    world.names.take(&event.player_names, of_game);
+}
+
+/// One event of a world: its state, its times and its names, and its line in the pane of the world.
+fn on_event(model: &mut Model, event: &mu_proto::Event) -> Vec<Effect> {
+    model.lost = false;
+    let count = model.worlds.len();
+    let index = model.world(&event.world);
+    let effects = if model.worlds.len() > count {
+        list_worlds(model).into_iter().collect()
+    } else {
+        Vec::new()
+    };
+    let mut effects: Vec<Effect> = effects;
+    // An anti-idle line is no activity.
+    let unseen = model.focus != Some(index) && !is_anti_idle(event);
+    let world = &mut model.worlds[index];
+    world.unseen |= unseen;
+    note(world, event);
     // The list gives the state after a connect or a disconnect, such as the wait for
     // the next attempt.
     if matches!(

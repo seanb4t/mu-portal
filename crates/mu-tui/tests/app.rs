@@ -6904,6 +6904,317 @@ fn a_short_menu_shows_the_rows_in_view() {
     assert!(bottom.contains(&format!("1-{rows}/{count}")), "{bottom}");
 }
 
+// The names of players in a list of names.
+
+/// A line of the game of `world` that gives `names`.
+fn named(world: &str, source: Source, names: &[&str]) -> ClientEvent {
+    let ClientEvent::Event(mut given) = event(world, source, "a page") else {
+        unreachable!("an event")
+    };
+    given.player_names = names.iter().map(|name| (*name).to_owned()).collect();
+    ClientEvent::Event(given)
+}
+
+/// `app` after a list with the world `alpha/aria` and the name commands of the fake world.
+fn with_name_commands(mut app: Model) -> Model {
+    let listed = World {
+        name_commands: ["p", "page", "w", "whisper"].map(str::to_owned).to_vec(),
+        ..world_of("alpha/aria")
+    };
+    assert_eq!(update(&mut app, Msg::Listed(Ok(vec![listed]))), []);
+    app
+}
+
+/// A drawn model whose world `alpha/aria` has the name commands of the fake world, and whose game
+/// paged as each of `names` in order.
+fn players(names: &[&str]) -> Model {
+    let mut app = with_name_commands(app(&["alpha/aria"]));
+    for name in names {
+        on_event(&mut app, named("alpha/aria", Source::SOURCE_GAME, &[name]));
+    }
+    draw(&mut app);
+    app
+}
+
+/// The text of the editor after the keys of `typed`, `left` presses of Left and a Tab, in a model
+/// of `names`.
+fn tab_after(names: &[&str], typed: &str, left: usize) -> String {
+    let mut app = players(names);
+    type_text(&mut app, typed);
+    for _ in 0..left {
+        press(&mut app, key(KeyCode::Left));
+    }
+    press(&mut app, key(KeyCode::Tab));
+    app.input()
+}
+
+/// The rows of the menu that opens after `typed`, in a model of `names`.
+fn menu_after(names: &[&str], typed: &str) -> Vec<String> {
+    let mut app = players(names);
+    type_text(&mut app, typed);
+    ctrl_space(&mut app);
+    menu_rows(&app).expect("a menu")
+}
+
+#[test]
+fn names_come_with_a_hidden_echo() {
+    let mut app = with_name_commands(app(&["alpha/aria"])).with_echo(mu_tui::Echo::Hide);
+    on_event(
+        &mut app,
+        named("alpha/aria", Source::SOURCE_PLAYER, &["Bob"]),
+    );
+    type_text(&mut app, "page b");
+    press(&mut app, key(KeyCode::Tab));
+    assert_eq!(app.input(), "page Bob");
+}
+
+#[test]
+fn a_reset_forgets_the_names() {
+    let mut app = players(&["Bob"]);
+    on_event(
+        &mut app,
+        ClientEvent::Reset {
+            journal_id: "other".to_owned(),
+        },
+    );
+    type_text(&mut app, "page ");
+    ctrl_space(&mut app);
+    assert_eq!(menu_rows(&app), Some(Vec::new()));
+}
+
+#[test]
+fn tab_completes_a_player() {
+    for (typed, completed) in [
+        ("p bo", "p Bob"),
+        ("PAGE bo", "PAGE Bob"),
+        ("w bo", "w Bob"),
+        ("whisper  bo", "whisper  Bob"),
+    ] {
+        assert_eq!(tab_after(&["Bob"], typed, 0), completed);
+    }
+}
+
+#[test]
+fn one_undo_removes_a_player() {
+    let mut app = players(&["Bob"]);
+    type_text(&mut app, "page bo");
+    press(&mut app, key(KeyCode::Tab));
+    press(&mut app, ctrl('z'));
+    assert_eq!(app.input(), "page bo");
+}
+
+#[test]
+fn tab_completes_inside_a_name_list() {
+    assert_eq!(tab_after(&["Bob"], "page Ann, b=hi", 3), "page Ann, Bob=hi");
+}
+
+#[test]
+fn tab_with_no_name_list_keeps_its_effect() {
+    for typed in ["pages bo", "say bo", "page \"bo", "page"] {
+        let mut plain = app(&["alpha/aria"]);
+        type_text(&mut plain, typed);
+        press(&mut plain, key(KeyCode::Tab));
+        assert_eq!(tab_after(&["Bob"], typed, 0), plain.input());
+    }
+}
+
+#[test]
+fn tab_after_the_equals_sign_keeps_its_effect() {
+    // A Tab with no binding inserts spaces up to the next column that is a multiple of 4.
+    assert_eq!(tab_after(&["Bob"], "page Ann=bo", 0), "page Ann=bo ");
+}
+
+#[test]
+fn tab_takes_the_newest_name() {
+    assert_eq!(tab_after(&["Bob", "Ann"], "page ", 0), "page Ann");
+}
+
+#[test]
+fn an_accepted_name_keeps_the_order() {
+    let mut app = players(&["Bob", "Ann"]);
+    type_text(&mut app, "page b");
+    press(&mut app, key(KeyCode::Tab));
+    for _ in 0..3 {
+        press(&mut app, key(KeyCode::Backspace));
+    }
+    ctrl_space(&mut app);
+    assert_eq!(menu_rows(&app).expect("a menu"), ["Ann", "Bob"]);
+}
+
+#[test]
+fn tab_adds_a_comma_after_a_spaced_name() {
+    let mut app = players(&["Jo Ann"]);
+    type_text(&mut app, "page jo");
+    press(&mut app, key(KeyCode::Tab));
+    type_text(&mut app, "=hi");
+    assert_eq!(app.input(), "page Jo Ann,=hi");
+}
+
+#[test]
+fn tab_after_a_comma_adds_no_comma() {
+    assert_eq!(
+        tab_after(&["Jo Ann"], "page Bob, jo", 0),
+        "page Bob, Jo Ann"
+    );
+}
+
+#[test]
+fn tab_with_no_player_keeps_the_text() {
+    let mut app = players(&["Bob"]);
+    type_text(&mut app, "page zz");
+    press(&mut app, key(KeyCode::Tab));
+    type_text(&mut app, "x");
+    assert_eq!(app.input(), "page zzx");
+}
+
+/// The names of the list of `text` that do not touch the bytes of `word`.
+fn other_names(text: &str, word: &std::ops::Range<usize>) -> Vec<String> {
+    mu_config::NameList::parse(text, &["page"])
+        .expect("a list")
+        .parts()
+        .into_iter()
+        .filter(|part| part.end < word.start || part.start > word.end)
+        .map(|part| text[part].to_owned())
+        .collect()
+}
+
+proptest! {
+    #[test]
+    fn a_name_changes_only_the_word(
+        list in "([abj]{1,2}(, ?| )){0,3}[abj]{0,2}( [abj]{1,2}){0,3}",
+        back in 0_usize..12,
+    ) {
+        let typed = format!("page {list}=hi");
+        let back = back.min(list.len());
+        let cursor = "page ".len() + list.len() - back;
+        let split = if list.contains(',') { ',' } else { ' ' };
+        let start = typed["page ".len()..cursor]
+            .rfind(split)
+            .map_or("page ".len(), |at| "page ".len() + at + 1);
+        let rest = typed[cursor..].find([split, '=']).expect("an equals sign");
+        let text = tab_after(&["Bob", "Abba", "Jo Ann"], &typed, back + "=hi".len());
+        prop_assert!(text.starts_with(&typed[..start]), "{:?} -> {:?}", typed, text);
+        prop_assert!(text.ends_with(&typed[cursor..]), "{:?} -> {:?}", typed, text);
+        let commas = text.matches(',').count() - typed.matches(',').count();
+        prop_assert!(commas <= 1, "{:?} -> {:?}", typed, text);
+        let end = cursor + rest;
+        prop_assert_eq!(
+            other_names(&typed, &(start..end)),
+            other_names(&text, &(start..end + text.len() - typed.len())),
+            "{:?} -> {:?}", typed, text
+        );
+    }
+}
+
+#[test]
+fn the_ghost_text_shows_the_rest_of_a_player() {
+    let mut app = players(&["Bob"]);
+    type_and_pause(&mut app, "page Bo");
+    let cells = cells_of(&mut app, "page Bob");
+    assert_eq!((cells[7].fg, app.input().as_str()), (ghost_fg(), "page Bo"));
+}
+
+#[test]
+fn the_ghost_text_shows_a_player_in_another_case() {
+    let mut app = players(&["Bob"]);
+    type_and_pause(&mut app, "page bo");
+    assert_eq!(editor_row(&mut app), "page bo \u{2192} Bob");
+}
+
+#[test]
+fn no_ghost_text_for_one_character_of_a_player() {
+    let mut app = players(&["Bob"]);
+    assert_eq!(type_for_ghost(&mut app, "page B"), None);
+    every_pause(&mut app);
+    assert_eq!(editor_row(&mut app), "page B");
+}
+
+#[test]
+fn shift_tab_shows_the_next_player() {
+    let mut app = players(&["Bob", "Ann"]);
+    type_text(&mut app, "page ");
+    shift_tab(&mut app);
+    let ghost = editor_row(&mut app);
+    press(&mut app, key(KeyCode::Tab));
+    assert_eq!(
+        (ghost.as_str(), app.input().as_str()),
+        ("page Bob", "page Bob")
+    );
+}
+
+#[test]
+fn the_menu_of_the_players() {
+    let mut app = players(&["Bob", "Ann"]);
+    type_text(&mut app, "page ");
+    ctrl_space(&mut app);
+    assert_eq!(
+        (
+            app.modal().map(mu_tui::modal::Modal::title),
+            menu_rows(&app).expect("a menu")
+        ),
+        (Some("name"), vec!["Ann".to_owned(), "Bob".to_owned()])
+    );
+}
+
+#[test]
+fn no_menu_for_other_game_text() {
+    let mut app = players(&["Bob"]);
+    type_text(&mut app, "look");
+    ctrl_space(&mut app);
+    assert!(app.modal().is_none());
+}
+
+#[test]
+fn no_loose_match_of_a_player() {
+    assert_eq!(menu_after(&["Bob"], "page ob"), Vec::<String>::new());
+}
+
+#[test]
+fn the_menu_leaves_out_a_name_of_the_list() {
+    assert_eq!(menu_after(&["Bob", "Ann"], "page ann "), ["Bob"]);
+}
+
+#[test]
+fn the_menu_leaves_out_a_spaced_name_after_a_name() {
+    assert_eq!(menu_after(&["Jo Ann"], "page Bob jo"), Vec::<String>::new());
+}
+
+#[test]
+fn a_spaced_name_before_other_names() {
+    for (typed, left, completed) in [
+        ("page jo Bob Carl=hi", 12, "page jo Bob Carl=hi"),
+        ("page jo Bob=hi", 7, "page Jo Ann, Bob=hi"),
+        ("page jb Bob=hi", 8, "page jb Bob=hi"),
+    ] {
+        assert_eq!(tab_after(&["Jo Ann"], typed, left), completed);
+    }
+}
+
+#[test]
+fn enter_in_the_menu_accepts_a_player_and_sends_nothing() {
+    let mut app = players(&["Bob"]);
+    type_text(&mut app, "page b");
+    ctrl_space(&mut app);
+    let effects = press(&mut app, key(KeyCode::Enter));
+    assert_eq!(
+        (effects, app.modal().is_none(), app.input()),
+        (Vec::new(), true, "page Bob".to_owned())
+    );
+}
+
+#[test]
+fn an_equals_sign_closes_the_menu() {
+    let mut app = players(&["Bob"]);
+    type_text(&mut app, "page Bob");
+    ctrl_space(&mut app);
+    let open = app.modal().is_some();
+    type_text(&mut app, "=");
+    assert_eq!(
+        (open, app.modal().is_none(), app.input()),
+        (true, true, "page Bob=".to_owned())
+    );
+}
+
 #[test]
 fn a_name_with_text_after_it_gets_no_second_space() {
     let mut app = app(&["alpha/aria", "beta/bryn"]);

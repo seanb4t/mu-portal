@@ -102,7 +102,7 @@ Two names are equal if their lowercase forms are equal, with `str::to_lowercase`
 
 `Matches` gets a third kind, `Player`. `matches` first reads a client command, as now. If the text is none, it calls `NameList::parse` with the name commands of the world in focus, and finds the word at the cursor. So `complete`, `complete-next`, the ghost text and the menu need no second path. `completion.rs` decides three things by the kind: the filter (prefix only), the text to insert (a comma after a spaced name in a list with no comma), and the title `name`. With a cursor in a name list, `complete` gives true with no match, so the key does not reach the editor.
 
-The text after the cursor and before the next comma, space or `=` stays as it is, as in a command. A name with a space is not offered after a name with no comma before it, because a comma after it would join the two names. It is also not offered before two or more names with no comma, because the new comma would join those. Before one name it is offered, and the comma splits the two.
+The text after the cursor and before the next comma, space or `=` stays as it is. A name with a space is not offered after a name with no comma before it, because a comma after it would join the two names. It is also not offered before two or more names with no comma, because the new comma would join those. Before one name it is offered, and the comma splits the two.
 
 Alternative: quotes around a spaced name, as TinyMUX reads them. Rejected: Evennia splits only at commas, and the scripts of Evennia and PennMUSH do not read a quoted name in a list with commas. The comma is the form that `@mu/mux` defines for each type.
 
