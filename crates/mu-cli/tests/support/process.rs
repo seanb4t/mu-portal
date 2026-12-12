@@ -391,9 +391,9 @@ impl ServerProcess {
     /// Waits until the server has `world` as connected. The session takes a line only then, and
     /// a game sees the connection earlier.
     pub async fn up(&self, world: &str) {
+        let client = self.client();
         wait_until(BOUND, format_args!("connect of {world}"), async {
-            while !self
-                .client()
+            while !client
                 .list_worlds()
                 .await
                 .unwrap()
