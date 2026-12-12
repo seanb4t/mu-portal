@@ -24,6 +24,7 @@ use crate::event::{Event, EventKind, NewEvent, Seq, Source};
 use crate::framer::{Framer, Inbound, NewFramer};
 use crate::id::WorldId;
 use crate::journal::{Journal, RETRY, RETRY_TOTAL};
+use crate::player_names::NameSettings;
 use crate::registry::Router;
 use crate::rules::{RuleState, Rules};
 use crate::script::{
@@ -268,10 +269,27 @@ pub(crate) struct Settings {
     pub(crate) rules: Rules,
     /// The count of KiB of a line that the rules see.
     pub(crate) match_kib: MatchKib,
+    /// What the names of the players of the events need.
+    pub(crate) names: Arc<NameSettings>,
     pub(crate) handlers: Vec<Arc<dyn Handler>>,
 }
 
+/// The settings of a session that the portal gives out.
+#[derive(Clone, PartialEq)]
+pub(crate) struct Published {
+    pub(crate) line_break: Option<LineBreak>,
+    pub(crate) names: Arc<NameSettings>,
+}
+
 impl Settings {
+    /// The settings that the portal gives out.
+    pub(crate) fn published(&self) -> Published {
+        Published {
+            line_break: self.line_break.clone(),
+            names: Arc::clone(&self.names),
+        }
+    }
+
     /// The password of a fixed source, which the session keeps.
     fn fixed_password(&self) -> Option<Secret> {
         match &self.secret {
@@ -287,8 +305,8 @@ pub(crate) struct SessionParts {
     pub(crate) journal: Arc<dyn Journal>,
     pub(crate) router: Router,
     pub(crate) state: watch::Sender<WorldStatus>,
-    /// Where the session publishes the line break that it uses.
-    pub(crate) line_break: watch::Sender<Option<LineBreak>>,
+    /// Where the session publishes the settings that it uses.
+    pub(crate) published: watch::Sender<Published>,
     pub(crate) requests: mpsc::UnboundedReceiver<Request>,
     /// Set by [`crate::Portal::stop`]. After it, the session refuses each connect.
     pub(crate) stopped: Arc<AtomicBool>,
@@ -645,11 +663,11 @@ impl Session {
         };
         self.settings = *settings;
         self.password = self.settings.fixed_password();
-        let line_break = &self.settings.line_break;
-        let new = self.parts.line_break.send_if_modified(|published| {
-            let changed = published != line_break;
+        let settings = self.settings.published();
+        let new = self.parts.published.send_if_modified(|published| {
+            let changed = *published != settings;
             if changed {
-                published.clone_from(line_break);
+                *published = settings;
             }
             changed
         });

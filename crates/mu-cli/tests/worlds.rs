@@ -446,3 +446,195 @@ async fn list_worlds_shows_the_line_break() {
         [("alpha/aria", None), ("beta/bryn", Some("%r"))]
     );
 }
+
+#[tokio::test]
+async fn list_worlds_shows_the_name_commands() {
+    // A type with no `extends` sets no name command.
+    let conf = ConfigDir::tcp_world(4201, "")
+        .file("types/plain.toml", "")
+        .file(
+            "games/alpha.toml",
+            "extends = \"plain\"\nhost = \"127.0.0.1\"\nport = 4201\n",
+        );
+    let session = Session::start(
+        ServerBuilder::new()
+            .arg("--config")
+            .arg(conf.path())
+            .fake_worlds(&["beta/bryn"]),
+    )
+    .await;
+    let worlds = session.client.list_worlds().await.unwrap();
+    let commands: Vec<(&str, Vec<&str>)> = worlds
+        .iter()
+        .map(|world| {
+            let commands = world.name_commands.iter().map(String::as_str).collect();
+            (world.id.as_str(), commands)
+        })
+        .collect();
+    assert_eq!(
+        commands,
+        [
+            ("alpha/aria", vec![]),
+            ("beta/bryn", vec!["p", "page", "w", "whisper"])
+        ]
+    );
+}
+
+#[tokio::test]
+async fn the_fake_world_sends_a_given_line() {
+    let mut session = Session::with_worlds(&["alpha/aria"]).await;
+    let welcome = session.welcome("alpha/aria").await;
+    let client = session.client.clone();
+    client
+        .send("alpha/aria", "@line Bob pages: hi")
+        .await
+        .unwrap();
+    let next = session
+        .kind("alpha/aria", EventKind::EVENT_KIND_LINE, welcome.seq)
+        .await;
+    assert_eq!(next.text, "Bob pages: hi");
+}
+
+// The names of players in the events.
+
+/// The game line `text` of the fake world `alpha/aria` after the player sends `line`.
+async fn answer(line: &str, text: &str) -> mu_proto::Event {
+    let mut session = Session::with_worlds(&["alpha/aria"]).await;
+    session.client.send("alpha/aria", line).await.unwrap();
+    session.line("alpha/aria", text).await
+}
+
+/// The names in the event of each line of `lines`, which the player sends to a fake world.
+async fn typed_names(lines: &[&str]) -> Vec<Vec<String>> {
+    let mut session = Session::with_worlds(&["alpha/aria"]).await;
+    let mut names = Vec::new();
+    for line in lines {
+        session.client.send("alpha/aria", line).await.unwrap();
+        let event = session
+            .until(&format!("the player event {line:?}"), |event| {
+                event.kind == EventKind::EVENT_KIND_INPUT && event.text == *line
+            })
+            .await;
+        names.push(event.player_names);
+    }
+    names
+}
+
+/// A session on `conf` and a game on TCP that sends `bytes` at the connect, with the world
+/// `alpha/<character>`.
+async fn playing(
+    bytes: &[u8],
+    character: &str,
+    fields: &str,
+) -> (Session, ConfigDir, mu_fake_server::Listening) {
+    let game = ScriptedGame::new(Script::new().send(bytes));
+    let listening = game.listen().await.unwrap();
+    let conf = ConfigDir::tcp_world(listening.addr().port(), "").file(
+        &format!("characters/alpha/{character}.toml"),
+        &format!("autoconnect = true\n{fields}"),
+    );
+    let builder = ServerBuilder::new()
+        .arg("--config")
+        .arg(conf.path())
+        .env("ALPHA_PW", Some(PW));
+    (Session::start(builder).await, conf, listening)
+}
+
+#[tokio::test]
+async fn the_sender_of_a_page() {
+    let page = answer("@line Bob pages: hi", "Bob pages: hi").await;
+    assert_eq!(
+        (page.player_names, page.streams),
+        (vec!["Bob".to_owned()], vec!["main".to_owned()])
+    );
+}
+
+#[tokio::test]
+async fn a_line_that_only_quotes_a_page() {
+    let said = answer("Bob pages: hi", "You say, \"Bob pages: hi\"").await;
+    assert_eq!(said.player_names, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_colored_page() {
+    let (mut session, _conf, _listening) =
+        playing(b"\x1b[1mBob\x1b[0m pages: hi\r\n", "aria", "").await;
+    let page = session
+        .kind("alpha/aria", EventKind::EVENT_KIND_LINE, 0)
+        .await;
+    assert!(page.text.contains("\x1b[1m"), "{:?}", page.text);
+    assert_eq!(page.player_names, ["Bob"]);
+}
+
+#[tokio::test]
+async fn the_names_of_a_typed_list() {
+    assert_eq!(
+        typed_names(&[
+            "page Bob  Ann=hi",
+            "P Jo Ann, Bob=hi",
+            "w \"Jo Ann\" Bob=a=b"
+        ])
+        .await,
+        [["Bob", "Ann"], ["Jo Ann", "Bob"], ["Jo Ann", "Bob"]]
+    );
+}
+
+#[tokio::test]
+async fn a_typed_line_with_no_list() {
+    let lines = [
+        "page hello there",
+        "look Bob=x",
+        "pages Bob=x",
+        "page =hi",
+        "page/noeval Bob=hi",
+    ];
+    assert_eq!(
+        typed_names(&lines).await,
+        [const { Vec::<String>::new() }; 5]
+    );
+}
+
+#[tokio::test]
+async fn the_login_name_is_no_name() {
+    let (mut session, _conf, _listening) = playing(
+        b"Jo Ann pages: a\r\nBob pages: b\r\n",
+        "jo-ann",
+        "[login]\nname = \"Jo Ann\"\nsecret = \"env:ALPHA_PW\"\n",
+    )
+    .await;
+    let own = session.line("alpha/jo-ann", "Jo Ann pages: a").await;
+    let other = session.line("alpha/jo-ann", "Bob pages: b").await;
+    assert_eq!(
+        (own.player_names, other.player_names),
+        (vec![], vec!["Bob".to_owned()])
+    );
+}
+
+#[tokio::test]
+async fn the_warning_of_a_slow_name_pattern() {
+    let line = "a".repeat(40);
+    let (mut session, _conf, _listening) = playing(
+        format!("{line}\r\n{line}\r\nlast\r\n").as_bytes(),
+        "aria",
+        "[names]\npatterns = ['^(a|aa)+\\1b']\n",
+    )
+    .await;
+    session.line("alpha/aria", "last").await;
+    let named = |text: &str| text.contains("names.patterns[0]");
+    let warning = session.server.wait_stderr(named).await.unwrap();
+    let count = session
+        .server
+        .stderr()
+        .iter()
+        .filter(|text| named(text))
+        .count();
+    assert_eq!(
+        (
+            count,
+            warning.contains("alpha/aria"),
+            warning.contains(&line)
+        ),
+        (1, true, false),
+        "{warning}"
+    );
+}

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use clap::CommandFactory as _;
 use clap::{Args, ValueEnum};
-use mu_core::world::DirSnapshot;
+use mu_core::world::{DirSnapshot, built_in_names};
 use mu_core::{LineBreak, Reconnect, ResolvedWorld, SecretRef, WorldId, load_password};
 use mu_fake_server::FakeTransport;
 use mu_server::secrets::SecretRouter;
@@ -328,6 +328,7 @@ fn load_worlds(
     // The record of a restart says which worlds connect at this start.
     host.autoconnect(restart_record(std::env::var_os(RESTART_ENV)));
     let line_break = LineBreak::new("%r").map_err(|error| error.to_string())?;
+    let names = built_in_names("tinymux").map_err(|error| error.to_string())?;
     // The worlds load before the runtime of `serve_worlds` starts, and a read of a store needs
     // the timer and the process driver of a runtime.
     let reads = tokio::runtime::Builder::new_current_thread()
@@ -343,6 +344,7 @@ fn load_worlds(
             autoconnect: true,
             reconnect: Reconnect::Off,
             line_break: Some(line_break.clone()),
+            names: names.clone(),
             rules: host.global_rules().clone(),
             scripts: host.global_scripts().to_vec(),
             ..ResolvedWorld::with_default_login(fake.id.clone(), fake.secret.clone())

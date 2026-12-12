@@ -120,6 +120,9 @@ message Event {
   string id = 7;
   // The 1 to 8 stream names of the event. A client reads an empty list as `main`.
   repeated string streams = 8;
+  // The names of players in the event: the sender of a page or a whisper, or the names in the
+  // list of a line that the player typed. The own character is no such name.
+  repeated string player_names = 9;
 }
 
 enum EventKind {
@@ -171,6 +174,8 @@ message World {
   // The text that the game reads as a line break inside one command. A world with none takes
   // only a text of one line.
   optional string line_break = 4;
+  // The command words of the game that take a list of players, such as `page`.
+  repeated string name_commands = 5;
 }
 
 message SendRequest {
