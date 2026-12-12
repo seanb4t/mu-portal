@@ -34,7 +34,7 @@ A rule SHALL have a match part, with `pattern`, `until` and `lines`, and actions
 - **AND** the exit status is 1
 
 ### Requirement: The fields of a rule are checked at the load
-In a rule with an action, `pattern` and `until` SHALL be strings that compile as regular expressions. `lines` SHALL be an integer from 1 to 1000, in a rule that has `until`. `stream` SHALL be a string or a list of 1 to 8 strings. The server SHALL turn each entry of `stream` with no `$` to lower case. Then each such entry SHALL be a valid stream name other than `notices`, because only the client writes that stream. Each error SHALL name the file, the id and the field.
+In a rule with an action, `pattern` and `until` SHALL be strings that compile as regular expressions. `lines` SHALL be an integer from 1 to 1000, in a rule that has `until`. `stream` SHALL be a string or a list of 1 to 8 strings. The server SHALL turn each entry of `stream` with no `$` to lower case. Then each such entry SHALL be a valid stream name other than `notices` and `sent`, because only the client writes those streams. Each error SHALL name the file, the id and the field.
 
 #### Scenario: A pattern that does not compile
 - **GIVEN** the character `alpha/aria` has the rule `chan` with `pattern = "(["` and `stream = "chat"`
@@ -88,6 +88,17 @@ In a rule with an action, `pattern` and `until` SHALL be strings that compile as
 - **WHEN** the user runs `mu world list --config <dir>`
 - **THEN** stderr names `games/alpha.toml`, `chan` and `NOTICES`
 - **AND** the exit status is 1
+
+#### Scenario: A fixed stream names sent
+- **GIVEN** the game `alpha` has the rule `chan` with `pattern = "x"` and `stream = ["main", "SENT"]`
+- **WHEN** the user runs `mu world list --config <dir>`
+- **THEN** stderr names `games/alpha.toml`, `chan` and `SENT`
+- **AND** the exit status is 1
+
+#### Scenario: A fixed stream that starts with sent
+- **GIVEN** `global.toml` has the rule `mail` with `pattern = '^MAIL'` and `stream = "sent-mail"`
+- **WHEN** the user runs `mu world match alpha/aria --config <dir>` with the stdin line `MAIL: one`
+- **THEN** stdout is the line `sent-mail` TAB `MAIL: one`
 
 ### Requirement: A stream name is an id
 A stream name SHALL be lower case. Before mu checks a name, it SHALL turn each upper-case letter to lower case. A stream name SHALL be 1 to 32 characters from `a` to `z`, `0` to `9` and `-`. It SHALL start with a letter, and SHALL NOT be a word of the layout sentences. These are the rules of a block id, so a stream name can also be the id of an `output`.
@@ -164,7 +175,7 @@ The server SHALL expand `$1`, `$name`, `${name}` and `$$` in each entry of `stre
 - **THEN** stdout is the line `pages,main` TAB `Bob pages: hi`
 
 ### Requirement: A bad name is reported once
-A name from a capture is bad if it is not valid, or if it is `notices`, because only the client writes that stream. If a name from a capture is bad, the server SHALL record a script error event that names the rule and the name. It SHALL record no other bad-name event for that rule until the world connects again.
+A name from a capture is bad if it is not valid, or if it is `notices` or `sent`, because only the client writes those streams. If a name from a capture is bad, the server SHALL record a script error event that names the rule and the name. It SHALL record no other bad-name event for that rule until the world connects again.
 
 #### Scenario: Two bad names
 - **GIVEN** `global.toml` has the rule `chan` with `pattern = '^You say, "\[([^\]]+)\] '` and `stream = "chan-$1"`
@@ -178,6 +189,12 @@ A name from a capture is bad if it is not valid, or if it is `notices`, because 
 - **WHEN** the user runs `mu world match alpha/aria --config <dir>` with the stdin line `[notices] hi`
 - **THEN** stdout is the line `main` TAB `[notices] hi`
 - **AND** stderr names `chan` and `notices`
+
+#### Scenario: A capture names sent
+- **GIVEN** `global.toml` has the rule `chan` with `pattern = '^\[(\w+)\] '` and `stream = "$1"`
+- **WHEN** the user runs `mu world match alpha/aria --config <dir>` with the stdin lines `[sent] hi` and `[Sent] yo`
+- **THEN** stdout is the lines `main` TAB `[sent] hi` and `main` TAB `[Sent] yo`
+- **AND** exactly one line of stderr names `chan` and `sent`
 
 ### Requirement: Only lines from the game are matched
 The server SHALL run the rules on the lines from the game only. Each other event SHALL have the one stream `main`. Prompts, side-protocol messages, player lines, echoes, logins, connects and script errors are such events.
@@ -412,3 +429,18 @@ IF the engine panics during a match of a rule, THEN the server SHALL catch the p
 - **WHEN** the rules of the world match the lines `Aria` and `WHO`
 - **THEN** the streams of the two lines are `who` and `main`
 - **AND** the line `Aria` gives one error whose text contains `who` and `panicked`
+
+### Requirement: A hook cannot name a stream of the client
+IF a hook gives a line from the game a list of streams that holds `notices` or `sent`, THEN the line SHALL have the one stream `main`. The server SHALL record a script error event that names that stream. It SHALL record no other such error for the hooks of that world until the world connects again.
+
+#### Scenario: A hook names the notices
+- **GIVEN** a world with a test hook that gives each game line that contains `hi` the streams `notices` and `pages`
+- **WHEN** the game sends `hi one` and then `hi two`
+- **THEN** both game events have the one stream `main`
+- **AND** the journal holds exactly one script error event, and its text contains `notices`
+
+#### Scenario: A hook names sent
+- **GIVEN** a world with a test hook that gives each game line that contains `hi` the streams `pages` and `sent`
+- **WHEN** the game sends `hi one` and then `hi two`
+- **THEN** both game events have the one stream `main`
+- **AND** the journal holds exactly one script error event, and its text contains `sent`
