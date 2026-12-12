@@ -1677,6 +1677,21 @@ fn a_list_of_streams_names_the_notices() {
 }
 
 #[test]
+fn a_fixed_stream_names_sent() {
+    let config = game_rule("pattern = \"x\"\nstream = [\"main\", \"SENT\"]");
+    fails_naming(&config.list(), &["games/alpha.toml", "chan", "SENT"]);
+}
+
+#[test]
+fn a_fixed_stream_that_starts_with_sent() {
+    let config = with_rules(&rule("mail", "pattern = '^MAIL'\nstream = \"sent-mail\""));
+    assert_eq!(
+        match_lines(&config, &["MAIL: one"]),
+        "sent-mail\tMAIL: one\n"
+    );
+}
+
+#[test]
 fn a_stream_name_that_is_a_word() {
     let config = game_rule("pattern = \"x\"\nstream = \"showing\"");
     fails_naming(&config.list(), &["games/alpha.toml", "chan", "showing"]);
@@ -2108,6 +2123,26 @@ fn a_capture_names_the_notices() {
     assert_eq!(
         (succeeds(&output), named),
         ("main\t[notices] hi\n".to_owned(), true),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_capture_names_sent() {
+    let config = with_rules(&rule("chan", "pattern = '^\\[(\\w+)\\] '\nstream = \"$1\""));
+    let output = matched(&config, "alpha/aria", &["[sent] hi", "[Sent] yo"]);
+    let text = stderr(&output);
+    let named = text
+        .lines()
+        .filter(|line| {
+            ["chan", "`sent`", "only the client writes"]
+                .iter()
+                .all(|part| line.contains(part))
+        })
+        .count();
+    assert_eq!(
+        (succeeds(&output), named),
+        ("main\t[sent] hi\nmain\t[Sent] yo\n".to_owned(), 1),
         "{text}"
     );
 }

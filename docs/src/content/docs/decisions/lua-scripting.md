@@ -62,7 +62,7 @@ The server also watches `scripts/`, so a saved script needs no reload. After a f
 
 ### Trust
 
-- A shared plugin cannot set the host, the port, TLS or a credential of a world. It can read the login name.
+- A shared plugin cannot set the host, the port, TLS, a credential or a field of the table `anti_idle` of a world. It can read the login name.
 - No Lua state ever holds a password, trusted or not. The session fills the login template itself. A script that starts a login sends a `login` command, and the server adds the credentials.
 - The journal records the login line with the password replaced by `****`.
 - A script can send to its own world. A send to another world needs a trusted layer of the owner, never a shared plugin.

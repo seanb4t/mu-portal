@@ -2718,6 +2718,55 @@ fn an_anti_idle_line_in_the_default_layout() {
     );
 }
 
+/// The worlds of [`two_worlds`] with the focus on `alpha/aria` and no mark.
+fn two_seen_worlds() -> Model {
+    let mut app = two_worlds();
+    press(&mut app, ctrl('n'));
+    press(&mut app, ctrl('p'));
+    assert_eq!(top(&mut app), "[alpha/aria] beta/bryn");
+    app
+}
+
+#[test]
+fn an_anti_idle_line_gives_no_mark() {
+    let mut app = two_seen_worlds();
+    on_event(&mut app, anti_idle("beta/bryn", "@@"));
+    assert_eq!(top(&mut app), "[alpha/aria] beta/bryn");
+}
+
+#[test]
+fn an_anti_idle_line_in_a_pane_of_all_worlds_gives_no_mark() {
+    let mut app = two_seen_worlds();
+    with_layout(
+        &mut app,
+        &[
+            "output",
+            "tabs above main",
+            "editor below main",
+            "output as sent of all worlds right of main",
+        ],
+    );
+    on_event(&mut app, anti_idle("beta/bryn", "@@"));
+    assert_eq!(sent_rows(&mut app), ["beta/bryn: > @@"]);
+    assert_eq!(top(&mut app), "[alpha/aria] beta/bryn");
+}
+
+#[test]
+fn the_reply_to_an_anti_idle_line_gives_a_mark() {
+    let mut app = two_seen_worlds();
+    on_event(&mut app, anti_idle("beta/bryn", "IDLE"));
+    on_event(&mut app, game("beta/bryn", "Huh?"));
+    assert_eq!(top(&mut app), "[alpha/aria] beta/bryn*");
+}
+
+#[test]
+fn an_anti_idle_line_keeps_a_mark() {
+    let mut app = two_seen_worlds();
+    on_event(&mut app, game("beta/bryn", "A bell rings."));
+    on_event(&mut app, anti_idle("beta/bryn", "@@"));
+    assert_eq!(top(&mut app), "[alpha/aria] beta/bryn*");
+}
+
 #[test]
 fn an_output_for_the_echo() {
     let mut app = two_worlds();

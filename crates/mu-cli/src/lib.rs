@@ -21,7 +21,7 @@ pub mod socket;
 pub mod telemetry;
 pub mod world;
 
-use std::io::Write;
+use std::io::{IsTerminal as _, Write};
 use std::process::ExitCode;
 
 use clap::{Args, CommandFactory, Parser, Subcommand};
@@ -57,6 +57,16 @@ pub(crate) fn warn(verb: &str, message: &dyn std::fmt::Display) {
 /// `--version`, but any other failed write fails the verb.
 pub(crate) fn print(verb: &str, text: &str) -> ExitCode {
     print_to(&mut std::io::stdout(), verb, text)
+}
+
+/// Writes `text` to stdout as [`print`] does. If stdout is a terminal, each control character but
+/// a line break and a tab becomes U+FFFD, as [`report`] writes it.
+pub(crate) fn print_filtered(verb: &str, text: &str) -> ExitCode {
+    if std::io::stdout().is_terminal() {
+        print(verb, &mu_config::filter(text, &mu_config::REPORT))
+    } else {
+        print(verb, text)
+    }
 }
 
 fn print_to(out: &mut impl Write, verb: &str, text: &str) -> ExitCode {

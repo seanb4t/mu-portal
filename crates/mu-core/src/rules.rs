@@ -13,12 +13,16 @@ use std::time::{Duration, Instant};
 
 use fancy_regex::{Captures, Regex, RegexBuilder};
 use mu_config::ansi::{SCREEN, Sink, walk};
-use mu_config::stream::{NOTICES, STREAMS_MAX, StreamName, Streams};
+use mu_config::stream::{NOTICES, SENT, STREAMS_MAX, StreamName, Streams};
 
 use crate::world::{ConfigError, Entry, FieldError, MatchKib};
 
 /// The name in the errors of the streams that a hook set.
 const HOOK: &str = "hook";
+
+/// The streams that only the client writes, so no rule and no hook can name them for a line from
+/// the game.
+const CLIENT_STREAMS: [&str; 2] = [NOTICES, SENT];
 
 /// The count of lines of a capture with no `lines`.
 pub const LINES_DEFAULT: u16 = 100;
@@ -114,10 +118,13 @@ fn lines(id: &str, value: &toml::Value) -> Result<u16, FieldError> {
 }
 
 /// `text` in lower case as the name of a stream of a line from the game, or the reason that it is
-/// none. Only the client writes the stream [`NOTICES`], so the game cannot name it.
+/// none. The game cannot name a stream of [`CLIENT_STREAMS`].
 fn game_stream(text: &str) -> Result<StreamName, &'static str> {
-    if text.eq_ignore_ascii_case(NOTICES) {
-        return Err("only the client writes the stream notices");
+    if CLIENT_STREAMS
+        .iter()
+        .any(|name| text.eq_ignore_ascii_case(name))
+    {
+        return Err("only the client writes that stream");
     }
     StreamName::new(text)
 }
@@ -130,7 +137,7 @@ fn template(id: &str, text: &str) -> Result<Template, FieldError> {
         field_error(
             id,
             "stream",
-            format!("`{text}` is not a stream name: {reason}"),
+            format!("the stream `{text}` is refused: {reason}"),
         )
     })
 }
@@ -211,9 +218,12 @@ impl Rule {
         &self.id
     }
 
-    /// The streams of the action `stream` for a match with `captures`, or the bad name. A name
-    /// from a capture that is `notices` is bad.
-    fn streams(&self, captures: &Captures<'_, str>) -> Result<Option<Streams>, String> {
+    /// The streams of the action `stream` for a match with `captures`, or the bad name and the
+    /// reason. A name from a capture that is in [`CLIENT_STREAMS`] is bad.
+    fn streams(
+        &self,
+        captures: &Captures<'_, str>,
+    ) -> Result<Option<Streams>, (String, &'static str)> {
         let Some(templates) = self.actions.iter().find_map(Action::templates) else {
             return Ok(None);
         };
@@ -225,7 +235,7 @@ impl Rule {
                     let mut expanded = String::new();
                     captures.expand(text, &mut expanded);
                     let lower = expanded.to_ascii_lowercase();
-                    names.push(game_stream(&lower).map_err(|_| lower)?);
+                    names.push(game_stream(&lower).map_err(|reason| (lower, reason))?);
                 }
             }
         }
@@ -469,9 +479,9 @@ impl RuleState {
             let streams = match rule.streams(&captures) {
                 Ok(Some(streams)) => streams,
                 Ok(None) => Streams::main(),
-                Err(name) => {
+                Err((name, reason)) => {
                     let text = format!(
-                        "rule {}: `{name}` is not a stream name, so the line goes to main",
+                        "rule {}: the stream `{name}` is refused, so the line goes to main: {reason}",
                         rule.id
                     );
                     self.report(&mut errors, &rule.id, ErrorKind::BadName, text);
@@ -531,20 +541,27 @@ impl RuleState {
         value
     }
 
-    /// The streams that a hook set for a line from the game. Streams that hold [`NOTICES`] give
-    /// [`Streams::main`] and an error, which is reported once until [`Self::reset`].
+    /// The streams that a hook set for a line from the game. Streams that hold
+    /// [`NOTICES`] or [`SENT`] give [`Streams::main`] and an error. One such error is reported
+    /// until [`Self::reset`], whatever the name.
     pub fn hooked(&mut self, streams: Streams) -> Route {
         let mut errors = Vec::new();
-        if !streams.names().contains(&StreamName::notices()) {
+        let Some(name) = streams
+            .names()
+            .iter()
+            .find(|name| CLIENT_STREAMS.contains(&name.as_str()))
+        else {
             return Route { streams, errors };
-        }
+        };
         if !self.hook_reported {
             self.hook_reported = true;
             errors.push(RuleError {
                 rule: HOOK.to_owned(),
                 kind: ErrorKind::BadName,
-                text: "a hook named the stream notices, which only the client writes, so the line goes to main"
-                    .to_owned(),
+                text: format!(
+                    "a hook named the stream {}, which only the client writes, so the line goes to main",
+                    name.as_str()
+                ),
             });
         }
         Route {

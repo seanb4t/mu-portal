@@ -1938,13 +1938,15 @@ fn on_client(model: &mut Model, item: ClientEvent) -> Vec<Effect> {
 }
 
 /// Whether `event` is the echo of a line to the game, which has its own stream whatever streams
-/// the server gives the event: a send, or an input of the system, such as the anti-idle line.
+/// the server gives the event: a send, or an anti-idle line.
 fn is_echo(event: &mu_proto::Event) -> bool {
-    match event.source.as_known() {
-        Some(Source::SOURCE_PLAYER) => true,
-        Some(Source::SOURCE_SYSTEM) => event.kind.as_known() == Some(EventKind::EVENT_KIND_INPUT),
-        _ => false,
-    }
+    event.source.as_known() == Some(Source::SOURCE_PLAYER) || is_anti_idle(event)
+}
+
+/// Whether `event` is an anti-idle line: an input of the system.
+fn is_anti_idle(event: &mu_proto::Event) -> bool {
+    event.source.as_known() == Some(Source::SOURCE_SYSTEM)
+        && event.kind.as_known() == Some(EventKind::EVENT_KIND_INPUT)
 }
 
 /// One event of a world: its state and its times, and its line in the pane of the world.
@@ -1958,7 +1960,8 @@ fn on_event(model: &mut Model, event: &mu_proto::Event) -> Vec<Effect> {
         Vec::new()
     };
     let mut effects: Vec<Effect> = effects;
-    let unseen = model.focus != Some(index);
+    // An anti-idle line is no activity.
+    let unseen = model.focus != Some(index) && !is_anti_idle(event);
     let world = &mut model.worlds[index];
     world.unseen |= unseen;
     match event.kind.as_known() {

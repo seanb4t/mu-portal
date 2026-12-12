@@ -104,7 +104,7 @@ The anti-idle line keeps the game from booting a player who types nothing. In th
 
 The mode `"idle"` needs a command. Each built-in type sets one, so a world needs no command of its own. A world in the mode `"idle"` whose type chain has no built-in type must set `anti_idle.command`. A command that is empty or holds a line break is an error.
 
-The journal records each anti-idle line as an input with the origin `system`. A client shows it in the stream `sent`, as it shows the lines that you send. The scripts can change or skip the line, as [The idle function](#the-idle-function) tells.
+The journal records each anti-idle line as an input with the origin `system`. A client shows it in the stream `sent`, as it shows the lines that you send. An anti-idle line does not mark its world with `*` in the tabs, but a reply of the game does. The scripts can change or skip the line, as [The idle function](#the-idle-function) tells.
 
 On RhostMUSH, each read of the connection starts the idle time of the player again, and a NOP is a read. So with the keepalive on, a RhostMUSH player never looks idle to other players. To change that, set `keepalive.mode = "off"` in the game file. A RhostMUSH game can turn on its switch `null_is_idle`. The game then reads a bare `@@` as its command `idle`, which does not start the idle time again.
 
@@ -286,7 +286,9 @@ An entry of `stream` with `$` is a template. `$1` is the text of group 1, `$name
 
 A stream name has 1 to 32 characters from `a` to `z`, `0` to `9` and `-`, and starts with a letter. It cannot be a word of the layout sentences, such as `with` or `showing`. mu turns each upper-case letter of a name to lower case, so `chan-$1` gives `chan-public` for `[Public]`. A prefix such as `chan-` keeps the names of one rule together, and an output can show all of them with `showing chan-*`.
 
-If a template gives a name that is not valid, such as `chan-role play`, the line goes to `main`. The name `notices` from a template is also bad, because only the client writes that stream. The server records one script error that names the rule and the name. It records no other such error for that rule until the world connects again.
+Only the client writes the streams `notices` and `sent`. So a fixed name of a rule cannot be `notices` or `sent`, and such a rule is an error.
+
+If a template gives a name that is not valid, such as `chan-role play`, the line goes to `main`. The names `notices` and `sent` from a template are also bad. The server records one script error that names the rule and the name. It records no other such error for that rule until the world connects again.
 
 ### Captures of several lines
 
@@ -420,6 +422,8 @@ look
 $ mu world input alpha/aria --idle
 @@
 ```
+
+On a terminal, both commands show each control character of a line, except a tab, as the character U+FFFD. So an escape sequence in a line cannot change what the terminal shows. In a pipe or a file, the output holds the exact text of each line.
 
 ### A saved script
 
