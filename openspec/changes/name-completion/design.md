@@ -88,7 +88,7 @@ Alternative: the type holds one page format as a template. Rejected: each server
 
 ### D5: The session gives out its names
 
-`SessionParts` and `Entry` get a second `watch` channel, beside `line_break`. Its value is a `NameSettings`: the `Names` of the world, its `match_kib`, its login name if it has one, and the character part of its id. `NameFinder` needs nothing else. The session publishes the new value where it publishes the line break, at the start and at each connect that takes new settings. A change counts as a change of the list of the worlds, so each client asks for the list again. `Portal::names(world)` reads the channel, and gives none for a world that the portal does not hold. The login name is not a secret, but it does not go to a client in this change. `World` in the API gets `repeated string name_commands = 5`.
+`SessionParts` and `Entry` get a second `watch` channel, beside `line_break`. Its value is a `NameSettings`: the `Names` of the world, its `match_kib`, and its login name if it has one. `NameFinder` needs nothing else, and it reads the character part from the id of the event. The session publishes the new value where it publishes the line break, at the start and at each connect that takes new settings. A change counts as a change of the list of the worlds, so each client asks for the list again. `Portal::names(world)` reads the channel, and gives none for a world that the portal does not hold. The login name is not a secret, but it does not go to a client in this change. `World` in the API gets `repeated string name_commands = 5`.
 
 Alternative: the line break goes into the same struct. The apply can choose it if the two sends make the code longer. The behavior is the same.
 
@@ -172,6 +172,8 @@ The client guide `docs/src/content/docs/guides/client.md` gets a section on the 
 | The fake world stands in for a game | D9 |
 | The fake world answers like a game | D9 |
 | Each built-in type holds its command scripts | D8 |
+| A script is a file in the directory of its layer | D8 |
+| A built-in type holds scripts | D8 |
 | PennMUSH pages a list with spaces | D8 |
 | RhostMUSH doubles the backslash and pages a list with commas | D8 |
 | TinyMUX pages and whispers a list with commas | D8 |

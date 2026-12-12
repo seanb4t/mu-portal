@@ -1451,13 +1451,19 @@ fn a_script_of_each_layer() {
     let text = succeeds(&a_script_in_each_layer().show("alpha/aria"));
     let mut scripts = ids(&text, "scripts");
     scripts.sort();
-    assert_eq!(scripts, ["c", "g", "mux-emit", "o", "t"]);
+    assert_eq!(
+        scripts,
+        ["c", "g", "mux-emit", "mux-page", "mux-whisper", "o", "t"]
+    );
 }
 
 #[test]
 fn the_run_order_and_the_sources() {
     let text = succeeds(&a_script_in_each_layer().show("alpha/aria"));
-    assert_eq!(ids(&text, "scripts"), ["c", "g", "o", "t", "mux-emit"]);
+    assert_eq!(
+        ids(&text, "scripts"),
+        ["c", "g", "o", "t", "mux-emit", "mux-page", "mux-whisper"]
+    );
     let entry = text
         .split("\n\n")
         .find(|entry| entry.contains("id = \"g\""))
@@ -1474,7 +1480,8 @@ fn files_that_are_not_lua_files() {
     let text = succeeds(&config.show("alpha/aria"));
     assert_eq!(
         scripts_of(&text),
-        [("mux-emit".to_owned(), "built-in tinymux".to_owned())]
+        ["mux-emit", "mux-page", "mux-whisper"]
+            .map(|id| (id.to_owned(), "built-in tinymux".to_owned()))
     );
 }
 
@@ -1553,12 +1560,18 @@ fn script_ids_of_type(name: &str) -> Vec<String> {
 
 #[test]
 fn the_scripts_of_a_pennmush_world() {
-    assert_eq!(script_ids_of_type("pennmush"), ["mux-page", "mux-emit"]);
+    assert_eq!(
+        script_ids_of_type("pennmush"),
+        ["mux-emit", "mux-page", "mux-whisper"]
+    );
 }
 
 #[test]
 fn the_scripts_of_a_rhostmush_world() {
-    assert_eq!(script_ids_of_type("rhostmush"), ["mux-page", "mux-emit"]);
+    assert_eq!(
+        script_ids_of_type("rhostmush"),
+        ["mux-emit", "mux-page", "mux-whisper"]
+    );
 }
 
 #[test]
@@ -1572,8 +1585,9 @@ fn the_shipped_scripts_of_a_built_in_type() {
     assert_eq!(
         scripts_of(&succeeds(&config.show("alpha/aria"))),
         [
-            ("mux-page".to_owned(), source.clone()),
-            ("mux-emit".to_owned(), source)
+            ("mux-emit".to_owned(), source.clone()),
+            ("mux-page".to_owned(), source),
+            ("mux-whisper".to_owned(), "built-in tinymux".to_owned()),
         ]
     );
 }
@@ -2252,7 +2266,7 @@ fn a_capture_names_sent() {
 
 /// `mu world match alpha/aria --names --config <dir>` with `lines` on stdin.
 fn match_names(config: &Config, lines: &[&str]) -> Output {
-    let input: String = lines.iter().map(|line| format!("{line}\n")).collect();
+    let input = lines.join("\n") + "\n";
     mu_stdin(
         &[
             "world",
@@ -2341,11 +2355,12 @@ fn match_names_of_a_slow_pattern() {
 fn names_are(type_: &str, lines: &[(&str, &str)]) {
     let config = with_game(Config::empty(), "alpha", type_, "aria");
     let texts: Vec<&str> = lines.iter().map(|(line, _)| *line).collect();
-    let expected: String = lines
+    let expected: Vec<String> = lines
         .iter()
-        .map(|(line, name)| format!("{name}\t{line}\n"))
+        .map(|(line, name)| format!("{name}\t{line}"))
         .collect();
-    assert_eq!(succeeds(&match_names(&config, &texts)), expected);
+    let text = succeeds(&match_names(&config, &texts));
+    assert_eq!(text.lines().collect::<Vec<_>>(), expected);
 }
 
 #[test]

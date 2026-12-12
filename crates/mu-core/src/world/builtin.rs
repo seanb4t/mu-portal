@@ -36,7 +36,7 @@ pub const BUILT_IN_TYPES: &[BuiltInType] = &[
     BuiltInType {
         name: "pennmush",
         quirks: include_str!("types/pennmush.toml"),
-        scripts: &[("mux-page", include_str!("types/pennmush/mux-page.lua"))],
+        scripts: &[],
     },
     BuiltInType {
         name: "rhostmush",
@@ -49,7 +49,11 @@ pub const BUILT_IN_TYPES: &[BuiltInType] = &[
     BuiltInType {
         name: "tinymux",
         quirks: include_str!("types/tinymux.toml"),
-        scripts: &[("mux-emit", include_str!("types/tinymux/mux-emit.lua"))],
+        scripts: &[
+            ("mux-emit", include_str!("types/tinymux/mux-emit.lua")),
+            ("mux-page", include_str!("types/tinymux/mux-page.lua")),
+            ("mux-whisper", include_str!("types/tinymux/mux-whisper.lua")),
+        ],
     },
 ];
 

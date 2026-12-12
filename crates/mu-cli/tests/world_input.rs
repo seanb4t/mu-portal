@@ -2,6 +2,9 @@
 
 use std::process::Output;
 
+use mu_config::NameList;
+use mu_core::world::{LayerSource, TomlDirSource, resolve};
+use proptest::prelude::*;
 use support::process::PtyVerb;
 use support::{BASE_GAME, ConfigDir as Config, mu_stdin, stderr, stdout};
 
@@ -580,6 +583,31 @@ fn a_list_of_commas() {
     assert_eq!(lines_of(&config, &["p , ,=hi"]), ["nil"]);
 }
 
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(8))]
+
+    /// Each case gives many lists to one process.
+    #[test]
+    fn the_parser_splits_as_the_module_mux(
+        lists in prop::collection::vec("[ab, \t\u{a0}]{0,12}", 200)
+    ) {
+        let config = with_mux(
+            "local m = mux.page(line) return if m then table.concat(m.names, '|') else 'nil'",
+        );
+        let lines: Vec<String> = lists.iter().map(|list| format!("page {list}=hi")).collect();
+        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+        let parsed: Vec<String> = lines
+            .iter()
+            .map(|line| {
+                let list = NameList::parse(line, &["page"]).expect("a page");
+                let parts: Vec<&str> = list.parts().into_iter().map(|part| &line[part]).collect();
+                if parts.is_empty() { "nil".to_owned() } else { parts.join("|") }
+            })
+            .collect();
+        prop_assert_eq!(lines_of(&config, &lines), parsed);
+    }
+}
+
 #[test]
 fn names_joined_for_pennmush() {
     let config = with_mux(r#"return mux.join({"Jo Ann", "Bob"}, " ", true)"#);
@@ -668,10 +696,63 @@ fn a_list_with_commas_on_pennmush() {
     assert_eq!(
         lines_of(
             &of_type("pennmush"),
-            &["p Jo Ann,Bob=:waves", "page Bob Ann=hi"]
+            &[
+                "p Jo Ann,Bob=:waves",
+                "page Bob Ann=hi",
+                r#"p "Jo Ann" Bob=hi"#
+            ]
         ),
-        [r#"p "Jo Ann" Bob=:waves"#, "page Bob Ann=hi"]
+        [
+            r#"p "Jo Ann" Bob=:waves"#,
+            "page Bob Ann=hi",
+            r#"p "Jo Ann" Bob=hi"#
+        ]
     );
+}
+
+#[test]
+fn a_list_with_commas_on_tinymux() {
+    assert_eq!(
+        lines_of(
+            &of_type("tinymux"),
+            &[
+                "p Jo Ann,=hi",
+                "page Jo Ann, Bob=:waves",
+                "p Bob Ann=hi",
+                r#"p "Jo Ann", Bob=hi"#,
+                "p hello, you",
+            ]
+        ),
+        [
+            r#"p "Jo Ann"=hi"#,
+            r#"page "Jo Ann" Bob=:waves"#,
+            "p Bob Ann=hi",
+            r#"p "Jo Ann", Bob=hi"#,
+            "p hello, you",
+        ]
+    );
+}
+
+#[test]
+fn a_whisper_with_commas_on_tinymux_and_its_children() {
+    let lines = [
+        "w Jo Ann, Bob=hi",
+        "w Bob=hi",
+        r#"whisper "Jo Ann", Bob=;'s hat"#,
+        "whisper Jo Ann,=;'s hat",
+    ];
+    for name in ["tinymux", "pennmush", "rhostmush"] {
+        assert_eq!(
+            lines_of(&of_type(name), &lines),
+            [
+                r#"w "Jo Ann" Bob=hi"#,
+                "w Bob=hi",
+                r#"whisper "Jo Ann", Bob=;'s hat"#,
+                r#"whisper "Jo Ann"=;'s hat"#,
+            ],
+            "{name}"
+        );
+    }
 }
 
 #[test]
@@ -687,6 +768,25 @@ fn a_page_on_rhostmush() {
     assert_eq!(
         lines_of(&of_type("rhostmush"), &["p Bob, Ann=hi", "p Bob Ann=hi"]),
         ["p Bob,Ann=hi", "p Bob Ann=hi"]
+    );
+}
+
+#[test]
+fn a_name_with_a_space_on_rhostmush() {
+    assert_eq!(
+        lines_of(
+            &of_type("rhostmush"),
+            &[
+                "p Jo Ann,=hi",
+                "p Jo Ann, Bob=:waves",
+                r#"p "Jo Ann",Bob=hi"#
+            ]
+        ),
+        [
+            r#"p "Jo Ann"=hi"#,
+            r#"p "Jo Ann",Bob=:waves"#,
+            r#"p "Jo Ann",Bob=hi"#
+        ]
     );
 }
 
@@ -798,6 +898,27 @@ fn other_lines_on_each_type() {
     ];
     for name in TYPES {
         assert_eq!(lines_of(&of_type(name), &lines), lines, "{name}");
+    }
+}
+
+/// The words that `AresMUSH` takes and the module `@mu/mux` does not. Its names hold no space.
+const UNREAD: [(&str, &str); 2] = [("aresmush", "pm"), ("aresmush", "tell")];
+
+#[test]
+fn the_name_commands_reach_a_script() {
+    for name in TYPES {
+        let config = of_type(name);
+        let layers: Box<dyn LayerSource> = Box::new(TomlDirSource::new(config.path()));
+        let worlds = resolve(&[&*layers]).unwrap();
+        for command in worlds[0].names.commands() {
+            let line = format!("{command} Bob, Ann=hi");
+            let changed = lines_of(&config, &[&line]) != [line.as_str()];
+            assert_eq!(
+                changed,
+                !UNREAD.contains(&(name, command.as_str())),
+                "{name}: {command}"
+            );
+        }
     }
 }
 

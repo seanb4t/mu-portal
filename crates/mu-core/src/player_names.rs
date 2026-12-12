@@ -116,8 +116,7 @@ impl NameFinder {
             (EventKind::Input, Source::Player) => Found {
                 names: NameList::parse(&event.text, settings.names.commands())
                     .filter(NameList::is_closed)
-                    .map(|list| list.names())
-                    .unwrap_or_default(),
+                    .map_or_else(Vec::new, |list| list.names()),
                 errors: Vec::new(),
             },
             _ => Found::default(),
@@ -266,9 +265,12 @@ mod tests {
         finder.event(&event, &settings);
     }
 
+    /// The name of each line, and the kinds of its errors.
+    type Lines = Vec<(Option<String>, Vec<ErrorKind>)>;
+
     /// Two lines, a connect and one more line, with the first pattern ending as `end`. Gives the
     /// name of each line, the kinds of its errors, and the matches of the first pattern.
-    fn two_lines_a_connect_and_a_line(end: End) -> (Vec<(Option<String>, Vec<ErrorKind>)>, usize) {
+    fn two_lines_a_connect_and_a_line(end: End) -> (Lines, usize) {
         let names = patterns(&["^(a)", "^a(b)"]);
         let mut finder = NameFinder::default();
         let mut guard = Fake { end, calls: 0 };
@@ -285,7 +287,7 @@ mod tests {
 
     /// The lines of [`two_lines_a_connect_and_a_line`] when the first pattern goes off with one
     /// error of `kind` at each connect, and the second pattern gives the name.
-    fn off_with(kind: ErrorKind) -> (Vec<(Option<String>, Vec<ErrorKind>)>, usize) {
+    fn off_with(kind: ErrorKind) -> (Lines, usize) {
         let line = |kinds: &[ErrorKind]| (Some("b".to_owned()), kinds.to_vec());
         (vec![line(&[kind]), line(&[]), line(&[kind])], 2)
     }
