@@ -2419,6 +2419,7 @@ fn names_of_rhostmush() {
             ("Bob pages: hi", "Bob"),
             ("Bob(b) pages: hi", "Bob"),
             ("(To: Aria(a), and Carol(c)) Bob(b) pages: hi", "Bob"),
+            ("(To: Aria, Carol) Bob pages: (To: x) Ann pages: hi", "Bob"),
             ("From afar, Bob(b)'s here.", "Bob"),
             ("(To: Aria, Carol) From afar, Bob waves.", "Bob"),
             (

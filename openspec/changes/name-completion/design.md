@@ -78,7 +78,7 @@ The types set the two lists. `pennmush` and `rhostmush` get the commands from `t
 
 - `tinymux`: `^(?:To [^:]+, )?NAME pages: `, `^From afar, (?:to [^:]+: )?WORD(?:'s)?END`, `^NAME whispers “`
 - `pennmush`: `^NAME(?: \([^)]*\))? pages(?: [^:]+)?: `, `^From afar(?: \(to [^)]*\))?, WORD(?:'s)?END`, `^NAME whispers(?: to [^:]+)?: `, `^You sense: WORD(?:'s)?END`
-- `rhostmush`: `^(?:\(To: .*\) )?NAME(?:\([^)]*\))? pages: `, `^(?:\(To: .*\) )?From afar, WORD(?:\([^)]*\))?(?:'s)?(?=[\s,.!?;:(]|$)`, `^(?:\(To: .*\) )?You sense that NAME(?:\([^)]*\))? is looking for you in `, `^NAME whispers "`
+- `rhostmush`: `^(?:\(To: .*?\) )?NAME(?:\([^)]*\))? pages: `, `^(?:\(To: .*?\) )?From afar, WORD(?:\([^)]*\))?(?:'s)?(?=[\s,.!?;:(]|$)`, `^(?:\(To: .*?\) )?You sense that NAME(?:\([^)]*\))? is looking for you in `, `^NAME whispers "`
 - `evennia`: `^Account NAME pages: `, `^NAME whispers: "`
 - `aresmush`: `^<PM> \(to [^)]*\) WORD(?:'s)?END`
 
@@ -108,7 +108,7 @@ Alternative: quotes around a spaced name, as TinyMUX reads them. Rejected: Evenn
 
 ### D8: TinyMUX gets `mux-page` and `mux-whisper`
 
-`crates/mu-core/src/world/types/tinymux/mux-page.lua` and `mux-whisper.lua` act on a line whose list holds a comma and no double quote. They write the names with `mux.join(names, " ", true)`, so `p Jo Ann,=hi` becomes `p "Jo Ann"=hi`. `pennmush` inherits both, and the change deletes `crates/mu-core/src/world/types/pennmush/mux-page.lua`, which does the same work. The one difference is a line that the script of today damages: `p "Jo Ann" Bob=hi` gets more quotes, and now passes as typed. `rhostmush` inherits `mux-whisper` and keeps its own `mux-page`, because it joins with commas. That script gives `true` as the last value of `mux.join`, so it quotes a name with a space. It leaves a list with a double quote as typed, so `p "Jo Ann",Bob=hi` still works. Without the `true`, `p Jo Ann,=hi` becomes `p Jo Ann=hi`, which RhostMUSH reads as two names.
+`crates/mu-core/src/world/types/tinymux/mux-page.lua` and `mux-whisper.lua` act on a line whose list holds a comma and no double quote. They write the names with `mux.join(names, " ", true)`, so `p Jo Ann,=hi` becomes `p "Jo Ann"=hi`. `pennmush` inherits both, and the change deletes `crates/mu-core/src/world/types/pennmush/mux-page.lua`, which does the same work for a list with a comma. A page with no comma now passes as typed, and two kinds of line change by it. The script of today damages `p "Jo Ann" Bob=hi` with more quotes. It also takes out the spaces around the `=` in `p Bob = :waves`. The game now gets both lines as typed. `rhostmush` inherits `mux-whisper` and keeps its own `mux-page`, because it joins with commas. That script gives `true` as the last value of `mux.join`, so it quotes a name with a space. It leaves a list with a double quote as typed, so `p "Jo Ann",Bob=hi` still works. Without the `true`, `p Jo Ann,=hi` becomes `p Jo Ann=hi`, which RhostMUSH reads as two names.
 
 The words of the commands are in two places, `names.commands` of each type and the module `@mu/mux`. The module keeps its own words, because a script of the user can call it on any world, and a world can set other name commands. A test compares them: each name command of a built-in type gets to a script of that type, apart from `pm` and `tell` of `aresmush`. No script reads those two. They need none, because AresMUSH has no name with a space, so completion adds no comma there.
 
