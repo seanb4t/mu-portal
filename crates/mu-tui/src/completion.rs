@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::ops::Range;
 use std::time::Duration;
 
-use mu_config::NameList;
+use mu_config::{NameList, is_name_space};
 use ratatui_textarea::CursorMove;
 
 use crate::command::{self, WordKind};
@@ -132,10 +132,10 @@ pub fn command_entries() -> impl Iterator<Item = EntryId> {
     })
 }
 
-/// The matches of the word under the byte `cursor` of `text`, or `None` if `text` is no command,
-/// or its name is empty, and the cursor is in no list of names. A name matches the entries that run as a command. An argument matches
-/// the values of the argument of the named entry. An empty argument matches each value, in the
-/// order of the values.
+/// The matches of the word under the byte `cursor` of `text`. A name matches the entries that run
+/// as a command. An argument matches the values of the argument of the named entry. An empty
+/// argument matches each value, in the order of the values. A text that is no command gives the
+/// matches of `players`. `None` if the name of the command is empty, or if `players` gives none.
 #[must_use]
 pub fn matches(model: &Model, text: &str, cursor: usize) -> Option<Matches> {
     let Some(word) = command::word(text, cursor) else {
@@ -184,7 +184,7 @@ fn players(model: &Model, text: &str, cursor: usize) -> Option<Matches> {
     if text.contains('\n') || list.has_quote() || !(range.start..=range.end).contains(&cursor) {
         return None;
     }
-    let is_space = |c: char| matches!(c, ' ' | '\t'..='\r');
+    let is_space = |c: char| u8::try_from(c).is_ok_and(is_name_space);
     let splits = !list.has_comma();
     let before = &text[range.start..cursor];
     let start = if splits {

@@ -4413,6 +4413,15 @@ async fn a_known_name_with_a_space() {
 }
 
 #[tokio::test]
+async fn a_known_name_with_the_own_character() {
+    let (_session, mut client) = attached().await;
+    game_says(&mut client, "Jo Aria pages: a").await;
+    client.send(b"page jo aria=hi\r");
+    game_says(&mut client, "done").await;
+    menu_holds(&mut client, &["Jo Aria"]).await;
+}
+
+#[tokio::test]
 async fn the_own_character_is_no_match() {
     let (_session, mut client) = attached().await;
     game_says(&mut client, "Aria pages: a").await;

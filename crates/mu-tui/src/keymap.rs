@@ -636,8 +636,8 @@ impl Default for Keymap {
     ///
     /// Up on the first line and Down on the last line walk the input history.
     ///
-    /// In a command, Tab completes the word under the cursor, Shift+Tab shows the next match, and
-    /// Ctrl+Space opens the completion menu.
+    /// In a command or a list of names, Tab completes the word under the cursor, Shift+Tab shows the
+    /// next match, and Ctrl+Space opens the completion menu.
     ///
     /// The editing keys follow readline: Ctrl+U deletes to the start of the line. Ctrl+R does
     /// nothing, so the redo of the text area does not take it. Ctrl+Z is undo, and Ctrl+Shift+Z is

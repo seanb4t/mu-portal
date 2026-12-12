@@ -1,6 +1,5 @@
 ---
 source: crates/mu-tui/tests/app.rs
-assertion_line: 5051
 expression: "help_look(80, 24)"
 ---
 [alpha/aria] beta/bryn*
@@ -14,9 +13,9 @@ We│ > type to filter                                                         �
   │ delete-to-line-start       ctrl+u                  delete from the start │
   │ undo                       ctrl+z                  undo the last edit    │
   │ redo                       ctrl+shift+z            bring back the edit t │
-  │ complete                   tab                     in a command, put the │
-  │ complete-next              shift+tab               in a command, show th │
-  │ complete-menu              ctrl+space              in a command, open th │
+  │ complete                   tab                     in a command or a lis │
+  │ complete-next              shift+tab               in a command or a lis │
+  │ complete-menu              ctrl+space              in a command or a lis │
   │ ignore                     ctrl+r                  do nothing            │
   │                                                                          │
   │ ── History ───────────────────────────────────────────────────────────── │

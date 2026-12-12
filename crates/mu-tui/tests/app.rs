@@ -6906,7 +6906,7 @@ fn a_short_menu_shows_the_rows_in_view() {
 
 // The names of players in a list of names.
 
-/// A line of the game of `world` that gives `names`.
+/// An event of `world` from `source` that gives `names`.
 fn named(world: &str, source: Source, names: &[&str]) -> ClientEvent {
     let ClientEvent::Event(mut given) = event(world, source, "a page") else {
         unreachable!("an event")
@@ -6966,6 +6966,24 @@ fn names_come_with_a_hidden_echo() {
     type_text(&mut app, "page b");
     press(&mut app, key(KeyCode::Tab));
     assert_eq!(app.input(), "page Bob");
+}
+
+#[test]
+fn the_menu_closes_when_its_world_leaves_the_list() {
+    for left in [&[][..], &["beta/bryn"]] {
+        let mut app = with_name_commands(app(&["alpha/aria"]));
+        on_event(&mut app, named("alpha/aria", Source::SOURCE_GAME, &["Bob"]));
+        draw(&mut app);
+        type_text(&mut app, "page ");
+        ctrl_space(&mut app);
+        assert_eq!(menu_rows(&app), Some(vec!["Bob".to_owned()]));
+        let worlds = left.iter().map(|id| world_of(id)).collect();
+        update(&mut app, Msg::Listed(Ok(worlds)));
+        assert_eq!(
+            (app.focused(), menu_rows(&app)),
+            (left.first().copied(), None)
+        );
+    }
 }
 
 #[test]

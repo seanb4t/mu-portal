@@ -792,7 +792,7 @@ impl Model {
             }
             None if focus.is_some() => {
                 let ended = self.take_edits(true);
-                self.completion.reset();
+                self.end_completion();
                 self.focus = None;
                 self.say_ended("the world left the list", ended);
             }
@@ -1070,6 +1070,19 @@ impl Model {
             .map(|place| (place, world.history.len()))
     }
 
+    /// Forgets the matches and closes the completion menu. Both belong to the world in focus and to
+    /// its editor.
+    fn end_completion(&mut self) {
+        self.completion.reset();
+        if self
+            .modal
+            .as_ref()
+            .is_some_and(|modal| modal.menu().is_some())
+        {
+            self.modal = None;
+        }
+    }
+
     /// Gives the focus to the world at `index` and clears its unseen mark. If no world had the
     /// focus, the text of each loose editor moves into the editor of that world, and each kept
     /// notice of no world becomes a notice of that world and goes into its panes. Until the
@@ -1087,7 +1100,7 @@ impl Model {
         };
         let had_focus = self.focus.is_some();
         if self.focus != Some(index) {
-            self.completion.reset();
+            self.end_completion();
         }
         self.focus = Some(index);
         let world = &mut self.worlds[index];
