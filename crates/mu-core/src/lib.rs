@@ -11,6 +11,7 @@ pub mod id;
 pub mod journal;
 pub mod lock;
 pub mod lua;
+pub mod player_names;
 pub mod portal;
 mod registry;
 pub mod rules;
@@ -36,6 +37,7 @@ pub use journal::{
     Subscription,
 };
 pub use lua::LuaHost;
+pub use player_names::{Found, NameFinder, NameSettings};
 pub use portal::{Portal, Retired, WorldSetup};
 pub use script::{
     DEPTH_LIMIT, Handler, Hook, HookAction, IDLE_LINE_BREAK_ERROR, IdleSend, LINE_BREAK_ERROR,
@@ -50,6 +52,6 @@ pub use session::{SCRIPTS_APPLIED, WorldState, WorldStatus};
 pub use transport::{ByteStream, TcpTransport, Transport};
 pub use ulid::Ulid;
 pub use world::{
-    AntiIdle, AntiIdleMode, Backoff, Keepalive, KeepaliveMode, LineBreak, Login, MatchKib,
+    AntiIdle, AntiIdleMode, Backoff, Keepalive, KeepaliveMode, LineBreak, Login, MatchKib, Names,
     Reconnect, ReconnectMode, ResolvedWorld, TlsSettings,
 };

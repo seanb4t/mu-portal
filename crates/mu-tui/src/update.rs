@@ -25,7 +25,7 @@ use crate::history::HISTORY_LIMIT;
 use crate::keymap::{Chord, Next, Wheel};
 use crate::modal::Modal;
 use crate::model::{
-    ConfigRetry, Drag, HintForm, Late, Level, Listing, Model, Owner, QuitArm, TickWait,
+    ConfigRetry, Drag, HintForm, Late, Level, Listing, Model, Owner, QuitArm, TickWait, World,
     WorldStatus, line_count,
 };
 use crate::pane::{Caps, PaneState};
@@ -200,13 +200,14 @@ pub enum Action {
     Undo,
     /// Bring back the edit that the last undo removed.
     Redo,
-    /// In a command, put the best match, or the match that the ghost text shows, in place of
-    /// the word under the cursor. On a key outside a command, the key goes to the pose editor
+    /// In a command or a list of names, put the best match, or the match that the ghost text shows,
+    /// in place of the word under the cursor. On a key elsewhere, the key goes to the pose editor
     /// (see `on_input_key`).
     Complete,
-    /// In a command, show the next match as the ghost text, after the last match the first.
+    /// In a command or a list of names, show the next match as the ghost text, after the last match
+    /// the first.
     CompleteNext,
-    /// In a command, open the menu of the matches of the word under the cursor.
+    /// In a command or a list of names, open the menu of the matches of the word under the cursor.
     CompleteMenu,
     /// Do nothing. An entry with it keeps a key from the pose editor.
     Ignore,
@@ -795,7 +796,7 @@ fn on_menu_key(model: &mut Model, key: KeyEvent) -> Vec<Effect> {
 }
 
 /// After an edit of the editor while the completion menu is open: ranks the new word, or closes
-/// the menu if the text is no command.
+/// the menu if the cursor is in no command and in no list of names.
 fn menu_edited(model: &mut Model) -> Vec<Effect> {
     let anchor = model
         .modal
@@ -808,8 +809,8 @@ fn menu_edited(model: &mut Model) -> Vec<Effect> {
 }
 
 /// Opens the completion menu of the word under the cursor, above or below the editor with the
-/// input focus. With no command, an empty name, or no room for the frame and one row next to the
-/// editor, it does nothing.
+/// input focus. With no command and no list of names, an empty name of a command, or no room for the
+/// frame and one row next to the editor, it does nothing.
 fn open_menu(model: &mut Model) {
     if model.arrange.is_some() || model.modal.is_some() {
         return;
@@ -1879,7 +1880,8 @@ fn move_focus(model: &mut Model, forward: bool) {
 }
 
 /// The effects of an item of the event stream: a list of the worlds after a Reset, or after
-/// the first event of a world that the model did not hold, so the model learns its line break.
+/// the first event of a world that the model did not hold, so the model learns its line break and
+/// its name commands.
 fn on_client(model: &mut Model, item: ClientEvent) -> Vec<Effect> {
     match item {
         ClientEvent::Reset { .. } => {
@@ -1890,6 +1892,7 @@ fn on_client(model: &mut Model, item: ClientEvent) -> Vec<Effect> {
                 world.state = WorldStatus::Unknown;
                 world.connected_ms = None;
                 world.sent_ms = None;
+                world.names.clear();
             }
             // The replay of the journal fills the panes of the worlds again. The panes of no
             // world keep their lines, so their notices are still there.
@@ -1949,21 +1952,8 @@ fn is_anti_idle(event: &mu_proto::Event) -> bool {
         && event.kind.as_known() == Some(EventKind::EVENT_KIND_INPUT)
 }
 
-/// One event of a world: its state and its times, and its line in the pane of the world.
-fn on_event(model: &mut Model, event: &mu_proto::Event) -> Vec<Effect> {
-    model.lost = false;
-    let count = model.worlds.len();
-    let index = model.world(&event.world);
-    let effects = if model.worlds.len() > count {
-        list_worlds(model).into_iter().collect()
-    } else {
-        Vec::new()
-    };
-    let mut effects: Vec<Effect> = effects;
-    // An anti-idle line is no activity.
-    let unseen = model.focus != Some(index) && !is_anti_idle(event);
-    let world = &mut model.worlds[index];
-    world.unseen |= unseen;
+/// Takes the state, the times and the names of players from an event of `world`.
+fn note(world: &mut World, event: &mu_proto::Event) {
     match event.kind.as_known() {
         Some(EventKind::EVENT_KIND_CONNECTED) => {
             world.state = WorldStatus::Connected;
@@ -1978,6 +1968,27 @@ fn on_event(model: &mut Model, event: &mu_proto::Event) -> Vec<Effect> {
     if event.source.as_known() == Some(Source::SOURCE_PLAYER) {
         world.sent_ms = Some(event.time_ms);
     }
+    let typed = event.source.as_known() != Some(Source::SOURCE_GAME);
+    let typed = typed.then_some(event.text.as_str());
+    world.names.take(&event.player_names, typed);
+}
+
+/// One event of a world: its state, its times and its names, and its line in the pane of the world.
+fn on_event(model: &mut Model, event: &mu_proto::Event) -> Vec<Effect> {
+    model.lost = false;
+    let count = model.worlds.len();
+    let index = model.world(&event.world);
+    let effects = if model.worlds.len() > count {
+        list_worlds(model).into_iter().collect()
+    } else {
+        Vec::new()
+    };
+    let mut effects: Vec<Effect> = effects;
+    // An anti-idle line is no activity.
+    let unseen = model.focus != Some(index) && !is_anti_idle(event);
+    let world = &mut model.worlds[index];
+    world.unseen |= unseen;
+    note(world, event);
     // The list gives the state after a connect or a disconnect, such as the wait for
     // the next attempt.
     if matches!(

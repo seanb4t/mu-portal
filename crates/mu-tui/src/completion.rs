@@ -1,9 +1,11 @@
-//! Completion of a command: the matches of the word under the cursor, and the edit that puts a
-//! match in place of the word.
+//! Completion of a command and of the name of a player: the matches of the word under the cursor,
+//! and the edit that puts a match in place of the word.
 
+use std::collections::HashSet;
 use std::ops::Range;
 use std::time::Duration;
 
+use mu_config::{NameList, is_name_space};
 use ratatui_textarea::CursorMove;
 
 use crate::command::{self, WordKind};
@@ -65,11 +67,20 @@ impl Completion {
     }
 }
 
-/// The ranked matches of the word under the cursor of a command.
+/// What the word under the cursor is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MatchKind {
+    /// The name or the argument of a command.
+    Command(WordKind),
+    /// The name of a player in a list of names. With `splits`, only spaces split the list, so a
+    /// comma goes after a name with a space.
+    Player { splits: bool },
+}
+
+/// The ranked matches of the word under the cursor of a command or of a list of names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Matches {
-    /// The name or the argument.
-    kind: WordKind,
+    kind: MatchKind,
     /// The bytes of the word in the text.
     range: Range<usize>,
     /// The text of the word.
@@ -93,18 +104,22 @@ impl Matches {
     }
 
     /// The text that replaces the word with match `index`. A name whose entry takes an argument,
-    /// with no text after the word, gets one space after it.
+    /// with no text after the word, gets one space after it. The name of a player with a space
+    /// gets a comma after it in a list that only spaces split.
     #[must_use]
     pub fn replacement(&self, index: usize) -> Option<String> {
         let text = self.texts.get(index)?;
-        let space = self.kind == WordKind::Name
-            && !self.followed
-            && EntryId::named(text).is_some_and(|id| id.entry().arg.is_some());
-        Some(if space {
-            format!("{text} ")
-        } else {
-            text.clone()
-        })
+        let end = match self.kind {
+            MatchKind::Command(WordKind::Name)
+                if !self.followed
+                    && EntryId::named(text).is_some_and(|id| id.entry().arg.is_some()) =>
+            {
+                " "
+            }
+            MatchKind::Player { splits: true } if text.contains(' ') => ",",
+            _ => "",
+        };
+        Some(format!("{text}{end}"))
     }
 }
 
@@ -117,13 +132,15 @@ pub fn command_entries() -> impl Iterator<Item = EntryId> {
     })
 }
 
-/// The matches of the word under the byte `cursor` of `text`, or `None` if `text` is no command,
-/// or its name is empty. A name matches the entries that run as a command. An argument matches
-/// the values of the argument of the named entry. An empty argument matches each value, in the
-/// order of the values.
+/// The matches of the word under the byte `cursor` of `text`. A name matches the entries that run
+/// as a command. An argument matches the values of the argument of the named entry. An empty
+/// argument matches each value, in the order of the values. A text that is no command gives the
+/// matches of `players`. `None` if the name of the command is empty, or if `players` gives none.
 #[must_use]
 pub fn matches(model: &Model, text: &str, cursor: usize) -> Option<Matches> {
-    let word = command::word(text, cursor)?;
+    let Some(word) = command::word(text, cursor) else {
+        return players(model, text, cursor);
+    };
     if word.name.is_empty() {
         return None;
     }
@@ -146,10 +163,62 @@ pub fn matches(model: &Model, text: &str, cursor: usize) -> Option<Matches> {
             .collect()
     };
     Some(Matches {
-        kind: word.kind,
+        kind: MatchKind::Command(word.kind),
         followed: word.range.end < text.len(),
         range: word.range,
         word: word.text.to_owned(),
+        texts,
+    })
+}
+
+/// The players of the world in focus for the word before the byte `cursor` of `text`, or `None` if
+/// the cursor is in no list of names, or the list holds a double quote. The word starts after the
+/// last comma before the cursor, or after the last space in a list with no comma. A match starts
+/// with the word in any case, and the list does not hold it yet. In a list that only spaces split,
+/// a name with a space is no match after another name, or before two or more names. The rest of the
+/// word after the cursor counts as a name.
+fn players(model: &Model, text: &str, cursor: usize) -> Option<Matches> {
+    let focused = model.worlds.get(model.focus?)?;
+    let list = NameList::parse(text, &focused.name_commands)?;
+    let range = list.range();
+    if text.contains('\n') || list.has_quote() || !(range.start..=range.end).contains(&cursor) {
+        return None;
+    }
+    let is_space = |c: char| u8::try_from(c).is_ok_and(is_name_space);
+    let splits = !list.has_comma();
+    let before = &text[range.start..cursor];
+    let start = if splits {
+        before.rfind(is_space)
+    } else {
+        before.rfind(',')
+    }
+    .map_or(0, |at| at + 1);
+    let word = before[start..].trim_start_matches(is_space);
+    let start = cursor - word.len();
+    let mut held = HashSet::new();
+    let (mut earlier, mut later) = (0, 0);
+    for part in list.parts() {
+        if part.end < start {
+            earlier += 1;
+        } else if part.end > cursor {
+            later += 1;
+        }
+        if part.end < start || part.start >= cursor {
+            held.insert(text[part].to_lowercase());
+        }
+    }
+    let joins = splits && (earlier > 0 || later > 1);
+    let texts = focused
+        .names
+        .starting_with(word)
+        .filter(|(name, key)| !(held.contains(*key) || joins && name.contains(' ')))
+        .map(|(name, _)| name.to_owned())
+        .collect();
+    Some(Matches {
+        kind: MatchKind::Player { splits },
+        followed: cursor < text.len(),
+        range: start..cursor,
+        word: word.to_owned(),
         texts,
     })
 }
@@ -170,7 +239,7 @@ pub(crate) fn command_text(model: &mut Model) -> Option<(String, usize)> {
     Some((line, cursor))
 }
 
-/// The matches of the editor with the input focus, with its cursor at the end of a command of one
+/// The matches of the editor with the input focus, with its cursor at the end of a text of one
 /// line and at least `least` characters in the word.
 fn matches_at_end(model: &mut Model, least: usize) -> Option<Matches> {
     let (text, cursor) = command_text(model)?;
@@ -180,7 +249,7 @@ fn matches_at_end(model: &mut Model, least: usize) -> Option<Matches> {
     matches(model, &text, cursor).filter(|found| found.word.chars().count() >= least)
 }
 
-/// Whether a ghost wait can show a match: a command of one line with the cursor at its end and
+/// Whether a ghost wait can show a match: a text of one line with the cursor at its end and
 /// a word of at least `GHOST_WORD` characters.
 pub(crate) fn wants_ghost(model: &mut Model) -> bool {
     matches_at_end(model, GHOST_WORD).is_some_and(|found| !found.texts.is_empty())
@@ -215,7 +284,7 @@ pub(crate) fn show_next(model: &mut Model) {
 }
 
 /// Puts the shown match, or else the best match, in place of the word under the cursor. Returns
-/// `false` if the text is no command or its name is empty, so the key goes to the editor.
+/// `false` if [`matches`] gives none, so the key goes to the editor.
 pub(crate) fn complete(model: &mut Model) -> bool {
     let Some((text, cursor)) = command_text(model) else {
         return false;
@@ -390,11 +459,13 @@ impl Menu {
     }
 }
 
-/// The title of the menu of `found`: `command` for names, and the word of the argument kind for
-/// values.
+/// The title of the menu of `found`: `command` for commands, the word of the argument kind for
+/// values, and `name` for players.
 fn menu_title(found: &Matches, text: &str, cursor: usize) -> String {
-    if found.kind == WordKind::Name {
-        return "command".to_owned();
+    match found.kind {
+        MatchKind::Command(WordKind::Name) => return "command".to_owned(),
+        MatchKind::Command(WordKind::Arg) => {}
+        MatchKind::Player { .. } => return "name".to_owned(),
     }
     command::word(text, cursor)
         .and_then(|word| command_entries().find(|id| id.entry().name == word.name))
@@ -403,7 +474,7 @@ fn menu_title(found: &Matches, text: &str, cursor: usize) -> String {
 }
 
 /// The menu of the word under the cursor of the editor with the input focus, next to the
-/// editor at `anchor`. `None` if the text is no command, or its name is empty.
+/// editor at `anchor`. `None` if [`matches`] gives none.
 pub(crate) fn open_menu(model: &mut Model, anchor: Anchor) -> Option<Menu> {
     let (text, cursor) = command_text(model)?;
     let found = matches(model, &text, cursor)?;

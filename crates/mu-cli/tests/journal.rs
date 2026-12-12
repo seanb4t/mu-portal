@@ -1194,3 +1194,62 @@ async fn the_default_file_with_no_home() {
     assert_eq!(output.status.code(), Some(1), "{text}");
     assert!(text.contains("give --journal-file"), "{text}");
 }
+
+// The names of players, which the journal does not store.
+
+/// The text of the game of [`paged`].
+const PAGE: &str = "Bob pages: hi";
+
+/// A game on TCP that sends [`PAGE`] at each connect, and a configuration whose world
+/// `alpha/aria` connects to it at the start.
+async fn paged() -> (mu_fake_server::Listening, support::ConfigDir) {
+    let script = mu_fake_server::Script::new().send(format!("{PAGE}\r\n"));
+    let listening = mu_fake_server::ScriptedGame::new(script)
+        .listen()
+        .await
+        .unwrap();
+    let conf = support::ConfigDir::tcp_world(listening.addr().port(), "autoconnect = true\n");
+    (listening, conf)
+}
+
+#[tokio::test]
+async fn names_after_a_restart() {
+    let dir = shared_dir();
+    let (_listening, conf) = paged().await;
+    let builder = || {
+        ServerBuilder::new()
+            .in_dir(&dir)
+            .env("MU_JOURNAL_KIND", None::<&str>)
+            .journal_file(&dir.path().join("j.db"))
+            .arg("--config")
+            .arg(conf.path())
+    };
+    let mut first = Session::start(builder()).await;
+    let before = first.line("alpha/aria", PAGE).await;
+    stop(first.server).await;
+    let after = Session::start(builder())
+        .await
+        .line("alpha/aria", PAGE)
+        .await;
+    assert_eq!(
+        (after.seq, after.player_names),
+        (before.seq, vec!["Bob".to_owned()])
+    );
+}
+
+#[tokio::test]
+async fn no_names_of_a_removed_world() {
+    let (_listening, conf) = paged().await;
+    let mut session = Session::start(ServerBuilder::new().arg("--config").arg(conf.path())).await;
+    let before = session.line("alpha/aria", PAGE).await;
+    session.client.disconnect("alpha/aria").await.unwrap();
+    let url = support::process::server_url(session.server.socket());
+    let output = support::mu_async(&["world", "remove", "alpha/aria", "--server", &url], &[]).await;
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(session.client.list_worlds().await.unwrap(), []);
+    let after = Session::on(session.server).line("alpha/aria", PAGE).await;
+    assert_eq!(
+        (before.player_names, after.player_names),
+        (vec!["Bob".to_owned()], vec![])
+    );
+}

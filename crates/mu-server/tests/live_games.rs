@@ -18,8 +18,8 @@ use mu_core::world::{
     LoginFields, Trust, resolve,
 };
 use mu_core::{
-    AntiIdleMode, Event, EventKind, Framer as _, Inbound, LuaHost, MemoryJournal, Portal, Seq,
-    Source, Subscription, TelnetFramer, TelnetSettings, WorldId,
+    AntiIdleMode, Event, EventKind, Framer as _, Inbound, LuaHost, MemoryJournal, NameFinder,
+    Portal, Seq, Source, Subscription, TelnetFramer, TelnetSettings, WorldId,
 };
 use mu_server::{Secrets, WorldRecipe};
 use testcontainers::bollard::models::PortBinding;
@@ -70,6 +70,9 @@ struct Game {
     /// The commands in their `TinyMUX` form, which the game answers after the scripts of the type
     /// run.
     commands: &'static [Command],
+    /// The pages and the whispers of the account to itself, each with its mark. The patterns of
+    /// the type find the account as the sender of a line that comes back.
+    pages: &'static [(&'static str, &'static str)],
     /// A command that the scripts of the type refuse, and the command after it.
     refused: Option<Refused>,
     quit: &'static str,
@@ -121,10 +124,13 @@ const TINYMUX: Game = Game {
             line: ":mux-pose-3",
             shows: "mux-pose-3",
         },
-        Command {
-            line: "p wizard=:mux-page-4",
-            shows: "mux-page-4",
-        },
+    ],
+    // The scripts of the type write a name with quotes, as the last two lines do.
+    pages: &[
+        ("p wizard=:mux-page-4", "mux-page-4"),
+        ("p wizard=mux-page-5", "mux-page-5"),
+        ("p \"wizard\"=mux-page-6", "mux-page-6"),
+        ("w \"wizard\"=mux-whisper-7", "mux-whisper-7"),
     ],
     refused: None,
     quit: "QUIT",
@@ -161,6 +167,7 @@ const ARESMUSH: Game = Game {
             shows: "You can't PM just yourself.",
         },
     ],
+    pages: &[],
     refused: None,
     quit: "quit",
 };
@@ -203,19 +210,19 @@ const EVENNIA: Game = Game {
             line: "p admin=;'s mux-page-5",
             shows: "admin 's mux-page-5",
         },
-        // Evennia shows a whisper to its sender, so a refused whisper that reached the game shows.
-        Command {
-            line: "w admin=mux-whisper-6",
-            shows: "mux-whisper-6",
-        },
+    ],
+    // Evennia shows a whisper to its sender, so a refused whisper that reached the game shows.
+    pages: &[
+        ("p admin=mux-page-6", "mux-page-6"),
+        ("w admin=mux-whisper-7", "mux-whisper-7"),
     ],
     refused: Some(Refused {
-        line: "w admin=:mux-refused-7",
-        mark: "mux-refused-7",
+        line: "w admin=:mux-refused-8",
+        mark: "mux-refused-8",
         reason: "Evennia has no pose in a whisper.",
         then: Command {
-            line: ":mux-pose-8",
-            shows: "mux-pose-8",
+            line: ":mux-pose-9",
+            shows: "mux-pose-9",
         },
     }),
     quit: "quit",
@@ -312,6 +319,7 @@ async fn play(game: &Game) {
         })
         .await;
     commands(&portal, &mut watch, game, &id).await;
+    pages(&portal, &mut watch, game, &id).await;
     no_answer_to_anti_idle(&portal, &mut watch, game, &id, &anti_idle).await;
     let quit = send(&portal, game.family, &id, game.quit).await;
     watch
@@ -377,6 +385,27 @@ async fn commands(portal: &Portal, watch: &mut Watch, game: &Game, id: &WorldId)
             game.family,
             watch.tail()
         );
+    }
+}
+
+/// Sends the pages of `game`, and waits for a line from the game with the mark of each one whose
+/// sender is the account, by the patterns of the world.
+async fn pages(portal: &Portal, watch: &mut Watch, game: &Game, id: &WorldId) {
+    let settings = portal.names(id).expect("the portal holds the world");
+    let from_the_account = |event: &Event| {
+        let found =
+            NameFinder::default().line(id, &settings.names, settings.match_kib, &event.text);
+        found.names.len() == 1 && found.names[0].as_str().eq_ignore_ascii_case(game.login)
+    };
+    for (line, mark) in game.pages {
+        let sent = send(portal, game.family, id, line).await;
+        watch
+            .wait(&format!("{line:?} with its sender"), sent, |event| {
+                event.kind == EventKind::Line
+                    && visible(&event.text).contains(mark)
+                    && from_the_account(event)
+            })
+            .await;
     }
 }
 

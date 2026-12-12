@@ -75,7 +75,8 @@ impl FakeGame {
 ///
 /// It checks the login line `connect <login> <password>` and greets with
 /// `Welcome, <login>.`. After the login it answers each line `<text>` with
-/// `You say, "<text>"`, and closes on `@drop`. It answers a timing mark at any time.
+/// `You say, "<text>"`, answers `@line <text>` with `<text>`, and closes on `@drop`. It answers a
+/// timing mark at any time.
 async fn serve(stream: DuplexStream, account: Account, game: FakeGame) -> io::Result<()> {
     let (mut read, mut write) = tokio::io::split(stream);
     let mut framer = LineFramer::game();
@@ -115,6 +116,8 @@ async fn serve(stream: DuplexStream, account: Account, game: FakeGame) -> io::Re
             } else if line == "@drop" {
                 write.shutdown().await?;
                 return Ok(());
+            } else if let Some(text) = line.strip_prefix("@line ") {
+                text.to_owned()
             } else {
                 format!("You say, \"{line}\"")
             };

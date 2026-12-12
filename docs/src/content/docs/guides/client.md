@@ -234,7 +234,7 @@ A command is a line that starts with `/`, such as `/focus beta/bryn`. While you 
 
 ### The ghost text
 
-If you stop typing for 250 ms, the editor shows the best match after the cursor in gray text. This ghost text is not part of the text of the editor, and Enter does not send it. If the match starts with the word, the ghost text is the rest of the match. Otherwise it is an arrow and the match, such as `/fon → focus-next`. The ghost text needs the cursor at the end of a command of one line, and 2 or more characters in the word. The next key hides it.
+If you stop typing for 250 ms, the editor shows the best match after the cursor in gray text. This ghost text is not part of the text of the editor, and Enter does not send it. If the match starts with the word, the ghost text is the rest of the match. Otherwise it is an arrow and the match, such as `/fon → focus-next`. The ghost text needs the cursor at the end of a text of one line, and 2 or more characters in the word. The next key hides it.
 
 If the name is the whole name of an entry and you typed no argument, the editor shows at once the argument and the description of the entry. For example, `/focus ` shows `<world>  give the focus to a world`. An argument in angle brackets is required, and an argument in square brackets is optional.
 
@@ -243,11 +243,11 @@ If the name is the whole name of an entry and you typed no argument, the editor 
 - Tab puts the best match in place of the word. If the ghost text shows a match, Tab takes that match. After a name whose entry takes an argument, Tab adds one space. For an empty argument, Tab takes the first value. If nothing matches, the text does not change.
 - Shift+Tab shows the next match as the ghost text at once. After the last match, it shows the first again. Tab then takes the match that the ghost text shows.
 
-Outside a command, and in a command with no name such as `/` alone, Tab does what it does with no binding. It adds spaces to the next column that is a multiple of 4. One Ctrl+Z takes back a completion.
+Elsewhere, Tab does what it does with no binding. That is a text with no command and no [list of names](#the-names-of-players) at the cursor, or a command with no name such as `/` alone. Tab then adds spaces to the next column that is a multiple of 4. One Ctrl+Z takes back a completion.
 
 ### The completion menu
 
-Press Ctrl+Space to open the completion menu. It is a modal next to the editor that lists at most 8 matches of the word, best first, with the first match selected. Its title is `command` for names, and the kind of the argument for values, such as `world`. With no match, it shows `no match`. The menu needs a name of at least 1 character, so Ctrl+Space on `/` alone does nothing. The menu sits above the editor. If its frame and one row do not fit there, it sits below the editor. If they fit in neither place, Ctrl+Space does nothing. The frame and one row need 3 columns and 3 rows. If a resize leaves an open menu no room, the menu closes, and the editor keeps its text. If more matches exist than rows fit, the bottom row of the frame shows the rows in view. The panes outside the menu keep their look.
+Press Ctrl+Space to open the completion menu. It is a modal next to the editor that lists at most 8 matches of the word, best first, with the first match selected. Its title is `command` for commands, the kind of the argument for values, such as `world`, and `name` for players. With no match, it shows `no match`. The menu needs a name of at least 1 character, so Ctrl+Space on `/` alone does nothing. The menu sits above the editor. If its frame and one row do not fit there, it sits below the editor. If they fit in neither place, Ctrl+Space does nothing. The frame and one row need 3 columns and 3 rows. If a resize leaves an open menu no room, the menu closes, and the editor keeps its text. If more matches exist than rows fit, the bottom row of the frame shows the rows in view. The panes outside the menu keep their look.
 
 While the menu is open, the table `[keys.completion]` binds its keys:
 
@@ -256,9 +256,26 @@ While the menu is open, the table `[keys.completion]` binds its keys:
 - Esc and Ctrl+Space close the menu and keep the text.
 - Backspace deletes the character before the cursor of the editor.
 
-A printable character goes to the editor, and the menu lists the matches of the new word. A paste closes the menu and goes to the editor. Up, Left and the other keys of the editor close the menu, then act as they do with no menu. A key that `[keys]` binds to `send` or `send-lines` only closes the menu, so the menu never sends a line. If an edit leaves no command, the menu closes. The section [The keys of the completion menu](#the-keys-of-the-completion-menu) tells how to change these keys.
+A printable character goes to the editor, and the menu lists the matches of the new word. A paste closes the menu and goes to the editor. Up, Left and the other keys of the editor close the menu, then act as they do with no menu. A key that `[keys]` binds to `send` or `send-lines` only closes the menu, so the menu never sends a line. If an edit leaves no command and no list of names, the menu closes. The section [The keys of the completion menu](#the-keys-of-the-completion-menu) tells how to change these keys.
 
 The part `completion-ghost` of the theme sets the style of the ghost text and of the argument hint.
+
+### The names of players
+
+The client also completes the names of players in a line for the game, such as `page bo`. The ghost text, Tab, Shift+Tab and the menu work as in a command.
+
+A list of names is the text after a name command and a space, up to the first `=`. The name commands come from the world in focus. On a TinyMUX world, they are `p`, `page`, `w` and `whisper`. The [table of names](/guides/configuration/#the-names-of-players) changes them. A list with a double quote has no completion.
+
+The client learns a name in two ways:
+
+- A line from the game shows a page or a whisper. The client learns the sender.
+- You send a page or a whisper. The client learns each name in its list.
+
+Each world has its own list of at most 1,000 names, with the newest first. The own character is not in it. A new client reads the journal of the server, so it knows the same names.
+
+A match starts with the word in any case. With no word, such as after `page `, each name matches. The menu and Tab leave out the names that the line already holds.
+
+With no comma in the list, spaces split the names. So after a name with a space, Tab adds a comma, as in `page Jo Ann,=hi`. The scripts of the built-in types read this form. In a list with no comma, the client does not offer a name with a space after another name, or before two or more names. Type a comma after the first name to get it.
 
 ## The theme
 

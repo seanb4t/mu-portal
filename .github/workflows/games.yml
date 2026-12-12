@@ -22,6 +22,10 @@ on:
       - crates/mu-core/src/connection.rs
       - crates/mu-core/src/transport.rs
       - crates/mu-core/src/portal.rs
+      - crates/mu-core/src/player_names.rs
+      - crates/mu-core/src/rules.rs
+      - crates/mu-core/src/world/names.rs
+      - crates/mu-config/src/player_name.rs
       - Cargo.lock
       - mise.toml
       - .config/nextest.toml

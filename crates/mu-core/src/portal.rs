@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use mu_config::PlayerName;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::command::{Command, Envelope};
@@ -12,6 +13,7 @@ use crate::event::Seq;
 use crate::framer::{LineFramer, NewFramer};
 use crate::id::WorldId;
 use crate::journal::{Journal, RETRY, StreamError, Subscription};
+use crate::player_names::NameSettings;
 use crate::registry::{Entry, Router};
 use crate::script::{Handler, Hook, Note};
 use crate::secret::{Secret, SecretSource};
@@ -114,6 +116,16 @@ impl WorldSetup {
     /// The id of the world, and the settings that its session takes at a start and at a
     /// replace.
     fn into_settings(self) -> (WorldId, Settings) {
+        let names = NameSettings {
+            names: self.world.names,
+            match_kib: self.world.match_kib,
+            login: self
+                .world
+                .login
+                .as_ref()
+                // A login line can need double quotes around a name with a space.
+                .and_then(|login| PlayerName::new(login.name().trim().trim_matches('"'))),
+        };
         let settings = Settings {
             login: self.world.login,
             secret: self.secret,
@@ -128,6 +140,7 @@ impl WorldSetup {
             notes: self.notes,
             rules: self.world.rules,
             match_kib: self.world.match_kib,
+            names: Arc::new(names),
             handlers: self.handlers,
         };
         (self.world.id, settings)
@@ -221,14 +234,14 @@ impl Portal {
     fn spawn(&self, world: WorldId, settings: Settings) -> Entry {
         let (requests, queue) = mpsc::unbounded_channel();
         let (state, status) = watch::channel(WorldStatus::of(WorldState::Disconnected));
-        let (published, line_break) = watch::channel(settings.line_break.clone());
+        let (publish, published) = watch::channel(settings.published());
         tokio::spawn(session::run(
             SessionParts {
                 world,
                 journal: Arc::clone(&self.journal),
                 router: Arc::clone(&self.router),
                 state,
-                line_break: published,
+                published: publish,
                 requests: queue,
                 stopped: Arc::clone(&self.stopped),
             },
@@ -237,7 +250,7 @@ impl Portal {
         Entry {
             requests,
             status,
-            line_break,
+            published,
             retired: false,
         }
     }
@@ -338,7 +351,7 @@ impl Portal {
     }
 
     /// The number of changes of the list of the worlds since the start: an added world, a
-    /// removed one and a new line break of a session.
+    /// removed one, and a new line break or a new [`NameSettings`] of a session.
     #[must_use]
     pub fn list_changes(&self) -> watch::Receiver<u64> {
         self.router.changes()
@@ -351,7 +364,16 @@ impl Portal {
         self.router
             .read()
             .get(world)
-            .and_then(|entry| entry.line_break.borrow().clone())
+            .and_then(|entry| entry.published.borrow().line_break.clone())
+    }
+
+    /// What the session of `world` says about names, or none for a world that is not listed.
+    #[must_use]
+    pub fn names(&self, world: &WorldId) -> Option<Arc<NameSettings>> {
+        self.router
+            .read()
+            .get(world)
+            .map(|entry| Arc::clone(&entry.published.borrow().names))
     }
 
     /// The journal of the server.

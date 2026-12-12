@@ -12,12 +12,12 @@ use mu_core::rules::RuleState;
 use mu_core::world::{Entry, FIELD_PATHS, Script};
 use mu_core::{
     Framer as _, Hook, IDLE_LINE_BREAK_ERROR, IdleSend, Inbound, KeepaliveMode, LINE_BREAK_ERROR,
-    LineFramer, LuaHost, Note, NoteKind, Origin, PlayerLine, PlayerSend, Reconnect, ReconnectMode,
-    ResolvedWorld, run_idle_hooks, run_player_hooks,
+    LineFramer, LuaHost, NameFinder, Note, NoteKind, Origin, PlayerLine, PlayerSend, Reconnect,
+    ReconnectMode, ResolvedWorld, run_idle_hooks, run_player_hooks,
 };
 
 use clap::CommandFactory as _;
-use mu_config::{STORE, WorldId, filter};
+use mu_config::{PlayerName, STORE, WorldId, filter};
 use mu_core::secret::SecretRef;
 use mu_proto as proto;
 
@@ -50,6 +50,9 @@ enum WorldCommand {
     Match {
         /// The id of the world, `<game>/<character>`
         id: String,
+        /// Run no line rule: print the name of the player that `names.patterns` finds in each line
+        #[arg(long)]
+        names: bool,
         #[command(flatten)]
         config: ConfigArgs,
     },
@@ -144,7 +147,8 @@ pub fn run(args: &WorldArgs) -> ExitCode {
             Ok(Err(error)) => fail(&error),
             Err(code) => code,
         },
-        WorldCommand::Match { id, config } => match world_of(config, id) {
+        WorldCommand::Match { id, names, config } => match world_of(config, id) {
+            Ok(world) if *names => run_match_names(&world),
             Ok(world) => run_match(&world),
             Err(code) => code,
         },
@@ -444,6 +448,26 @@ fn run_match(world: &ResolvedWorld) -> ExitCode {
     crate::print("world", &text)
 }
 
+/// Runs `mu world match --names`: one state of the patterns for the whole of stdin. A name of the
+/// own character is printed too.
+fn run_match_names(world: &ResolvedWorld) -> ExitCode {
+    let lines = match stdin_lines() {
+        Ok(lines) => lines,
+        Err(code) => return code,
+    };
+    let mut finder = NameFinder::default();
+    let mut text = String::new();
+    for line in lines {
+        let found = finder.line(&world.id, &world.names, world.match_kib, &line);
+        for error in &found.errors {
+            crate::warn("world", error);
+        }
+        let name = found.names.first().map_or("", PlayerName::as_str);
+        let _ = writeln!(text, "{name}\t{line}");
+    }
+    crate::print_filtered("world", &text)
+}
+
 /// The world as TOML. Each field ends with a comment that names its source, and each rule
 /// and each script has a comment line with its source above it. The fields come in the order
 /// of [`FIELD_PATHS`], and the scripts in their run order. A field with no recorded source
@@ -519,6 +543,14 @@ fn value_of(world: &ResolvedWorld, path: &str) -> Option<toml::Value> {
         "reconnect.initial" => i64::from(backoff?.initial()).into(),
         "reconnect.max" => i64::from(backoff?.max()).into(),
         "reconnect.attempts" => i64::from(backoff?.attempts()).into(),
+        "names.commands" => world.names.commands().to_vec().into(),
+        "names.patterns" => world
+            .names
+            .patterns()
+            .iter()
+            .map(|pattern| pattern.as_str().to_owned())
+            .collect::<Vec<_>>()
+            .into(),
         _ => return None,
     })
 }

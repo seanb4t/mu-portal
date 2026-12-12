@@ -5,3 +5,9 @@ template = "connect {login} {password}"
 
 [anti_idle]
 command = "keepalive"
+
+[names]
+commands = ["p", "page", "pm", "tell"]
+patterns = [
+    '''^<PM> \(to [^)]*\) ([^\s,:="()\[\]“”]+?)(?:'s)?(?=[\s,.!?;:]|$)''',
+]

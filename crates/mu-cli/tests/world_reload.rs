@@ -860,3 +860,73 @@ async fn a_reload_that_adds_a_world_records_no_system_line() {
     assert_eq!(system_lines(&events, "beta/ben").len(), 0, "{events:?}");
     drop(dir);
 }
+
+/// The name commands of `alpha/aria`.
+async fn name_commands(server: &ServerProcess) -> Vec<String> {
+    server.client().list_worlds().await.unwrap()[0]
+        .name_commands
+        .clone()
+}
+
+#[tokio::test]
+async fn the_name_commands_of_an_open_session() {
+    let (game, listening) = game().await;
+    let dir = ConfigDir::tcp_world(
+        listening.addr().port(),
+        "autoconnect = true\n[names]\ncommands = [\"page\"]\n",
+    );
+    let server = serving(&dir).start().await;
+    connected(&game, 1).await;
+    let mut watch = server.client().watch_config().await.unwrap();
+    let mut changes = async || {
+        wait_until(BOUND, "message of the watch", watch.next())
+            .await
+            .unwrap()
+            .expect("an open watch")
+            .list_changes
+    };
+    let start = changes().await;
+    let dir = dir.file(
+        "characters/alpha/aria.toml",
+        "autoconnect = true\n[names]\ncommands = [\"tell\"]\n",
+    );
+    reload(server.socket()).await;
+    let open = name_commands(&server).await;
+    reconnect(&server, &game, 2).await;
+    let mut last = start;
+    while last == start {
+        last = changes().await;
+    }
+    assert_eq!(
+        (open, name_commands(&server).await),
+        (vec!["page".to_owned()], vec!["tell".to_owned()])
+    );
+    drop(dir);
+}
+
+#[tokio::test]
+async fn a_new_pattern_reads_old_events() {
+    let game = ScriptedGame::new(Script::new().send(b"Bob beeps you.\r\n"));
+    let listening = game.listen().await.unwrap();
+    let dir = ConfigDir::tcp_world(listening.addr().port(), "autoconnect = true\n");
+    let mut session = Session::start(serving(&dir)).await;
+    let before = session.line("alpha/aria", "Bob beeps you.").await;
+    let dir = dir.file(
+        "characters/alpha/aria.toml",
+        "autoconnect = true\n[names]\npatterns = ['^(\\w+) beeps you']\n",
+    );
+    reload(session.server.socket()).await;
+    reconnect(&session.server, &game, 2).await;
+    let after = Session::on(session.server)
+        .line("alpha/aria", "Bob beeps you.")
+        .await;
+    assert_eq!(
+        (
+            before.seq == after.seq,
+            before.player_names,
+            after.player_names
+        ),
+        (true, vec![], vec!["Bob".to_owned()])
+    );
+    drop(dir);
+}

@@ -1,6 +1,7 @@
 //! The built-in types, which ship inside the binary. Each one sets quirks, can hold Lua
 //! scripts, and can extend another built-in type.
 
+use super::Names;
 use super::check::check_layer;
 use super::error::ConfigError;
 use super::layer::{Layer, LayerKey, LayerOrigin, Quirks, ScriptFile, Trust};
@@ -36,7 +37,7 @@ pub const BUILT_IN_TYPES: &[BuiltInType] = &[
     BuiltInType {
         name: "pennmush",
         quirks: include_str!("types/pennmush.toml"),
-        scripts: &[("mux-page", include_str!("types/pennmush/mux-page.lua"))],
+        scripts: &[],
     },
     BuiltInType {
         name: "rhostmush",
@@ -49,7 +50,11 @@ pub const BUILT_IN_TYPES: &[BuiltInType] = &[
     BuiltInType {
         name: "tinymux",
         quirks: include_str!("types/tinymux.toml"),
-        scripts: &[("mux-emit", include_str!("types/tinymux/mux-emit.lua"))],
+        scripts: &[
+            ("mux-emit", include_str!("types/tinymux/mux-emit.lua")),
+            ("mux-page", include_str!("types/tinymux/mux-page.lua")),
+            ("mux-whisper", include_str!("types/tinymux/mux-whisper.lua")),
+        ],
     },
 ];
 
@@ -99,6 +104,26 @@ pub fn built_in_layers() -> Result<Vec<Layer>, ConfigError> {
             Ok(layer)
         })
         .collect()
+}
+
+/// The table `names` of the built-in type `name`, without the tables of the types that it extends.
+///
+/// # Errors
+///
+/// An error of [`parse_quirks`], or an error that names the type for an unknown type.
+pub fn built_in_names(name: &str) -> Result<Names, ConfigError> {
+    let origin = LayerOrigin::BuiltIn(name.to_owned());
+    let built_in = BUILT_IN_TYPES
+        .iter()
+        .find(|built_in| built_in.name == name)
+        .ok_or_else(|| ConfigError::new(&origin, "no such built-in type"))?;
+    let layer = parse_quirks(built_in.name, built_in.quirks)?;
+    let names = layer.fields.names.unwrap_or_default();
+    Names::new(
+        names.commands.unwrap_or_default(),
+        &names.patterns.unwrap_or_default(),
+    )
+    .map_err(|error| ConfigError::of_field(&origin, &error))
 }
 
 #[cfg(test)]

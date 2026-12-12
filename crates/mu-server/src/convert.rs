@@ -3,6 +3,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use connectrpc::ConnectError;
+use mu_config::PlayerName;
 use mu_core::{Event, EventKind, LineBreak, PortalError, Source, WorldId, WorldState, WorldStatus};
 use mu_proto as proto;
 
@@ -68,19 +69,25 @@ pub fn time_ms(time: SystemTime) -> i64 {
 
 /// The schema message of a world and its status.
 #[must_use]
-pub fn world(id: &WorldId, status: WorldStatus, line_break: Option<&LineBreak>) -> proto::World {
+pub fn world(
+    id: &WorldId,
+    status: WorldStatus,
+    line_break: Option<&LineBreak>,
+    name_commands: &[String],
+) -> proto::World {
     proto::World {
         id: id.to_string(),
         state: state(status.state).into(),
         next_attempt_ms: status.next_attempt.map(time_ms),
         line_break: line_break.map(|line_break| line_break.as_str().to_owned()),
+        name_commands: name_commands.to_vec(),
         ..Default::default()
     }
 }
 
-/// The schema message of an event.
+/// The schema message of an event with the names of players `names`.
 #[must_use]
-pub fn event(event: &Event) -> proto::Event {
+pub fn event(event: &Event, names: &[PlayerName]) -> proto::Event {
     let time_ms = time_ms(event.time);
     proto::Event {
         seq: event.seq.0,
@@ -91,6 +98,7 @@ pub fn event(event: &Event) -> proto::Event {
         time_ms,
         id: event.id.to_string(),
         streams: event.streams.to_wire(),
+        player_names: names.iter().map(|name| name.as_str().to_owned()).collect(),
         ..Default::default()
     }
 }

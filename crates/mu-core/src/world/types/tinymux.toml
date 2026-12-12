@@ -6,3 +6,11 @@ template = "connect {login} {password}"
 
 [anti_idle]
 command = "@@"
+
+[names]
+commands = ["p", "page", "w", "whisper"]
+patterns = [
+    '''^(?:To [^:]+, )?([^,:="()\[\]“”]+?) pages: ''',
+    '''^From afar, (?:to [^:]+: )?([^\s,:="()\[\]“”]+?)(?:'s)?(?=[\s,.!?;:]|$)''',
+    '''^([^,:="()\[\]“”]+?) whispers “''',
+]

@@ -19,6 +19,7 @@ pub mod kitty;
 mod layouts;
 pub mod modal;
 mod model;
+mod names;
 mod pane;
 pub mod probe;
 mod registry;

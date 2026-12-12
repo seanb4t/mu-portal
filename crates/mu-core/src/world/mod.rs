@@ -19,19 +19,21 @@ mod dir;
 mod error;
 mod layer;
 mod merge;
+mod names;
 mod new_files;
 mod parse;
 mod resolve;
 mod snapshot;
 
-pub use builtin::{BUILT_IN_TYPES, BuiltInType, built_in_layers, parse_quirks};
+pub use builtin::{BUILT_IN_TYPES, BuiltInType, built_in_layers, built_in_names, parse_quirks};
 pub use dir::{SERVER_FILE, TomlDirSource, WorldLoad};
 pub use error::{ConfigError, FieldError};
 pub use layer::{
     AntiIdleFields, KeepaliveFields, Layer, LayerFields, LayerKey, LayerOrigin, LayerSource,
-    LoginFields, ReconnectFields, ScriptFile, TlsFields, Trust,
+    LoginFields, NamesFields, ReconnectFields, ScriptFile, TlsFields, Trust,
 };
 pub use merge::merge_layers;
+pub use names::Names;
 pub use new_files::{
     NewGame, NewLogin, character_path, character_scripts_path, character_text, game_path,
 };
@@ -54,7 +56,7 @@ pub struct WorldDefaults {
     pub columns: u16,
     /// The height of the window.
     pub rows: u16,
-    /// The count of KiB of a line that a line rule sees.
+    /// The count of KiB of a line that a line rule or a name pattern sees.
     pub match_kib: MatchKib,
     /// Whether the connection uses TLS.
     pub tls: bool,
@@ -184,7 +186,8 @@ impl LineBreak {
     }
 }
 
-/// The count of KiB of a line that a line rule sees: from [`Self::MIN`] to [`Self::MAX`].
+/// The count of KiB of a line that a line rule or a name pattern sees: from [`Self::MIN`] to
+/// [`Self::MAX`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MatchKib(u16);
 
@@ -557,7 +560,7 @@ pub struct ResolvedWorld {
     pub columns: u16,
     /// The height of the window.
     pub rows: u16,
-    /// The count of KiB of a line that a line rule sees.
+    /// The count of KiB of a line that a line rule or a name pattern sees.
     pub match_kib: MatchKib,
     /// The text that the game reads as a line break inside one command, or none for a world
     /// that takes only a text of one line.
@@ -570,6 +573,8 @@ pub struct ResolvedWorld {
     pub anti_idle: AntiIdle,
     /// Whether the world reconnects after a drop.
     pub reconnect: Reconnect,
+    /// The commands that take names, and the patterns that find a sender.
+    pub names: Names,
     /// The rules, in the order that their ids were added. An override keeps its place, and an
     /// id that is disabled and added again moves to the end.
     pub rules: Rules,
@@ -608,6 +613,7 @@ impl ResolvedWorld {
             keepalive: None,
             anti_idle: AntiIdle::default(),
             reconnect: Reconnect::Backoff(defaults.reconnect),
+            names: Names::default(),
             rules: Rules::default(),
             scripts: Vec::new(),
             types: Vec::new(),
@@ -641,6 +647,7 @@ impl ResolvedWorld {
             keepalive,
             anti_idle,
             reconnect,
+            names,
             rules,
             scripts: _,
             types: _,
@@ -660,6 +667,7 @@ impl ResolvedWorld {
             && *keepalive == other.keepalive
             && *anti_idle == other.anti_idle
             && *reconnect == other.reconnect
+            && *names == other.names
             && tables(rules.entries()).eq(tables(other.rules.entries()))
     }
 

@@ -5,3 +5,10 @@ template = "connect {login} {password}"
 
 [anti_idle]
 command = "idle"
+
+[names]
+commands = ["p", "page", "w", "whisper"]
+patterns = [
+    '''^Account ([^,:="()\[\]“”]+?) pages: ''',
+    '''^([^,:="()\[\]“”]+?) whispers: "''',
+]

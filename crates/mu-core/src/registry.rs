@@ -7,15 +7,14 @@ use tokio::sync::{mpsc, watch};
 
 use crate::id::WorldId;
 use crate::script::{Hook, Note};
-use crate::session::{NewHooks, Request, Settings, WorldStatus};
-use crate::world::LineBreak;
+use crate::session::{NewHooks, Published, Request, Settings, WorldStatus};
 
 /// What the engine holds of one listed world.
 pub(crate) struct Entry {
     pub(crate) requests: mpsc::UnboundedSender<Request>,
     pub(crate) status: watch::Receiver<WorldStatus>,
-    /// The line break that the session uses. Only the session writes it.
-    pub(crate) line_break: watch::Receiver<Option<LineBreak>>,
+    /// The line break and the name settings that the session uses. Only the session writes them.
+    pub(crate) published: watch::Receiver<Published>,
     /// Whether the world leaves when it has no connection and no wait.
     pub(crate) retired: bool,
 }
