@@ -433,7 +433,8 @@ fn a_carriage_return_in_a_line() {
 
 #[test]
 fn a_layer_disables_an_inherited_script() {
-    let config = global("a", &adds("!")).file("characters/alpha/aria.toml", "disable = [\"a\"]\n");
+    let config =
+        global("a", &adds("!")).file("characters/alpha/aria.toml", "disable.scripts = [\"a\"]\n");
     assert_eq!(clean(&input(&config, &["hi"])), "hi\n");
 }
 
@@ -943,12 +944,31 @@ fn a_long_line_on_each_type() {
 fn a_game_turns_the_page_script_off() {
     let config = of_type("evennia").file(
         "games/alpha.toml",
-        &BASE_GAME.replace("\"tinymux\"", "\"evennia\"\ndisable = [\"mux-page\"]"),
+        &BASE_GAME.replace(
+            "\"tinymux\"",
+            "\"evennia\"\ndisable.scripts = [\"mux-page\"]",
+        ),
     );
     assert_eq!(
         lines_of(&config, &["p Bob=hi", "w Bob=hi"]),
         ["p Bob=hi", "whisper Bob = hi"]
     );
+}
+
+/// A game on `evennia`, with the script `mux-page` off in the global file.
+fn no_page_script() -> Config {
+    of_type("evennia").file("global.toml", "disable.scripts = [\"mux-page\"]\n")
+}
+
+#[test]
+fn a_built_in_script_off_for_each_world() {
+    assert_eq!(lines_of(&no_page_script(), &["p Bob=hi"]), ["p Bob=hi"]);
+}
+
+#[test]
+fn a_game_script_with_the_disabled_id() {
+    let config = no_page_script().file("scripts/games/alpha/mux-page.lua", &adds("!"));
+    assert_eq!(lines_of(&config, &["p Bob=hi"]), ["p Bob=hi!"]);
 }
 
 /// The game script that turns each emit in the form `\` into `\\`, a space and the text.

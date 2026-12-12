@@ -511,7 +511,7 @@ impl Reconnect {
 /// One rule: its id, its table, and the layer that added it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
-    /// The id, unique among the rules and the scripts of a world.
+    /// The id, unique among the rules of a world.
     pub id: String,
     /// The table of the rule, without its id.
     pub table: toml::Table,
@@ -522,7 +522,7 @@ pub struct Entry {
 /// One Lua script of a world.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Script {
-    /// The id, unique among the rules and the scripts of a world.
+    /// The id, unique among the scripts of a world.
     pub id: String,
     /// The origin of the layer that holds the script: its file, a built-in type or a plugin.
     pub origin: LayerOrigin,

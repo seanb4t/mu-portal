@@ -1337,7 +1337,10 @@ fn entries_from_each_layer() {
 fn layer_disables_an_inherited_rule() {
     let config = Config::base()
         .file("global.toml", "[rules.hl-page]\n[rules.hl-ooc]\n")
-        .file("characters/alpha/aria.toml", "disable = [\"hl-ooc\"]\n");
+        .file(
+            "characters/alpha/aria.toml",
+            "disable.rules = [\"hl-ooc\"]\n",
+        );
     let text = succeeds(&config.show("alpha/aria"));
     assert_eq!(ids(&text, "rules"), ["hl-page"]);
 }
@@ -1387,8 +1390,93 @@ fn an_array_of_rules() {
 
 #[test]
 fn disable_with_no_target() {
-    let config = Config::base().file("characters/alpha/aria.toml", "disable = [\"nosuch\"]\n");
-    fails_naming(&config.list(), &["characters/alpha/aria.toml", "nosuch"]);
+    for list in ["disable.rules", "disable.scripts"] {
+        let aria = "characters/alpha/aria.toml";
+        let config = Config::base().file(aria, &format!("{list} = [\"nosuch\"]\n"));
+        fails_naming(&config.list(), &[aria, list, "nosuch"]);
+    }
+}
+
+#[test]
+fn a_disable_of_the_rule_keeps_the_script() {
+    let config = Config::base()
+        .file("global.toml", "[rules.greet]\n")
+        .file("scripts/global/greet.lua", "")
+        .file(
+            "characters/alpha/aria.toml",
+            "disable.rules = [\"greet\"]\n",
+        );
+    let text = succeeds(&config.show("alpha/aria"));
+    assert_eq!(ids(&text, "rules"), [] as [&str; 0]);
+    assert!(
+        ids(&text, "scripts").contains(&"greet".to_owned()),
+        "{text}"
+    );
+}
+
+#[test]
+fn an_id_of_the_other_kind() {
+    let aria = "characters/alpha/aria.toml";
+    let config = Config::base()
+        .file("global.toml", "[rules.page]\n")
+        .file(aria, "disable.scripts = [\"page\"]\n");
+    fails_naming(&config.list(), &[aria, "disable.scripts", "page"]);
+}
+
+#[test]
+fn a_wrong_disable_table() {
+    for (text, field) in [
+        ("disable = [\"page\"]\n", "disable"),
+        ("disable = []\n", "disable"),
+        ("disable = [[\"a\"], [\"b\"]]\n", "disable"),
+        ("disable.rules = \"page\"\n", "disable.rules"),
+        ("disable.macros = [\"page\"]\n", "disable.macros"),
+    ] {
+        let config = Config::base().file("games/alpha.toml", &game(&[], text));
+        fails_naming(&config.list(), &["games/alpha.toml", field]);
+    }
+}
+
+/// The base directory with `text` as its global file, and the game `alpha` on the type `parent`.
+fn global_on(text: &str, parent: &str, extra: &str) -> Config {
+    Config::base().file("global.toml", text).file(
+        "games/alpha.toml",
+        &game(&["extends"], &format!("extends = \"{parent}\"\n{extra}")),
+    )
+}
+
+#[test]
+fn a_world_without_the_disabled_script() {
+    let config =
+        global_on("disable.scripts = [\"mux-page\"]\n", "rp", "").file("types/rp.toml", "");
+    assert!(succeeds(&config.list()).contains("alpha/aria"));
+}
+
+#[test]
+fn a_global_disable_that_no_built_in_type_holds() {
+    let config = global_on("disable.scripts = [\"mux-pgae\"]\n", "evennia", "");
+    fails_naming(
+        &config.list(),
+        &["global.toml", "disable.scripts", "mux-pgae"],
+    );
+}
+
+#[test]
+fn a_global_disable_of_the_other_kind() {
+    let config = global_on("disable.rules = [\"mux-page\"]\n", "evennia", "");
+    fails_naming(
+        &config.list(),
+        &["global.toml", "disable.rules", "mux-page"],
+    );
+}
+
+#[test]
+fn a_second_disable_of_a_built_in_script() {
+    let off = "disable.scripts = [\"mux-page\"]\n";
+    fails_naming(
+        &global_on(off, "evennia", off).list(),
+        &["games/alpha.toml", "disable.scripts", "mux-page"],
+    );
 }
 
 #[test]
@@ -1401,13 +1489,25 @@ fn id_twice_in_one_layer() {
 }
 
 #[test]
-fn rule_and_script_with_one_id() {
-    let two_layers = Config::base().file("global.toml", "[rules.greet]\n");
-    let one_layer = Config::base().file("games/alpha.toml", &game(&[], "[rules.greet]\n"));
-    for config in [two_layers, one_layer] {
-        let config = config.file("scripts/games/alpha/greet.lua", "");
-        fails_naming(&config.list(), &["games/alpha.toml", "greet"]);
-    }
+fn a_rule_and_a_script_with_the_same_id() {
+    let config = Config::base()
+        .file(
+            "games/alpha.toml",
+            &game(&[], &rule("greet", "pattern = 'hi'\nstream = \"chat\"")),
+        )
+        .file(
+            "scripts/games/alpha/greet.lua",
+            "mu.on_input(function(line) return line .. '!' end)",
+        );
+    let input = mu_stdin(
+        &["world", "input", "alpha/aria", "--config", config.arg()],
+        &[],
+        b"hi\n",
+    );
+    assert_eq!(
+        (succeeds(&input), match_lines(&config, &["hi"])),
+        ("hi!\n".to_owned(), "chat\thi\n".to_owned())
+    );
 }
 
 // The script files.

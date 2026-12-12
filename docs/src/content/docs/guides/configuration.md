@@ -73,7 +73,7 @@ secret = "env:ARIA_PW"
 | `names.commands` | The commands of the game that take a list of players, such as `page` |
 | `names.patterns` | The patterns that find the sender of a page or a whisper |
 | `rules` | The line rules: one table `[rules.<id>]` for each rule |
-| `disable` | The ids of inherited rules and scripts to remove |
+| `disable.rules`, `disable.scripts` | The ids of the inherited rules and of the inherited scripts to remove |
 
 A password is never a value in a file. `login.secret` names a place that holds it. The guide [Secrets and passwords](/guides/secrets/) tells the forms of a reference. Each world must set a host and a port. `login.name` and `login.secret` go together. A world with neither of them logs in by hand.
 
@@ -224,14 +224,26 @@ A file in `types/` cannot have the name of a built-in type. A loop in the chain 
 
 ## Rules, scripts and disable
 
-A rule is the table `[rules.<id>]` of a layer, and the name of the table is its id. A script is a Lua file in the directory of a layer, and the name of the file without `.lua` is its id. Rules and scripts do not replace each other. Each layer adds its entries to the entries of the layers before it. An entry with the id of an inherited entry replaces that entry in its place. To remove an inherited entry, put its id in `disable`:
+A rule is the table `[rules.<id>]` of a layer, and the name of the table is its id. A script is a Lua file in the directory of a layer, and the name of the file without `.lua` is its id. Rules and scripts do not replace each other. Each layer adds its entries to the entries of the layers before it. An entry with the id of an inherited entry replaces that entry in its place. To remove an inherited entry, put its id in a list of the table `disable`:
 
 ```toml
 # characters/alpha/aria.toml
-disable = ["hl-ooc"]
+[disable]
+rules = ["hl-ooc"]
+scripts = ["greet"]
 ```
 
-An id in `disable` must name an inherited entry. A rule and a script cannot have the same id.
+The ids of the rules and the ids of the scripts are separate, so a rule and a script can have the same id. Each id in `disable` must name an inherited entry of its kind.
+
+The table `disable` of `global.toml` acts on the built-in types. This example turns the script `mux-page` of each built-in type off, in all worlds:
+
+```toml
+# global.toml
+[disable]
+scripts = ["mux-page"]
+```
+
+An id in this table must name a rule or a script of a built-in type. A world whose type does not have the entry is not changed. An entry with the same id in one of your files still runs.
 
 ## Line rules
 
@@ -491,7 +503,7 @@ You type page, whisper, pose and emit in their TinyMUX form on each game. The bu
 - A pose starts with `:` or `;`.
 - An emit starts with one or two `\`, or with `emit` or `@emit` in any case and a space.
 
-To turn a script of a type off, put its id in `disable`. To change what it does, add a script with the same id to a layer. Your script runs in its place. A script reads the forms with the module `@mu/mux`:
+To turn a script of a type off for one game, put its id in `disable.scripts` of the game file. To turn it off for all worlds, use `global.toml`. To change what it does, add a script with the same id to a layer. Your script runs in its place. A script reads the forms with the module `@mu/mux`:
 
 | Function | What it returns for a clear form |
 |---|---|

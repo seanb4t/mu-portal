@@ -317,8 +317,8 @@ fn check_fields(fields: &LayerFields) -> Result<(), FieldError> {
     check_rules(fields)
 }
 
-/// Checks that each rule is a table and compiles it, so a bad rule fails at the load even if a later layer
-/// overrides it.
+/// Checks that each rule is a table and compiles it, so a bad rule fails at the load even if a
+/// later layer overrides it.
 fn check_rules(fields: &LayerFields) -> Result<(), FieldError> {
     for (id, rule) in &fields.rules {
         let table = rule
@@ -329,17 +329,15 @@ fn check_rules(fields: &LayerFields) -> Result<(), FieldError> {
     Ok(())
 }
 
-/// Checks that no id repeats among the rules and the script files of the layer.
+/// Checks that no id repeats among the scripts of the layer. The scripts of a built-in type
+/// come from a list in the code, and nothing else checks their ids.
 fn check_ids(fields: &LayerFields) -> Result<(), FieldError> {
-    let mut seen: BTreeSet<&String> = fields.rules.keys().collect();
+    let mut seen = BTreeSet::new();
     for script in &fields.scripts {
         if !seen.insert(&script.id) {
             return Err(FieldError::new(
                 "scripts",
-                format!(
-                    "the id {} repeats among the rules and the scripts of this layer",
-                    script.id
-                ),
+                format!("the id {} repeats in this layer", script.id),
             ));
         }
     }
@@ -349,7 +347,7 @@ fn check_ids(fields: &LayerFields) -> Result<(), FieldError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::layer::{KeepaliveFields, LayerKey, LayerOrigin, LoginFields};
+    use crate::world::layer::{KeepaliveFields, LayerKey, LayerOrigin, LoginFields, ScriptFile};
 
     fn layer(fields: LayerFields) -> Layer {
         Layer {
@@ -359,6 +357,21 @@ mod tests {
             extends: None,
             fields,
         }
+    }
+
+    #[test]
+    fn a_script_id_twice_in_one_layer_is_refused() {
+        let script = ScriptFile {
+            id: "page".to_owned(),
+            path: String::new(),
+            text: Vec::new(),
+        };
+        let fields = LayerFields {
+            scripts: vec![script.clone(), script],
+            ..LayerFields::default()
+        };
+        let error = check_layer(&layer(fields)).unwrap_err().to_string();
+        assert!(error.contains("page"), "{error}");
     }
 
     #[test]

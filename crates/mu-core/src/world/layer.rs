@@ -152,9 +152,21 @@ pub struct LayerFields {
     /// The Lua scripts of the layer, which are no field of the TOML text.
     #[serde(skip)]
     pub scripts: Vec<ScriptFile>,
-    /// The ids of the inherited rules and scripts that the layer removes.
+    /// The table `disable`.
     #[serde(skip)]
-    pub disable: Vec<String>,
+    pub disable: DisableFields,
+}
+
+/// The fields of the table `disable`: the ids of the inherited entries that the layer removes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DisableFields {
+    /// The ids of the rules.
+    #[serde(default)]
+    pub rules: Vec<String>,
+    /// The ids of the scripts.
+    #[serde(default)]
+    pub scripts: Vec<String>,
 }
 
 /// The fields of the table `login`.
@@ -268,8 +280,8 @@ pub(crate) struct LayerFile {
     names: Option<NamesFields>,
     #[serde(default)]
     rules: toml::Table,
-    #[serde(default)]
-    disable: Vec<String>,
+    #[serde(default, deserialize_with = "table")]
+    disable: Option<DisableFields>,
 }
 
 impl LayerFile {
@@ -292,7 +304,7 @@ impl LayerFile {
             names: self.names,
             rules: self.rules,
             scripts: Vec::new(),
-            disable: self.disable,
+            disable: self.disable.unwrap_or_default(),
         };
         (self.extends, fields)
     }

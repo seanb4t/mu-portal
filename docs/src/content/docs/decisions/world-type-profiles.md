@@ -24,11 +24,11 @@ The configuration of a world comes from five layers. Each layer names its parent
 The layers merge in this order, from global to character:
 
 - A field, for example the window width `columns`, takes its value from the last layer that sets it.
-- Rules, macros and scripts accumulate. Each layer adds to the ones before it. A layer removes an inherited rule with `disable` and the id of the rule.
+- Rules, macros and scripts accumulate. Each layer adds to the ones before it. A layer removes an inherited entry with the table `disable`, which has one list of ids for the rules and one for the scripts. A rule and a script can have the same id.
 
 Of the fields, a built-in type sets only quirk fields. Examples are the encoding, the telnet options, the login, the anti-idle command and the names of players. It does not set a preference such as `columns`. Thus a global default reaches every world, but a global default cannot override a quirk of a type by accident.
 
-A built-in type can also hold Lua scripts, inside the binary. A world gets the scripts of each built-in type of its chain, as it gets the scripts of a user type. A layer removes such a script with `disable`, or replaces it with a script of the same id.
+A built-in type can also hold Lua scripts, inside the binary. A world gets the scripts of each built-in type of its chain, as it gets the scripts of a user type. A layer removes such a script with `disable.scripts`, or replaces it with a script of the same id. The global file inherits nothing, so its table `disable` removes the entries of the built-in types, for all worlds.
 
 The files are TOML. The `figment2` crate merges the fields of the layers and records which file set each value. `figment2` is a fork of `figment` with the same API. The project uses the fork because `figment` has had no release for a long time and depends on an old `toml` crate. The rules and the scripts stay out of the merge, because a merge replaces a whole array. A loop in the `extends` chain is an error.
 
