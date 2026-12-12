@@ -104,12 +104,20 @@ fn lines(id: &str, value: &toml::Value) -> Result<u16, FieldError> {
         })
 }
 
-/// Whether `value` is a table that holds an action, at any depth.
-fn holds_action(value: &toml::Value) -> bool {
-    value.as_table().is_some_and(|table| {
-        table
-            .iter()
-            .any(|(key, value)| ACTIONS.contains(&key.as_str()) || holds_action(value))
+/// Whether `table` has a field that is an action.
+fn has_action(table: &toml::Table) -> bool {
+    table.keys().any(|key| ACTIONS.contains(&key.as_str()))
+}
+
+/// The path of the first table inside `table`, at any depth, that has an action.
+fn inner_rule(table: &toml::Table) -> Option<String> {
+    table.iter().find_map(|(key, value)| {
+        let inner = value.as_table()?;
+        if has_action(inner) {
+            Some(key.clone())
+        } else {
+            inner_rule(inner).map(|path| format!("{key}.{path}"))
+        }
     })
 }
 
@@ -174,11 +182,11 @@ impl Rule {
     ///
     /// A [`FieldError`] that names the id and the field.
     pub fn compile(id: &str, table: &toml::Table) -> Result<Option<Self>, FieldError> {
-        if !table.keys().any(|key| ACTIONS.contains(&key.as_str())) {
-            return match table.iter().find(|(_, value)| holds_action(value)) {
-                Some((key, _)) => Err(field_error(
+        if !has_action(table) {
+            return match inner_rule(table) {
+                Some(path) => Err(field_error(
                     id,
-                    key,
+                    &path,
                     "is a rule inside a rule. Put an id with a dot in quotes",
                 )),
                 None => Ok(None),

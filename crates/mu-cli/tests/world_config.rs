@@ -1848,7 +1848,7 @@ fn an_id_with_a_dot() {
         &config("chan.public").list(),
         &["global.toml", "rules.chan.public"],
     );
-    fails_naming(&config("a.b.c").list(), &["global.toml", "rules.a.b"]);
+    fails_naming(&config("a.b.c").list(), &["global.toml", "rules.a.b.c"]);
     assert_eq!(
         match_lines(&config("\"chan.public\""), &["hi"]),
         "chat\thi\n"
