@@ -449,7 +449,7 @@ async fn list_worlds_shows_the_line_break() {
 
 #[tokio::test]
 async fn list_worlds_shows_the_name_commands() {
-    // A type with no `extends` sets no name command.
+    // The type `plain` is empty and extends no type, so it gives no name command.
     let conf = ConfigDir::tcp_world(4201, "")
         .file("types/plain.toml", "")
         .file(
@@ -520,8 +520,8 @@ async fn typed_names(lines: &[&str]) -> Vec<Vec<String>> {
     names
 }
 
-/// A session on `conf` and a game on TCP that sends `bytes` at the connect, with the world
-/// `alpha/<character>`.
+/// A session with the world `alpha/<character>`, whose file holds `fields`, and its game on TCP that
+/// sends `bytes` at the connect. Gives the configuration and the listener too.
 async fn playing(
     bytes: &[u8],
     character: &str,
@@ -596,18 +596,22 @@ async fn a_typed_line_with_no_list() {
 
 #[tokio::test]
 async fn the_login_name_is_no_name() {
-    let (mut session, _conf, _listening) = playing(
-        b"Jo Ann pages: a\r\nBob pages: b\r\n",
-        "jo-ann",
-        "[login]\nname = \"Jo Ann\"\nsecret = \"env:ALPHA_PW\"\n",
-    )
-    .await;
-    let own = session.line("alpha/jo-ann", "Jo Ann pages: a").await;
-    let other = session.line("alpha/jo-ann", "Bob pages: b").await;
-    assert_eq!(
-        (own.player_names, other.player_names),
-        (vec![], vec!["Bob".to_owned()])
-    );
+    // A login line can need double quotes around a name with a space.
+    for login in ["Jo Ann", "\\\"Jo Ann\\\""] {
+        let (mut session, _conf, _listening) = playing(
+            b"Jo Ann pages: a\r\nBob pages: b\r\n",
+            "jo-ann",
+            &format!("[login]\nname = \"{login}\"\nsecret = \"env:ALPHA_PW\"\n"),
+        )
+        .await;
+        let own = session.line("alpha/jo-ann", "Jo Ann pages: a").await;
+        let other = session.line("alpha/jo-ann", "Bob pages: b").await;
+        assert_eq!(
+            (own.player_names, other.player_names),
+            (vec![], vec!["Bob".to_owned()]),
+            "{login}"
+        );
+    }
 }
 
 #[tokio::test]

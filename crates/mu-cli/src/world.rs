@@ -465,7 +465,7 @@ fn run_match_names(world: &ResolvedWorld) -> ExitCode {
         let name = found.names.first().map_or("", PlayerName::as_str);
         let _ = writeln!(text, "{name}\t{line}");
     }
-    crate::print("world", &text)
+    crate::print_filtered("world", &text)
 }
 
 /// The world as TOML. Each field ends with a comment that names its source, and each rule

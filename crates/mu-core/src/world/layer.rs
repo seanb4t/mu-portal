@@ -128,7 +128,7 @@ pub struct LayerFields {
     /// The text that the game reads as a line break inside one command, such as `%r`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line_break: Option<String>,
-    /// The count of KiB of a line that a line rule sees.
+    /// The count of KiB of a line that a line rule or a name pattern sees.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub match_kib: Option<u16>,
     /// The table `login`.

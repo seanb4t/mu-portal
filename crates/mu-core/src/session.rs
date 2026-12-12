@@ -269,7 +269,7 @@ pub(crate) struct Settings {
     pub(crate) rules: Rules,
     /// The count of KiB of a line that the rules see.
     pub(crate) match_kib: MatchKib,
-    /// What the names of the players of the events need.
+    /// What a `NameFinder` needs for the events of the world. The session only publishes it.
     pub(crate) names: Arc<NameSettings>,
     pub(crate) handlers: Vec<Arc<dyn Handler>>,
 }

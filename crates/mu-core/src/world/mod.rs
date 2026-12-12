@@ -56,7 +56,7 @@ pub struct WorldDefaults {
     pub columns: u16,
     /// The height of the window.
     pub rows: u16,
-    /// The count of KiB of a line that a line rule sees.
+    /// The count of KiB of a line that a line rule or a name pattern sees.
     pub match_kib: MatchKib,
     /// Whether the connection uses TLS.
     pub tls: bool,
@@ -186,7 +186,8 @@ impl LineBreak {
     }
 }
 
-/// The count of KiB of a line that a line rule sees: from [`Self::MIN`] to [`Self::MAX`].
+/// The count of KiB of a line that a line rule or a name pattern sees: from [`Self::MIN`] to
+/// [`Self::MAX`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MatchKib(u16);
 
@@ -559,7 +560,7 @@ pub struct ResolvedWorld {
     pub columns: u16,
     /// The height of the window.
     pub rows: u16,
-    /// The count of KiB of a line that a line rule sees.
+    /// The count of KiB of a line that a line rule or a name pattern sees.
     pub match_kib: MatchKib,
     /// The text that the game reads as a line break inside one command, or none for a world
     /// that takes only a text of one line.

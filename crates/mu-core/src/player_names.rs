@@ -1,7 +1,7 @@
 //! The names of players in the events of a world: the sender of a page or a whisper, which the
 //! patterns of the world find, and the names that the player types in a list.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use mu_config::{NameList, PlayerName};
 
@@ -17,8 +17,9 @@ pub struct NameSettings {
     pub names: Names,
     /// The count of KiB of a line that a pattern sees.
     pub match_kib: MatchKib,
-    /// The login name, or none for a world that logs in by hand.
-    pub login: Option<String>,
+    /// The login name, or none for a world that logs in by hand or whose login name is no name of a
+    /// player.
+    pub login: Option<PlayerName>,
 }
 
 /// The names of one event or of one line, and the errors of the patterns on it.
@@ -37,8 +38,6 @@ struct Patterns {
     /// The name of each pattern in an error, such as `names.patterns[0]`.
     subjects: Vec<String>,
     guard: MatchGuard,
-    /// The patterns with an error that went out. Each pattern gives one until the next connect.
-    reported: BTreeSet<usize>,
 }
 
 impl Patterns {
@@ -49,11 +48,11 @@ impl Patterns {
                 .map(|index| format!("names.patterns[{index}]"))
                 .collect(),
             guard: MatchGuard::new("pattern"),
-            reported: BTreeSet::new(),
         }
     }
 
-    /// The name that the first pattern that matches `text` gives.
+    /// The name that the first pattern that matches `text` gives. A pattern with an error is off
+    /// until the next connect, so it gives one error until then.
     fn sender(
         &mut self,
         matches: &mut impl Guard,
@@ -69,17 +68,22 @@ impl Patterns {
             let mut failed = Vec::new();
             let captures = self.guard.judge(&mut failed, subject, timed).flatten();
             if let Some(mut error) = failed.into_iter().next() {
-                if error.kind == ErrorKind::SlowMatch {
-                    self.guard.turn_off(subject);
-                    error
-                        .text
-                        .push_str(", and the pattern is off until the world connects again");
+                match error.kind {
+                    // The text of a panic can quote the line.
+                    ErrorKind::Panicked => {
+                        error.text = format!(
+                            "pattern {subject}: the match panicked, so the pattern is off until the world connects again"
+                        );
+                    }
+                    ErrorKind::SlowMatch | ErrorKind::EngineError => {
+                        self.guard.turn_off(subject);
+                        error
+                            .text
+                            .push_str(", and the pattern is off until the world connects again");
+                    }
+                    ErrorKind::SlowRule | ErrorKind::BadName => {}
                 }
-                if self.reported.insert(index) {
-                    errors.push(error);
-                }
-            }
-            if self.guard.is_off(subject) {
+                errors.push(error);
                 continue;
             }
             if let Some(captures) = captures {
@@ -122,17 +126,18 @@ impl NameFinder {
             _ => Found::default(),
         };
         if !found.names.is_empty() {
-            let login = settings.login.as_deref().unwrap_or_default().to_lowercase();
+            let login = settings.login.as_ref().map(PlayerName::key);
             let character = event.world.character().to_lowercase();
             found.names.retain(|name| {
                 let key = name.key();
-                key != login && key != character
+                Some(&key) != login.as_ref() && key != character
             });
         }
         found
     }
 
-    /// The sender of the line `text` from the game of `world`, by the patterns of `names`. The
+    /// The sender of the line `text` from the game of `world`, by the patterns of `names`: one name
+    /// or none. The
     /// patterns see the first `match_kib` KiB of the text of the line without its colors.
     pub fn line(
         &mut self,
@@ -191,6 +196,7 @@ mod tests {
         Slow,
         Panic,
         Backtrack(Duration),
+        Overflow(Duration),
     }
 
     /// A time of more than the limit of one match.
@@ -225,6 +231,12 @@ mod tests {
                     )),
                     took,
                 ),
+                End::Overflow(took) => (
+                    Ran::Failed(fancy_regex::Error::RuntimeError(
+                        RuntimeError::StackOverflow,
+                    )),
+                    took,
+                ),
             };
             Timed { ran, took }
         }
@@ -244,7 +256,7 @@ mod tests {
         found.names.first().map(PlayerName::as_str)
     }
 
-    /// The events of a connect, which start the guard of `finder` again.
+    /// Gives `finder` a connect event, which starts its guard again.
     fn connect(finder: &mut NameFinder) {
         let event = Event {
             seq: Seq(1),
@@ -334,6 +346,43 @@ mod tests {
             two_lines_a_connect_and_a_line(End::Backtrack(SLOWER)),
             off_with(ErrorKind::SlowMatch)
         );
+    }
+
+    #[test]
+    fn a_stack_overflow_turns_a_pattern_off() {
+        for took in [Duration::ZERO, SLOWER] {
+            assert_eq!(
+                two_lines_a_connect_and_a_line(End::Overflow(took)),
+                off_with(ErrorKind::EngineError)
+            );
+        }
+    }
+
+    #[test]
+    fn each_error_says_that_the_pattern_is_off() {
+        for end in [
+            End::Slow,
+            End::Panic,
+            End::Backtrack(SLOWER),
+            End::Overflow(SLOWER),
+        ] {
+            let found = NameFinder::default().line_with(
+                &mut Fake { end, calls: 0 },
+                &aria(),
+                &patterns(&["^(a)"]),
+                MatchKib::DEFAULT,
+                "a",
+            );
+            let [error] = found.errors.as_slice() else {
+                panic!("one error: {:?}", found.errors);
+            };
+            assert!(error.text.contains("names.patterns[0]"), "{}", error.text);
+            assert!(
+                error.text.ends_with("off until the world connects again"),
+                "{}",
+                error.text
+            );
+        }
     }
 
     #[test]

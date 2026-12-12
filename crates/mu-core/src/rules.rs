@@ -33,9 +33,9 @@ pub const LINES_MAX: u16 = 1000;
 /// The most backtracks of one match before it stops: the default of `fancy-regex`.
 const BACKTRACK_LIMIT: usize = 1_000_000;
 
-/// The time of one match above which its rule goes off until [`RuleState::reset`], and the time
-/// of one call of a script above which the script goes off. The time stops no match and no call:
-/// it is measured after each one ends.
+/// The time of one match above which its rule or its name pattern goes off until the world connects
+/// again, and the time of one call of a script above which the script goes off. The time stops no
+/// match and no call: it is measured after each one ends.
 pub(crate) const SLOW_CALL: Duration = Duration::from_millis(250);
 
 /// The fields of a rule with an action.
@@ -294,18 +294,20 @@ impl Rules {
     }
 }
 
-/// The kind of an error of a rule on one line.
+/// The kind of an error of a rule or of a name pattern on one line. Each error turns a name pattern
+/// off until the world connects again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ErrorKind {
     /// A name from the captures is not a stream name.
     BadName,
-    /// A match passed the backtrack limit. The rule stays on.
+    /// A match passed the backtrack limit. A rule stays on.
     SlowMatch,
-    /// A match took more than 250 ms, so the rule is off until the world connects again.
+    /// A match took more than 250 ms, so the rule or the pattern is off until the world connects again.
     SlowRule,
-    /// The engine failed for a reason other than the backtrack limit, such as a stack overflow.
+    /// The engine failed for a reason other than the backtrack limit, such as a stack overflow. A
+    /// rule stays on.
     EngineError,
-    /// The engine panicked, so the rule is off until the world connects again.
+    /// The engine panicked, so the rule or the pattern is off until the world connects again.
     Panicked,
 }
 
@@ -323,14 +325,14 @@ impl ErrorKind {
     }
 }
 
-/// An error of a rule on one line.
+/// An error of a rule or of a name pattern on one line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RuleError {
-    /// The id of the rule.
+    /// The id of the rule, or the name of the pattern, such as `names.patterns[0]`.
     pub rule: String,
     /// The kind of the error.
     pub kind: ErrorKind,
-    /// The text of the error, which names the rule.
+    /// The text of the error, which names the rule or the pattern.
     pub text: String,
 }
 

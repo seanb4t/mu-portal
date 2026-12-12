@@ -2324,13 +2324,14 @@ fn match_names_edges_of_a_name() {
             "<a,b> x",
             "<a=b> x",
             "<a\"b> x",
+            "<a[u(b)]> x",
             &format!("<{most}> x"),
             &format!("<{more}> x"),
         ],
     );
     assert_eq!(
         first_fields(&succeeds(&output)),
-        ["Bob", "", "", "", "", most.as_str(), ""]
+        ["Bob", "", "", "", "", "", most.as_str(), ""]
     );
 }
 

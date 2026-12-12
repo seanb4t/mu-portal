@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use mu_config::PlayerName;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::command::{Command, Envelope};
@@ -122,7 +123,8 @@ impl WorldSetup {
                 .world
                 .login
                 .as_ref()
-                .map(|login| login.name().to_owned()),
+                // A login line can need double quotes around a name with a space.
+                .and_then(|login| PlayerName::new(login.name().trim().trim_matches('"'))),
         };
         let settings = Settings {
             login: self.world.login,
@@ -349,7 +351,7 @@ impl Portal {
     }
 
     /// The number of changes of the list of the worlds since the start: an added world, a
-    /// removed one, and a new line break or new names of a session.
+    /// removed one, and a new line break or a new [`NameSettings`] of a session.
     #[must_use]
     pub fn list_changes(&self) -> watch::Receiver<u64> {
         self.router.changes()

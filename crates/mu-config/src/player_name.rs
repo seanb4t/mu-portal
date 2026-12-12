@@ -9,25 +9,30 @@ pub const PLAYER_NAME_MAX: usize = 64;
 
 /// Whether `byte` is a space between names. The module `@mu/mux` takes the same bytes, so a
 /// no-break space is part of a name.
-fn is_space(byte: u8) -> bool {
+#[must_use]
+pub fn is_name_space(byte: u8) -> bool {
     byte == b' ' || (9..=13).contains(&byte)
 }
+
+/// The characters that no name holds, besides the control characters. The first three split or end
+/// a list of names. A game can run a text with one of the others as code.
+const NO_NAME: [char; 12] = [',', '=', '"', '[', ']', '(', ')', '{', '}', '%', '\\', ';'];
 
 /// The part of `range` in `text` without the spaces around it.
 fn trim(text: &str, range: Range<usize>) -> Range<usize> {
     let bytes = &text.as_bytes()[range.clone()];
-    let Some(first) = bytes.iter().position(|byte| !is_space(*byte)) else {
+    let Some(first) = bytes.iter().position(|byte| !is_name_space(*byte)) else {
         return range.start..range.start;
     };
     let last = bytes
         .iter()
-        .rposition(|byte| !is_space(*byte))
+        .rposition(|byte| !is_name_space(*byte))
         .unwrap_or(first);
     range.start + first..range.start + last + 1
 }
 
-/// The name of a player: 1 to [`PLAYER_NAME_MAX`] characters with no space around them, no comma,
-/// no equals sign, no double quote and no control character.
+/// The name of a player: 1 to [`PLAYER_NAME_MAX`] characters with no space around them, no control
+/// character, and none of `,`, `=`, `"`, `[`, `]`, `(`, `)`, `{`, `}`, `%`, `\` and `;`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PlayerName(String);
 
@@ -37,9 +42,7 @@ impl PlayerName {
     pub fn new(text: &str) -> Option<Self> {
         let name = &text[trim(text, 0..text.len())];
         let good = (1..=PLAYER_NAME_MAX).contains(&name.chars().count())
-            && !name
-                .chars()
-                .any(|c| matches!(c, ',' | '=' | '"') || c.is_control());
+            && !name.chars().any(|c| NO_NAME.contains(&c) || c.is_control());
         good.then(|| Self(name.to_owned()))
     }
 
@@ -76,7 +79,7 @@ impl<'a> NameList<'a> {
     /// any case and a space.
     #[must_use]
     pub fn parse<S: AsRef<str>>(line: &'a str, commands: &[S]) -> Option<Self> {
-        let word = line.bytes().position(is_space)?;
+        let word = line.bytes().position(is_name_space)?;
         let typed = line[..word].to_lowercase();
         if !commands
             .iter()
@@ -105,7 +108,8 @@ impl<'a> NameList<'a> {
         self.closed
     }
 
-    /// Whether the list holds a comma, so that each space is part of a name.
+    /// Whether the list holds a comma. In a list with a comma and no double quote, a space between
+    /// two words is part of a name.
     #[must_use]
     pub fn has_comma(&self) -> bool {
         self.text().contains(',')
@@ -137,13 +141,17 @@ impl<'a> NameList<'a> {
                 if index % 2 == 1 {
                     parts.push(trim(self.line, range));
                 } else {
-                    self.split(range, |byte| byte == b',' || is_space(byte), &mut parts);
+                    self.split(
+                        range,
+                        |byte| byte == b',' || is_name_space(byte),
+                        &mut parts,
+                    );
                 }
             }
         } else if self.has_comma() {
             self.split(self.range(), |byte| byte == b',', &mut parts);
         } else {
-            self.split(self.range(), is_space, &mut parts);
+            self.split(self.range(), is_name_space, &mut parts);
         }
         parts.retain(|part| !part.is_empty());
         parts
@@ -168,6 +176,21 @@ impl<'a> NameList<'a> {
             .into_iter()
             .filter_map(|part| PlayerName::new(&self.line[part]))
             .collect()
+    }
+
+    /// The words of a list that only spaces split, with one space between them, as one name. None
+    /// for a list with a comma or a double quote, and for a text that is no name.
+    #[must_use]
+    pub fn as_one_name(&self) -> Option<PlayerName> {
+        if self.has_comma() || self.has_quote() {
+            return None;
+        }
+        let words: Vec<&str> = self
+            .parts()
+            .into_iter()
+            .map(|part| &self.line[part])
+            .collect();
+        PlayerName::new(&words.join(" "))
     }
 }
 
@@ -220,6 +243,31 @@ mod tests {
     }
 
     #[test]
+    fn characters_that_no_name_holds() {
+        for c in [
+            ',', '=', '"', '[', ']', '(', ')', '{', '}', '%', '\\', ';', '\u{1b}',
+        ] {
+            assert_eq!(PlayerName::new(&format!("a{c}b")), None, "{c:?}");
+        }
+        assert!(PlayerName::new("O'Brien-Smith #2").is_some());
+    }
+
+    #[test]
+    fn a_list_as_one_name() {
+        for (line, expected) in [
+            ("page jo  ann = hi", Some("jo ann")),
+            ("page Bob=hi", Some("Bob")),
+            ("page Jo,Ann=hi", None),
+            ("page \"Jo\" Ann=hi", None),
+            ("page =hi", None),
+        ] {
+            let list = NameList::parse(line, &COMMANDS).expect("a list");
+            let name = list.as_one_name();
+            assert_eq!(name.as_ref().map(PlayerName::as_str), expected, "{line:?}");
+        }
+    }
+
+    #[test]
     fn only_an_equals_sign_closes_a_list() {
         for (line, closed, list) in [
             ("page Bob=hi=x", true, "Bob"),
@@ -233,7 +281,7 @@ mod tests {
 
     /// A line of a page with a list of the characters that split it, quote it or end it.
     fn line() -> impl Strategy<Value = String> {
-        "page[ \t][a-cé ,\"=\t\u{a0}\u{1}]{0,90}"
+        "page[ \t][a-cé ,\"=(;\t\u{a0}\u{1}]{0,90}"
     }
 
     proptest! {
@@ -242,7 +290,7 @@ mod tests {
             for name in NameList::parse(&line, &COMMANDS).expect("a page").names() {
                 let text = name.as_str();
                 prop_assert!((1..=64).contains(&text.chars().count()));
-                prop_assert!(!text.contains([',', '=', '"']));
+                prop_assert!(!text.contains(NO_NAME));
                 prop_assert!(!text.chars().any(char::is_control));
                 prop_assert_eq!(text.trim_matches(' '), text);
             }

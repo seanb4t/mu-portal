@@ -13,7 +13,7 @@ use crate::session::{NewHooks, Published, Request, Settings, WorldStatus};
 pub(crate) struct Entry {
     pub(crate) requests: mpsc::UnboundedSender<Request>,
     pub(crate) status: watch::Receiver<WorldStatus>,
-    /// The settings that the session uses. Only the session writes them.
+    /// The line break and the name settings that the session uses. Only the session writes them.
     pub(crate) published: watch::Receiver<Published>,
     /// Whether the world leaves when it has no connection and no wait.
     pub(crate) retired: bool,
