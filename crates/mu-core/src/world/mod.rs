@@ -575,8 +575,10 @@ pub struct ResolvedWorld {
     pub reconnect: Reconnect,
     /// The commands that take names, and the patterns that find a sender.
     pub names: Names,
-    /// The rules, in the order that their ids were added. An override keeps its place, and an
-    /// id that is disabled and added again moves to the end.
+    /// The rules, in the order of the check: the character, a plugin, the game, the user types
+    /// from the type of the game, the global layer, and then the built-in types. The rules of
+    /// one layer are in the order of its file. A rule that replaces an inherited rule has the
+    /// place of its own layer.
     pub rules: Rules,
     /// The scripts, in their run order: the character, a plugin, the game, the global layer,
     /// and then each type from the type of the game to the last type. Inside a layer, they are

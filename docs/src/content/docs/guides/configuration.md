@@ -224,7 +224,7 @@ A file in `types/` cannot have the name of a built-in type. A loop in the chain 
 
 ## Rules, scripts and disable
 
-A rule is the table `[rules.<id>]` of a layer, and the name of the table is its id. A script is a Lua file in the directory of a layer, and the name of the file without `.lua` is its id. Rules and scripts do not replace each other. Each layer adds its entries to the entries of the layers before it. An entry with the id of an inherited entry replaces that entry in its place. To remove an inherited entry, put its id in a list of the table `disable`:
+A rule is the table `[rules.<id>]` of a layer, and the name of the table is its id. A script is a Lua file in the directory of a layer, and the name of the file without `.lua` is its id. Rules and scripts do not replace each other. Each layer adds its entries to the entries of the layers before it. An entry with the id of an inherited entry replaces that entry. To remove an inherited entry, put its id in a list of the table `disable`:
 
 ```toml
 # characters/alpha/aria.toml
@@ -244,6 +244,16 @@ scripts = ["mux-page"]
 ```
 
 An id in this table must name a rule or a script of a built-in type. A world whose type does not have the entry is not changed. An entry with the same id in one of your files still runs.
+
+The rules of a world run in this order:
+
+1. The rules of the character
+2. The rules of the game
+3. The rules of your types, from the type that the game names to the last type that it extends
+4. The rules of `global.toml`
+5. The rules of the built-in types
+
+The rules of one file run in the order of the file. A rule that replaces an inherited rule runs with the file that holds the new version. If `global.toml` and a built-in type have a rule with the same id, the rule of `global.toml` stays. This order is for the rules alone. The fields keep the order of the layers, so a field of a built-in type still wins over a field of `global.toml`.
 
 ## Line rules
 
@@ -548,7 +558,7 @@ To see one world after the merge, run:
 mu world show alpha/aria
 ```
 
-The output is TOML. A comment after each field names the file that set it, or `default`. A comment above each rule and each script names its file. The scripts are in their run order. `mu world show` does not read the password.
+The output is TOML. A comment after each field names the file that set it, or `default`. A comment above each rule and each script names its file. The rules and the scripts are in their run order. `mu world show` does not read the password.
 
 If a file has an error, `mu world list`, `mu world show` and `mu server` print the file, the field and the problem, and stop with the exit status 1.
 

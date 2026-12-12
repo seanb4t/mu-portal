@@ -1330,7 +1330,29 @@ fn entries_from_each_layer() {
         .file("games/alpha.toml", &game(&[], "[rules.hl-ooc]\n"))
         .file("characters/alpha/aria.toml", "[rules.hl-aria]\n");
     let text = succeeds(&config.show("alpha/aria"));
-    assert_eq!(ids(&text, "rules"), ["hl-page", "hl-ooc", "hl-aria"]);
+    assert_eq!(ids(&text, "rules"), ["hl-aria", "hl-ooc", "hl-page"]);
+}
+
+#[test]
+fn show_lists_the_rules_in_the_order_of_the_check() {
+    let config = Config::base()
+        .file("global.toml", "[rules.zed]\n[rules.bob]\n")
+        .file("games/alpha.toml", &game(&[], "[rules.ooc]\n"))
+        .file("characters/alpha/aria.toml", "[rules.aria]\n");
+    let text = succeeds(&config.show("alpha/aria"));
+    assert_eq!(ids(&text, "rules"), ["aria", "ooc", "zed", "bob"]);
+    let lines: Vec<&str> = text.lines().collect();
+    for (rule, source) in [
+        ("[rules.aria]", "# characters/alpha/aria.toml"),
+        ("[rules.ooc]", "# games/alpha.toml"),
+        ("[rules.zed]", "# global.toml"),
+        ("[rules.bob]", "# global.toml"),
+    ] {
+        assert!(
+            lines.windows(2).any(|pair| pair == [source, rule]),
+            "{text}"
+        );
+    }
 }
 
 #[test]
@@ -2023,7 +2045,7 @@ fn a_character_rule_after_a_global_rule() {
     );
     assert_eq!(
         match_lines(&config, &["[Public] hi"]),
-        "chat\t[Public] hi\n"
+        "public\t[Public] hi\n"
     );
 }
 

@@ -1,11 +1,12 @@
 //! The resolver: it builds the chain of each world, merges the fields with `figment2`,
 //! accumulates the rules and the scripts, and checks the result.
 
-use crate::rules::Rules;
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 use crate::framer::Charset;
 use crate::id::WorldId;
+use crate::rules::Rules;
 use crate::secret::SecretRef;
 use crate::tls::FingerprintError;
 
@@ -404,16 +405,27 @@ fn check_global_disable(global: &Layer, built_in: &[Layer]) -> Result<(), Config
     Ok(())
 }
 
-/// The rules of `chain` in the order that their ids were added.
+/// The place of the rules of `layer`, the layer at `place` of its chain, in the order of the
+/// check. The smallest one is first: the character, a plugin, the game, the user types and the
+/// global layer, and then the built-in types. So the order is the reverse of the merge order,
+/// but the built-in types are last. Their merge place is after the global layer, because a
+/// global default must not override a quirk.
+fn check_place(layer: &Layer, place: usize) -> (bool, Reverse<usize>) {
+    (is_built_in(layer), Reverse(place))
+}
+
+/// The rules of `chain` in the order of the check. The rules of one layer keep the order of
+/// its file. Of two rules with one id, the rule that is first in the order of the check stays.
 fn accumulate_rules(chain: &[&Layer]) -> Result<Vec<Entry>, ConfigError> {
     let off = global_disable(chain).rules;
-    let mut rules: Vec<Entry> = Vec::new();
-    for layer in chain {
+    let mut rules: Vec<((bool, Reverse<usize>), Entry)> = Vec::new();
+    for (place, layer) in chain.iter().enumerate() {
+        let check_place = check_place(layer, place);
         let fields = &layer.fields;
         if layer.key != LayerKey::Global {
             remove(
                 &mut rules,
-                |rule| &rule.id,
+                |(_, rule)| &rule.id,
                 layer,
                 DISABLE_RULES,
                 &fields.disable.rules,
@@ -428,13 +440,17 @@ fn accumulate_rules(chain: &[&Layer]) -> Result<Vec<Entry>, ConfigError> {
                 table: rule.as_table().cloned().unwrap_or_default(),
                 origin: layer.origin.clone(),
             };
-            match rules.iter_mut().find(|old| old.id == entry.id) {
-                Some(old) => *old = entry,
-                None => rules.push(entry),
+            if let Some(old) = rules.iter().position(|(_, old)| old.id == entry.id) {
+                if rules[old].0 < check_place {
+                    continue;
+                }
+                rules.remove(old);
             }
+            rules.push((check_place, entry));
         }
     }
-    Ok(rules)
+    rules.sort_by_key(|(check_place, _)| *check_place);
+    Ok(rules.into_iter().map(|(_, rule)| rule).collect())
 }
 
 /// The scripts of `chain` in their run order.
@@ -614,8 +630,6 @@ fn reconnect(id: &WorldId, fields: &ReconnectFields) -> Result<Reconnect, Config
 
 #[cfg(test)]
 mod tests {
-    use std::cmp::Reverse;
-
     use figment2::Figment;
     use figment2::providers::Serialized;
     use proptest::prelude::*;
@@ -703,11 +717,11 @@ mod tests {
     }
 
     /// The ids of one kind in one layer of the model: the ones that it disables, and the ones
-    /// that it holds.
+    /// that it holds, in the order of the file.
     #[derive(Clone, Debug)]
     struct Ids {
-        disable: Vec<String>,
-        held: Vec<String>,
+        disable: Vec<&'static str>,
+        held: Vec<&'static str>,
     }
 
     /// One layer of the model.
@@ -718,31 +732,41 @@ mod tests {
     }
 
     fn model_ids() -> impl Strategy<Value = Ids> {
-        let id = prop::sample::select(vec!["a", "b", "c", "d"]).prop_map(str::to_owned);
-        (
-            prop::collection::btree_set(id.clone(), 0..2),
-            prop::collection::btree_set(id, 0..4),
-        )
-            .prop_map(|(disable, held)| Ids {
-                disable: disable.into_iter().collect(),
-                held: held.into_iter().collect(),
-            })
+        let ids = ["a", "b", "c", "d"];
+        let disable = prop_oneof![
+            3 => Just(Vec::new()),
+            1 => prop::sample::select(ids.to_vec()).prop_map(|id| vec![id]),
+        ];
+        let held = prop::sample::subsequence(ids.to_vec(), 0..=3).prop_shuffle();
+        (disable, held).prop_map(|(disable, held)| Ids { disable, held })
     }
 
-    fn step() -> impl Strategy<Value = Step> {
-        (model_ids(), model_ids()).prop_map(|(rules, scripts)| Step { rules, scripts })
+    /// From `least` to `most` layers of the model.
+    fn steps(least: usize, most: usize) -> impl Strategy<Value = Vec<Step>> {
+        let step = (model_ids(), model_ids()).prop_map(|(rules, scripts)| Step { rules, scripts });
+        prop::collection::vec(step, least..=most)
     }
 
-    /// The user type `<index>` with the entries of `step`.
-    fn layer(index: usize, step: &Step) -> Layer {
-        let mut layer = scripted(LayerKey::Type(index.to_string()), None, &[]);
-        layer.fields.rules = rule_tables(&step.rules.held);
-        layer.fields.scripts = script_files(&index.to_string(), &step.scripts.held);
-        layer.fields.disable = DisableFields {
-            rules: step.rules.disable.clone(),
-            scripts: step.scripts.disable.clone(),
-        };
-        layer
+    /// The layer `key` with the entries of `step`. The origin of its scripts is
+    /// `<origin>/<id>.lua`, or the origin alone for a built-in type.
+    fn layer(key: LayerKey, origin: LayerOrigin, step: &Step) -> Layer {
+        let directory = origin.to_string();
+        let own = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect();
+        Layer {
+            key,
+            origin,
+            trust: Trust::Owner,
+            extends: None,
+            fields: LayerFields {
+                rules: rule_tables(&step.rules.held),
+                scripts: script_files(&directory, &step.scripts.held),
+                disable: DisableFields {
+                    rules: own(&step.rules.disable),
+                    scripts: own(&step.scripts.disable),
+                },
+                ..LayerFields::default()
+            },
+        }
     }
 
     /// An empty rule for each id of `ids`.
@@ -763,24 +787,25 @@ mod tests {
             .collect()
     }
 
-    /// The entries that `layers` leave, as the model has them: each id with the layer that
-    /// added it and the layer that holds its last version, in the order of the first. With an
-    /// id in `disable` that no earlier layer left, it is `None`.
-    fn model(layers: &[&Ids]) -> Option<Vec<(String, usize, usize)>> {
-        let mut left: Vec<(String, usize, usize)> = Vec::new();
-        for (index, layer) in layers.iter().enumerate() {
-            for id in &layer.disable {
-                let place = left.iter().position(|(old, ..)| old == id)?;
-                left.remove(place);
+    /// The places of the layers that hold each id since its last disable, in the merge order.
+    /// The first layer is the global one, and the next `built_in` layers are built-in types. An
+    /// id that a layer disables and no earlier layer holds gives `None`.
+    fn holders(layers: &[&Ids], built_in: usize) -> Option<BTreeMap<&'static str, Vec<usize>>> {
+        let mut held: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+        for (place, layer) in layers.iter().enumerate() {
+            let is_built_in = (1..=built_in).contains(&place);
+            if place > 0 {
+                for id in &layer.disable {
+                    held.remove(id)?;
+                }
             }
             for id in &layer.held {
-                match left.iter_mut().find(|(old, ..)| old == id) {
-                    Some((_, _, last)) => *last = index,
-                    None => left.push((id.clone(), index, index)),
+                if !(is_built_in && layers[0].disable.contains(id)) {
+                    held.entry(id).or_default().push(place);
                 }
             }
         }
-        Some(left)
+        Some(held)
     }
 
     /// A layer with the key `key`, the parent `extends`, and one script for each id of `ids`.
@@ -944,6 +969,37 @@ mod tests {
     }
 
     #[test]
+    fn a_rule_of_a_built_in_type_is_last() {
+        let layers = on_tinymux(global(&["all"], DisableFields::default()));
+        let world = one_world(&layers, &[tinymux_with_rules(&["page"], &[])]);
+        assert_eq!(
+            rule_sources(&world.rules),
+            [
+                ("all".to_owned(), "global.toml".to_owned()),
+                ("page".to_owned(), "built-in tinymux".to_owned())
+            ]
+        );
+    }
+
+    #[test]
+    fn a_global_rule_replaces_a_built_in_rule() {
+        let layers = on_tinymux(global(&["page"], DisableFields::default()));
+        let world = one_world(&layers, &[tinymux_with_rules(&["page"], &[])]);
+        assert_eq!(
+            rule_sources(&world.rules),
+            [("page".to_owned(), "global.toml".to_owned())]
+        );
+    }
+
+    #[test]
+    fn a_game_disables_a_rule_of_two_layers() {
+        let mut layers = on_tinymux(global(&["page"], DisableFields::default()));
+        layers[1].fields.disable = no_rules(&["page"]);
+        let world = one_world(&layers, &[tinymux_with_rules(&["page"], &[])]);
+        assert_eq!(rule_sources(&world.rules), []);
+    }
+
+    #[test]
     fn a_global_disable_keeps_the_other_kind() {
         let layers = on_tinymux(global(&[], no_rules(&["page"])));
         let world = one_world(&layers, &[tinymux_with_rules(&["page"], &["page"])]);
@@ -1013,13 +1069,56 @@ mod tests {
 
     proptest! {
         #[test]
-        fn accumulation_matches_a_model(steps in prop::collection::vec(step(), 1..6)) {
-            let layers: Vec<Layer> = steps.iter().enumerate().map(|(i, s)| layer(i, s)).collect();
+        fn accumulation_matches_a_model(
+            global in steps(1, 1),
+            mut built_in in steps(0, 2),
+            user in steps(0, 2),
+            // The game, zero or one plugin, and the character.
+            rest in steps(2, 3),
+        ) {
+            // The quirks of a built-in type have no table `disable`.
+            for step in &mut built_in {
+                step.rules.disable.clear();
+                step.scripts.disable.clear();
+            }
+            let steps = [&global[..], &built_in, &user, &rest].concat();
+            let (types, game) = (1 + built_in.len(), 1 + built_in.len() + user.len());
+            let layers: Vec<Layer> = steps
+                .iter()
+                .enumerate()
+                .map(|(place, step)| {
+                    let name = place.to_string();
+                    let key = match place {
+                        0 => LayerKey::Global,
+                        _ if place < game => LayerKey::Type(name.clone()),
+                        _ if place == game => LayerKey::Game(name.clone()),
+                        _ if place + 1 < steps.len() => LayerKey::Plugin(name.clone()),
+                        _ => LayerKey::Character("alpha/aria".parse().unwrap()),
+                    };
+                    let origin = match place {
+                        _ if (1..types).contains(&place) => LayerOrigin::BuiltIn(name),
+                        _ => LayerOrigin::File(name),
+                    };
+                    layer(key, origin, step)
+                })
+                .collect();
             let chain: Vec<&Layer> = layers.iter().collect();
-            let rules = model(&steps.iter().map(|step| &step.rules).collect::<Vec<_>>());
-            let want = rules.map(|left| {
-                left.into_iter()
-                    .map(|(id, _, last)| (id, format!("types/{last}.toml")))
+
+            // Each layer gives the ids for which no other holder is before it in the order of
+            // the check.
+            let ids: Vec<&Ids> = steps.iter().map(|step| &step.rules).collect();
+            let check_order: Vec<usize> =
+                (types..steps.len()).rev().chain([0]).chain((1..types).rev()).collect();
+            let want = holders(&ids, built_in.len()).map(|held| {
+                let first = |id: &str| {
+                    let holders = held.get(id)?;
+                    check_order.iter().copied().find(|place| holders.contains(place))
+                };
+                check_order
+                    .iter()
+                    .flat_map(|place| ids[*place].held.iter().map(move |id| (*id, *place)))
+                    .filter(|(id, place)| first(id) == Some(*place))
+                    .map(|(id, place)| (id.to_owned(), layers[place].origin.to_string()))
                     .collect::<Vec<_>>()
             });
             let got = accumulate_rules(&chain).ok().map(|rules| {
@@ -1030,18 +1129,27 @@ mod tests {
             });
             prop_assert_eq!(got, want);
 
-            let scripts = model(&steps.iter().map(|step| &step.scripts).collect::<Vec<_>>());
-            let want = scripts.map(|mut left| {
-                // The type that the game names is last in the chain, and its scripts run first.
-                left.sort_by_key(|(id, first, _)| (Reverse(*first), id.clone()));
-                left.into_iter()
-                    .map(|(id, _, last)| (format!("{last}/{id}.lua"), id))
+            // A script has the text of its last holder, and the place of its first one. All types
+            // run after the global layer.
+            let ids: Vec<&Ids> = steps.iter().map(|step| &step.scripts).collect();
+            let run_order = (game..steps.len()).rev().chain([0]).chain((1..game).rev());
+            let want = holders(&ids, built_in.len()).map(|held| {
+                run_order
+                    .flat_map(|place| held.iter().filter(move |(_, holders)| holders[0] == place))
+                    .map(|(id, holders)| {
+                        let last = &layers[holders[holders.len() - 1]].origin;
+                        let origin = match last {
+                            LayerOrigin::File(name) => format!("{name}/{id}.lua"),
+                            origin => origin.to_string(),
+                        };
+                        ((*id).to_owned(), origin)
+                    })
                     .collect::<Vec<_>>()
             });
             let got = accumulate_scripts(&chain).ok().map(|scripts| {
                 scripts
                     .into_iter()
-                    .map(|script| (script.origin.to_string(), script.id))
+                    .map(|script| (script.id, script.origin.to_string()))
                     .collect::<Vec<_>>()
             });
             prop_assert_eq!(got, want);
