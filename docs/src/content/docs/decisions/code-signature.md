@@ -1,0 +1,35 @@
+---
+title: Code signature
+description: Each signed build of mu for macOS has one identifier and a Developer ID Application certificate.
+sidebar:
+  order: 30
+---
+
+## Decision
+
+Each signed build of `mu` for macOS has the same two properties. This holds for a build on the machine of a contributor and for a released build.
+
+- The signing identifier is `io.github.mu-portal.mu-portal`.
+- The certificate is of the kind Developer ID Application.
+
+The signature keeps the default designated requirement. That is the rule by which macOS decides that two builds are the same program.
+
+Only the task `build` signs a local build. The tests and the checks sign nothing. The repository holds no name of a certificate, no team and no hash.
+
+## Reason
+
+The server keeps passwords in the Keychain. macOS gives an item to the program that made it, and it knows the program by its designated requirement. With no certificate, the requirement is the hash of the one file, so each new build loses its access.
+
+For a Developer ID Application certificate, the requirement names the identifier, the kind of the certificate and the team. It does not name the one certificate. So a new build keeps its access, and so does a build with a renewed certificate of the same team.
+
+An Apple Development certificate also keeps the access from one build to the next. But its requirement names that kind of certificate and the person. A released build needs a Developer ID Application certificate for the notarization (the malware check by Apple). So a user who changes from a local build to a released build of the same team loses the access with an Apple Development certificate, and keeps it with a Developer ID Application certificate.
+
+The task sets the identifier, because `codesign` takes it from the file name by default. Then a new name of the binary makes a new program in the view of macOS, and the access is gone. The identifier of this decision stays the same if the binary gets another name.
+
+A check that signs uses the private key of a person in each test run. No test needs the signature, so the checks do not sign.
+
+## Consequences
+
+- A change of the identifier or of the kind of the certificate takes the access from each existing Keychain item. Each user must then make the items again.
+- Each build with the signature can read all Keychain items of mu. A contributor must trust the code before a signed build.
+- A contributor with no certificate can build and test the whole project. Only the access to the Keychain items does not last.

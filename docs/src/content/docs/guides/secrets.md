@@ -117,6 +117,15 @@ The command works only for a world whose secret is an item that the server made.
 
 ## A new build of mu and the Keychain
 
-If a program made a Keychain item, macOS lets that program read the item with no question. macOS knows a program by its code signature. A `mu` that you build yourself has no lasting signature, so macOS sees each new build as a new program.
+If a program made a Keychain item, macOS lets that program read the item with no question. macOS knows a program by its code signature.
 
-The server turns off each dialog of the Keychain. So a new build cannot read an item of an old build, and the read fails with an error. It never opens a dialog. If this occurs, set the value again with `mu world password` or `mu secret set`. The server then makes a new item that the new build owns. If the server cannot delete the old item, delete it in Keychain Access first.
+`mise run build` signs `mu` if your Keychain has a signing identity (a certificate with its private key). macOS then sees each signed build of the same identity as the same program, so a new build reads the items of an older one. The page [Build and test](/contributing/build/#sign-your-builds-on-macos) tells how to set up the identity.
+
+A `mu` with no such signature has no lasting identity. `cargo build` gives such a build, and so does `mise run build` with no signing identity. macOS sees each of these builds as a new program.
+
+The server turns off each dialog of the Keychain. So if a build has no access to an item, the read fails with an error. It never opens a dialog. A signed build also has no access to the item of an unsigned build. To give it access, make the item again:
+
+1. In Keychain Access, delete the item. The item of a world has the name `mu: <game>/<character>`. A secret of the server has the service `mu-server`.
+2. Set the value again with `mu world password` or `mu secret set`. The server makes a new item that this build owns.
+
+Delete the item first. The server cannot replace an item that it cannot read, so without the delete the command fails. If the build is signed, the next signed build can read the new item, and you do these steps only once.
