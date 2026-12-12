@@ -19,6 +19,7 @@ mod dir;
 mod error;
 mod layer;
 mod merge;
+mod names;
 mod new_files;
 mod parse;
 mod resolve;
@@ -29,9 +30,10 @@ pub use dir::{SERVER_FILE, TomlDirSource, WorldLoad};
 pub use error::{ConfigError, FieldError};
 pub use layer::{
     AntiIdleFields, KeepaliveFields, Layer, LayerFields, LayerKey, LayerOrigin, LayerSource,
-    LoginFields, ReconnectFields, ScriptFile, TlsFields, Trust,
+    LoginFields, NamesFields, ReconnectFields, ScriptFile, TlsFields, Trust,
 };
 pub use merge::merge_layers;
+pub use names::Names;
 pub use new_files::{
     NewGame, NewLogin, character_path, character_scripts_path, character_text, game_path,
 };
@@ -570,6 +572,8 @@ pub struct ResolvedWorld {
     pub anti_idle: AntiIdle,
     /// Whether the world reconnects after a drop.
     pub reconnect: Reconnect,
+    /// The commands that take names, and the patterns that find a sender.
+    pub names: Names,
     /// The rules, in the order that their ids were added. An override keeps its place, and an
     /// id that is disabled and added again moves to the end.
     pub rules: Rules,
@@ -608,6 +612,7 @@ impl ResolvedWorld {
             keepalive: None,
             anti_idle: AntiIdle::default(),
             reconnect: Reconnect::Backoff(defaults.reconnect),
+            names: Names::default(),
             rules: Rules::default(),
             scripts: Vec::new(),
             types: Vec::new(),
@@ -641,6 +646,7 @@ impl ResolvedWorld {
             keepalive,
             anti_idle,
             reconnect,
+            names,
             rules,
             scripts: _,
             types: _,
@@ -660,6 +666,7 @@ impl ResolvedWorld {
             && *keepalive == other.keepalive
             && *anti_idle == other.anti_idle
             && *reconnect == other.reconnect
+            && *names == other.names
             && tables(rules.entries()).eq(tables(other.rules.entries()))
     }
 

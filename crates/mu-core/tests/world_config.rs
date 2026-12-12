@@ -347,6 +347,7 @@ fn built_in_types_hold_only_quirks_and_scripts() {
         if rest.anti_idle == Some(AntiIdleFields::default()) {
             rest.anti_idle = None;
         }
+        rest.names = None;
         assert_eq!(rest, LayerFields::default(), "{}", layer.origin);
         assert!(
             layer.extends.is_some() || layer.fields != LayerFields::default(),

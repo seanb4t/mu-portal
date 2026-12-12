@@ -14,12 +14,12 @@ use super::check::{SERVER_SECRET, check_first_wait, check_layer};
 use super::error::ConfigError;
 use super::layer::{
     AntiIdleFields, KeepaliveFields, Layer, LayerFields, LayerKey, LayerOrigin, LayerSource,
-    LoginFields, ReconnectFields, TlsFields,
+    LoginFields, NamesFields, ReconnectFields, TlsFields,
 };
 use super::merge::merge_layers;
 use super::{
-    AntiIdle, Backoff, Entry, Keepalive, KeepaliveMode, LineBreak, Login, MatchKib, Reconnect,
-    ReconnectMode, ResolvedWorld, Script, TlsSettings, WorldDefaults,
+    AntiIdle, Backoff, Entry, Keepalive, KeepaliveMode, LineBreak, Login, MatchKib, Names,
+    Reconnect, ReconnectMode, ResolvedWorld, Script, TlsSettings, WorldDefaults,
 };
 
 /// The paths of the fields that a resolved world can have, in the order of `mu world show`. A
@@ -47,6 +47,8 @@ pub const FIELD_PATHS: &[&str] = &[
     "reconnect.initial",
     "reconnect.max",
     "reconnect.attempts",
+    "names.commands",
+    "names.patterns",
 ];
 
 /// Resolves each world of the layers of `sources`, in the order of their ids.
@@ -277,6 +279,10 @@ fn defaults() -> LayerFields {
             max: Some(defaults.reconnect.max()),
             attempts: Some(defaults.reconnect.attempts()),
         }),
+        names: Some(NamesFields {
+            commands: Some(Vec::new()),
+            patterns: Some(Vec::new()),
+        }),
         ..LayerFields::default()
     }
 }
@@ -473,6 +479,12 @@ fn finish(
     let keepalive = keepalive(&id, &keepalive_fields)?;
     let anti_idle = anti_idle(&id, merged.anti_idle.unwrap_or_default())?;
     let reconnect = reconnect(&id, &merged.reconnect.unwrap_or_default())?;
+    let names = merged.names.unwrap_or_default();
+    let names = Names::new(
+        names.commands.unwrap_or_default(),
+        &names.patterns.unwrap_or_default(),
+    )
+    .map_err(|error| ConfigError::of_field(&id, &error))?;
     let mut sources = sources;
     let tls = tls(&id, merged.tls.unwrap_or_default(), &mut sources)?;
     if login.is_none() {
@@ -494,6 +506,7 @@ fn finish(
         keepalive,
         anti_idle,
         reconnect,
+        names,
         rules,
         scripts,
         types,

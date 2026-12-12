@@ -1,10 +1,12 @@
 //! The checks of one layer: its values, then its trust. Each layer passes them before the merge.
 //! [`Login::new`](super::Login::new), [`Keepalive::new`](super::Keepalive::new),
 //! [`AntiIdle::new`](super::AntiIdle::new),
-//! [`LineBreak::new`](super::LineBreak::new) and [`MatchKib::new`](super::MatchKib::new) run the
-//! same checks of their values.
+//! [`LineBreak::new`](super::LineBreak::new), [`MatchKib::new`](super::MatchKib::new) and
+//! [`Names::new`](super::Names::new) run the same checks of their values.
 
 use std::collections::BTreeSet;
+
+use fancy_regex::Regex;
 
 use crate::framer::{Charset, has_line_break};
 use crate::secret::SecretRef;
@@ -32,6 +34,12 @@ const MAX_ATTEMPTS: u32 = 10_000;
 
 /// The highest count of characters of `line_break`.
 const MAX_LINE_BREAK_CHARS: usize = 16;
+
+/// The most items of `names.commands` and of `names.patterns`.
+const MAX_NAME_ITEMS: usize = 32;
+
+/// The most characters of an item of `names.commands`.
+const MAX_NAME_COMMAND_CHARS: usize = 32;
 
 /// Checks the values of `layer`, then its trust.
 pub(crate) fn check_layer(layer: &Layer) -> Result<(), ConfigError> {
@@ -150,6 +158,64 @@ pub(crate) fn check_match_kib(kib: u16) -> Result<(), FieldError> {
     ))
 }
 
+/// Checks the count of the items of the list `field` of the table `names`.
+fn check_name_items(field: &str, items: &[String]) -> Result<(), FieldError> {
+    if items.len() > MAX_NAME_ITEMS {
+        return Err(FieldError::new(
+            field,
+            format!("must hold at most {MAX_NAME_ITEMS} texts"),
+        ));
+    }
+    Ok(())
+}
+
+/// Checks the list `names.commands`.
+pub(crate) fn check_name_commands(commands: &[String]) -> Result<(), FieldError> {
+    check_name_items("names.commands", commands)?;
+    for (index, command) in commands.iter().enumerate() {
+        let fail =
+            |message: String| Err(FieldError::new(format!("names.commands[{index}]"), message));
+        if !(1..=MAX_NAME_COMMAND_CHARS).contains(&command.chars().count()) {
+            return fail(format!(
+                "must have from 1 to {MAX_NAME_COMMAND_CHARS} characters"
+            ));
+        }
+        if command
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || matches!(c, ',' | '=' | '"'))
+        {
+            return fail(
+                "must hold no space, no control character, no comma, no equals sign and no double quote"
+                    .to_owned(),
+            );
+        }
+        if command.starts_with('/') {
+            return fail("must not start with /".to_owned());
+        }
+    }
+    Ok(())
+}
+
+/// The regexes of the list `names.patterns`. Each one must have a group 1.
+pub(crate) fn name_patterns(patterns: &[String]) -> Result<Vec<Regex>, FieldError> {
+    check_name_items("names.patterns", patterns)?;
+    patterns
+        .iter()
+        .enumerate()
+        .map(|(index, text)| {
+            let fail =
+                |message: String| FieldError::new(format!("names.patterns[{index}]"), message);
+            let regex = crate::rules::compile(text)
+                .map_err(|error| fail(format!("does not compile: {error}")))?;
+            // The whole match is a capture too.
+            if regex.captures_len() < 2 {
+                return Err(fail("must have a group 1, which is the name".to_owned()));
+            }
+            Ok(regex)
+        })
+        .collect()
+}
+
 /// Checks the ranges of the fields of a reconnect.
 pub(crate) fn check_reconnect(
     initial: Option<u32>,
@@ -242,6 +308,10 @@ fn check_fields(fields: &LayerFields) -> Result<(), FieldError> {
     }
     if let Some(reconnect) = &fields.reconnect {
         check_reconnect(reconnect.initial, reconnect.max, reconnect.attempts)?;
+    }
+    if let Some(names) = &fields.names {
+        check_name_commands(names.commands.as_deref().unwrap_or_default())?;
+        name_patterns(names.patterns.as_deref().unwrap_or_default())?;
     }
     check_ids(fields)?;
     check_rules(fields)

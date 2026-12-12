@@ -93,10 +93,14 @@ fn regex(id: &str, field: &str, value: &toml::Value) -> Result<Regex, FieldError
     let text = value
         .as_str()
         .ok_or_else(|| field_error(id, field, "must be a string"))?;
+    compile(text).map_err(|error| field_error(id, field, format!("does not compile: {error}")))
+}
+
+/// The regex of `text` with the limits of a pattern.
+pub(crate) fn compile(text: &str) -> Result<Regex, fancy_regex::Error> {
     RegexBuilder::new(text)
         .backtrack_limit(BACKTRACK_LIMIT)
         .build()
-        .map_err(|error| field_error(id, field, format!("does not compile: {error}")))
 }
 
 fn field_error(id: &str, field: &str, message: impl Into<String>) -> FieldError {
@@ -361,8 +365,8 @@ impl Capture {
     }
 }
 
-/// What one match of a rule gave.
-enum Ran<T> {
+/// What one match gave.
+pub(crate) enum Ran<T> {
     /// The match ended with this result.
     Done(T),
     /// The engine returned an error.
@@ -372,31 +376,31 @@ enum Ran<T> {
 }
 
 /// What one match gave, and how long it took.
-struct Timed<T> {
-    ran: Ran<T>,
-    took: Duration,
+pub(crate) struct Timed<T> {
+    pub(crate) ran: Ran<T>,
+    pub(crate) took: Duration,
 }
 
-/// Runs each match of a rule. [`Watch`] is the guard of [`RuleState::route`]. The tests give their
-/// own guard, which reads `rule` to choose what each match gives.
+/// Runs each match of a pattern. [`Watch`] is the guard outside the tests. The tests give their
+/// own guard, which reads `subject` to choose what each match gives.
 ///
 /// `f` is `UnwindSafe`: it reads only a `fancy_regex::Regex`, which is `RefUnwindSafe`, and the
 /// text. So a regex whose match panicked is still sound for its next match.
-trait Guard {
+pub(crate) trait Guard {
     fn run<T>(
         &mut self,
-        rule: &str,
+        subject: &str,
         f: impl FnOnce() -> Result<T, fancy_regex::Error> + UnwindSafe,
     ) -> Timed<T>;
 }
 
-/// The guard of [`RuleState::route`]: it times each match and catches a panic of the engine.
-struct Watch;
+/// The guard that times each match and catches a panic of the engine.
+pub(crate) struct Watch;
 
 impl Guard for Watch {
     fn run<T>(
         &mut self,
-        _rule: &str,
+        _subject: &str,
         f: impl FnOnce() -> Result<T, fancy_regex::Error> + UnwindSafe,
     ) -> Timed<T> {
         let start = Instant::now();
@@ -424,15 +428,115 @@ fn panic_text(payload: &(dyn Any + Send)) -> String {
 /// The text of a panic whose payload is not text.
 const NO_PANIC_TEXT: &str = "a panic with no text";
 
+/// The patterns of one world that are off, and the errors already reported. The subject is the
+/// name of a pattern, such as the id of its rule.
+#[derive(Clone, Debug)]
+pub(crate) struct MatchGuard {
+    /// What the texts of the errors call a subject, such as `rule`.
+    noun: &'static str,
+    off: BTreeSet<String>,
+    reported: BTreeSet<(String, ErrorKind)>,
+}
+
+impl MatchGuard {
+    /// A guard with each pattern on, whose errors call a subject `noun`.
+    pub(crate) fn new(noun: &'static str) -> Self {
+        Self {
+            noun,
+            off: BTreeSet::new(),
+            reported: BTreeSet::new(),
+        }
+    }
+
+    /// Whether `subject` is off until [`Self::reset`].
+    pub(crate) fn is_off(&self, subject: &str) -> bool {
+        self.off.contains(subject)
+    }
+
+    /// Turns `subject` off until [`Self::reset`].
+    pub(crate) fn turn_off(&mut self, subject: &str) {
+        self.off.insert(subject.to_owned());
+    }
+
+    /// The result of one match of `subject`, or none for a match that counts as no match. Reports
+    /// each error once until [`Self::reset`]. Turns the subject off after a panic, or after a
+    /// match of more than [`SLOW_CALL`].
+    pub(crate) fn judge<T>(
+        &mut self,
+        errors: &mut Vec<RuleError>,
+        subject: &str,
+        timed: Timed<T>,
+    ) -> Option<T> {
+        let noun = self.noun;
+        let value = match timed.ran {
+            Ran::Done(value) => Some(value),
+            Ran::Failed(error) => {
+                let (kind, text) = engine_error(noun, subject, &error);
+                self.report(errors, subject, kind, text);
+                None
+            }
+            Ran::Panicked(payload) => {
+                self.turn_off(subject);
+                let text = format!(
+                    "{noun} {subject}: the match panicked, so the {noun} is off until the world connects again: {payload}"
+                );
+                self.report(errors, subject, ErrorKind::Panicked, text);
+                return None;
+            }
+        };
+        if timed.took > SLOW_CALL {
+            self.turn_off(subject);
+            let text = format!(
+                "{noun} {subject}: one match took more than {} ms, so the {noun} is off until the world connects again",
+                SLOW_CALL.as_millis()
+            );
+            self.report(errors, subject, ErrorKind::SlowRule, text);
+        }
+        value
+    }
+
+    /// Adds an error of `subject`, if it is the first one of its `kind`.
+    pub(crate) fn report(
+        &mut self,
+        errors: &mut Vec<RuleError>,
+        subject: &str,
+        kind: ErrorKind,
+        text: String,
+    ) {
+        if self.reported.insert((subject.to_owned(), kind)) {
+            errors.push(RuleError {
+                rule: subject.to_owned(),
+                kind,
+                text,
+            });
+        }
+    }
+
+    /// Forgets the errors already reported, and turns each subject on again.
+    pub(crate) fn reset(&mut self) {
+        self.off.clear();
+        self.reported.clear();
+    }
+}
+
 /// The state of the rules of one world: the capture that runs, the errors already reported, and
 /// the rules that are off.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct RuleState {
     capture: Option<Capture>,
-    reported: BTreeSet<(String, ErrorKind)>,
     hook_reported: bool,
-    /// The rules that are off until [`Self::reset`]. The rule of a capture is never in this set.
-    off: BTreeSet<String>,
+    /// The rule of a capture is never off.
+    matches: MatchGuard,
+}
+
+impl Default for RuleState {
+    fn default() -> Self {
+        Self {
+            capture: None,
+            hook_reported: false,
+            matches: MatchGuard::new("rule"),
+        }
+    }
 }
 
 impl RuleState {
@@ -457,23 +561,24 @@ impl RuleState {
             let ended = match &capture.until {
                 Some(until) => {
                     let timed = guard.run(&capture.rule, || until.is_match(plain));
-                    self.judge(&mut errors, &capture.rule, timed)
+                    self.matches
+                        .judge(&mut errors, &capture.rule, timed)
                         .unwrap_or(false)
                 }
                 None => false,
             };
             let streams = capture.streams.clone();
-            if !(ended || capture.full() || self.off.contains(&capture.rule)) {
+            if !(ended || capture.full() || self.matches.is_off(&capture.rule)) {
                 self.capture = Some(capture);
             }
             return Route { streams, errors };
         }
         for rule in rules.compiled() {
-            if self.off.contains(&rule.id) {
+            if self.matches.is_off(&rule.id) {
                 continue;
             }
             let timed = guard.run(&rule.id, || rule.matcher.pattern.captures(plain));
-            let Some(Some(captures)) = self.judge(&mut errors, &rule.id, timed) else {
+            let Some(Some(captures)) = self.matches.judge(&mut errors, &rule.id, timed) else {
                 continue;
             };
             let streams = match rule.streams(&captures) {
@@ -484,7 +589,8 @@ impl RuleState {
                         "rule {}: the stream `{name}` is refused, so the line goes to main: {reason}",
                         rule.id
                     );
-                    self.report(&mut errors, &rule.id, ErrorKind::BadName, text);
+                    self.matches
+                        .report(&mut errors, &rule.id, ErrorKind::BadName, text);
                     return Route {
                         streams: Streams::main(),
                         errors,
@@ -492,7 +598,7 @@ impl RuleState {
                 }
             };
             // A rule that went off on this line starts no capture.
-            if rule.matcher.until.is_some() && !self.off.contains(&rule.id) {
+            if rule.matcher.until.is_some() && !self.matches.is_off(&rule.id) {
                 let capture = Capture {
                     rule: rule.id.clone(),
                     until: rule.matcher.until.clone(),
@@ -508,37 +614,6 @@ impl RuleState {
             streams: Streams::main(),
             errors,
         }
-    }
-
-    /// The result of one match of `rule`, or none for a match that counts as no match. Reports
-    /// each error once until [`Self::reset`]. Turns the rule off after a panic, or after a match of
-    /// more than [`SLOW_CALL`].
-    fn judge<T>(&mut self, errors: &mut Vec<RuleError>, rule: &str, timed: Timed<T>) -> Option<T> {
-        let value = match timed.ran {
-            Ran::Done(value) => Some(value),
-            Ran::Failed(error) => {
-                let (kind, text) = engine_error(rule, &error);
-                self.report(errors, rule, kind, text);
-                None
-            }
-            Ran::Panicked(payload) => {
-                self.off.insert(rule.to_owned());
-                let text = format!(
-                    "rule {rule}: the match panicked, so the rule is off until the world connects again: {payload}"
-                );
-                self.report(errors, rule, ErrorKind::Panicked, text);
-                return None;
-            }
-        };
-        if timed.took > SLOW_CALL {
-            self.off.insert(rule.to_owned());
-            let text = format!(
-                "rule {rule}: one match took more than {} ms, so the rule is off until the world connects again",
-                SLOW_CALL.as_millis()
-            );
-            self.report(errors, rule, ErrorKind::SlowRule, text);
-        }
-        value
     }
 
     /// The streams that a hook set for a line from the game. Streams that hold
@@ -573,41 +648,31 @@ impl RuleState {
     /// Ends a capture, forgets the errors already reported, and turns each rule on again.
     pub fn reset(&mut self) {
         self.capture = None;
-        self.reported.clear();
         self.hook_reported = false;
-        self.off.clear();
-    }
-
-    fn report(&mut self, errors: &mut Vec<RuleError>, rule: &str, kind: ErrorKind, text: String) {
-        if self.reported.insert((rule.to_owned(), kind)) {
-            errors.push(RuleError {
-                rule: rule.to_owned(),
-                kind,
-                text,
-            });
-        }
+        self.matches.reset();
     }
 }
 
 /// The longest prefix of `text` that holds at most [`MatchKib::bytes`] bytes and ends at a
 /// character boundary.
-fn cut(text: &str, match_kib: MatchKib) -> &str {
+pub(crate) fn cut(text: &str, match_kib: MatchKib) -> &str {
     &text[..text.floor_char_boundary(match_kib.bytes())]
 }
 
-fn slow(rule: &str) -> String {
-    format!("rule {rule}: the match passed the backtrack limit, so it counts as no match")
-}
-
-/// The kind and the text of an error of the engine in a match of `rule`.
-fn engine_error(rule: &str, error: &fancy_regex::Error) -> (ErrorKind, String) {
+/// The kind and the text of an error of the engine in a match of the `noun` `subject`.
+fn engine_error(noun: &str, subject: &str, error: &fancy_regex::Error) -> (ErrorKind, String) {
     match error {
-        fancy_regex::Error::RuntimeError(fancy_regex::RuntimeError::BacktrackLimitExceeded) => {
-            (ErrorKind::SlowMatch, slow(rule))
-        }
+        fancy_regex::Error::RuntimeError(fancy_regex::RuntimeError::BacktrackLimitExceeded) => (
+            ErrorKind::SlowMatch,
+            format!(
+                "{noun} {subject}: the match passed the backtrack limit, so it counts as no match"
+            ),
+        ),
         _ => (
             ErrorKind::EngineError,
-            format!("rule {rule}: the engine failed, so the match counts as no match: {error}"),
+            format!(
+                "{noun} {subject}: the engine failed, so the match counts as no match: {error}"
+            ),
         ),
     }
 }

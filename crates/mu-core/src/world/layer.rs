@@ -143,6 +143,9 @@ pub struct LayerFields {
     /// The table `reconnect`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reconnect: Option<ReconnectFields>,
+    /// The table `names`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub names: Option<NamesFields>,
     /// The entries of `rules`.
     #[serde(skip)]
     pub rules: Vec<toml::Table>,
@@ -226,6 +229,18 @@ pub struct ReconnectFields {
     pub attempts: Option<u32>,
 }
 
+/// The fields of the table `names`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NamesFields {
+    /// The commands that take the names of players.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commands: Option<Vec<String>>,
+    /// The patterns whose group 1 is the sender of a line from the game.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub patterns: Option<Vec<String>>,
+}
+
 /// One file of the configuration directory, as the parse reads it.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -249,6 +264,8 @@ pub(crate) struct LayerFile {
     anti_idle: Option<AntiIdleFields>,
     #[serde(default, deserialize_with = "table")]
     reconnect: Option<ReconnectFields>,
+    #[serde(default, deserialize_with = "table")]
+    names: Option<NamesFields>,
     #[serde(default)]
     rules: Vec<toml::Table>,
     #[serde(default)]
@@ -272,6 +289,7 @@ impl LayerFile {
             keepalive: self.keepalive,
             anti_idle: self.anti_idle,
             reconnect: self.reconnect,
+            names: self.names,
             rules: self.rules,
             scripts: Vec::new(),
             disable: self.disable,
@@ -291,6 +309,8 @@ pub(crate) struct Quirks {
     login: Option<QuirkLogin>,
     #[serde(default, deserialize_with = "table")]
     anti_idle: Option<QuirkAntiIdle>,
+    #[serde(default, deserialize_with = "table")]
+    names: Option<NamesFields>,
 }
 
 /// The table `login` of a built-in type.
@@ -321,6 +341,7 @@ impl Quirks {
                 command: anti_idle.command,
                 ..AntiIdleFields::default()
             }),
+            names: self.names,
             ..LayerFields::default()
         };
         (self.extends, fields)

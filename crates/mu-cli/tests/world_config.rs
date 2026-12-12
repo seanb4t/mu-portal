@@ -875,6 +875,107 @@ fn table_merges_field_by_field() {
     has_line(login, "secret = \"env:ARIA_PW\"");
 }
 
+// The table names.
+
+/// The base directory whose game file also holds `[names]` with the line `line`.
+fn with_names(line: &str) -> Config {
+    Config::base().file(
+        "games/alpha.toml",
+        &game(&[], &format!("[names]\n{line}\n")),
+    )
+}
+
+#[test]
+fn a_wrong_names_table() {
+    for (field, line) in [
+        ("names.commands", "commands = \"page\""),
+        ("names.patterns", "patterns = [1]"),
+        ("names.words", "words = [\"page\"]"),
+    ] {
+        fails_naming(&with_names(line).list(), &["games/alpha.toml", field]);
+    }
+}
+
+#[test]
+fn edges_of_a_name_command() {
+    let command = |text: &str| with_names(&format!("commands = ['{text}']")).list();
+    for text in ["+finger", &"é".repeat(32)] {
+        assert_eq!(command(text).status.code(), Some(0), "{text}");
+    }
+    let long = "é".repeat(33);
+    for text in ["", &long, "a b", "a,b", "a=b", "a\"b", "/page", "a\t"] {
+        fails_naming(&command(text), &["games/alpha.toml", "names.commands"]);
+    }
+}
+
+#[test]
+fn a_bad_name_pattern() {
+    for text in ["^(", "^Bob pages", ""] {
+        let config = with_names(&format!("patterns = ['{text}']"));
+        fails_naming(&config.list(), &["games/alpha.toml", "names.patterns"]);
+    }
+}
+
+#[test]
+fn edges_of_the_lists_of_names() {
+    for (field, item) in [("commands", "'page'"), ("patterns", "'^(Bob)'")] {
+        let list = |count| with_names(&format!("{field} = [{}]", vec![item; count].join(", ")));
+        for count in [0, 32] {
+            assert_eq!(list(count).list().status.code(), Some(0), "{field} {count}");
+        }
+        let path = format!("names.{field}");
+        fails_naming(&list(33).list(), &["games/alpha.toml", &path]);
+    }
+}
+
+#[test]
+fn a_game_with_its_own_name_commands() {
+    let text = succeeds(&with_names("commands = [\"page\", \"+finger\"]").show("alpha/aria"));
+    let names = lines_under(&text, "names");
+    assert_eq!(
+        names[0], "commands = [\"page\", \"+finger\"] # games/alpha.toml",
+        "{text}"
+    );
+    assert!(
+        names[1].starts_with("patterns = [") && names[1].ends_with("] # built-in tinymux"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_character_with_no_name_commands() {
+    let config = Config::base().file("characters/alpha/aria.toml", "[names]\ncommands = []\n");
+    let text = succeeds(&config.show("alpha/aria"));
+    let line = "commands = [] # characters/alpha/aria.toml";
+    assert!(lines_under(&text, "names").contains(&line), "{text}");
+}
+
+#[test]
+fn the_name_commands_of_each_built_in_type() {
+    let tinymux = "commands = [\"p\", \"page\", \"w\", \"whisper\"] # built-in tinymux";
+    let evennia = "commands = [\"p\", \"page\", \"w\", \"whisper\"] # built-in evennia";
+    let aresmush = "commands = [\"p\", \"page\", \"pm\", \"tell\"] # built-in aresmush";
+    let games = [
+        ("alpha", "tinymux", tinymux),
+        ("beta", "pennmush", tinymux),
+        ("gamma", "rhostmush", tinymux),
+        ("delta", "evennia", evennia),
+        ("epsilon", "aresmush", aresmush),
+    ];
+    let config = games
+        .iter()
+        .fold(Config::empty(), |config, (name, kind, _)| {
+            with_game(config, name, kind, "aria")
+        });
+    for (name, _, line) in games {
+        let text = succeeds(&config.show(&format!("{name}/aria")));
+        assert!(
+            lines_under(&text, "names").contains(&line),
+            "{name}: {text}"
+        );
+    }
+}
+
 // The line break of a type.
 
 /// The base directory with the game `game` on the type `type_`, and its character `character`.
@@ -2144,5 +2245,198 @@ fn a_capture_names_sent() {
         (succeeds(&output), named),
         ("main\t[sent] hi\nmain\t[Sent] yo\n".to_owned(), 1),
         "{text}"
+    );
+}
+
+// The flag `--names` of `mu world match`.
+
+/// `mu world match alpha/aria --names --config <dir>` with `lines` on stdin.
+fn match_names(config: &Config, lines: &[&str]) -> Output {
+    let input: String = lines.iter().map(|line| format!("{line}\n")).collect();
+    mu_stdin(
+        &[
+            "world",
+            "match",
+            "alpha/aria",
+            "--names",
+            "--config",
+            config.arg(),
+        ],
+        &[],
+        input.as_bytes(),
+    )
+}
+
+#[test]
+fn match_names_of_a_page() {
+    let output = match_names(&Config::base(), &["Bob pages: hi", "hello"]);
+    assert_eq!(succeeds(&output), "Bob\tBob pages: hi\n\thello\n");
+}
+
+#[test]
+fn match_names_of_an_unknown_world() {
+    let config = Config::base();
+    let output = mu_stdin(
+        &[
+            "world",
+            "match",
+            "beta/bryn",
+            "--names",
+            "--config",
+            config.arg(),
+        ],
+        &[],
+        b"Bob pages: hi\n",
+    );
+    fails_naming(&output, &["beta/bryn"]);
+}
+
+#[test]
+fn match_names_runs_no_rule() {
+    let config = with_rules(&rule("page", "pattern = 'pages: '\nstream = \"pages\""));
+    let output = match_names(&config, &["Bob pages: hi"]);
+    assert_eq!(succeeds(&output), "Bob\tBob pages: hi\n");
+}
+
+#[test]
+fn match_names_edges_of_a_name() {
+    let config = with_names("patterns = ['^<(.*)> ', '^<a(.)']");
+    let (most, more) = ("é".repeat(64), "é".repeat(65));
+    let output = match_names(
+        &config,
+        &[
+            "< Bob > x",
+            "<> x",
+            "<a,b> x",
+            "<a=b> x",
+            "<a\"b> x",
+            &format!("<{most}> x"),
+            &format!("<{more}> x"),
+        ],
+    );
+    assert_eq!(
+        first_fields(&succeeds(&output)),
+        ["Bob", "", "", "", "", most.as_str(), ""]
+    );
+}
+
+#[test]
+fn match_names_of_a_slow_pattern() {
+    let config = with_names("patterns = ['^(a|aa)+\\1b', '^(a)']");
+    let line = "a".repeat(40);
+    let output = match_names(&config, &[&line, &line]);
+    let error = stderr(&output);
+    assert_eq!(
+        (succeeds(&output), error.lines().count()),
+        (format!("a\t{line}\n").repeat(2), 1),
+        "{error}"
+    );
+    for part in ["names.patterns[0]", "backtrack limit"] {
+        assert!(error.contains(part), "{part}: {error}");
+    }
+}
+
+/// Asserts that the patterns of the type `type_` give each line its name, or `""` for none.
+#[track_caller]
+fn names_are(type_: &str, lines: &[(&str, &str)]) {
+    let config = with_game(Config::empty(), "alpha", type_, "aria");
+    let texts: Vec<&str> = lines.iter().map(|(line, _)| *line).collect();
+    let expected: String = lines
+        .iter()
+        .map(|(line, name)| format!("{name}\t{line}\n"))
+        .collect();
+    assert_eq!(succeeds(&match_names(&config, &texts)), expected);
+}
+
+#[test]
+fn names_of_tinymux() {
+    names_are(
+        "tinymux",
+        &[
+            ("Jo Ann pages: hi: you", "Jo Ann"),
+            ("To Aria, Dave, and Carol, Bob pages: hi", "Bob"),
+            ("From afar, Bob waves.", "Bob"),
+            ("From afar, Bob's eyes close.", "Bob"),
+            ("From afar, to Aria and Carol: Bob waves.", "Bob"),
+            ("Bob whispers “hi”", "Bob"),
+        ],
+    );
+}
+
+#[test]
+fn no_names_of_tinymux() {
+    names_are(
+        "tinymux",
+        &[
+            ("Long distance to Bob: Aria waves", ""),
+            ("You paged Bob with ‘hi’", ""),
+            ("Bob whispers something to Ann.", ""),
+            ("Bob says, “Carol pages: hi”", ""),
+            ("[Public] Bob pages: hi", ""),
+            ("You sense danger.", ""),
+        ],
+    );
+}
+
+#[test]
+fn names_of_pennmush() {
+    names_are(
+        "pennmush",
+        &[
+            ("Bob pages: hi", "Bob"),
+            ("Bob (b) pages: hi", "Bob"),
+            ("Bob pages Aria and Carol: hi", "Bob"),
+            ("From afar, Bob waves.", "Bob"),
+            ("From afar (to Aria, Carol), Bob (b) waves.", "Bob"),
+            ("Bob whispers: hi", "Bob"),
+            ("Bob whispers to Aria and Carol: hi", "Bob"),
+            ("You sense: Bob waves.", "Bob"),
+            ("Ann says, \"Bob pages: hi\"", ""),
+        ],
+    );
+}
+
+#[test]
+fn names_of_rhostmush() {
+    names_are(
+        "rhostmush",
+        &[
+            ("Bob pages: hi", "Bob"),
+            ("Bob(b) pages: hi", "Bob"),
+            ("(To: Aria(a), and Carol(c)) Bob(b) pages: hi", "Bob"),
+            ("From afar, Bob(b)'s here.", "Bob"),
+            ("(To: Aria, Carol) From afar, Bob waves.", "Bob"),
+            (
+                "You sense that Bob(b) is looking for you in The Park",
+                "Bob",
+            ),
+            ("Bob whispers \"hi\"", "Bob"),
+            ("You sense danger.", ""),
+        ],
+    );
+}
+
+#[test]
+fn names_of_evennia() {
+    names_are(
+        "evennia",
+        &[
+            ("Account Jo Ann pages: Jo Ann waves", "Jo Ann"),
+            ("Bob whispers: \"hi\"", "Bob"),
+            ("Bob says, \"hi\"", ""),
+        ],
+    );
+}
+
+#[test]
+fn names_of_aresmush() {
+    names_are(
+        "aresmush",
+        &[
+            ("<PM> (to Aria) Bob says, \"hi\"", "Bob"),
+            ("<PM> (to Aria<DND>, Carol<3m>) Bob waves.", "Bob"),
+            ("<PM> (to Aria) Bob's here.", "Bob"),
+            ("Bob says, \"hi\"", ""),
+        ],
     );
 }
