@@ -2025,7 +2025,7 @@ fn a_rule_with_no_action() {
 }
 
 #[test]
-fn the_earlier_rule_wins() {
+fn two_rules_match() {
     let config = with_rules(&format!(
         "{}{}",
         rule("pub", "pattern = '^\\[Public\\]'\nstream = \"public\""),
@@ -2033,19 +2033,19 @@ fn the_earlier_rule_wins() {
     ));
     assert_eq!(
         match_lines(&config, &["[Public] hi", "[Help] yo"]),
-        "public\t[Public] hi\nchat\t[Help] yo\n"
+        "public,chat\t[Public] hi\nchat\t[Help] yo\n"
     );
 }
 
 #[test]
-fn a_character_rule_after_a_global_rule() {
+fn a_character_rule_and_a_global_rule() {
     let config = with_rules(&rule("chan", "pattern = '^\\['\nstream = \"chat\"")).file(
         "characters/alpha/aria.toml",
         &rule("pub", "pattern = '^\\[Public\\]'\nstream = \"public\""),
     );
     assert_eq!(
         match_lines(&config, &["[Public] hi"]),
-        "public\t[Public] hi\n"
+        "public,chat\t[Public] hi\n"
     );
 }
 
@@ -2067,8 +2067,206 @@ fn a_rule_that_names_main() {
     ));
     assert_eq!(
         match_lines(&config, &["[Public] Aria says hi"]),
-        "main\t[Public] Aria says hi\n"
+        "main,chat\t[Public] Aria says hi\n"
     );
+}
+
+/// A rule with `pattern` for each `(id, fields)` of `rules`, in order.
+fn rules_on(pattern: &str, rules: &[(&str, &str)]) -> String {
+    rules
+        .iter()
+        .map(|(id, fields)| rule(id, &format!("pattern = '{pattern}'\n{fields}")))
+        .collect()
+}
+
+#[test]
+fn two_rules_name_one_stream() {
+    let config = with_rules(&rules_on(
+        "hi",
+        &[
+            ("a", "stream = [\"chat\", \"main\"]"),
+            ("b", "stream = [\"main\", \"bob\"]"),
+        ],
+    ));
+    assert_eq!(match_lines(&config, &["hi"]), "chat,main,bob\thi\n");
+}
+
+#[test]
+fn a_rule_in_each_layer() {
+    let rule = |name: &str| rules_on("hi", &[(name, &format!("stream = \"{name}\""))]);
+    let config = with_rules(&rule("global"))
+        .file(
+            "types/two.toml",
+            &format!("extends = \"tinymux\"\n{}", rule("two")),
+        )
+        .file(
+            "types/one.toml",
+            &format!("extends = \"two\"\n{}", rule("one")),
+        )
+        .file(
+            "games/alpha.toml",
+            &game(
+                &["extends"],
+                &format!("extends = \"one\"\n{}", rule("alpha")),
+            ),
+        )
+        .file("characters/alpha/aria.toml", &rule("aria"));
+    assert_eq!(
+        match_lines(&config, &["hi"]),
+        "aria,alpha,one,two,global\thi\n"
+    );
+}
+
+#[test]
+fn the_order_of_a_file() {
+    let config = with_rules(&rules_on(
+        "hi",
+        &[
+            ("zed", "stream = \"zed\""),
+            ("bob", "stream = \"bob\""),
+            ("mid", "stream = \"mid\""),
+        ],
+    ));
+    assert_eq!(match_lines(&config, &["hi"]), "zed,bob,mid\thi\n");
+}
+
+#[test]
+fn a_rule_that_replaces_an_inherited_rule() {
+    let config = with_rules(&rules_on(
+        "hi",
+        &[("page", "stream = \"old\""), ("chan", "stream = \"chan\"")],
+    ))
+    .file(
+        "games/alpha.toml",
+        &game(
+            &[],
+            &rules_on(
+                "hi",
+                &[("ooc", "stream = \"ooc\""), ("page", "stream = \"new\"")],
+            ),
+        ),
+    );
+    assert_eq!(match_lines(&config, &["hi"]), "ooc,new,chan\thi\n");
+}
+
+// The limit of a line.
+
+/// The rule `a` with the streams `s1` to `s<a>`, and then the rule `b` with the streams `b`.
+fn many_streams(a: usize, b: &[&str]) -> Config {
+    let first: Vec<String> = (1..=a).map(|number| format!("s{number}")).collect();
+    with_rules(&rules_on(
+        "hi",
+        &[
+            ("a", &format!("stream = {first:?}")),
+            ("b", &format!("stream = {b:?}")),
+        ],
+    ))
+}
+
+#[test]
+fn ten_streams_of_two_rules() {
+    let config = many_streams(5, &["s6", "s7", "s8", "s9", "s10"]);
+    let output = matched(&config, "alpha/aria", &["hi one", "hi two"]);
+    let first_eight = "s1,s2,s3,s4,s5,s6,s7,s8";
+    assert_eq!(
+        first_fields(&stdout(&output)),
+        [first_eight, first_eight],
+        "{}",
+        stderr(&output)
+    );
+    let errors = stderr(&output);
+    let lines: Vec<&str> = errors.lines().collect();
+    assert!(
+        lines.len() == 1 && lines[0].contains("rule b") && lines[0].contains("`s9`"),
+        "{errors}"
+    );
+}
+
+#[test]
+fn eight_streams_and_a_name_twice() {
+    let output = matched(&many_streams(8, &["s1", "s8"]), "alpha/aria", &["hi"]);
+    assert_eq!(
+        (stdout(&output).as_str(), stderr(&output).as_str()),
+        ("s1,s2,s3,s4,s5,s6,s7,s8\thi\n", "")
+    );
+}
+
+// The end of the check.
+
+#[test]
+fn a_stop_of_a_character_rule() {
+    let config = with_rules(&rule("page", "pattern = ' pages: '\nstream = \"pages\"")).file(
+        "characters/alpha/aria.toml",
+        &rule(
+            "bob",
+            "pattern = '^Bob pages: '\nstream = \"bob\"\nstop = true",
+        ),
+    );
+    let text = match_lines(&config, &["Bob pages: hi", "Ann pages: hi"]);
+    assert_eq!(first_fields(&text), ["bob", "pages"]);
+}
+
+#[test]
+fn the_rules_before_a_stop() {
+    let config = with_rules(&rules_on(
+        "hi",
+        &[
+            ("a", "stream = \"a\""),
+            ("b", "stream = \"b\"\nstop = true"),
+            ("c", "stream = \"c\""),
+        ],
+    ));
+    assert_eq!(match_lines(&config, &["hi"]), "a,b\thi\n");
+}
+
+#[test]
+fn a_stop_with_no_stream() {
+    let config = with_rules(&rule("chan", "pattern = '^\\['\nstream = \"chat\"")).file(
+        "characters/alpha/aria.toml",
+        &rule("keep", "pattern = '^\\[Public\\]'\nstop = true"),
+    );
+    let text = match_lines(&config, &["[Public] hi", "[Help] yo"]);
+    assert_eq!(first_fields(&text), ["main", "chat"]);
+}
+
+#[test]
+fn a_stop_of_false() {
+    let config = with_rules(&rules_on(
+        "hi",
+        &[
+            ("a", "stream = \"a\"\nstop = false"),
+            ("b", "stream = \"b\""),
+        ],
+    ));
+    assert_eq!(match_lines(&config, &["hi"]), "a,b\thi\n");
+}
+
+#[test]
+fn a_stop_after_a_bad_name() {
+    let config = with_rules(&format!(
+        "{}{}",
+        rule(
+            "chan",
+            "pattern = '^\\[([^\\]]+)\\] '\nstream = \"chan-$1\"\nstop = true"
+        ),
+        rule("all", "pattern = 'hi'\nstream = \"rest\"")
+    ));
+    assert_eq!(
+        match_lines(&config, &["[Role Play] hi"]),
+        "main\t[Role Play] hi\n"
+    );
+}
+
+#[test]
+fn a_stop_that_is_not_a_boolean() {
+    let config = Config::base().file(
+        "games/alpha.toml",
+        &game(
+            &[],
+            &rule("bob", "pattern = \"x\"\nstream = \"bob\"\nstop = \"yes\""),
+        ),
+    );
+    fails_naming(&config.list(), &["games/alpha.toml", "rules.bob.stop"]);
 }
 
 #[test]
@@ -2148,6 +2346,40 @@ fn a_name_from_a_capture_that_is_not_valid() {
 }
 
 #[test]
+fn a_bad_name_beside_a_good_name() {
+    let config = with_rules(&rule(
+        "chan",
+        "pattern = '^\\[([^\\]]+)\\] '\nstream = [\"chan-$1\", \"chat\"]",
+    ));
+    let output = matched(&config, "alpha/aria", &["[Role Play] hi"]);
+    assert_eq!(stdout(&output), "chat\t[Role Play] hi\n");
+    assert!(
+        stderr(&output).contains("rule chan") && stderr(&output).contains("chan-role play"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn a_bad_name_beside_another_rule() {
+    let config = with_rules(&format!(
+        "{}{}",
+        rule(
+            "chan",
+            "pattern = '^\\[([^\\]]+)\\] '\nstream = \"chan-$1\""
+        ),
+        rule("bob", "pattern = 'Bob'\nstream = \"bob\"")
+    ));
+    let output = matched(&config, "alpha/aria", &["[Role Play] Bob waves"]);
+    assert_eq!(stdout(&output), "bob\t[Role Play] Bob waves\n");
+    assert!(
+        stderr(&output).contains("rule chan") && stderr(&output).contains("chan-role play"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[test]
 fn a_line_in_two_streams() {
     let config = with_rules(&rule(
         "page",
@@ -2201,7 +2433,122 @@ fn another_rule_during_a_capture() {
         &config,
         &["Player Name", "[Public] hi", "End", "[Public] yo"],
     );
-    assert_eq!(first_fields(&text), ["who", "who", "who", "chat"]);
+    assert_eq!(first_fields(&text), ["who", "who,chat", "who", "chat"]);
+}
+
+/// The first field of each line of stdout of a match of `lines`, with `rules` in the global file.
+fn fields(rules: &[String], lines: &[&str]) -> Vec<String> {
+    let text = match_lines(&with_rules(&rules.concat()), lines);
+    first_fields(&text).into_iter().map(str::to_owned).collect()
+}
+
+/// The rule `who`, which captures from `WHO` to `End`, with the fields `extra`.
+fn who_rule(extra: &str) -> String {
+    rule("who", &format!("pattern = '^WHO'\nuntil = '^End'\n{extra}"))
+}
+
+/// The rule `chan`, which sends each line that starts with `[` to the stream `chat`.
+fn chat_rule(extra: &str) -> String {
+    rule(
+        "chan",
+        &format!("pattern = '^\\['\nstream = \"chat\"\n{extra}"),
+    )
+}
+
+#[test]
+fn a_bad_name_starts_no_capture() {
+    let who = rule(
+        "who",
+        "pattern = '^WHO (.+)$'\nuntil = '^End'\nstream = \"who-$1\"",
+    );
+    assert_eq!(fields(&[who], &["WHO a b", "Aria"]), ["main", "main"]);
+}
+
+#[test]
+fn a_bad_name_beside_a_good_name_starts_a_capture() {
+    let who = rule(
+        "who",
+        "pattern = '^WHO (.+)$'\nuntil = '^End'\nstream = [\"who-$1\", \"who\"]",
+    );
+    assert_eq!(
+        fields(&[who], &["WHO a b", "Aria", "End", "x"]),
+        ["who", "who", "who", "main"]
+    );
+}
+
+#[test]
+fn two_captures_with_their_own_limits() {
+    let rules = rules_on(
+        "^GO",
+        &[
+            ("who", "until = '^End'\nlines = 2\nstream = \"who\""),
+            ("log", "until = '^End'\nlines = 3\nstream = \"log\""),
+        ],
+    );
+    assert_eq!(
+        fields(&[rules], &["GO", "one", "two", "three"]),
+        ["who,log", "who,log", "log", "main"]
+    );
+}
+
+#[test]
+fn two_captures_that_overlap() {
+    let log = rule("log", "pattern = '^LOG'\nuntil = '^Done'\nstream = \"log\"");
+    assert_eq!(
+        fields(
+            &[who_rule("stream = \"who\""), log],
+            &["LOG", "WHO", "Aria", "End", "Bob", "Done", "x"]
+        ),
+        ["log", "who,log", "who,log", "who,log", "log", "log", "main"]
+    );
+}
+
+#[test]
+fn a_capture_with_stop() {
+    assert_eq!(
+        fields(
+            &[who_rule("stream = \"who\"\nstop = true"), chat_rule("")],
+            &["WHO", "[Public] hi", "End", "[Public] yo"]
+        ),
+        ["who", "who", "who", "chat"]
+    );
+}
+
+#[test]
+fn a_capture_with_stop_and_no_stream() {
+    assert_eq!(
+        fields(
+            &[who_rule("stop = true"), chat_rule("")],
+            &["WHO", "[Public] hi", "End", "[Public] yo"]
+        ),
+        ["main", "main", "main", "chat"]
+    );
+}
+
+#[test]
+fn a_line_that_a_capture_does_not_see() {
+    assert_eq!(
+        fields(
+            &[
+                chat_rule("stop = true"),
+                who_rule("lines = 2\nstream = \"who\"")
+            ],
+            &["WHO", "[Public] hi", "Aria", "Bob"]
+        ),
+        ["who", "chat", "who", "main"]
+    );
+}
+
+#[test]
+fn an_end_that_a_capture_does_not_see() {
+    let fin = rule("fin", "pattern = '^End'\nstream = \"fin\"\nstop = true");
+    assert_eq!(
+        fields(
+            &[fin, who_rule("stream = \"who\"")],
+            &["WHO", "End", "Aria"]
+        ),
+        ["who", "fin", "who"]
+    );
 }
 
 #[test]

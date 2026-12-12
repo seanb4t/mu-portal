@@ -970,15 +970,16 @@ mod tests {
 
     #[test]
     fn a_rule_of_a_built_in_type_is_last() {
-        let layers = on_tinymux(global(&["all"], DisableFields::default()));
-        let world = one_world(&layers, &[tinymux_with_rules(&["page"], &[])]);
-        assert_eq!(
-            rule_sources(&world.rules),
-            [
-                ("all".to_owned(), "global.toml".to_owned()),
-                ("page".to_owned(), "built-in tinymux".to_owned())
-            ]
-        );
+        let mut layers = on_tinymux(global(&["g"], DisableFields::default()));
+        layers[2].fields.rules = rule_tables(&["c"]);
+        let world = one_world(&layers, &[tinymux_with_rules(&["t"], &[])]);
+        let ids: Vec<&str> = world
+            .rules
+            .entries()
+            .iter()
+            .map(|rule| rule.id.as_str())
+            .collect();
+        assert_eq!(ids, ["c", "g", "t"]);
     }
 
     #[test]

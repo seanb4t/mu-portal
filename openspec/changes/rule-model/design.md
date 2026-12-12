@@ -79,7 +79,7 @@ Alternative: `stop` needs `stream`. Rejected: a user then writes `stream = "main
 
 ### D6: Each rule has its own capture
 
-`RuleState` holds a map from the id of a rule to its open capture, in place of one optional capture. A rule has at most one, because its `pattern` does not run while the capture is open. The capture keeps its names, its count and its limit, as today. The walk of D4 gives the rest:
+`RuleState` holds a map from the id of a rule to its open capture, in place of one optional capture. A rule has at most one, because its `pattern` does not run while the capture is open. The capture keeps its names and its count. Its `until` and its `lines` come from the rule, because the rules of a session never change. The walk of D4 gives the rest:
 
 - The end of a capture is its own `until`, its own `lines`, or its own rule that goes off.
 - `reset` at a connect and at a disconnect clears the map.

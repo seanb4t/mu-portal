@@ -407,13 +407,10 @@ async fn two_bad_names() {
     );
 }
 
-#[tokio::test]
-async fn a_drop_during_a_capture() {
-    let (mut session, _dir) = with_global(&rule(
-        "who",
-        "pattern = '^You say, \"WHO'\nuntil = '^End'\nstream = \"who\"",
-    ))
-    .await;
+/// The streams of the line of `WHO` before a drop, and of the line of `hi` after the next
+/// connect, with `rules` in the global file.
+async fn streams_around_a_drop(rules: &str) -> (Vec<String>, Vec<String>) {
+    let (mut session, _dir) = with_global(rules).await;
     session.client.send("alpha/aria", "WHO").await.unwrap();
     let who = session.line("alpha/aria", "You say, \"WHO\"").await;
     session.client.send("alpha/aria", "@drop").await.unwrap();
@@ -428,9 +425,34 @@ async fn a_drop_during_a_capture() {
         .await;
     session.client.send("alpha/aria", "hi").await.unwrap();
     let hi = session.line("alpha/aria", "You say, \"hi\"").await;
+    let owned = |names: Vec<&str>| names.into_iter().map(str::to_owned).collect();
+    (owned(streams_of(&who)), owned(streams_of(&hi)))
+}
+
+/// The rule `id`, which captures from the line of `WHO` to the stream `id`.
+fn capture_rule(id: &str) -> String {
+    rule(
+        id,
+        &format!("pattern = '^You say, \"WHO'\nuntil = '^End'\nstream = \"{id}\""),
+    )
+}
+
+#[tokio::test]
+async fn a_drop_during_a_capture() {
+    let (who, hi) = streams_around_a_drop(&capture_rule("who")).await;
+    assert_eq!((who, hi), (vec!["who".to_owned()], vec!["main".to_owned()]));
+}
+
+#[tokio::test]
+async fn a_drop_during_two_captures() {
+    let rules = capture_rule("who") + &capture_rule("log");
+    let (who, hi) = streams_around_a_drop(&rules).await;
     assert_eq!(
-        (streams_of(&who), streams_of(&hi)),
-        (vec!["who"], vec!["main"])
+        (who, hi),
+        (
+            vec!["who".to_owned(), "log".to_owned()],
+            vec!["main".to_owned()]
+        )
     );
 }
 
