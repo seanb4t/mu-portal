@@ -4335,6 +4335,141 @@ async fn a_rebound_key_of_the_menu() {
     assert!(connected(&session, "alpha/aria").await);
 }
 
+// The names of players.
+
+/// Makes the fake game of the world in focus send `line`, and waits until the client shows it.
+async fn game_says(client: &mut PtyClient, line: &str) {
+    client.send(format!("@line {line}\r").as_bytes());
+    client
+        .wait_rows(line, |rows| rows.iter().any(|row| row.trim() == line))
+        .await;
+}
+
+/// The rows of the open menu of names, or none with no such menu.
+fn menu_of_names(rows: &[String]) -> Option<Vec<&str>> {
+    let title = rows.iter().position(|row| row.contains("╭name─"))?;
+    let body = rows[title + 1..]
+        .iter()
+        .map_while(|row| row.split('│').nth(1));
+    Some(body.map(str::trim).collect())
+}
+
+/// Types `page ` and Ctrl+Space, and waits until the rows of the menu are `names`.
+async fn menu_holds(client: &mut PtyClient, names: &[&str]) {
+    client.send(b"page ");
+    client.send(CTRL_SPACE);
+    client
+        .wait_rows(&format!("the menu {names:?}"), |rows| {
+            menu_of_names(rows).is_some_and(|menu| menu == names)
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn tab_completes_a_player() {
+    let (mut session, mut client) = attached().await;
+    game_says(&mut client, "Bob pages: hi").await;
+    client.send(b"page bo\t");
+    editor_holds(&client, "page Bob").await;
+    client.send(b"=x\r");
+    session
+        .until("the page", |event| event.text == "page Bob=x")
+        .await;
+}
+
+#[tokio::test]
+async fn the_newest_player_is_first() {
+    let (_session, mut client) = attached().await;
+    for line in ["Bob pages: a", "Ann pages: b", "Bob pages: c"] {
+        game_says(&mut client, line).await;
+    }
+    menu_holds(&mut client, &["Bob", "Ann"]).await;
+}
+
+#[tokio::test]
+async fn two_players_of_one_line() {
+    let (_session, mut client) = attached().await;
+    client.send(b"page Bob Ann=hi\r");
+    game_says(&mut client, "done").await;
+    menu_holds(&mut client, &["Ann", "Bob"]).await;
+}
+
+#[tokio::test]
+async fn the_spelling_of_the_game() {
+    let (_session, mut client) = attached().await;
+    game_says(&mut client, "Bob pages: a").await;
+    client.send(b"page bob=hi\r");
+    game_says(&mut client, "done").await;
+    menu_holds(&mut client, &["Bob"]).await;
+}
+
+#[tokio::test]
+async fn a_known_name_with_a_space() {
+    let (_session, mut client) = attached().await;
+    game_says(&mut client, "Jo Ann pages: a").await;
+    client.send(b"page jo ann=hi\r");
+    game_says(&mut client, "done").await;
+    menu_holds(&mut client, &["Jo Ann"]).await;
+}
+
+#[tokio::test]
+async fn the_own_character_is_no_match() {
+    let (_session, mut client) = attached().await;
+    game_says(&mut client, "Aria pages: a").await;
+    menu_holds(&mut client, &["no match"]).await;
+}
+
+#[tokio::test]
+async fn the_players_of_two_worlds() {
+    let (session, mut client) = attached().await;
+    session
+        .client
+        .send("beta/bryn", "@line Bob pages: hi")
+        .await
+        .unwrap();
+    game_says(&mut client, "done").await;
+    menu_holds(&mut client, &["no match"]).await;
+    // Esc closes the menu, and Ctrl+U clears the editor.
+    client.send(b"\x1b");
+    client
+        .wait_rows("no menu", |rows| menu_of_names(rows).is_none())
+        .await;
+    client.send(b"\x15/focus beta/bryn\r");
+    client
+        .wait_top("the focus on beta/bryn", |top| top.contains("[beta/bryn]"))
+        .await;
+    menu_holds(&mut client, &["Bob"]).await;
+}
+
+#[tokio::test]
+async fn a_new_client_has_the_players() {
+    let (session, mut first) = attached().await;
+    game_says(&mut first, "Bob pages: hi").await;
+    let mut second = PtyClient::start(session.server.socket(), session.server.dir().path());
+    second
+        .wait_rows("the page", |rows| {
+            rows.iter().any(|row| row.trim() == "Bob pages: hi")
+        })
+        .await;
+    second.send(b"page bo\t");
+    editor_holds(&second, "page Bob").await;
+}
+
+#[tokio::test]
+async fn no_players_with_no_name_commands() {
+    let game = ScriptedGame::new(Script::new().send("Bob pages: hi\r\n"));
+    let (_session, mut client, _game) =
+        on_game_with(&game, "[names]\ncommands = []\n", Answers::Default).await;
+    client
+        .wait_rows("the page", |rows| {
+            rows.iter().any(|row| row.trim() == "Bob pages: hi")
+        })
+        .await;
+    // A Tab with no binding inserts spaces up to the next column that is a multiple of 4.
+    client.send(b"page bo\tx");
+    editor_holds(&client, "page bo x").await;
+}
+
 // Key sequences. Ctrl+G is the byte 0x07 and Ctrl+O the byte 0x0f.
 
 #[tokio::test]
