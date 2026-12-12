@@ -1,0 +1,3 @@
+schema: spec-driven-reviewed
+created: 2026-12-12
+goal: "Plan the change for issue #420 of this repository (sign local builds of mu on macOS)."
