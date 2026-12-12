@@ -16,7 +16,7 @@ An internal stream is a stream that only mu writes, for its own work. Four rules
 
 The lines of an internal stream stay in the journal, as all other lines do.
 
-The streams `sent` and `notices` are older than this decision. Only the client writes them, but they keep their names, because a layout shows each one under its own block id.
+The streams `sent` and `notices` are older than this decision. Only the client writes them. They keep their names, because a layout can show each one in an output of the same name, such as `output as notices`.
 
 No internal stream exists yet. The change that adds the first one also adds these rules to the code and to the guides.
 
