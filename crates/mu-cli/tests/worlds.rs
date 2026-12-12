@@ -611,6 +611,19 @@ async fn the_login_name_is_no_name() {
 }
 
 #[tokio::test]
+async fn the_character_of_the_id_is_no_name() {
+    // The world logs in by hand, so it has no login name.
+    let (mut session, _conf, _listening) =
+        playing(b"Aria pages: a\r\nBob pages: b\r\n", "aria", "").await;
+    let own = session.line("alpha/aria", "Aria pages: a").await;
+    let other = session.line("alpha/aria", "Bob pages: b").await;
+    assert_eq!(
+        (own.player_names, other.player_names),
+        (vec![], vec!["Bob".to_owned()])
+    );
+}
+
+#[tokio::test]
 async fn the_warning_of_a_slow_name_pattern() {
     let line = "a".repeat(40);
     let (mut session, _conf, _listening) = playing(

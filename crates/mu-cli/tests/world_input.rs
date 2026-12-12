@@ -699,13 +699,15 @@ fn a_list_with_commas_on_pennmush() {
             &[
                 "p Jo Ann,Bob=:waves",
                 "page Bob Ann=hi",
-                r#"p "Jo Ann" Bob=hi"#
+                r#"p "Jo Ann" Bob=hi"#,
+                "p Bob= :waves"
             ]
         ),
         [
             r#"p "Jo Ann" Bob=:waves"#,
             "page Bob Ann=hi",
-            r#"p "Jo Ann" Bob=hi"#
+            r#"p "Jo Ann" Bob=hi"#,
+            "p Bob= :waves"
         ]
     );
 }

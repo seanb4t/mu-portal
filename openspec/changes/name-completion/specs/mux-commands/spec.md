@@ -14,12 +14,12 @@ Each built-in type SHALL hold these scripts, with these ids: `tinymux` holds `mu
 - **THEN** stdout lists the scripts `mux-emit`, `mux-page` and `mux-whisper`, in that order, and each one once
 
 ### Requirement: PennMUSH pages a list with spaces
-WHEN a page with no double quote in its list reaches the scripts of `pennmush`, the game SHALL get the names with spaces between them. A name that holds a space SHALL be in double quotes. The game SHALL get the command word as typed, a space, the names, `=`, the mark and the text. A page with a double quote in its list SHALL pass as typed.
+WHEN a page with a comma and no double quote in its list reaches the scripts of `pennmush`, the game SHALL get the command word as typed, a space, the names with spaces between them, `=`, the mark and the text. A name that holds a space SHALL be in double quotes. Each other page SHALL pass as typed.
 
 #### Scenario: A list with commas on PennMUSH
 - **GIVEN** `games/alpha.toml` sets `extends = "pennmush"`
-- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin lines `p Jo Ann,Bob=:waves`, `page Bob Ann=hi` and `p "Jo Ann" Bob=hi`
-- **THEN** stdout is the lines `p "Jo Ann" Bob=:waves`, `page Bob Ann=hi` and `p "Jo Ann" Bob=hi`
+- **WHEN** the user runs `mu world input alpha/aria --config <dir>` with the stdin lines `p Jo Ann,Bob=:waves`, `page Bob Ann=hi`, `p "Jo Ann" Bob=hi` and `p Bob= :waves`
+- **THEN** stdout is the lines `p "Jo Ann" Bob=:waves`, `page Bob Ann=hi`, `p "Jo Ann" Bob=hi` and `p Bob= :waves`
 
 ### Requirement: RhostMUSH doubles the backslash and pages a list with commas
 WHEN an emit with a backslash reaches the scripts of `rhostmush`, the game SHALL get `\\` and the text. An emit in the form `emit` SHALL become `@emit`, as on `tinymux`. WHEN a page with a comma and no double quote in its list reaches the scripts, the game SHALL get the command word as typed, the names with commas and no space between them, `=`, the mark and the text. A name with a space SHALL be in double quotes. Each other page SHALL pass as typed.
@@ -42,7 +42,7 @@ WHEN an emit with a backslash reaches the scripts of `rhostmush`, the game SHALL
 ## ADDED Requirements
 
 ### Requirement: TinyMUX pages and whispers a list with commas
-This requirement holds for a page and for a whisper on `tinymux`, `pennmush` and `rhostmush`. WHEN such a line with a comma and no double quote in its list reaches the scripts, they SHALL join its names with spaces, and put a name that holds a space in double quotes. The game SHALL get the command word as typed, a space, the names, `=`, the mark and the text. Each other page and whisper SHALL pass as typed.
+This requirement holds for a page on `tinymux` and `pennmush`, and for a whisper on `tinymux`, `pennmush` and `rhostmush`. WHEN such a line with a comma and no double quote in its list reaches the scripts, they SHALL join its names with spaces, and put a name that holds a space in double quotes. The game SHALL get the command word as typed, a space, the names, `=`, the mark and the text. Each other page and whisper SHALL pass as typed.
 
 #### Scenario: A page on TinyMUX
 - **GIVEN** `games/alpha.toml` sets `extends = "tinymux"`
