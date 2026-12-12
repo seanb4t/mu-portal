@@ -17,6 +17,32 @@ protoc = "36.2"
 taplo = "0.10.0"
 yq = "4.54.3"
 
+[tasks.build]
+description = "Build mu, sign it on macOS and put it at target/local/mu"
+# The default shell of mise stops at the first failed command. The rename is last, so a failure
+# keeps the older file.
+run = '''
+cargo build -p mu-cli --locked --target-dir "${CARGO_TARGET_DIR:-target}"
+mkdir -p target/local
+new="$(mktemp -d target/local/new.XXXXXX)"
+trap 'rm -rf "$new"' EXIT
+cp "${CARGO_TARGET_DIR:-target}/debug/mu" "$new/mu"
+if [ "$(uname)" != Darwin ]; then
+  echo "mu is not signed, because this task signs on macOS only" >&2
+else
+  identity="${MU_SIGN_IDENTITY:-}"
+  if [ -z "$identity" ] && security find-identity -v -p codesigning | grep -q '"Developer ID Application: '; then
+    identity="Developer ID Application"
+  fi
+  if [ -z "$identity" ]; then
+    echo "mu is not signed, because there is no signing identity: a later build cannot read its Keychain items" >&2
+  else
+    codesign --force --sign "$identity" --identifier io.github.mu-portal.mu-portal --timestamp=none "$new/mu"
+  fi
+fi
+mv -f "$new/mu" target/local/mu
+'''
+
 [tasks.fmt]
 description = "Check the Rust formatting"
 run = "cargo fmt --check"

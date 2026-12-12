@@ -284,6 +284,235 @@ fn test_task_runs_doc_tests(mise: &str) -> bool {
     has("cargo nextest run", "--workspace") && has("cargo test", "--doc")
 }
 
+/// The signing identifier of `mu`, in a local build and in a released build.
+const SIGNING_IDENTIFIER: &str = "io.github.mu-portal.mu-portal";
+
+/// One task of a `mise.toml`.
+fn task_of(mise: &str, task: &str) -> Option<toml::Value> {
+    toml(mise).get("tasks")?.get(task).cloned()
+}
+
+/// Each string in a TOML value, also inside its arrays and tables.
+fn strings(value: &toml::Value) -> Vec<&str> {
+    match value {
+        toml::Value::String(text) => vec![text],
+        toml::Value::Array(items) => items.iter().flat_map(strings).collect(),
+        toml::Value::Table(table) => table.values().flat_map(strings).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The lines of the script of the `build` task, as they are. `task_commands` drops each shell
+/// assignment and splits at `|` and `&`, so a rule about those reads these lines.
+fn build_script(mise: &str) -> Vec<String> {
+    let task = task_of(mise, "build");
+    let run = task.as_ref().and_then(|task| task.get("run"));
+    run.into_iter()
+        .flat_map(strings)
+        .flat_map(str::lines)
+        .map(|line| line.trim().to_owned())
+        .collect()
+}
+
+/// What keeps the `build` task from a build, a signature and a last rename to `target/local/mu`.
+fn build_placement_gaps(mise: &str) -> Vec<&'static str> {
+    const TARGET: &str = "target/local/mu";
+    let script = build_script(mise);
+    let build = script.iter().position(|line| {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        words.starts_with(&["cargo", "build"])
+            && words.windows(2).any(|pair| pair == ["-p", "mu-cli"])
+            && words.contains(&"--locked")
+    });
+    let sign = script
+        .iter()
+        .rposition(|line| line.starts_with("codesign "));
+    let writes: Vec<usize> = (0..script.len())
+        .filter(|&index| script[index].split_whitespace().any(|word| word == TARGET))
+        .collect();
+    let mut gaps = Vec::new();
+    if build.is_none() {
+        gaps.push("no build of mu-cli");
+    }
+    match writes[..] {
+        [write] if script[write].starts_with("mv ") && script[write].ends_with(TARGET) => {
+            if Some(write) < build || Some(write) < sign {
+                gaps.push("the rename is not last");
+            }
+        }
+        _ => gaps.push("no single rename to the target"),
+    }
+    gaps
+}
+
+/// What lets the `build` task go on after a failed command. The default shell of mise stops at
+/// the first one.
+fn build_failure_gaps(mise: &str) -> Vec<&'static str> {
+    let Some(task) = task_of(mise, "build") else {
+        return vec!["no build task"];
+    };
+    let script = build_script(mise);
+    let holds = |text: &str| script.iter().any(|line| line.contains(text));
+    let mut gaps = Vec::new();
+    if holds("||") {
+        gaps.push("a fallback");
+    }
+    if holds("set +e") {
+        gaps.push("set +e");
+    }
+    if task.get("shell").is_some() || script.first().is_some_and(|line| line.starts_with("#!")) {
+        gaps.push("another shell");
+    }
+    gaps
+}
+
+/// The words of the one `codesign` command of the `build` task.
+fn signing_command(mise: &str) -> Option<Vec<String>> {
+    let script = build_script(mise);
+    let mut commands = script.iter().filter(|line| line.starts_with("codesign "));
+    let command = commands.next()?;
+    let words = command.split_whitespace().map(str::to_owned).collect();
+    commands.next().is_none().then_some(words)
+}
+
+/// What the signing command of the `build` task holds against its requirement.
+fn signing_gaps(mise: &str) -> Vec<&'static str> {
+    let Some(words) = signing_command(mise) else {
+        return vec!["no single signing command"];
+    };
+    let has = |word: &str| words.iter().any(|found| found == word);
+    let mut gaps = Vec::new();
+    if !words
+        .windows(2)
+        .any(|pair| pair == ["--identifier", SIGNING_IDENTIFIER])
+    {
+        gaps.push("another identifier");
+    }
+    if !has("--force") {
+        gaps.push("no --force");
+    }
+    if !has("--timestamp=none") {
+        gaps.push("a timestamp");
+    }
+    if words
+        .iter()
+        .any(|word| word.starts_with("-r") || word.starts_with("--requirements"))
+    {
+        gaps.push("a requirement");
+    }
+    gaps
+}
+
+/// What the `build` task holds against the source of its signing identity.
+fn identity_gaps(mise: &str) -> Vec<&'static str> {
+    let script = build_script(mise);
+    let mut gaps = Vec::new();
+    let assigned: Vec<&str> = script
+        .iter()
+        .filter_map(|line| line.strip_prefix("identity="))
+        .collect();
+    if assigned != ["\"${MU_SIGN_IDENTITY:-}\"", "\"Developer ID Application\""] {
+        gaps.push("another identity");
+    }
+    if !script
+        .iter()
+        .any(|line| line.contains("[ -z \"$identity\" ] &&"))
+    {
+        gaps.push("no test for an empty value");
+    }
+    let signs_with_variable = signing_command(mise).is_some_and(|words| {
+        words
+            .windows(2)
+            .any(|pair| pair == ["--sign", "\"$identity\""])
+    });
+    if !signs_with_variable {
+        gaps.push("the signing command names an identity");
+    }
+    gaps
+}
+
+/// True if the `build` task says on stderr that `mu` is not signed, once for another system and
+/// once for macOS with no identity.
+fn reports_unsigned_builds(mise: &str) -> bool {
+    let script = build_script(mise);
+    let messages: Vec<&String> = script
+        .iter()
+        .filter(|line| line.starts_with("echo ") && line.contains("not signed"))
+        .collect();
+    messages.len() == 2 && messages.iter().all(|line| line.ends_with(" >&2"))
+}
+
+/// Each certificate name and each certificate hash in a text. The kind of a certificate with no
+/// name after it is not a hit.
+fn identity_names(text: &str) -> Vec<&str> {
+    let names = ["Developer ID Application:", "Apple Development:"]
+        .into_iter()
+        .flat_map(|kind| text.split(kind).skip(1))
+        .map(|rest| rest.split(['"', '\'', '\n']).next().unwrap_or("").trim())
+        .filter(|name| !name.is_empty());
+    let hashes = text
+        .split(|character: char| !character.is_ascii_alphanumeric())
+        .filter(|word| word.len() == 40 && word.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    names.chain(hashes).collect()
+}
+
+/// Each task that `check` or `test` runs and that signs a build: the `build` task itself, or a
+/// task that calls it or `codesign`.
+fn signing_checks(mise: &str) -> BTreeSet<String> {
+    let mut left = vec!["check".to_owned(), "test".to_owned()];
+    let mut seen = BTreeSet::new();
+    let mut found = BTreeSet::new();
+    while let Some(name) = left.pop() {
+        let Some(task) = task_of(mise, &name) else {
+            continue;
+        };
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        let parts: Vec<&str> = ["depends", "depends_post", "run"]
+            .into_iter()
+            .filter_map(|key| task.get(key))
+            .flat_map(strings)
+            .collect();
+        if name == "build"
+            || parts
+                .iter()
+                .any(|part| part.contains("codesign") || part.contains("mise run build"))
+        {
+            found.insert(name);
+        }
+        left.extend(parts.into_iter().map(str::to_owned));
+    }
+    found
+}
+
+/// What keeps the `rust` job of a workflow from a run of the `build` task on both systems.
+fn build_job_gaps(workflow: &str) -> Vec<&'static str> {
+    let workflow = yaml(workflow);
+    let job = &workflow["jobs"]["rust"];
+    let mut gaps = Vec::new();
+    let mut steps = job["steps"].as_array().into_iter().flatten();
+    if !steps.any(|step| step["run"] == "mise run build") {
+        gaps.push("no step");
+    }
+    let systems = job["strategy"]["matrix"]["os"].as_array();
+    let runs_on = |system: &str| {
+        job["runs-on"] == "${{ matrix.os }}"
+            && systems
+                .into_iter()
+                .flatten()
+                .filter_map(Json::as_str)
+                .any(|runner| runner.starts_with(system))
+    };
+    if !runs_on("ubuntu-") {
+        gaps.push("not on Linux");
+    }
+    if !runs_on("macos-") {
+        gaps.push("not on macOS");
+    }
+    gaps
+}
+
 /// What a `deny.toml` holds against the dependency policy of the project.
 fn dependency_policy_gaps(deny: &str) -> Vec<&'static str> {
     const COPYLEFT: [&str; 4] = ["GPL", "AGPL", "LGPL", "SSPL"];
@@ -720,6 +949,228 @@ fn test_task_runs_the_doc_tests() {
     assert!(!test_task_runs_doc_tests(&test(
         "\"cargo test --workspace --doc --locked\""
     )));
+}
+
+/// A `build` task that keeps each rule. A test breaks one part of it.
+const BUILD: &str = r#"
+[tasks.build]
+run = '''
+cargo build -p mu-cli --locked
+cp target/debug/mu "$new/mu"
+if [ "$(uname)" != Darwin ]; then
+  echo "mu is not signed: not macOS" >&2
+else
+  identity="${MU_SIGN_IDENTITY:-}"
+  if [ -z "$identity" ] && security find-identity | grep -q '"Developer ID Application: '; then
+    identity="Developer ID Application"
+  fi
+  if [ -z "$identity" ]; then
+    echo "mu is not signed: no identity" >&2
+  else
+    codesign --force --sign "$identity" --identifier io.github.mu-portal.mu-portal --timestamp=none "$new/mu"
+  fi
+fi
+mv -f "$new/mu" target/local/mu
+'''
+"#;
+
+/// [`BUILD`] with one part replaced.
+fn build_with(part: &str, other: &str) -> String {
+    assert_eq!(BUILD.matches(part).count(), 1, "one place: {part}");
+    BUILD.replace(part, other)
+}
+
+#[test]
+fn build_task_builds_and_places_mu() {
+    let none: Vec<&str> = Vec::new();
+    assert_eq!(build_placement_gaps(&repo_file("mise.toml")), none);
+    assert_eq!(build_placement_gaps(BUILD), none);
+
+    let rename = "mv -f \"$new/mu\" target/local/mu\n";
+    let early = build_with(rename, "").replace("cp target", &format!("{rename}cp target"));
+    assert_eq!(build_placement_gaps(&early), ["the rename is not last"]);
+    for writes in [
+        "cp \"$new/mu\" target/local/mu\n".to_owned(),
+        format!("cp target/debug/mu target/local/mu\n{rename}"),
+        "mv -f \"$new/mu\" target/debug/mu\n".to_owned(),
+    ] {
+        assert_eq!(
+            build_placement_gaps(&build_with(rename, &writes)),
+            ["no single rename to the target"],
+            "{writes}"
+        );
+    }
+    assert_eq!(
+        build_placement_gaps(&build_with(" --locked", "")),
+        ["no build of mu-cli"]
+    );
+}
+
+#[test]
+fn build_task_ends_at_a_failed_step() {
+    let none: Vec<&str> = Vec::new();
+    assert_eq!(build_failure_gaps(&repo_file("mise.toml")), none);
+    assert_eq!(build_failure_gaps(BUILD), none);
+
+    let last = "--timestamp=none \"$new/mu\"";
+    assert_eq!(
+        build_failure_gaps(&build_with(last, &format!("{last} || true"))),
+        ["a fallback"]
+    );
+    let build = "cargo build";
+    assert_eq!(
+        build_failure_gaps(&build_with(build, "set +e\ncargo build")),
+        ["set +e"]
+    );
+    assert_eq!(
+        build_failure_gaps(&build_with(
+            "[tasks.build]",
+            "[tasks.build]\nshell = \"bash -c\""
+        )),
+        ["another shell"]
+    );
+    assert_eq!(
+        build_failure_gaps(&build_with(build, "#!/usr/bin/env bash\ncargo build")),
+        ["another shell"]
+    );
+}
+
+#[test]
+fn build_task_signs_with_the_identifier() {
+    let none: Vec<&str> = Vec::new();
+    assert_eq!(signing_gaps(&repo_file("mise.toml")), none);
+    assert_eq!(signing_gaps(BUILD), none);
+
+    for other in ["mu", "io.github.mu-portal.mu-portal.test"] {
+        assert_eq!(
+            signing_gaps(&build_with(SIGNING_IDENTIFIER, other)),
+            ["another identifier"],
+            "{other}"
+        );
+    }
+    assert_eq!(
+        signing_gaps(&build_with(" --timestamp=none", "")),
+        ["a timestamp"]
+    );
+    assert_eq!(signing_gaps(&build_with(" --force", "")), ["no --force"]);
+    assert_eq!(
+        signing_gaps(&build_with("--force", "--force --requirements own.txt")),
+        ["a requirement"]
+    );
+    assert_eq!(
+        signing_gaps(&build_with("mv -f", "codesign --sign - other\nmv -f")),
+        ["no single signing command"]
+    );
+}
+
+#[test]
+fn build_task_takes_the_identity_from_outside() {
+    let none: Vec<&str> = Vec::new();
+    assert_eq!(identity_gaps(&repo_file("mise.toml")), none);
+    assert_eq!(identity_gaps(BUILD), none);
+
+    assert_eq!(
+        identity_gaps(&build_with("[ -z \"$identity\" ] && ", "")),
+        ["no test for an empty value"]
+    );
+    assert_eq!(
+        identity_gaps(&build_with(
+            "identity=\"Developer ID Application\"",
+            "identity=\"Apple Development\""
+        )),
+        ["another identity"]
+    );
+    assert_eq!(
+        identity_gaps(&build_with("--sign \"$identity\"", "--sign Developer")),
+        ["the signing command names an identity"]
+    );
+}
+
+#[test]
+fn build_task_reports_an_unsigned_build() {
+    assert!(reports_unsigned_builds(&repo_file("mise.toml")));
+    assert!(reports_unsigned_builds(BUILD));
+
+    for message in ["not macOS", "no identity"] {
+        let line = format!("echo \"mu is not signed: {message}\" >&2");
+        assert!(
+            !reports_unsigned_builds(&build_with(&line, "true")),
+            "absent: {message}"
+        );
+        let stdout = line.replace(" >&2", "");
+        assert!(
+            !reports_unsigned_builds(&build_with(&line, &stdout)),
+            "on stdout: {message}"
+        );
+    }
+}
+
+#[test]
+fn mise_names_no_identity() {
+    let none: Vec<&str> = Vec::new();
+    assert_eq!(identity_names(&repo_file("mise.toml")), none);
+    assert_eq!(identity_names(BUILD), none);
+
+    let name = "Example Person (ABCDE12345)";
+    let certificate = format!("\"Developer ID Application: {name}\"");
+    for text in [
+        build_with("--sign \"$identity\"", &format!("--sign {certificate}")),
+        build_with("\"Developer ID Application\"", &certificate),
+        format!("[env]\nMU_SIGN_IDENTITY = {certificate}\n{BUILD}"),
+        format!("[env]\nMU_SIGN_IDENTITY = \"Apple Development: {name}\"\n"),
+    ] {
+        assert_eq!(identity_names(&text), [name], "{text}");
+    }
+    for hash in ["0123456789ABCDEF", "0123456789abcdef"] {
+        let hash = &hash.repeat(3)[..40];
+        let text = build_with("\"Developer ID Application\"", &format!("\"{hash}\""));
+        assert_eq!(identity_names(&text), [hash]);
+    }
+}
+
+#[test]
+fn checks_sign_nothing() {
+    assert_eq!(signing_checks(&repo_file("mise.toml")), BTreeSet::new());
+
+    let mise = |check: &str, test: &str| {
+        format!("[tasks.check]\ndepends = [{check}]\n[tasks.test]\n{test}\n{BUILD}")
+    };
+    let test = "run = \"cargo nextest run\"";
+    assert_eq!(signing_checks(&mise("\"test\"", test)), BTreeSet::new());
+    let found = |text: &str| signing_checks(text).into_iter().collect::<Vec<_>>();
+    assert_eq!(found(&mise("\"test\", \"build\"", test)), ["build"]);
+    for (signs, task) in [
+        ("run = \"codesign --sign - target/debug/mu\"", "test"),
+        ("run = [\"cargo nextest run\", \"mise run build\"]", "test"),
+        ("run = [{ task = \"build\" }]", "build"),
+        ("depends = [\"build\"]", "build"),
+        ("depends_post = \"build\"", "build"),
+    ] {
+        assert_eq!(found(&mise("\"test\"", signs)), [task], "{signs}");
+    }
+}
+
+#[test]
+fn ci_runs_the_build_task() {
+    let none: Vec<&str> = Vec::new();
+    assert_eq!(build_job_gaps(&repo_file(".github/workflows/ci.yml")), none);
+
+    let job = |systems: &str, run: &str| {
+        format!(
+            "jobs:\n  rust:\n    runs-on: ${{{{ matrix.os }}}}\n    strategy:\n      matrix:\n        os: [{systems}]\n    steps:\n      - run: {run}\n"
+        )
+    };
+    let both = "ubuntu-latest, macos-latest";
+    assert_eq!(build_job_gaps(&job(both, "mise run build")), none);
+    assert_eq!(build_job_gaps(&job(both, "mise run check")), ["no step"]);
+    assert_eq!(
+        build_job_gaps(&job("ubuntu-latest", "mise run build")),
+        ["not on macOS"]
+    );
+    assert_eq!(
+        build_job_gaps(&job("macos-latest", "mise run build")),
+        ["not on Linux"]
+    );
 }
 
 #[test]
