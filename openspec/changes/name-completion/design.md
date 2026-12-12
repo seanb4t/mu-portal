@@ -130,7 +130,7 @@ The client guide `docs/src/content/docs/guides/client.md` gets a section on the 
 
 ## Risks / Trade-offs
 
-- [The patterns run again at each start of a client, on each line of the journal] → Each pattern starts at the start of the line and fails early on most lines. A task measures a replay of 100,000 lines before the review. If the patterns add more than one second, the plan changes before the merge.
+- [The patterns run again at each start of a client, on each line of the journal] → Each pattern starts at the start of the line and fails early on most lines. Task 6.3 measured 100,000 lines of 200 characters on a release build. With the patterns of `tinymux`, the finder took 63 ms to 89 ms for each of six kinds of line. With no pattern, it took less than 1 ms. The limit was one second.
 - [A line of a character looks like a page, such as a pose that starts with `From afar, `] → The list gets a wrong name. It does no more harm than a wrong offer.
 - [A pose whisper on TinyMUX and RhostMUSH has the form `You sense Bob waves`] → The patterns leave it out, because `You sense danger` has the same form.
 - [A word of a typed page stays in the list, such as a typing error] → Newer names push it down. The user sees the offer before it goes anywhere.
