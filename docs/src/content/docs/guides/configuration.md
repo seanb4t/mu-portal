@@ -72,8 +72,8 @@ secret = "env:ARIA_PW"
 | `reconnect.mode`, `reconnect.initial`, `reconnect.max`, `reconnect.attempts` | Whether the world connects again after a drop, and how long it waits |
 | `names.commands` | The commands of the game that take a list of players, such as `page` |
 | `names.patterns` | The patterns that find the sender of a page or a whisper |
-| `rules` | The line rules, each with an `id` |
-| `disable` | The ids of inherited rules and scripts to remove |
+| `rules` | The line rules: one table `[rules.<id>]` for each rule |
+| `disable.rules`, `disable.scripts` | The ids of the inherited rules and of the inherited scripts to remove |
 
 A password is never a value in a file. `login.secret` names a place that holds it. The guide [Secrets and passwords](/guides/secrets/) tells the forms of a reference. Each world must set a host and a port. `login.name` and `login.secret` go together. A world with neither of them logs in by hand.
 
@@ -224,14 +224,28 @@ A file in `types/` cannot have the name of a built-in type. A loop in the chain 
 
 ## Rules, scripts and disable
 
-A rule is an entry of the array `rules` of a layer. A script is a Lua file in the directory of a layer, and the name of the file without `.lua` is its id. Rules and scripts do not replace each other. Each layer adds its entries to the entries of the layers before it. An entry with the id of an inherited entry replaces that entry in its place. To remove an inherited entry, put its id in `disable`:
+A rule is the table `[rules.<id>]` of a layer, and the name of the table is its id. A script is a Lua file in the directory of a layer, and the name of the file without `.lua` is its id. Rules and scripts do not replace each other. Each layer adds its entries to the entries of the layers before it. An entry with the id of an inherited entry replaces that entry. To remove an inherited entry, put its id in a list of the table `disable`:
 
 ```toml
 # characters/alpha/aria.toml
-disable = ["hl-ooc"]
+[disable]
+rules = ["hl-ooc"]
+scripts = ["greet"]
 ```
 
-An id in `disable` must name an inherited entry. A rule and a script cannot have the same id.
+The ids of the rules and the ids of the scripts are separate, so a rule and a script can have the same id. Each id in `disable` must name an inherited entry of its kind.
+
+The table `disable` of `global.toml` acts on the built-in types. This example turns the script `mux-page` of each built-in type off, in all worlds:
+
+```toml
+# global.toml
+[disable]
+scripts = ["mux-page"]
+```
+
+An id in this table must name a rule or a script of a built-in type. A world whose type does not have the entry is not changed. An entry with the same id in one of your files still runs.
+
+The rules of a world run in an order of their own. The section [Line rules](#line-rules) gives it.
 
 ## Line rules
 
@@ -239,8 +253,7 @@ A line rule sends a line from the game to one or more streams. A stream is a nam
 
 ```toml
 # global.toml
-[[rules]]
-id = "chan"
+[rules.chan]
 pattern = '^\[([\w-]+)\] '
 stream = "chan-$1"
 ```
@@ -250,13 +263,49 @@ A rule has a match part and actions:
 | Field | What it does |
 |---|---|
 | `pattern` | A regular expression. A line that it matches gets the actions |
-| `stream` | The action: a name, or a list of 1 to 8 names, for the streams of the line |
+| `stream` | An action: a name, or a list of 1 to 8 names, for the streams of the line |
+| `stop` | An action: with `true`, no later rule runs on the line. The default is `false` |
 | `until` | A regular expression that ends a capture of several lines |
 | `lines` | The most lines of a capture, the first included: 1 to 1000. The default is 100. A rule with `lines` must have `until` |
 
-A rule with no `stream` does nothing, and mu checks only its id. A rule with `stream` must have `pattern`, and another field in it is an error.
+A rule with no action does nothing, and mu checks none of its fields. A rule with an action must have `pattern`, and another field in it is an error.
 
-The rules run on each line from the game, in their merged order. The first rule whose `pattern` matches applies, and no later rule runs on that line. The server matches only the lines from the game. A prompt, a line that the player sends and a notice of the server are always in `main`.
+If an id holds a dot, put it in quotes, as in `[rules."chan.public"]`. Without the quotes, TOML reads a table `public` inside the rule `chan`, and mu gives an error.
+
+The rules run on each line from the game, in this order:
+
+1. The rules of the character.
+2. The rules of the game.
+3. The rules of your types. The type that the game names comes first, and then each type that it extends.
+4. The rules of `global.toml`.
+5. The rules of the built-in types.
+
+In one file, the rules run in the order of the file. A rule that replaces an inherited rule runs in the place of its own file. If `global.toml` and a built-in type have a rule with the same id, the rule of `global.toml` stays. `mu world show` lists the rules of a world in this order.
+
+This order is for the rules alone. The fields keep the order of the layers, so a field of a built-in type still wins over a field of `global.toml`.
+
+Each rule whose `pattern` matches applies, and the line gets the streams of all of them. So a line can be in the stream of its channel and in the stream of a friend. A line that gets no stream is in `main`. To keep a line in `main` too, add `main` to the list of `stream`.
+
+A line has at most 8 streams. If the rules give it more, the line keeps the first 8. The server records one script error that names the rule and its first dropped name. It records no other such error for that rule until the world connects again.
+
+If a rule with `stop = true` matches, no later rule runs on that line. The line keeps the streams of the rules before it. A rule with `stop` needs no `stream`. In this example, a page from Bob goes only to the stream `bob`, because the rules of the character run before the rules of `global.toml`:
+
+```toml
+# characters/alpha/aria.toml
+[rules.bob]
+pattern = '^Bob pages: '
+stream = "bob"
+stop = true
+```
+
+```toml
+# global.toml
+[rules.page]
+pattern = '^\w+ pages: '
+stream = "pages"
+```
+
+The server matches only the lines from the game. A prompt, a line that the player sends and a notice of the server are always in `main`.
 
 A pattern has the full syntax of fancy-regex: named groups, lookahead, lookbehind, back-references and flags such as `(?i)`. Case counts unless a flag says otherwise. A pattern sees the text of the line without its color codes, as the screen shows it, and with the password of the world masked.
 
@@ -273,12 +322,12 @@ The server records one script error that names the rule in each of these cases:
 
 | Case | A `pattern` | An `until` | The rule |
 |---|---|---|---|
-| A match passes the backtrack limit of 1,000,000 backtracks | Counts as no match, and the next rule runs | Counts as no match, and the capture goes on | Stays on |
-| The regex engine fails in another way | Counts as no match, and the next rule runs | Counts as no match, and the capture goes on | Stays on |
+| A match passes the backtrack limit of 1,000,000 backtracks | Counts as no match | Counts as no match, and the capture goes on | Stays on |
+| The regex engine fails in another way | Counts as no match | Counts as no match, and the capture goes on | Stays on |
 | One match takes more than 250 ms | Keeps the result of the match, and starts no capture | Keeps the result of the match, and the capture ends | Off until the world connects again |
-| The regex engine panics | Counts as no match, and the next rule runs | The capture ends | Off until the world connects again |
+| The regex engine panics | Counts as no match | The capture ends | Off until the world connects again |
 
-A match that passes the backtrack limit or fails, and also takes more than 250 ms, records both errors, and its rule goes off. The server records each kind of error once for each rule, until the world connects again. A rule that is off does not run, and a reload of the configuration does not turn it on. A capture whose rule goes off ends at that line, and that line keeps the streams of the capture. `mu world match` applies the same rules, and prints each error on stderr.
+In each case, the later rules still run on the line, unless the rule applies to the line and has `stop = true`. A match that passes the backtrack limit or fails, and also takes more than 250 ms, records both errors, and its rule goes off. The server records each kind of error once for each rule, until the world connects again. A rule that is off does not run, and a reload of the configuration does not turn it on. A capture whose rule goes off ends at that line, and that line keeps the streams of the capture. `mu world match` applies the same rules, and prints each error on stderr.
 
 mu does not stop a match in the middle. It measures the time of each match after the match ends. So the first slow match of a rule still holds up the world until it ends, and only then does the rule go off.
 
@@ -290,16 +339,17 @@ A stream name has 1 to 32 characters from `a` to `z`, `0` to `9` and `-`, and st
 
 Only the client writes the streams `notices` and `sent`. So a fixed name of a rule cannot be `notices` or `sent`, and such a rule is an error.
 
-If a template gives a name that is not valid, such as `chan-role play`, the line goes to `main`. The names `notices` and `sent` from a template are also bad. The server records one script error that names the rule and the name. It records no other such error for that rule until the world connects again.
+If a template gives a name that is not valid, such as `chan-role play`, the rule does not add that name. The other names of the rule and the streams of the other rules stay. The names `notices` and `sent` from a template are also bad. The server records one script error that names the rule and the name. It records no other such error for that rule until the world connects again.
 
 ### Captures of several lines
 
-If a rule has `until`, the line that matches `pattern` starts a capture. Each later line from the game gets the same streams, and no other rule runs. The first later line that matches `until` is in the capture and ends it. The line that starts a capture does not end it. A capture also ends when it holds `lines` lines, and when the world disconnects.
+If a rule has `until`, the line that matches `pattern` starts a capture. The rule adds the same streams to each later line from the game. The first later line that matches `until` is in the capture and ends it. The line that starts a capture does not end it. A capture also ends when it holds `lines` lines, and when the world disconnects. If all names of the first line are bad, the rule starts no capture.
+
+The other rules still run on the lines of a capture. So several captures can run at one time, and each one ends on its own. If the rule of the capture has `stop = true`, no later rule runs on its lines. If an earlier rule with `stop = true` matches a line, the capture does not see that line. The line does not count against `lines`, and cannot end the capture.
 
 ```toml
 # global.toml
-[[rules]]
-id = "who"
+[rules.who]
 pattern = '^Player Name'
 until = 'players are connected\.$'
 stream = "who"
@@ -313,6 +363,15 @@ stream = "who"
 $ printf '[Public] hi\nBob says, "hi"\n' | mu world match alpha/aria
 chan-public	[Public] hi
 main	Bob says, "hi"
+```
+
+A line of a channel inside a WHO list gets the streams of both rules:
+
+```text
+$ printf 'Player Name\n[Public] hi\n2 players are connected.\n' | mu world match alpha/aria
+who	Player Name
+chan-public,who	[Public] hi
+who	2 players are connected.
 ```
 
 ## The names of players
@@ -493,7 +552,7 @@ You type page, whisper, pose and emit in their TinyMUX form on each game. The bu
 - A pose starts with `:` or `;`.
 - An emit starts with one or two `\`, or with `emit` or `@emit` in any case and a space.
 
-To turn a script of a type off, put its id in `disable`. To change what it does, add a script with the same id to a layer. Your script runs in its place. A script reads the forms with the module `@mu/mux`:
+To turn a script of a type off for one game, put its id in `disable.scripts` of the game file. To turn it off for all worlds, use `global.toml`. To change what it does, add a script with the same id to a layer. Your script runs in its place. A script reads the forms with the module `@mu/mux`:
 
 | Function | What it returns for a clear form |
 |---|---|
@@ -538,7 +597,7 @@ To see one world after the merge, run:
 mu world show alpha/aria
 ```
 
-The output is TOML. A comment after each field names the file that set it, or `default`. A comment above each rule and each script names its file. The scripts are in their run order. `mu world show` does not read the password.
+The output is TOML. A comment after each field names the file that set it, or `default`. A comment above each rule and each script names its file. The rules and the scripts are in their run order. `mu world show` does not read the password.
 
 If a file has an error, `mu world list`, `mu world show` and `mu server` print the file, the field and the problem, and stop with the exit status 1.
 

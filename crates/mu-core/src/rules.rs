@@ -5,7 +5,7 @@
 
 use std::any::Any;
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::panic::{self, UnwindSafe};
 use std::sync::Arc;
@@ -39,10 +39,10 @@ const BACKTRACK_LIMIT: usize = 1_000_000;
 pub(crate) const SLOW_CALL: Duration = Duration::from_millis(250);
 
 /// The fields of a rule with an action.
-const FIELDS: &[&str] = &["id", "pattern", "until", "lines", "stream"];
+const FIELDS: &[&str] = &["pattern", "until", "lines", "stream", "stop"];
 
 /// The fields that are actions.
-const ACTIONS: &[&str] = &["stream"];
+const ACTIONS: &[&str] = &["stream", "stop"];
 
 /// One entry of `stream`: a fixed name, or a text with `$` that the captures expand.
 #[derive(Clone, Debug)]
@@ -51,26 +51,6 @@ pub enum Template {
     Fixed(StreamName),
     /// A text with `$`, which the captures of a match expand.
     Expand(String),
-}
-
-/// What a rule does to a line that matches.
-#[derive(Clone, Debug)]
-pub enum Action {
-    /// Send the line to the streams of the templates.
-    Stream(Vec<Template>),
-}
-
-impl Action {
-    /// The templates of a `Stream` action, and `None` for each other action.
-    #[expect(
-        clippy::unnecessary_wraps,
-        reason = "Stream is the one action, and each other action has no templates"
-    )]
-    fn templates(&self) -> Option<&[Template]> {
-        match self {
-            Self::Stream(templates) => Some(templates),
-        }
-    }
 }
 
 /// The match part of a rule.
@@ -86,7 +66,10 @@ struct Match {
 pub struct Rule {
     id: String,
     matcher: Match,
-    actions: Vec<Action>,
+    /// The names of the action `stream`.
+    streams: Vec<Template>,
+    /// The action `stop`: no later rule runs on the line.
+    stop: bool,
 }
 
 fn regex(id: &str, field: &str, value: &toml::Value) -> Result<Regex, FieldError> {
@@ -119,6 +102,23 @@ fn lines(id: &str, value: &toml::Value) -> Result<u16, FieldError> {
                 format!("must be an integer from 1 to {LINES_MAX}"),
             )
         })
+}
+
+/// Whether `table` has a field that is an action.
+fn has_action(table: &toml::Table) -> bool {
+    table.keys().any(|key| ACTIONS.contains(&key.as_str()))
+}
+
+/// The path of the first table inside `table`, at any depth, that has an action.
+fn inner_rule(table: &toml::Table) -> Option<String> {
+    table.iter().find_map(|(key, value)| {
+        let inner = value.as_table()?;
+        if has_action(inner) {
+            Some(key.clone())
+        } else {
+            inner_rule(inner).map(|path| format!("{key}.{path}"))
+        }
+    })
 }
 
 /// `text` in lower case as the name of a stream of a line from the game, or the reason that it is
@@ -175,14 +175,22 @@ fn templates(id: &str, value: &toml::Value) -> Result<Vec<Template>, FieldError>
 }
 
 impl Rule {
-    /// The rule `id` of `table`, or none for a table with no action, which does nothing.
+    /// The rule `id` of `table`, or none for a table with no action, which does nothing. TOML
+    /// reads `[rules.a.b]` as the table `b` of the rule `a`, so an action in there is an error.
     ///
     /// # Errors
     ///
     /// A [`FieldError`] that names the id and the field.
     pub fn compile(id: &str, table: &toml::Table) -> Result<Option<Self>, FieldError> {
-        if !table.keys().any(|key| ACTIONS.contains(&key.as_str())) {
-            return Ok(None);
+        if !has_action(table) {
+            return match inner_rule(table) {
+                Some(path) => Err(field_error(
+                    id,
+                    &path,
+                    "is a rule inside a rule. Put an id with a dot in quotes",
+                )),
+                None => Ok(None),
+            };
         }
         if let Some(key) = table.keys().find(|key| !FIELDS.contains(&key.as_str())) {
             return Err(field_error(id, key, "is not a field of a rule"));
@@ -205,14 +213,19 @@ impl Rule {
         if table.contains_key("lines") && matcher.until.is_none() {
             return Err(field_error(id, "lines", "takes effect only with until"));
         }
-        let mut actions = Vec::new();
-        if let Some(stream) = table.get("stream") {
-            actions.push(Action::Stream(templates(id, stream)?));
-        }
-        Ok(Some(Self {
+        let streams = table
+            .get("stream")
+            .map_or_else(|| Ok(Vec::new()), |stream| templates(id, stream))?;
+        let stop = table.get("stop").map_or(Ok(false), |stop| {
+            stop.as_bool()
+                .ok_or_else(|| field_error(id, "stop", "must be true or false"))
+        })?;
+        // A rule with only `stop = false` has no action.
+        Ok((stop || !streams.is_empty()).then(|| Self {
             id: id.to_owned(),
             matcher,
-            actions,
+            streams,
+            stop,
         }))
     }
 
@@ -222,33 +235,35 @@ impl Rule {
         &self.id
     }
 
-    /// The streams of the action `stream` for a match with `captures`, or the bad name and the
-    /// reason. A name from a capture that is in [`CLIENT_STREAMS`] is bad.
+    /// The good names of the action `stream` for a match with `captures`, and the first bad
+    /// name with the reason. A name from a capture that is in [`CLIENT_STREAMS`] is bad.
     fn streams(
         &self,
         captures: &Captures<'_, str>,
-    ) -> Result<Option<Streams>, (String, &'static str)> {
-        let Some(templates) = self.actions.iter().find_map(Action::templates) else {
-            return Ok(None);
-        };
-        let mut names = Vec::with_capacity(templates.len());
-        for template in templates {
+    ) -> (Vec<StreamName>, Option<(String, &'static str)>) {
+        let mut names = Vec::new();
+        let mut bad = None;
+        for template in &self.streams {
             match template {
                 Template::Fixed(name) => names.push(name.clone()),
                 Template::Expand(text) => {
                     let mut expanded = String::new();
                     captures.expand(text, &mut expanded);
                     let lower = expanded.to_ascii_lowercase();
-                    names.push(game_stream(&lower).map_err(|reason| (lower, reason))?);
+                    match game_stream(&lower) {
+                        Ok(name) => names.push(name),
+                        Err(reason) => {
+                            bad.get_or_insert((lower, reason));
+                        }
+                    }
                 }
             }
         }
-        // The compile checked 1 to 8 templates, so the list is good.
-        Ok(Streams::new(names).ok())
+        (names, bad)
     }
 }
 
-/// The rules of one world in their merged order: each entry, and the rule of each entry that has
+/// The rules of one world in the order of the check: each entry, and the rule of each entry that has
 /// an action.
 #[derive(Clone, Debug, Default)]
 pub struct Rules(Arc<Inner>);
@@ -270,10 +285,19 @@ impl Rules {
     ///
     /// # Errors
     ///
-    /// A [`ConfigError`] at the layer of the first entry whose rule does not compile.
+    /// A [`ConfigError`] at the layer of the first entry whose rule does not compile, or whose id
+    /// an earlier entry has. The open captures have the id of the rule as the key.
     pub fn new(entries: Vec<Entry>) -> Result<Self, ConfigError> {
         let mut compiled = Vec::new();
+        let mut ids = BTreeSet::new();
         for entry in &entries {
+            if !ids.insert(&entry.id) {
+                return Err(ConfigError::field(
+                    &entry.origin,
+                    format!("rules.{}", entry.id),
+                    "an earlier rule has this id",
+                ));
+            }
             let rule = Rule::compile(&entry.id, &entry.table)
                 .map_err(|error| ConfigError::of_field(&entry.origin, &error))?;
             compiled.extend(rule);
@@ -300,6 +324,8 @@ impl Rules {
 pub enum ErrorKind {
     /// A name from the captures is not a stream name.
     BadName,
+    /// A line has no place for a stream of the rule, because it has [`STREAMS_MAX`] streams.
+    TooManyStreams,
     /// A match passed the backtrack limit. A rule stays on.
     SlowMatch,
     /// A match took more than 250 ms, so the rule or the pattern is off until the world connects again.
@@ -317,6 +343,7 @@ impl ErrorKind {
     pub const fn name(self) -> &'static str {
         match self {
             Self::BadName => "bad-name",
+            Self::TooManyStreams => "too-many-streams",
             Self::SlowMatch => "slow-match",
             Self::SlowRule => "slow-rule",
             Self::EngineError => "engine-error",
@@ -351,20 +378,13 @@ pub struct Route {
     pub errors: Vec<RuleError>,
 }
 
+/// The open capture of one rule.
 #[derive(Clone, Debug)]
 struct Capture {
-    rule: String,
-    until: Option<Regex>,
-    lines: u16,
+    /// The count of its lines.
     count: u16,
-    streams: Streams,
-}
-
-impl Capture {
-    /// The capture holds its `lines` lines, so it ends.
-    fn full(&self) -> bool {
-        self.count >= self.lines
-    }
+    /// The names that its rule adds to each of its lines.
+    names: Vec<StreamName>,
 }
 
 /// What one match gave.
@@ -521,11 +541,12 @@ impl MatchGuard {
     }
 }
 
-/// The state of the rules of one world: the capture that runs, the errors already reported, and
+/// The state of the rules of one world: the captures that run, the errors already reported, and
 /// the rules that are off.
 #[derive(Clone, Debug)]
 pub struct RuleState {
-    capture: Option<Capture>,
+    /// The open capture of each rule, by the id of the rule.
+    captures: BTreeMap<String, Capture>,
     hook_reported: bool,
     /// The rule of a capture is never off.
     matches: MatchGuard,
@@ -534,7 +555,7 @@ pub struct RuleState {
 impl Default for RuleState {
     fn default() -> Self {
         Self {
-            capture: None,
+            captures: BTreeMap::new(),
             hook_reported: false,
             matches: MatchGuard::new("rule"),
         }
@@ -544,6 +565,8 @@ impl Default for RuleState {
 impl RuleState {
     /// The streams of the line `text` from the game, by `rules`. The rules see the first
     /// `match_kib` KiB of the text of the line without its colors.
+    ///
+    /// Give the same `rules` at each call. Before other rules, call [`Self::reset`].
     pub fn route(&mut self, rules: &Rules, text: &str, match_kib: MatchKib) -> Route {
         self.route_with(&mut Watch, rules, text, match_kib)
     }
@@ -558,63 +581,95 @@ impl RuleState {
         let plain = plain(text);
         let plain = cut(&plain, match_kib);
         let mut errors = Vec::new();
-        if let Some(mut capture) = self.capture.take() {
-            capture.count += 1;
-            let ended = match &capture.until {
-                Some(until) => {
-                    let timed = guard.run(&capture.rule, || until.is_match(plain));
-                    self.matches
-                        .judge(&mut errors, &capture.rule, timed)
-                        .unwrap_or(false)
-                }
-                None => false,
-            };
-            let streams = capture.streams.clone();
-            if !(ended || capture.full() || self.matches.is_off(&capture.rule)) {
-                self.capture = Some(capture);
-            }
-            return Route { streams, errors };
-        }
+        let mut streams = Vec::new();
         for rule in rules.compiled() {
             if self.matches.is_off(&rule.id) {
                 continue;
             }
-            let timed = guard.run(&rule.id, || rule.matcher.pattern.captures(plain));
-            let Some(Some(captures)) = self.matches.judge(&mut errors, &rule.id, timed) else {
+            let Some(names) = self.apply(guard, &mut errors, rule, plain) else {
                 continue;
             };
-            let streams = match rule.streams(&captures) {
-                Ok(Some(streams)) => streams,
-                Ok(None) => Streams::main(),
-                Err((name, reason)) => {
-                    let text = format!(
-                        "rule {}: the stream `{name}` is refused, so the line goes to main: {reason}",
-                        rule.id
-                    );
-                    self.matches
-                        .report(&mut errors, &rule.id, ErrorKind::BadName, text);
-                    return Route {
-                        streams: Streams::main(),
-                        errors,
-                    };
-                }
-            };
-            // A rule that went off on this line starts no capture.
-            if rule.matcher.until.is_some() && !self.matches.is_off(&rule.id) {
-                let capture = Capture {
-                    rule: rule.id.clone(),
-                    until: rule.matcher.until.clone(),
-                    lines: rule.matcher.lines,
-                    count: 1,
-                    streams: streams.clone(),
-                };
-                self.capture = (!capture.full()).then_some(capture);
+            self.add(&mut errors, &mut streams, rule, names);
+            if rule.stop {
+                break;
             }
-            return Route { streams, errors };
         }
         Route {
-            streams: Streams::main(),
+            // The walk adds at most 8 names, so only an empty list is refused.
+            streams: Streams::new(streams).unwrap_or_else(|_| Streams::main()),
             errors,
+        }
+    }
+
+    /// The names that `rule`, which is on, adds to the line `plain`, or none when the rule does
+    /// not apply to the line. Opens and ends the capture of the rule.
+    fn apply(
+        &mut self,
+        guard: &mut impl Guard,
+        errors: &mut Vec<RuleError>,
+        rule: &Rule,
+        plain: &str,
+    ) -> Option<Vec<StreamName>> {
+        let Match {
+            pattern,
+            until,
+            lines,
+        } = &rule.matcher;
+        if let (Some(capture), Some(until)) = (self.captures.get_mut(&rule.id), until) {
+            capture.count += 1;
+            let names = capture.names.clone();
+            let full = capture.count >= *lines;
+            let timed = guard.run(&rule.id, || until.is_match(plain));
+            let ended = self.matches.judge(errors, &rule.id, timed).unwrap_or(false);
+            if ended || full || self.matches.is_off(&rule.id) {
+                self.captures.remove(&rule.id);
+            }
+            return Some(names);
+        }
+        let timed = guard.run(&rule.id, || pattern.captures(plain));
+        let captures = self.matches.judge(errors, &rule.id, timed)??;
+        let (names, bad) = rule.streams(&captures);
+        let all_bad = names.is_empty() && bad.is_some();
+        if let Some((name, reason)) = bad {
+            let text = format!("rule {}: the stream `{name}` is refused: {reason}", rule.id);
+            self.matches
+                .report(errors, &rule.id, ErrorKind::BadName, text);
+        }
+        // A rule that went off on this line starts no capture.
+        if until.is_some() && *lines > 1 && !all_bad && !self.matches.is_off(&rule.id) {
+            let capture = Capture {
+                count: 1,
+                names: names.clone(),
+            };
+            self.captures.insert(rule.id.clone(), capture);
+        }
+        Some(names)
+    }
+
+    /// Adds each new name of `names` to `streams`, which holds at most [`STREAMS_MAX`] names.
+    /// Reports the first name of `rule` that has no place.
+    fn add(
+        &mut self,
+        errors: &mut Vec<RuleError>,
+        streams: &mut Vec<StreamName>,
+        rule: &Rule,
+        names: Vec<StreamName>,
+    ) {
+        for name in names {
+            if streams.contains(&name) {
+                continue;
+            }
+            if streams.len() == STREAMS_MAX {
+                let text = format!(
+                    "rule {}: the line has {STREAMS_MAX} streams, so it does not go to `{}`",
+                    rule.id,
+                    name.as_str()
+                );
+                self.matches
+                    .report(errors, &rule.id, ErrorKind::TooManyStreams, text);
+                return;
+            }
+            streams.push(name);
         }
     }
 
@@ -647,9 +702,9 @@ impl RuleState {
         }
     }
 
-    /// Ends a capture, forgets the errors already reported, and turns each rule on again.
+    /// Ends each capture, forgets the errors already reported, and turns each rule on again.
     pub fn reset(&mut self) {
-        self.capture = None;
+        self.captures.clear();
         self.hook_reported = false;
         self.matches.reset();
     }
@@ -706,7 +761,7 @@ mod tests {
     use super::*;
     use crate::world::LayerOrigin;
     use proptest::prelude::*;
-    use std::collections::BTreeMap;
+    use std::fmt::Write as _;
 
     fn table(text: &str) -> toml::Table {
         text.parse().expect("a table")
@@ -805,14 +860,27 @@ mod tests {
     // The order of the rules.
 
     #[test]
-    fn the_earlier_rule_wins() {
+    fn a_repeated_id_is_refused() {
+        let entry = Entry {
+            id: "who".to_owned(),
+            table: toml::Table::new(),
+            origin: LayerOrigin::File("global.toml".to_owned()),
+        };
+        let error = Rules::new(vec![entry.clone(), entry])
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("rules.who"), "{error}");
+    }
+
+    #[test]
+    fn two_rules_match() {
         let rules = rules(&[
             ("pub", "pattern = '^\\[Public\\]'\nstream = 'public'"),
             ("chan", "pattern = '^\\['\nstream = 'chat'"),
         ]);
         assert_eq!(
             walk_lines(&rules, &["[Public] hi", "[Help] yo"]),
-            ["public", "chat"]
+            ["public,chat", "chat"]
         );
     }
 
@@ -917,10 +985,10 @@ mod tests {
     }
 
     #[test]
-    fn one_bad_name_gives_main() {
+    fn a_bad_name_drops_only_itself() {
         let route =
             RuleState::default().route(&bad_name_rules(), "[Role Play] hi", MatchKib::DEFAULT);
-        assert_eq!((names(&route), route.errors.len()), ("main".to_owned(), 1));
+        assert_eq!((names(&route), route.errors.len()), ("chat".to_owned(), 1));
     }
 
     #[test]
@@ -1065,6 +1133,47 @@ mod tests {
         assert_eq!((names(&route), route.errors.len()), ("rest".to_owned(), 1));
     }
 
+    // The limit of a line.
+
+    /// The rule `full` with 8 streams on each line that starts with `W` or `A`, and then the rule
+    /// `who` with a capture.
+    fn full_then_who() -> Rules {
+        rules(&[
+            (
+                "full",
+                "pattern = '^[WA]'\nstream = ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8']",
+            ),
+            ("who", "pattern = '^WHO'\nuntil = '^End'\nstream = 'who'"),
+        ])
+    }
+
+    const FULL: &str = "s1,s2,s3,s4,s5,s6,s7,s8";
+
+    #[test]
+    fn too_many_streams_are_reported_once() {
+        let mut state = RuleState::default();
+        let mut guard = Fake::default();
+        let rules = full_then_who();
+        let first = walk_with(&mut state, &mut guard, &rules, &["WHO", "Aria"]);
+        state.reset();
+        let again = walk_with(&mut state, &mut guard, &rules, &["WHO"]);
+        assert_eq!(
+            (first, again),
+            (
+                vec![line(FULL, &[ErrorKind::TooManyStreams]), line(FULL, &[])],
+                vec![line(FULL, &[ErrorKind::TooManyStreams])]
+            )
+        );
+    }
+
+    #[test]
+    fn the_limit_keeps_a_capture_open() {
+        assert_eq!(
+            walk_lines(&full_then_who(), &["WHO", "Bob", "End", "Bob"]),
+            [FULL, "who", "who", "main"]
+        );
+    }
+
     // The captures.
 
     fn who(extra: &str) -> Rules {
@@ -1077,11 +1186,54 @@ mod tests {
         ])
     }
 
+    /// The rules `who` and `log`, each with a capture of its own.
+    fn who_and_log() -> Rules {
+        rules(&[
+            ("who", "pattern = '^WHO'\nuntil = '^End'\nstream = 'who'"),
+            ("log", "pattern = '^LOG'\nuntil = '^Done'\nstream = 'log'"),
+        ])
+    }
+
+    #[test]
+    fn an_end_of_one_capture_keeps_the_other() {
+        assert_eq!(
+            walk_lines(&who_and_log(), &["WHO", "LOG", "Done", "Aria", "End", "x"]),
+            ["who", "who,log", "who,log", "who", "who", "main"]
+        );
+    }
+
+    #[test]
+    fn a_slow_until_ends_only_its_capture() {
+        let mut guard = Fake::plan(&[(
+            "who",
+            &[
+                Act::Took(Duration::ZERO),
+                Act::Took(Duration::ZERO),
+                Act::Took(SLOWER),
+            ],
+        )]);
+        let out = walk_with(
+            &mut RuleState::default(),
+            &mut guard,
+            &who_and_log(),
+            &["WHO", "LOG", "Aria", "Bob"],
+        );
+        assert_eq!(
+            out,
+            [
+                line("who", &[]),
+                line("who,log", &[]),
+                line("who,log", &[ErrorKind::SlowRule]),
+                line("log", &[])
+            ]
+        );
+    }
+
     #[test]
     fn a_capture_ends_at_until() {
         assert_eq!(
             walk_lines(&who(""), &["WHO", "[Public] hi", "End", "[Public] yo"]),
-            ["who", "who", "who", "chat"]
+            ["who", "who,chat", "who", "chat"]
         );
     }
 
@@ -1116,7 +1268,10 @@ mod tests {
             "who",
             "pattern = '^WHO (.+)$'\nuntil = '^End'\nstream = 'who-$1'",
         )]);
-        assert_eq!(walk_lines(&rules, &["WHO a b", "Aria"]), ["main", "main"]);
+        assert_eq!(
+            walk_lines(&rules, &["WHO a b", "Aria", "WHO Bob"]),
+            ["main", "main", "who-bob"]
+        );
     }
 
     #[test]
@@ -1136,10 +1291,11 @@ mod tests {
     }
 
     #[test]
-    fn reset_ends_a_capture() {
-        let rules = who("");
+    fn reset_ends_each_capture() {
+        let rules = who_and_log();
         let mut state = RuleState::default();
         state.route(&rules, "WHO", MatchKib::DEFAULT);
+        state.route(&rules, "LOG", MatchKib::DEFAULT);
         state.reset();
         assert_eq!(
             names(&state.route(&rules, "Aria", MatchKib::DEFAULT)),
@@ -1151,6 +1307,7 @@ mod tests {
     fn each_kind_has_its_name() {
         let names = [
             ErrorKind::BadName,
+            ErrorKind::TooManyStreams,
             ErrorKind::SlowMatch,
             ErrorKind::SlowRule,
             ErrorKind::EngineError,
@@ -1161,6 +1318,7 @@ mod tests {
             names,
             [
                 "bad-name",
+                "too-many-streams",
                 "slow-match",
                 "slow-rule",
                 "engine-error",
@@ -1356,7 +1514,47 @@ mod tests {
         );
         assert_eq!(
             out,
+            [line("slow,rest", &[ErrorKind::SlowRule]), line("rest", &[])]
+        );
+    }
+
+    #[test]
+    fn a_slow_rule_with_stop() {
+        let rules = rules(&[
+            ("slow", "pattern = '^a'\nstream = 'slow'\nstop = true"),
+            ("all", "pattern = '^a'\nstream = 'rest'"),
+        ]);
+        let mut guard = Fake::plan(&[("slow", &[Act::Took(SLOWER)])]);
+        let out = walk_with(&mut RuleState::default(), &mut guard, &rules, &["a1", "a2"]);
+        assert_eq!(
+            out,
             [line("slow", &[ErrorKind::SlowRule]), line("rest", &[])]
+        );
+    }
+
+    #[test]
+    fn a_slow_until_with_stop() {
+        let rules = rules(&[
+            (
+                "who",
+                "pattern = '^WHO'\nuntil = '^End'\nstream = 'who'\nstop = true",
+            ),
+            ("all", "pattern = '^a'\nstream = 'rest'"),
+        ]);
+        let mut guard = Fake::plan(&[("who", &[Act::Took(Duration::ZERO), Act::Took(SLOWER)])]);
+        let out = walk_with(
+            &mut RuleState::default(),
+            &mut guard,
+            &rules,
+            &["WHO", "a1", "a2"],
+        );
+        assert_eq!(
+            out,
+            [
+                line("who", &[]),
+                line("who", &[ErrorKind::SlowRule]),
+                line("rest", &[])
+            ]
         );
     }
 
@@ -1430,7 +1628,14 @@ mod tests {
         ]);
         let mut guard = Fake::plan(&[
             ("exact", &[Act::Took(SLOW_CALL)]),
-            ("past", &[Act::Took(SLOWER)]),
+            (
+                "past",
+                &[
+                    Act::Took(Duration::ZERO),
+                    Act::Took(Duration::ZERO),
+                    Act::Took(SLOWER),
+                ],
+            ),
         ]);
         let out = walk_with(
             &mut RuleState::default(),
@@ -1457,7 +1662,7 @@ mod tests {
         walk_with(&mut state, &mut guard, &rules, &["a1"]);
         state.reset();
         let out = walk_with(&mut state, &mut guard, &rules, &["a3"]);
-        assert_eq!(out, [line("slow", &[])]);
+        assert_eq!(out, [line("slow,rest", &[])]);
     }
 
     fn who_alone() -> Rules {
@@ -1661,7 +1866,103 @@ mod tests {
         );
     }
 
+    /// One rule of the model. Its `pattern` and its `until` match a line that holds the letter.
+    #[derive(Clone, Debug)]
+    struct Modeled {
+        pattern: char,
+        until: Option<(char, u16)>,
+        streams: Vec<String>,
+        stop: bool,
+    }
+
+    impl Modeled {
+        fn table(&self) -> String {
+            let mut text = format!("pattern = '{}'\nstop = {}\n", self.pattern, self.stop);
+            if let Some((until, lines)) = self.until {
+                let _ = writeln!(text, "until = '{until}'\nlines = {lines}");
+            }
+            if !self.streams.is_empty() {
+                let _ = writeln!(text, "stream = {:?}", self.streams);
+            }
+            text
+        }
+    }
+
+    fn modeled() -> impl Strategy<Value = Modeled> {
+        let names: Vec<String> = (1..=12).map(|number| format!("s{number}")).collect();
+        (
+            prop::sample::select(vec!['a', 'b', 'c']),
+            prop::option::of((prop::sample::select(vec!['x', 'y']), 1_u16..5)),
+            prop::sample::subsequence(names, 0..=STREAMS_MAX).prop_shuffle(),
+            prop::bool::weighted(0.2),
+        )
+            .prop_map(|(pattern, until, streams, stop)| Modeled {
+                pattern,
+                until,
+                streams,
+                stop,
+            })
+    }
+
     proptest! {
+        #[test]
+        fn each_line_holds_the_model(
+            modeled in proptest::collection::vec(modeled(), 1..=5),
+            lines in proptest::collection::vec("[abcxyz]{0,4}", 1..12),
+        ) {
+            let tables: Vec<(String, String)> = modeled
+                .iter()
+                .enumerate()
+                .map(|(index, rule)| (format!("r{index}"), rule.table()))
+                .collect();
+            let tables: Vec<(&str, &str)> =
+                tables.iter().map(|(id, text)| (id.as_str(), text.as_str())).collect();
+            let rules = rules(&tables);
+            let mut state = RuleState::default();
+            // The count of lines that the capture of each rule still takes.
+            let mut open = vec![0_u16; modeled.len()];
+            let mut reported = BTreeSet::new();
+            for text in &lines {
+                let mut want: Vec<&String> = Vec::new();
+                let mut errors = Vec::new();
+                for (index, rule) in modeled.iter().enumerate() {
+                    if open[index] > 0 {
+                        let ends = rule.until.is_some_and(|(until, _)| text.contains(until));
+                        open[index] = if ends { 0 } else { open[index] - 1 };
+                    } else if text.contains(rule.pattern) {
+                        open[index] = rule.until.map_or(0, |(_, lines)| lines - 1);
+                    } else {
+                        continue;
+                    }
+                    let mut new = rule.streams.clone();
+                    new.retain(|name| !want.contains(&name));
+                    let dropped = want.len() + new.len() > 8;
+                    want.extend(rule.streams.iter().filter(|name| new.contains(name)));
+                    want.truncate(8);
+                    if dropped && reported.insert(index) {
+                        errors.push(format!("r{index}"));
+                    }
+                    if rule.stop {
+                        break;
+                    }
+                }
+                let main = "main".to_owned();
+                if want.is_empty() {
+                    want.push(&main);
+                }
+                let route = untimed(&mut state, &rules, text);
+                let got: Vec<&str> = route.streams.names().iter().map(StreamName::as_str).collect();
+                prop_assert_eq!(got, want);
+                let got: Vec<String> = route
+                    .errors
+                    .into_iter()
+                    .filter(|error| error.kind == ErrorKind::TooManyStreams)
+                    .map(|error| error.rule)
+                    .collect();
+                prop_assert_eq!(got, errors);
+            }
+        }
+
         #[test]
         fn the_cut_is_a_prefix_on_a_boundary(
             lead in 8180_usize..8200,

@@ -508,12 +508,12 @@ impl Reconnect {
     }
 }
 
-/// One rule: its id, the rest of its table, and the layer that added it.
+/// One rule: its id, its table, and the layer that added it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
-    /// The id, unique among the rules and the scripts of a world.
+    /// The id, unique among the rules of a world.
     pub id: String,
-    /// The whole table of the entry, with its `id`.
+    /// The table of the rule, without its id.
     pub table: toml::Table,
     /// The layer that added the entry.
     pub origin: LayerOrigin,
@@ -522,7 +522,7 @@ pub struct Entry {
 /// One Lua script of a world.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Script {
-    /// The id, unique among the rules and the scripts of a world.
+    /// The id, unique among the scripts of a world.
     pub id: String,
     /// The origin of the layer that holds the script: its file, a built-in type or a plugin.
     pub origin: LayerOrigin,
@@ -575,8 +575,10 @@ pub struct ResolvedWorld {
     pub reconnect: Reconnect,
     /// The commands that take names, and the patterns that find a sender.
     pub names: Names,
-    /// The rules, in the order that their ids were added. An override keeps its place, and an
-    /// id that is disabled and added again moves to the end.
+    /// The rules, in the order of the check: the character, a plugin, the game, the user types
+    /// from the type of the game, the global layer, and then the built-in types. The rules of
+    /// one layer are in the order of its file. A rule that replaces an inherited rule has the
+    /// place of its own layer.
     pub rules: Rules,
     /// The scripts, in their run order: the character, a plugin, the game, the global layer,
     /// and then each type from the type of the game to the last type. Inside a layer, they are

@@ -424,7 +424,7 @@ async fn a_disable_of_the_toml_file_applies_with_the_saved_script() {
     up(&mut session, ARIA).await;
     let dir = dir.file(
         "characters/alpha/aria.toml",
-        &format!("{ON}disable = [\"a\"]\n"),
+        &format!("{ON}disable.scripts = [\"a\"]\n"),
     );
     save(&dir, "scripts/global/b.lua", &adds("?"));
     applied(&mut session, ARIA).await;

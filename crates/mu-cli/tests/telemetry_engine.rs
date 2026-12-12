@@ -573,28 +573,38 @@ fn each_kind_of_a_lua_script_error() {
     });
 }
 
-#[test]
-fn rule_error_names_its_kind() {
+/// Asserts that the game line `line` gives one script error of the kind `kind`, with `rules` as
+/// the line rules.
+fn counts_the_rule_error(rules: &str, line: &str, kind: &str) {
     let memory = Memory::new();
     run_paused(memory.subscriber(), async {
-        let rule =
-            "[[rules]]\nid = \"chan\"\npattern = '^\\[([^\\]]+)\\] '\nstream = \"chan-$1\"\n";
-        let (aria, game) = world_with_rules("alpha/aria", PW, rule);
+        let (aria, game) = world_with_rules("alpha/aria", PW, rules);
         let portal = started(vec![aria]).await;
-        assert!(game.say("[Role Play] hi"));
+        assert!(game.say(line));
         wait_event(&portal, |event| event.kind == EventKind::ScriptError).await;
         idle(&portal).await;
-        assert_eq!(
-            memory.value(
-                "mu.script.errors",
-                &[
-                    ("mu.world", "alpha/aria"),
-                    ("mu.script.error.kind", "bad-name")
-                ]
-            ),
-            Some(1)
-        );
+        let labels = [("mu.world", "alpha/aria"), ("mu.script.error.kind", kind)];
+        assert_eq!(memory.value("mu.script.errors", &labels), Some(1));
     });
+}
+
+#[test]
+fn rule_error_names_its_kind() {
+    counts_the_rule_error(
+        "[rules.chan]\npattern = '^\\[([^\\]]+)\\] '\nstream = \"chan-$1\"\n",
+        "[Role Play] hi",
+        "bad-name",
+    );
+}
+
+#[test]
+fn too_many_streams_names_its_kind() {
+    counts_the_rule_error(
+        "[rules.a]\npattern = 'hi'\nstream = ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8']\n\
+         [rules.b]\npattern = 'hi'\nstream = 's9'\n",
+        "hi",
+        "too-many-streams",
+    );
 }
 
 #[test]

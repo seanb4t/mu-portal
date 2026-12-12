@@ -69,18 +69,17 @@ fn has_line_from(text: &str, start: &str, source: &str) {
     );
 }
 
-/// The ids of the entries of `array` in the output of `show`.
-fn ids(text: &str, array: &str) -> Vec<String> {
+/// The ids of the entries of `kind`, `rules` or `scripts`, in the output of `show`.
+fn ids(text: &str, kind: &str) -> Vec<String> {
     let table: toml::Table = text.parse().expect("show prints TOML");
-    table
-        .get(array)
-        .and_then(toml::Value::as_array)
-        .map_or_else(Vec::new, |entries| {
-            entries
-                .iter()
-                .map(|entry| entry["id"].as_str().unwrap().to_owned())
-                .collect()
-        })
+    match table.get(kind) {
+        Some(toml::Value::Table(rules)) => rules.keys().cloned().collect(),
+        Some(toml::Value::Array(scripts)) => scripts
+            .iter()
+            .map(|script| script["id"].as_str().unwrap().to_owned())
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// Runs `mu world list` in `cwd` with the test environment, then `env`.
@@ -1327,27 +1326,43 @@ fn unknown_world() {
 #[test]
 fn entries_from_each_layer() {
     let config = Config::base()
-        .file("global.toml", "[[rules]]\nid = \"hl-page\"\n")
-        .file(
-            "games/alpha.toml",
-            &game(&[], "[[rules]]\nid = \"hl-ooc\"\n"),
-        )
-        .file(
-            "characters/alpha/aria.toml",
-            "[[rules]]\nid = \"hl-aria\"\n",
-        );
+        .file("global.toml", "[rules.hl-page]\n")
+        .file("games/alpha.toml", &game(&[], "[rules.hl-ooc]\n"))
+        .file("characters/alpha/aria.toml", "[rules.hl-aria]\n");
     let text = succeeds(&config.show("alpha/aria"));
-    assert_eq!(ids(&text, "rules"), ["hl-page", "hl-ooc", "hl-aria"]);
+    assert_eq!(ids(&text, "rules"), ["hl-aria", "hl-ooc", "hl-page"]);
+}
+
+#[test]
+fn show_lists_the_rules_in_the_order_of_the_check() {
+    let config = Config::base()
+        .file("global.toml", "[rules.zed]\n[rules.bob]\n")
+        .file("games/alpha.toml", &game(&[], "[rules.ooc]\n"))
+        .file("characters/alpha/aria.toml", "[rules.aria]\n");
+    let text = succeeds(&config.show("alpha/aria"));
+    assert_eq!(ids(&text, "rules"), ["aria", "ooc", "zed", "bob"]);
+    let lines: Vec<&str> = text.lines().collect();
+    for (rule, source) in [
+        ("[rules.aria]", "# characters/alpha/aria.toml"),
+        ("[rules.ooc]", "# games/alpha.toml"),
+        ("[rules.zed]", "# global.toml"),
+        ("[rules.bob]", "# global.toml"),
+    ] {
+        assert!(
+            lines.windows(2).any(|pair| pair == [source, rule]),
+            "{text}"
+        );
+    }
 }
 
 #[test]
 fn layer_disables_an_inherited_rule() {
     let config = Config::base()
+        .file("global.toml", "[rules.hl-page]\n[rules.hl-ooc]\n")
         .file(
-            "global.toml",
-            "[[rules]]\nid = \"hl-page\"\n[[rules]]\nid = \"hl-ooc\"\n",
-        )
-        .file("characters/alpha/aria.toml", "disable = [\"hl-ooc\"]\n");
+            "characters/alpha/aria.toml",
+            "disable.rules = [\"hl-ooc\"]\n",
+        );
     let text = succeeds(&config.show("alpha/aria"));
     assert_eq!(ids(&text, "rules"), ["hl-page"]);
 }
@@ -1357,14 +1372,11 @@ fn layer_replaces_an_inherited_rule() {
     let config = Config::base()
         .file(
             "global.toml",
-            "[[rules]]\nid = \"hl-page\"\npattern = \"pages\"\n[[rules]]\nid = \"hl-ooc\"\n",
+            "[rules.hl-page]\npattern = \"pages\"\n[rules.hl-ooc]\n",
         )
         .file(
             "games/alpha.toml",
-            &game(
-                &[],
-                "[[rules]]\nid = \"hl-page\"\npattern = \"pages you\"\n",
-            ),
+            &game(&[], "[rules.hl-page]\npattern = \"pages you\"\n"),
         );
     let text = succeeds(&config.show("alpha/aria"));
     assert_eq!(ids(&text, "rules"), ["hl-page", "hl-ooc"]);
@@ -1377,41 +1389,152 @@ fn layer_replaces_an_inherited_rule() {
 
 #[test]
 fn entry_with_no_id() {
-    for rule in ["[[rules]]\npattern = \"x\"\n", "[[rules]]\nid = 1\n"] {
-        let config = Config::base().file("games/alpha.toml", &game(&[], rule));
-        fails_naming(&config.list(), &["games/alpha.toml", "id"]);
-    }
+    let config = Config::base().file(
+        "games/alpha.toml",
+        &game(&[], "[rules]\npattern = \"hunter2\"\n"),
+    );
+    let output = config.list();
+    fails_naming(&output, &["games/alpha.toml", "rules.pattern"]);
+    assert!(!stderr(&output).contains("hunter2"), "{}", stderr(&output));
+}
+
+#[test]
+fn a_field_id_in_a_rule() {
+    let config = game_rule("pattern = \"x\"\nstream = \"chat\"\nid = \"chan\"");
+    fails_naming(&config.list(), &["games/alpha.toml", "rules.chan.id"]);
+}
+
+#[test]
+fn an_array_of_rules() {
+    let config = Config::base().file("games/alpha.toml", &game(&[], "[[rules]]\nid = \"chan\"\n"));
+    fails_naming(&config.list(), &["games/alpha.toml", "rules: "]);
 }
 
 #[test]
 fn disable_with_no_target() {
-    let config = Config::base().file("characters/alpha/aria.toml", "disable = [\"nosuch\"]\n");
-    fails_naming(&config.list(), &["characters/alpha/aria.toml", "nosuch"]);
+    for list in ["disable.rules", "disable.scripts"] {
+        let aria = "characters/alpha/aria.toml";
+        let config = Config::base().file(aria, &format!("{list} = [\"nosuch\"]\n"));
+        fails_naming(&config.list(), &[aria, list, "nosuch"]);
+    }
+}
+
+#[test]
+fn a_disable_of_the_rule_keeps_the_script() {
+    let config = Config::base()
+        .file("global.toml", "[rules.greet]\n")
+        .file("scripts/global/greet.lua", "")
+        .file(
+            "characters/alpha/aria.toml",
+            "disable.rules = [\"greet\"]\n",
+        );
+    let text = succeeds(&config.show("alpha/aria"));
+    assert_eq!(ids(&text, "rules"), [] as [&str; 0]);
+    assert!(
+        ids(&text, "scripts").contains(&"greet".to_owned()),
+        "{text}"
+    );
+}
+
+#[test]
+fn an_id_of_the_other_kind() {
+    let aria = "characters/alpha/aria.toml";
+    let config = Config::base()
+        .file("global.toml", "[rules.page]\n")
+        .file(aria, "disable.scripts = [\"page\"]\n");
+    fails_naming(&config.list(), &[aria, "disable.scripts", "page"]);
+}
+
+#[test]
+fn a_wrong_disable_table() {
+    for (text, field) in [
+        ("disable = [\"page\"]\n", "disable"),
+        ("disable = []\n", "disable"),
+        ("disable = [[\"a\"], [\"b\"]]\n", "disable"),
+        ("disable.rules = \"page\"\n", "disable.rules"),
+        ("disable.macros = [\"page\"]\n", "disable.macros"),
+    ] {
+        let config = Config::base().file("games/alpha.toml", &game(&[], text));
+        fails_naming(&config.list(), &["games/alpha.toml", field]);
+    }
+}
+
+/// The base directory with `text` as its global file, and the game `alpha` on the type `parent`.
+fn global_on(text: &str, parent: &str, extra: &str) -> Config {
+    Config::base().file("global.toml", text).file(
+        "games/alpha.toml",
+        &game(&["extends"], &format!("extends = \"{parent}\"\n{extra}")),
+    )
+}
+
+#[test]
+fn a_world_without_the_disabled_script() {
+    let config =
+        global_on("disable.scripts = [\"mux-page\"]\n", "rp", "").file("types/rp.toml", "");
+    assert!(succeeds(&config.list()).contains("alpha/aria"));
+}
+
+#[test]
+fn a_global_disable_that_no_built_in_type_holds() {
+    let config = global_on("disable.scripts = [\"mux-pgae\"]\n", "evennia", "");
+    fails_naming(
+        &config.list(),
+        &["global.toml", "disable.scripts", "mux-pgae"],
+    );
+}
+
+#[test]
+fn a_global_disable_of_the_other_kind() {
+    let config = global_on("disable.rules = [\"mux-page\"]\n", "evennia", "");
+    fails_naming(
+        &config.list(),
+        &["global.toml", "disable.rules", "mux-page"],
+    );
+}
+
+#[test]
+fn a_second_disable_of_a_built_in_script() {
+    let off = "disable.scripts = [\"mux-page\"]\n";
+    fails_naming(
+        &global_on(off, "evennia", off).list(),
+        &[
+            "games/alpha.toml",
+            "disable.scripts",
+            "mux-page",
+            "global.toml",
+        ],
+    );
 }
 
 #[test]
 fn id_twice_in_one_layer() {
     let config = Config::base().file(
         "games/alpha.toml",
-        &game(
-            &[],
-            "[[rules]]\nid = \"hl-page\"\n[[rules]]\nid = \"hl-page\"\n",
-        ),
+        &game(&[], "[rules.hl-page]\n[rules.hl-page]\n"),
     );
-    fails_naming(&config.list(), &["games/alpha.toml", "hl-page"]);
+    fails_naming(&config.list(), &["games/alpha.toml:5:"]);
 }
 
 #[test]
-fn rule_and_script_with_one_id() {
-    let two_layers = Config::base().file("global.toml", "[[rules]]\nid = \"greet\"\n");
-    let one_layer = Config::base().file(
-        "games/alpha.toml",
-        &game(&[], "[[rules]]\nid = \"greet\"\n"),
+fn a_rule_and_a_script_with_the_same_id() {
+    let config = Config::base()
+        .file(
+            "games/alpha.toml",
+            &game(&[], &rule("greet", "pattern = 'hi'\nstream = \"chat\"")),
+        )
+        .file(
+            "scripts/games/alpha/greet.lua",
+            "mu.on_input(function(line) return line .. '!' end)",
+        );
+    let input = mu_stdin(
+        &["world", "input", "alpha/aria", "--config", config.arg()],
+        &[],
+        b"hi\n",
     );
-    for config in [two_layers, one_layer] {
-        let config = config.file("scripts/games/alpha/greet.lua", "");
-        fails_naming(&config.list(), &["games/alpha.toml", "greet"]);
-    }
+    assert_eq!(
+        (succeeds(&input), match_lines(&config, &["hi"])),
+        ("hi!\n".to_owned(), "chat\thi\n".to_owned())
+    );
 }
 
 // The script files.
@@ -1627,24 +1750,20 @@ mod parses_back {
         })
     }
 
-    /// An entry with the id `id` and keys from any string.
-    fn entry() -> impl Strategy<Value = toml::Table> {
-        (
-            any::<String>(),
-            prop::collection::btree_map(any::<String>(), value(), 0..4),
-        )
-            .prop_map(|(id, map)| {
-                let mut table: toml::Table = map.into_iter().collect();
-                table.insert("id".to_owned(), id.into());
-                table
-            })
+    /// Rules with unique ids in any order, and keys from any string.
+    fn rules() -> impl Strategy<Value = Vec<(String, toml::Table)>> {
+        let table = prop::collection::btree_map(any::<String>(), value(), 0..4)
+            .prop_map(|map| map.into_iter().collect::<toml::Table>());
+        prop::collection::btree_map(any::<String>(), table, 0..4)
+            .prop_map(|rules| rules.into_iter().collect::<Vec<_>>())
+            .prop_shuffle()
     }
 
-    fn entries(tables: Vec<toml::Table>) -> Vec<Entry> {
-        tables
+    fn entries(rules: Vec<(String, toml::Table)>) -> Vec<Entry> {
+        rules
             .into_iter()
-            .map(|table| Entry {
-                id: table["id"].as_str().unwrap().to_owned(),
+            .map(|(id, table)| Entry {
+                id,
                 table,
                 origin: LayerOrigin::File("games/alpha.toml".to_owned()),
             })
@@ -1658,7 +1777,7 @@ mod parses_back {
             name in "[^\r\n]*",
             template in "[^\r\n]*\\{password\\}[^\r\n]*",
             command in "[^\r\n]+",
-            rules in prop::collection::vec(entry(), 0..3),
+            rules in rules(),
             scripts in prop::collection::vec(any::<String>(), 0..3),
         ) {
             let world = ResolvedWorld {
@@ -1686,24 +1805,22 @@ mod parses_back {
             prop_assert_eq!(parsed["login"]["name"].as_str(), Some(name.as_str()));
             prop_assert_eq!(parsed["login"]["template"].as_str(), Some(template.as_str()));
             prop_assert_eq!(parsed["anti_idle"]["command"].as_str(), Some(command.as_str()));
-            let array = |key: &str| -> Vec<toml::Table> {
-                parsed.get(key).and_then(toml::Value::as_array).map_or_else(Vec::new, |values| {
-                    values.iter().map(|value| value.as_table().unwrap().clone()).collect()
-                })
-            };
-            prop_assert_eq!(array("rules"), rules);
-            let ids: Vec<String> = array("scripts")
-                .iter()
-                .map(|table| table["id"].as_str().unwrap().to_owned())
+            let printed: Vec<(String, toml::Table)> = parsed
+                .get("rules")
+                .and_then(toml::Value::as_table)
+                .into_iter()
+                .flatten()
+                .map(|(id, rule)| (id.clone(), rule.as_table().unwrap().clone()))
                 .collect();
-            prop_assert_eq!(ids, scripts);
+            prop_assert_eq!(printed, rules);
+            prop_assert_eq!(super::ids(&text, "scripts"), scripts);
         }
     }
 }
 
 // The checks of a line rule.
 
-/// The game `alpha` with the rule of `rule`, the text of one `[[rules]]` table after its id.
+/// The game `alpha` with the rule of `rule`, the fields of the rule `chan`.
 fn game_rule(fields: &str) -> Config {
     Config::base().file("games/alpha.toml", &game(&[], &rule("chan", fields)))
 }
@@ -1722,6 +1839,20 @@ fn a_rule_with_a_stream_loads() {
 fn a_rule_with_an_unknown_field() {
     let config = game_rule("pattern = \"x\"\nstream = \"chat\"\ncolour = \"red\"");
     fails_naming(&config.list(), &["games/alpha.toml", "chan", "colour"]);
+}
+
+#[test]
+fn an_id_with_a_dot() {
+    let config = |id: &str| with_rules(&rule(id, "pattern = \"hi\"\nstream = \"chat\""));
+    fails_naming(
+        &config("chan.public").list(),
+        &["global.toml", "rules.chan.public"],
+    );
+    fails_naming(&config("a.b.c").list(), &["global.toml", "rules.a.b.c"]);
+    assert_eq!(
+        match_lines(&config("\"chan.public\""), &["hi"]),
+        "chat\thi\n"
+    );
 }
 
 #[test]
@@ -1913,7 +2044,7 @@ fn a_rule_with_no_action() {
 }
 
 #[test]
-fn the_earlier_rule_wins() {
+fn two_rules_match() {
     let config = with_rules(&format!(
         "{}{}",
         rule("pub", "pattern = '^\\[Public\\]'\nstream = \"public\""),
@@ -1921,19 +2052,19 @@ fn the_earlier_rule_wins() {
     ));
     assert_eq!(
         match_lines(&config, &["[Public] hi", "[Help] yo"]),
-        "public\t[Public] hi\nchat\t[Help] yo\n"
+        "public,chat\t[Public] hi\nchat\t[Help] yo\n"
     );
 }
 
 #[test]
-fn a_character_rule_after_a_global_rule() {
+fn a_character_rule_and_a_global_rule() {
     let config = with_rules(&rule("chan", "pattern = '^\\['\nstream = \"chat\"")).file(
         "characters/alpha/aria.toml",
         &rule("pub", "pattern = '^\\[Public\\]'\nstream = \"public\""),
     );
     assert_eq!(
         match_lines(&config, &["[Public] hi"]),
-        "chat\t[Public] hi\n"
+        "public,chat\t[Public] hi\n"
     );
 }
 
@@ -1955,8 +2086,206 @@ fn a_rule_that_names_main() {
     ));
     assert_eq!(
         match_lines(&config, &["[Public] Aria says hi"]),
-        "main\t[Public] Aria says hi\n"
+        "main,chat\t[Public] Aria says hi\n"
     );
+}
+
+/// A rule with `pattern` for each `(id, fields)` of `rules`, in order.
+fn rules_on(pattern: &str, rules: &[(&str, &str)]) -> String {
+    rules
+        .iter()
+        .map(|(id, fields)| rule(id, &format!("pattern = '{pattern}'\n{fields}")))
+        .collect()
+}
+
+#[test]
+fn two_rules_name_one_stream() {
+    let config = with_rules(&rules_on(
+        "hi",
+        &[
+            ("a", "stream = [\"chat\", \"main\"]"),
+            ("b", "stream = [\"main\", \"bob\"]"),
+        ],
+    ));
+    assert_eq!(match_lines(&config, &["hi"]), "chat,main,bob\thi\n");
+}
+
+#[test]
+fn a_rule_in_each_layer() {
+    let rule = |name: &str| rules_on("hi", &[(name, &format!("stream = \"{name}\""))]);
+    let config = with_rules(&rule("global"))
+        .file(
+            "types/two.toml",
+            &format!("extends = \"tinymux\"\n{}", rule("two")),
+        )
+        .file(
+            "types/one.toml",
+            &format!("extends = \"two\"\n{}", rule("one")),
+        )
+        .file(
+            "games/alpha.toml",
+            &game(
+                &["extends"],
+                &format!("extends = \"one\"\n{}", rule("alpha")),
+            ),
+        )
+        .file("characters/alpha/aria.toml", &rule("aria"));
+    assert_eq!(
+        match_lines(&config, &["hi"]),
+        "aria,alpha,one,two,global\thi\n"
+    );
+}
+
+#[test]
+fn the_order_of_a_file() {
+    let config = with_rules(&rules_on(
+        "hi",
+        &[
+            ("zed", "stream = \"zed\""),
+            ("bob", "stream = \"bob\""),
+            ("mid", "stream = \"mid\""),
+        ],
+    ));
+    assert_eq!(match_lines(&config, &["hi"]), "zed,bob,mid\thi\n");
+}
+
+#[test]
+fn a_rule_that_replaces_an_inherited_rule() {
+    let config = with_rules(&rules_on(
+        "hi",
+        &[("page", "stream = \"old\""), ("chan", "stream = \"chan\"")],
+    ))
+    .file(
+        "games/alpha.toml",
+        &game(
+            &[],
+            &rules_on(
+                "hi",
+                &[("ooc", "stream = \"ooc\""), ("page", "stream = \"new\"")],
+            ),
+        ),
+    );
+    assert_eq!(match_lines(&config, &["hi"]), "ooc,new,chan\thi\n");
+}
+
+// The limit of a line.
+
+/// The rule `a` with the streams `s1` to `s<a>`, and then the rule `b` with the streams `b`.
+fn many_streams(a: usize, b: &[&str]) -> Config {
+    let first: Vec<String> = (1..=a).map(|number| format!("s{number}")).collect();
+    with_rules(&rules_on(
+        "hi",
+        &[
+            ("a", &format!("stream = {first:?}")),
+            ("b", &format!("stream = {b:?}")),
+        ],
+    ))
+}
+
+#[test]
+fn ten_streams_of_two_rules() {
+    let config = many_streams(5, &["s6", "s7", "s8", "s9", "s10"]);
+    let output = matched(&config, "alpha/aria", &["hi one", "hi two"]);
+    let first_eight = "s1,s2,s3,s4,s5,s6,s7,s8";
+    assert_eq!(
+        first_fields(&stdout(&output)),
+        [first_eight, first_eight],
+        "{}",
+        stderr(&output)
+    );
+    let errors = stderr(&output);
+    let lines: Vec<&str> = errors.lines().collect();
+    assert!(
+        lines.len() == 1 && lines[0].contains("rule b") && lines[0].contains("`s9`"),
+        "{errors}"
+    );
+}
+
+#[test]
+fn eight_streams_and_a_name_twice() {
+    let output = matched(&many_streams(8, &["s1", "s8"]), "alpha/aria", &["hi"]);
+    assert_eq!(
+        (stdout(&output).as_str(), stderr(&output).as_str()),
+        ("s1,s2,s3,s4,s5,s6,s7,s8\thi\n", "")
+    );
+}
+
+// The end of the check.
+
+#[test]
+fn a_stop_of_a_character_rule() {
+    let config = with_rules(&rule("page", "pattern = ' pages: '\nstream = \"pages\"")).file(
+        "characters/alpha/aria.toml",
+        &rule(
+            "bob",
+            "pattern = '^Bob pages: '\nstream = \"bob\"\nstop = true",
+        ),
+    );
+    let text = match_lines(&config, &["Bob pages: hi", "Ann pages: hi"]);
+    assert_eq!(first_fields(&text), ["bob", "pages"]);
+}
+
+#[test]
+fn the_rules_before_a_stop() {
+    let config = with_rules(&rules_on(
+        "hi",
+        &[
+            ("a", "stream = \"a\""),
+            ("b", "stream = \"b\"\nstop = true"),
+            ("c", "stream = \"c\""),
+        ],
+    ));
+    assert_eq!(match_lines(&config, &["hi"]), "a,b\thi\n");
+}
+
+#[test]
+fn a_stop_with_no_stream() {
+    let config = with_rules(&rule("chan", "pattern = '^\\['\nstream = \"chat\"")).file(
+        "characters/alpha/aria.toml",
+        &rule("keep", "pattern = '^\\[Public\\]'\nstop = true"),
+    );
+    let text = match_lines(&config, &["[Public] hi", "[Help] yo"]);
+    assert_eq!(first_fields(&text), ["main", "chat"]);
+}
+
+#[test]
+fn a_stop_of_false() {
+    let config = with_rules(&rules_on(
+        "hi",
+        &[
+            ("a", "stream = \"a\"\nstop = false"),
+            ("b", "stream = \"b\""),
+        ],
+    ));
+    assert_eq!(match_lines(&config, &["hi"]), "a,b\thi\n");
+}
+
+#[test]
+fn a_stop_after_a_bad_name() {
+    let config = with_rules(&format!(
+        "{}{}",
+        rule(
+            "chan",
+            "pattern = '^\\[([^\\]]+)\\] '\nstream = \"chan-$1\"\nstop = true"
+        ),
+        rule("all", "pattern = 'hi'\nstream = \"rest\"")
+    ));
+    assert_eq!(
+        match_lines(&config, &["[Role Play] hi"]),
+        "main\t[Role Play] hi\n"
+    );
+}
+
+#[test]
+fn a_stop_that_is_not_a_boolean() {
+    let config = Config::base().file(
+        "games/alpha.toml",
+        &game(
+            &[],
+            &rule("bob", "pattern = \"x\"\nstream = \"bob\"\nstop = \"yes\""),
+        ),
+    );
+    fails_naming(&config.list(), &["games/alpha.toml", "rules.bob.stop"]);
 }
 
 #[test]
@@ -2036,6 +2365,40 @@ fn a_name_from_a_capture_that_is_not_valid() {
 }
 
 #[test]
+fn a_bad_name_beside_a_good_name() {
+    let config = with_rules(&rule(
+        "chan",
+        "pattern = '^\\[([^\\]]+)\\] '\nstream = [\"chan-$1\", \"chat\"]",
+    ));
+    let output = matched(&config, "alpha/aria", &["[Role Play] hi"]);
+    assert_eq!(stdout(&output), "chat\t[Role Play] hi\n");
+    assert!(
+        stderr(&output).contains("rule chan") && stderr(&output).contains("chan-role play"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn a_bad_name_beside_another_rule() {
+    let config = with_rules(&format!(
+        "{}{}",
+        rule(
+            "chan",
+            "pattern = '^\\[([^\\]]+)\\] '\nstream = \"chan-$1\""
+        ),
+        rule("bob", "pattern = 'Bob'\nstream = \"bob\"")
+    ));
+    let output = matched(&config, "alpha/aria", &["[Role Play] Bob waves"]);
+    assert_eq!(stdout(&output), "bob\t[Role Play] Bob waves\n");
+    assert!(
+        stderr(&output).contains("rule chan") && stderr(&output).contains("chan-role play"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[test]
 fn a_line_in_two_streams() {
     let config = with_rules(&rule(
         "page",
@@ -2089,7 +2452,122 @@ fn another_rule_during_a_capture() {
         &config,
         &["Player Name", "[Public] hi", "End", "[Public] yo"],
     );
-    assert_eq!(first_fields(&text), ["who", "who", "who", "chat"]);
+    assert_eq!(first_fields(&text), ["who", "who,chat", "who", "chat"]);
+}
+
+/// The first field of each line of stdout of a match of `lines`, with `rules` in the global file.
+fn fields(rules: &[String], lines: &[&str]) -> Vec<String> {
+    let text = match_lines(&with_rules(&rules.concat()), lines);
+    first_fields(&text).into_iter().map(str::to_owned).collect()
+}
+
+/// The rule `who`, which captures from `WHO` to `End`, with the fields `extra`.
+fn who_rule(extra: &str) -> String {
+    rule("who", &format!("pattern = '^WHO'\nuntil = '^End'\n{extra}"))
+}
+
+/// The rule `chan`, which sends each line that starts with `[` to the stream `chat`.
+fn chat_rule(extra: &str) -> String {
+    rule(
+        "chan",
+        &format!("pattern = '^\\['\nstream = \"chat\"\n{extra}"),
+    )
+}
+
+#[test]
+fn a_bad_name_starts_no_capture() {
+    let who = rule(
+        "who",
+        "pattern = '^WHO (.+)$'\nuntil = '^End'\nstream = \"who-$1\"",
+    );
+    assert_eq!(fields(&[who], &["WHO a b", "Aria"]), ["main", "main"]);
+}
+
+#[test]
+fn a_bad_name_beside_a_good_name_starts_a_capture() {
+    let who = rule(
+        "who",
+        "pattern = '^WHO (.+)$'\nuntil = '^End'\nstream = [\"who-$1\", \"who\"]",
+    );
+    assert_eq!(
+        fields(&[who], &["WHO a b", "Aria", "End", "x"]),
+        ["who", "who", "who", "main"]
+    );
+}
+
+#[test]
+fn two_captures_with_their_own_limits() {
+    let rules = rules_on(
+        "^GO",
+        &[
+            ("who", "until = '^End'\nlines = 2\nstream = \"who\""),
+            ("log", "until = '^End'\nlines = 3\nstream = \"log\""),
+        ],
+    );
+    assert_eq!(
+        fields(&[rules], &["GO", "one", "two", "three"]),
+        ["who,log", "who,log", "log", "main"]
+    );
+}
+
+#[test]
+fn two_captures_that_overlap() {
+    let log = rule("log", "pattern = '^LOG'\nuntil = '^Done'\nstream = \"log\"");
+    assert_eq!(
+        fields(
+            &[who_rule("stream = \"who\""), log],
+            &["LOG", "WHO", "Aria", "End", "Bob", "Done", "x"]
+        ),
+        ["log", "who,log", "who,log", "who,log", "log", "log", "main"]
+    );
+}
+
+#[test]
+fn a_capture_with_stop() {
+    assert_eq!(
+        fields(
+            &[who_rule("stream = \"who\"\nstop = true"), chat_rule("")],
+            &["WHO", "[Public] hi", "End", "[Public] yo"]
+        ),
+        ["who", "who", "who", "chat"]
+    );
+}
+
+#[test]
+fn a_capture_with_stop_and_no_stream() {
+    assert_eq!(
+        fields(
+            &[who_rule("stop = true"), chat_rule("")],
+            &["WHO", "[Public] hi", "End", "[Public] yo"]
+        ),
+        ["main", "main", "main", "chat"]
+    );
+}
+
+#[test]
+fn a_line_that_a_capture_does_not_see() {
+    assert_eq!(
+        fields(
+            &[
+                chat_rule("stop = true"),
+                who_rule("lines = 2\nstream = \"who\"")
+            ],
+            &["WHO", "[Public] hi", "Aria", "Bob"]
+        ),
+        ["who", "chat", "who", "main"]
+    );
+}
+
+#[test]
+fn an_end_that_a_capture_does_not_see() {
+    let fin = rule("fin", "pattern = '^End'\nstream = \"fin\"\nstop = true");
+    assert_eq!(
+        fields(
+            &[fin, who_rule("stream = \"who\"")],
+            &["WHO", "End", "Aria"]
+        ),
+        ["who", "fin", "who"]
+    );
 }
 
 #[test]

@@ -82,24 +82,21 @@ fn resolved_on(
     (setup, game)
 }
 
-/// A world as [`world`] gives it, with the line rules of `rules`, a TOML text of `[[rules]]`
-/// and an optional `match_kib`.
+/// A world as [`world`] gives it, with the line rules of `rules`, a TOML text with a table
+/// `[rules.<id>]` for each rule, and an optional `match_kib`.
 pub fn world_with_rules(text: &str, password: &str, rules: &str) -> (WorldSetup, FakeGame) {
     let transport = FakeTransport::new(id(text).character(), password);
     let table: toml::Table = rules.parse().unwrap();
     let entries = table
         .get("rules")
-        .and_then(toml::Value::as_array)
+        .and_then(toml::Value::as_table)
         .map_or_default(|rules| {
             rules
                 .iter()
-                .map(|rule| {
-                    let table = rule.as_table().unwrap().clone();
-                    mu_core::world::Entry {
-                        id: table["id"].as_str().unwrap().to_owned(),
-                        table,
-                        origin: mu_core::world::LayerOrigin::Default,
-                    }
+                .map(|(id, rule)| mu_core::world::Entry {
+                    id: id.clone(),
+                    table: rule.as_table().unwrap().clone(),
+                    origin: mu_core::world::LayerOrigin::Default,
                 })
                 .collect()
         });

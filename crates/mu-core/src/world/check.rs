@@ -317,46 +317,27 @@ fn check_fields(fields: &LayerFields) -> Result<(), FieldError> {
     check_rules(fields)
 }
 
-/// Compiles each rule of the layer, so a bad rule fails at the load even if a later layer
-/// overrides it.
+/// Checks that each rule is a table and compiles it, so a bad rule fails at the load even if a
+/// later layer overrides it.
 fn check_rules(fields: &LayerFields) -> Result<(), FieldError> {
-    for table in &fields.rules {
-        let id = table
-            .get("id")
-            .and_then(toml::Value::as_str)
-            .unwrap_or_default();
+    for (id, rule) in &fields.rules {
+        let table = rule
+            .as_table()
+            .ok_or_else(|| FieldError::new(format!("rules.{id}"), "must be a table"))?;
         crate::rules::Rule::compile(id, table)?;
     }
     Ok(())
 }
 
-/// Checks that each rule has a string id, and that no id repeats among the rules and the
-/// script files of the layer.
+/// Checks that no id repeats among the scripts of the layer. The scripts of a built-in type
+/// come from a list in the code, and nothing else checks their ids.
 fn check_ids(fields: &LayerFields) -> Result<(), FieldError> {
     let mut seen = BTreeSet::new();
-    for (index, entry) in fields.rules.iter().enumerate() {
-        let field = format!("rules[{index}].id");
-        let Some(id) = entry.get("id") else {
-            return Err(FieldError::new(field, "an entry must have an id"));
-        };
-        let Some(id) = id.as_str() else {
-            return Err(FieldError::new(field, "must be a string"));
-        };
-        if !seen.insert(id) {
-            return Err(FieldError::new(
-                field,
-                format!("the id {id} repeats in this file"),
-            ));
-        }
-    }
     for script in &fields.scripts {
         if !seen.insert(&script.id) {
             return Err(FieldError::new(
                 "scripts",
-                format!(
-                    "the id {} repeats among the rules and the scripts of this layer",
-                    script.id
-                ),
+                format!("the id {} repeats in this layer", script.id),
             ));
         }
     }
@@ -366,7 +347,7 @@ fn check_ids(fields: &LayerFields) -> Result<(), FieldError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::layer::{KeepaliveFields, LayerKey, LayerOrigin, LoginFields};
+    use crate::world::layer::{KeepaliveFields, LayerKey, LayerOrigin, LoginFields, ScriptFile};
 
     fn layer(fields: LayerFields) -> Layer {
         Layer {
@@ -376,6 +357,21 @@ mod tests {
             extends: None,
             fields,
         }
+    }
+
+    #[test]
+    fn a_script_id_twice_in_one_layer_is_refused() {
+        let script = ScriptFile {
+            id: "page".to_owned(),
+            path: String::new(),
+            text: Vec::new(),
+        };
+        let fields = LayerFields {
+            scripts: vec![script.clone(), script],
+            ..LayerFields::default()
+        };
+        let error = check_layer(&layer(fields)).unwrap_err().to_string();
+        assert!(error.contains("page"), "{error}");
     }
 
     #[test]

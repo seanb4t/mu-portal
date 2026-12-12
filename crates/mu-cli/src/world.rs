@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use clap::{Args, Subcommand};
 use mu_core::rules::RuleState;
-use mu_core::world::{Entry, FIELD_PATHS, Script};
+use mu_core::world::{Entry, FIELD_PATHS, LayerOrigin, Script};
 use mu_core::{
     Framer as _, Hook, IDLE_LINE_BREAK_ERROR, IdleSend, Inbound, KeepaliveMode, LINE_BREAK_ERROR,
     LineFramer, LuaHost, NameFinder, Note, NoteKind, Origin, PlayerLine, PlayerSend, Reconnect,
@@ -430,7 +430,7 @@ fn run_idle_input(world: &ResolvedWorld) -> ExitCode {
     }
 }
 
-/// Runs `mu world match`: one capture state for the whole of stdin.
+/// Runs `mu world match`: one state of the rules for the whole of stdin.
 fn run_match(world: &ResolvedWorld) -> ExitCode {
     let lines = match stdin_lines() {
         Ok(lines) => lines,
@@ -470,8 +470,8 @@ fn run_match_names(world: &ResolvedWorld) -> ExitCode {
 
 /// The world as TOML. Each field ends with a comment that names its source, and each rule
 /// and each script has a comment line with its source above it. The fields come in the order
-/// of [`FIELD_PATHS`], and the scripts in their run order. A field with no recorded source
-/// has the comment `unknown`.
+/// of [`FIELD_PATHS`], the rules in the order of the check, and the scripts in their run order. A
+/// field with no recorded source has the comment `unknown`.
 ///
 /// # Errors
 ///
@@ -495,10 +495,10 @@ pub fn render(world: &ResolvedWorld) -> Result<String, String> {
         let _ = writeln!(text, "{key} = {value} # {source}");
     }
     for entry in world.rules.entries() {
-        text.push_str(&render_entry("rules", entry)?);
+        text.push_str(&render_rule(entry)?);
     }
     for script in &world.scripts {
-        text.push_str(&render_entry("scripts", &script_entry(script))?);
+        text.push_str(&render_script(script)?);
     }
     Ok(text)
 }
@@ -555,27 +555,28 @@ fn value_of(world: &ResolvedWorld, path: &str) -> Option<toml::Value> {
     })
 }
 
-/// The entry of `script` in `mu world show`: its id, and its source as the origin.
-fn script_entry(script: &Script) -> Entry {
-    let mut table = toml::Table::new();
-    table.insert("id".to_owned(), script.id.clone().into());
-    Entry {
-        id: script.id.clone(),
-        table,
-        origin: script.origin.clone(),
-    }
+/// The rule of `entry` as the table `[rules.<id>]`.
+fn render_rule(entry: &Entry) -> Result<String, String> {
+    let rule = toml::Table::from_iter([(entry.id.clone(), entry.table.clone().into())]);
+    render_entry("rules", &entry.id, rule.into(), &entry.origin)
 }
 
-/// One entry as its own document, `{ <array> = [entry] }`, under a comment with its source.
-fn render_entry(array: &str, entry: &Entry) -> Result<String, String> {
-    let mut document = toml::Table::new();
-    document.insert(
-        array.to_owned(),
-        toml::Value::Array(vec![toml::Value::Table(entry.table.clone())]),
-    );
-    let body =
-        toml::to_string(&document).map_err(|error| format!("{array} {}: {error}", entry.id))?;
-    Ok(format!("\n# {}\n{body}", entry.origin))
+/// The id of `script` as an entry of the array `[[scripts]]`.
+fn render_script(script: &Script) -> Result<String, String> {
+    let entry = toml::Table::from_iter([("id".to_owned(), script.id.clone().into())]);
+    render_entry("scripts", &script.id, vec![entry].into(), &script.origin)
+}
+
+/// `value` under the key `kind` as its own document, under a comment with its source.
+fn render_entry(
+    kind: &str,
+    id: &str,
+    value: toml::Value,
+    origin: &LayerOrigin,
+) -> Result<String, String> {
+    let document = toml::Table::from_iter([(kind.to_owned(), value)]);
+    let body = toml::to_string(&document).map_err(|error| format!("{kind} {id}: {error}"))?;
+    Ok(format!("\n# {origin}\n{body}"))
 }
 
 #[cfg(test)]

@@ -389,7 +389,7 @@ pub fn mode(path: &Path) -> u32 {
 
 /// The TOML of one line rule with the id `id` and the fields `fields`.
 pub fn rule(id: &str, fields: &str) -> String {
-    format!("[[rules]]\nid = \"{id}\"\n{fields}\n")
+    format!("[rules.{id}]\n{fields}\n")
 }
 
 /// The lines of the layout file `bare` of the scenarios: an output and an editor.

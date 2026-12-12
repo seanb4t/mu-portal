@@ -100,7 +100,7 @@ pub struct ScriptFile {
 /// The fields of one layer. A field that the layer does not set is `None`.
 ///
 /// The merge serializes the fields, and a `None` field is left out, so it keeps the value of
-/// an earlier layer. The arrays stay out of the merge.
+/// an earlier layer. The rules, the scripts and `disable` stay out of the merge.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LayerFields {
@@ -146,15 +146,28 @@ pub struct LayerFields {
     /// The table `names`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub names: Option<NamesFields>,
-    /// The entries of `rules`.
+    /// The table `rules`: the table of each rule by its id, in the order of the file.
     #[serde(skip)]
-    pub rules: Vec<toml::Table>,
+    pub rules: toml::Table,
     /// The Lua scripts of the layer, which are no field of the TOML text.
     #[serde(skip)]
     pub scripts: Vec<ScriptFile>,
-    /// The ids of the inherited rules and scripts that the layer removes.
+    /// The table `disable`.
     #[serde(skip)]
-    pub disable: Vec<String>,
+    pub disable: DisableFields,
+}
+
+/// The fields of the table `disable`: the ids of the inherited entries that the layer removes. The
+/// global layer inherits nothing, so its ids name entries of the built-in types.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DisableFields {
+    /// The ids of the rules.
+    #[serde(default)]
+    pub rules: Vec<String>,
+    /// The ids of the scripts.
+    #[serde(default)]
+    pub scripts: Vec<String>,
 }
 
 /// The fields of the table `login`.
@@ -267,9 +280,9 @@ pub(crate) struct LayerFile {
     #[serde(default, deserialize_with = "table")]
     names: Option<NamesFields>,
     #[serde(default)]
-    rules: Vec<toml::Table>,
-    #[serde(default)]
-    disable: Vec<String>,
+    rules: toml::Table,
+    #[serde(default, deserialize_with = "table")]
+    disable: Option<DisableFields>,
 }
 
 impl LayerFile {
@@ -292,7 +305,7 @@ impl LayerFile {
             names: self.names,
             rules: self.rules,
             scripts: Vec::new(),
-            disable: self.disable,
+            disable: self.disable.unwrap_or_default(),
         };
         (self.extends, fields)
     }

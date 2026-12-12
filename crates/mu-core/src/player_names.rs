@@ -81,7 +81,7 @@ impl Patterns {
                             .text
                             .push_str(", and the pattern is off until the world connects again");
                     }
-                    ErrorKind::SlowRule | ErrorKind::BadName => {}
+                    ErrorKind::SlowRule | ErrorKind::BadName | ErrorKind::TooManyStreams => {}
                 }
                 errors.push(error);
                 continue;
