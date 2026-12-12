@@ -63,13 +63,15 @@ secret = "env:ARIA_PW"
 | `charset` | The text encoding, `utf-8` or `iso-8859-1` |
 | `line_break` | The text that the game reads as a line break inside one command, such as `%r` |
 | `columns`, `rows` | The size of the window that the game sees |
-| `match_kib` | How much of a line the line rules see, in KiB: 8 to 32. The default is 8 |
+| `match_kib` | How much of a line the line rules and the name patterns see, in KiB: 8 to 32. The default is 8 |
 | `login.template` | The login line, with `{login}` and `{password}` in it |
 | `login.name` | The login name |
 | `login.secret` | A reference to the password: `env:`, `keychain:` or `op://` |
 | `keepalive.mode`, `keepalive.seconds` | Whether to send a telnet NOP that keeps the connection open, and the seconds with no write before it |
 | `anti_idle.mode`, `anti_idle.command`, `anti_idle.seconds` | Whether to send a line that keeps the game from booting an idle player, the line, and the seconds with no line before it |
 | `reconnect.mode`, `reconnect.initial`, `reconnect.max`, `reconnect.attempts` | Whether the world connects again after a drop, and how long it waits |
+| `names.commands` | The commands of the game that take a list of players, such as `page` |
+| `names.patterns` | The patterns that find the sender of a page or a whisper |
 | `rules` | The line rules, each with an `id` |
 | `disable` | The ids of inherited rules and scripts to remove |
 
@@ -185,7 +187,7 @@ A field takes its value from the last file that sets it. A table, such as `login
 
 ## Types and extends
 
-A game must name its type with `extends`. A type in `types/` names its parent with `extends` too. The chain ends at a built-in type or at a type in `types/` with no `extends`. A built-in type sets only the quirks of its server, for example the encoding, the login template, the anti-idle command and the line break. It also holds the scripts of [the commands of the built-in types](#the-commands-of-the-built-in-types). It does not set a preference such as `columns`, so a value in `global.toml` reaches each world.
+A game must name its type with `extends`. A type in `types/` names its parent with `extends` too. The chain ends at a built-in type or at a type in `types/` with no `extends`. A built-in type sets only the quirks of its server, for example the encoding, the login template, the anti-idle command, the line break and [the names of players](#the-names-of-players). It also holds the scripts of [the commands of the built-in types](#the-commands-of-the-built-in-types). It does not set a preference such as `columns`, so a value in `global.toml` reaches each world.
 
 The built-in types are:
 
@@ -311,6 +313,34 @@ stream = "who"
 $ printf '[Public] hi\nBob says, "hi"\n' | mu world match alpha/aria
 chan-public	[Public] hi
 main	Bob says, "hi"
+```
+
+## The names of players
+
+The client completes [the names of players](/guides/client/#the-names-of-players) in a page or a whisper. The table `[names]` tells mu how a game writes them. A built-in type sets both lists for its server, so most games need no change. If a game has its own commands or its own page format, set them in its game file:
+
+```toml
+# games/alpha.toml
+[names]
+commands = ["p", "page", "w", "whisper", "+mail"]
+patterns = ['^([^,:="]+?) beeps you', '^([^,:="]+?) pages: ']
+```
+
+- `commands` holds the commands whose text up to the first `=` is a list of names. A command has 1 to 32 characters, with no space, no comma, no `=` and no double quote. It does not start with `/`. The case does not matter.
+- `patterns` holds regexes in the syntax of a line rule. mu tries them in order on each line from the game. The first one that matches gives the sender in its group 1.
+
+Each list holds at most 32 texts. A list in a later layer replaces the whole list of the layers before it. So add your command or your pattern to the list of the type, as the example does. `mu world show` prints the lists in use. An empty list turns that part off.
+
+A name has 1 to 64 characters, with no comma, no `=` and no double quote. If group 1 gives another text, the line gives no name.
+
+A change applies when the world connects again. A pattern that passes the limits of [Long lines and slow rules](#long-lines-and-slow-rules) goes off until the world connects again, and the server writes one warning to its log.
+
+`mu world match --names` shows what the patterns find. For each line of stdin, it prints the name or nothing, a tab, and the line. It runs no line rule:
+
+```text
+$ printf 'Bob pages: hi\nhello\n' | mu world match alpha/aria --names
+Bob	Bob pages: hi
+	hello
 ```
 
 ## Lua scripts
@@ -446,9 +476,10 @@ You type page, whisper, pose and emit in their TinyMUX form on each game. The bu
 | Type | Script | What it does |
 |---|---|---|
 | `tinymux` | `mux-emit` | Changes `emit` to `@emit` |
-| `pennmush` | `mux-page` | Joins the names of a page with spaces, and puts a name with a space in double quotes |
+| `tinymux` | `mux-page` | For a page with a comma in its list, joins the names with spaces, and puts a name with a space in double quotes |
+| `tinymux` | `mux-whisper` | Does the same for a whisper |
 | `rhostmush` | `mux-emit` | Changes one or two `\` to `\\`, and `emit` to `@emit`. It replaces `mux-emit` of `tinymux` |
-| `rhostmush` | `mux-page` | For a page with a comma in its list, joins the names with commas |
+| `rhostmush` | `mux-page` | For a page with a comma in its list, joins the names with commas, and puts a name with a space in double quotes. It replaces `mux-page` of `tinymux` |
 | `aresmush` | `mux-page` | Joins the names of a page with spaces. It refuses a page to a name with a space |
 | `evennia` | `mux-pose` | Changes `;` to `:` before `'`, `,` or `:` |
 | `evennia` | `mux-page` | Writes `page`, the names with commas, ` = ` and the text. It changes the mark `;` to `:` |

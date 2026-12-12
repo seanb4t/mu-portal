@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the completion of a client command in the editor: the ghost text, the entries that accept and cycle it, the completion menu, and the names and values that completion offers.
+Defines the completion of a client command and of the name of a player in the editor: the ghost text, the entries that accept and cycle it, the completion menu, and the names and values that completion offers.
 
 ## Requirements
 

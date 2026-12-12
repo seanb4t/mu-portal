@@ -26,9 +26,9 @@ The layers merge in this order, from global to character:
 - A field, for example the window width `columns`, takes its value from the last layer that sets it.
 - Rules, macros and scripts accumulate. Each layer adds to the ones before it. A layer removes an inherited rule with `disable` and the id of the rule.
 
-Of the fields, a built-in type sets only quirk fields, for example the encoding, the telnet options, the login and the anti-idle command. It does not set a preference such as `columns`. Thus a global default reaches every world, but a global default cannot override a quirk of a type by accident.
+Of the fields, a built-in type sets only quirk fields, for example the encoding, the telnet options, the login, the anti-idle command and the names of players. It does not set a preference such as `columns`. Thus a global default reaches every world, but a global default cannot override a quirk of a type by accident.
 
-A built-in type can also hold Lua scripts, inside the binary. A world gets the scripts of each built-in type of its chain, as it gets the scripts of a user type. A layer removes such a script with `disable`, or replaces it with a script of the same id. No built-in type holds a script now.
+A built-in type can also hold Lua scripts, inside the binary. A world gets the scripts of each built-in type of its chain, as it gets the scripts of a user type. A layer removes such a script with `disable`, or replaces it with a script of the same id.
 
 The files are TOML. The `figment2` crate merges the fields of the layers and records which file set each value. `figment2` is a fork of `figment` with the same API. The project uses the fork because `figment` has had no release for a long time and depends on an old `toml` crate. The rules and the scripts stay out of the merge, because a merge replaces a whole array. A loop in the `extends` chain is an error.
 
@@ -39,6 +39,8 @@ A later layer source can be Lua. It returns a table of fields, and the same merg
 ## Reason
 
 The game servers differ in small ways that break a client that treats them alike. The telnet spike found examples. TinyMUX takes a GMCP message from the client before the login as a failed connect. AresMUSH asks for `utf-8` in lowercase. Evennia starts compression in the middle of a read. A profile puts those differences in data and keeps them out of the connection code. A new server type then needs a new profile and no new code path.
+
+Each server also writes a page and a whisper in its own format. So the type holds the commands that take a list of players, and the patterns that find the sender of a page. A pattern is a regex, as in a line rule, because one server has several formats.
 
 The owner plays several characters on one server. Without a character layer, each character repeats the whole game configuration.
 

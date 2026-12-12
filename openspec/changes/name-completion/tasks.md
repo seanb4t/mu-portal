@@ -41,8 +41,8 @@
 
 ## 8. The live games and the documentation
 
-- [ ] 8.1 In `crates/mu-server/tests/live_games.rs`, check the names on TinyMUX and Evennia, as D10 says. Make sure that the checks pass. Verify with `mise run test:games`. Covers: The patterns of TinyMUX find a sender; The patterns of Evennia and AresMUSH find a sender; TinyMUX pages and whispers a list with commas
-- [ ] 8.2 Change the client guide, the configuration guide and the decision page, as D10 says. Change the purpose of `openspec/specs/command-completion/spec.md`, so that it names the completion of a player name too. Make sure that no page under `docs/` names a GitHub issue or states a version. Review alone covers the pages. Verify with `mise run docs:check`. Covers: none
+- [x] 8.1 In `crates/mu-server/tests/live_games.rs`, check the names on TinyMUX and Evennia, as D10 says. Make sure that the checks pass. Verify with `mise run test:games`. Covers: The patterns of TinyMUX find a sender; The patterns of Evennia and AresMUSH find a sender; TinyMUX pages and whispers a list with commas
+- [x] 8.2 Change the client guide, the configuration guide and the decision page, as D10 says. Change the purpose of `openspec/specs/command-completion/spec.md`, so that it names the completion of a player name too. Make sure that no page under `docs/` names a GitHub issue or states a version. Review alone covers the pages. Verify with `mise run docs:check`. Covers: none
 
 ## 9. The whole change
 
