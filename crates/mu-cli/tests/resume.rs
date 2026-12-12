@@ -70,8 +70,9 @@ impl Rig {
         .await;
     }
 
-    /// Sends `text` to the world on a direct client, not through the relay.
+    /// Sends `text` to the connected world on a direct client, not through the relay.
     async fn send(&self, text: &str) {
+        self.server.up("alpha/aria").await;
         self.server.client().send("alpha/aria", text).await.unwrap();
     }
 

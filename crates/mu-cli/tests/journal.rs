@@ -1147,6 +1147,7 @@ async fn ids_after_a_restart_with_a_journal_file() {
     assert_eq!(before.len(), 5);
 
     restart(session.server.socket()).await;
+    session.server.up("alpha/aria").await;
     session.client.send("alpha/aria", "after").await.unwrap();
     let mut fresh = Session::on(session.server);
     fresh.line("alpha/aria", "You say, \"after\"").await;
