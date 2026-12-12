@@ -18,7 +18,7 @@
 
 ## 4. The whole change
 
-- [ ] 4.1 Run `/sb:openspec-review sign-local-builds implementation`, and fix each finding that asks for a change. Make sure that the verdict is not changes-requested. Verify with `openspec validate sign-local-builds --strict`. Covers: none
+- [x] 4.1 Run `/sb:openspec-review sign-local-builds implementation`, and fix each finding that asks for a change. Make sure that the verdict is not changes-requested. Verify with `openspec validate sign-local-builds --strict`. Covers: none
 - [x] 4.2 Run `/sb:suite-review` on the branch, and fix or triage each blocker and major finding. Make sure that every check of the workspace passes. Verify with `mise run check`. Covers: none
 
 ## Workflow follow-up
