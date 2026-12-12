@@ -26,7 +26,7 @@ Each world SHALL have an id of the form `<game>/<character>`. Each id SHALL have
 - **THEN** the first parse fails, and the second succeeds
 
 ### Requirement: The fake world stands in for a game
-The hidden flag `--fake-world <id>=env:<NAME>` of `mu server` SHALL add a fake world. The flag can repeat. The fake world SHALL take the password from the environment variable `<NAME>` and the login name from the character part of the id. A fake world SHALL send its login as soon as it connects. It SHALL have no keepalive, SHALL NOT reconnect, and SHALL have `line_break = "%r"`. `mu server --help` SHALL NOT list the flag.
+The hidden flag `--fake-world <id>=env:<NAME>` of `mu server` SHALL add a fake world. The flag can repeat. The fake world SHALL take the password from the environment variable `<NAME>` and the login name from the character part of the id. A fake world SHALL send its login as soon as it connects. It SHALL have no keepalive, SHALL NOT reconnect, and SHALL have `line_break = "%r"` and the `names` of the type `tinymux`. `mu server --help` SHALL NOT list the flag.
 
 #### Scenario: The flag is hidden
 - **WHEN** the user runs `mu server --help`
@@ -50,7 +50,7 @@ The hidden flag `--fake-world <id>=env:<NAME>` of `mu server` SHALL add a fake w
 - **THEN** the stream holds a game event with the text `You say, "one%rtwo"`
 
 ### Requirement: The fake world answers like a game
-The fake world SHALL greet, accept the login line `connect <login> <password>`, and answer each later line `<text>` with `You say, "<text>"`. The line `@drop` SHALL make the fake world close the connection from its side. The fake world SHALL answer `IAC DO TIMING-MARK` with `IAC WILL TIMING-MARK`, after it answers every line that came before the mark, before and after the login. A mark SHALL NOT count as a line that the game got.
+The fake world SHALL greet, accept the login line `connect <login> <password>`, and answer each later line `<text>` with `You say, "<text>"`. On the line `@drop`, it SHALL close the connection. On the line `@line <text>`, it SHALL send `<text>` as it is. It SHALL answer `IAC DO TIMING-MARK` with `IAC WILL TIMING-MARK`, after it answers every line that came before the mark, before and after the login. A mark SHALL NOT count as a line that the game got.
 
 #### Scenario: The fake world answers
 - **GIVEN** a server with `--fake-world alpha/aria=env:ALPHA_PW`
@@ -63,6 +63,11 @@ The fake world SHALL greet, accept the login line `connect <login> <password>`, 
 - **WHEN** the connection sends the line `one` and then `IAC DO TIMING-MARK`
 - **THEN** the connection reads `You say, "one"` and then `IAC WILL TIMING-MARK`
 - **AND** the lines that the game got are the login and `one`
+
+#### Scenario: The fake world sends a given line
+- **GIVEN** a server with `--fake-world alpha/aria=env:ALPHA_PW`
+- **WHEN** a client sends `@line Bob pages: hi` to `alpha/aria`
+- **THEN** the next game event has the text `Bob pages: hi`
 
 ### Requirement: A command reaches only its world
 The API call `Send` SHALL send one line to the world it names, and no other world. The reply SHALL hold the sequence number of the player event. If a hook gagged the line, the reply SHALL hold no number. An unknown world SHALL fail with `not_found`. A world in the state `connecting`, `reconnecting` or `disconnected` SHALL fail with `failed_precondition`. A call that the server refuses SHALL record no event.
@@ -317,7 +322,7 @@ At the start of the server, each fake world and each configured world with `auto
 - **AND** the reply holds `alpha/aria` in the state `disconnected` and `beta/bryn` in the state `connected`
 
 ### Requirement: ListWorlds gives the state of each world
-The API call `ListWorlds` SHALL return each world with its id and its state, one of `connecting`, `connected`, `reconnecting` and `disconnected`. A world in the state `reconnecting` SHALL also carry the time of its next attempt. A world with a `line_break` SHALL also carry that text, and a world with none SHALL carry no such field. **BREAKING**: the state `reconnecting` is new, so a client that refuses an unknown state fails on it.
+The API call `ListWorlds` SHALL return each world with its id and its state, one of `connecting`, `connected`, `reconnecting` and `disconnected`. A world in the state `reconnecting` SHALL also carry the time of its next attempt. A world with a `line_break` SHALL also carry that text, and a world with none SHALL carry no such field. Each world SHALL also carry its `names.commands`. **BREAKING**: the state `reconnecting` is new, so a client that refuses an unknown state fails on it.
 
 #### Scenario: A world that waits to reconnect
 - **GIVEN** a configured world `alpha/aria` in the state `reconnecting`
@@ -329,6 +334,12 @@ The API call `ListWorlds` SHALL return each world with its id and its state, one
 - **WHEN** a client calls `ListWorlds`
 - **THEN** the reply holds `alpha/aria` with the line break `%r`
 - **AND** the reply holds `beta/bryn` with no line break
+
+#### Scenario: The name commands of a world
+- **GIVEN** a server with the fake world `alpha/aria`, and a configured world `beta/bryn` whose user type sets no `names`
+- **WHEN** a client calls `ListWorlds`
+- **THEN** the reply holds `alpha/aria` with the name commands `p`, `page`, `w` and `whisper`
+- **AND** the reply holds `beta/bryn` with no name command
 
 ### Requirement: A wait of the engine covers a pending login
 The session SHALL answer a control frame only after the login of its world went out. A world that goes down SHALL also answer it. A world in the state `reconnecting` SHALL answer a frame at once, as a world that is down does.
@@ -377,7 +388,7 @@ WHEN a reload finds a new world, the server SHALL add it to the list. A new worl
 - **THEN** `ListWorlds` holds it in the state `disconnected`
 
 ### Requirement: A changed world takes its settings at the next connect
-A reload SHALL NOT close the open session of a changed world. Each new setting other than the scripts SHALL apply at its next connect, asked for or automatic. `ListWorlds` SHALL give the line break that the open session uses.
+A reload SHALL NOT close the open session of a changed world. Each new setting other than the scripts SHALL apply at its next connect, asked for or automatic. `ListWorlds` SHALL give the line break and the name commands that the open session uses, and a change of them SHALL count as a change of the list of the worlds. The names of an event SHALL come from the same settings.
 
 #### Scenario: A connected world with a new port
 - **GIVEN** `alpha/aria` is connected to fake game A
@@ -399,6 +410,11 @@ A reload SHALL NOT close the open session of a changed world. Each new setting o
 - **GIVEN** `alpha/aria` is connected to fake game A, and `scripts/global/a.lua` adds `!` to each line of input
 - **WHEN** the user sets the port of fake game B, changes the script to add `?`, runs `mu config reload`, and sends `hi` to `alpha/aria`
 - **THEN** game A gets the line `hi?`, and game B gets no connection
+
+#### Scenario: The name commands of an open session
+- **GIVEN** `alpha/aria` is connected with `names.commands = ["page"]`
+- **WHEN** the user sets `names.commands = ["tell"]` and runs `mu config reload`
+- **THEN** `ListWorlds` gives `page` until the next connect, and `tell` after it
 
 ### Requirement: A reload connects a world that turns autoconnect on
 WHEN a reload changes `autoconnect` of a disconnected world from off to on, the server SHALL connect the world. A reload SHALL NOT connect any other existing world.
