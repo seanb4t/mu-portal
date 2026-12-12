@@ -10,6 +10,7 @@ mod label;
 mod layer;
 pub mod layout;
 mod names;
+mod player_name;
 pub mod stream;
 pub mod theme;
 mod world_id;
@@ -26,6 +27,7 @@ pub use layer::{
     drop_shadowed, key_tables, keyed_path,
 };
 pub use names::{DEVICE_MAX, DeviceName, Kind, LayoutName, NameError, Os, listed};
+pub use player_name::{NameList, PLAYER_NAME_MAX, PlayerName};
 pub use world_id::{
     BadWorldId, BadWorldKey, Choice, GameName, PART_MAX, PART_RULE, SaveTarget, WORLD_KEY_MAX,
     WorldId, WorldKey, is_part, layout_for, save_target,
