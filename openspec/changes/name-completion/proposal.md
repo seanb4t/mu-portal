@@ -34,6 +34,7 @@ Not in this change:
 - `command-completion`: completion also works in the list of names of a page or a whisper.
 - `world-config`: the table `names`, its checks, and its values for each built-in type.
 - `world-sessions`: `ListWorlds` gives the name commands, and the fake world has the names of `tinymux` and the line `@line`.
+- `live-games`: the games workflow also runs for a change of the code that finds names.
 - `mux-commands`: TinyMUX gets scripts for a page and a whisper with a comma in the list, and PennMUSH uses them. RhostMUSH quotes a name with a space. A page with a double quote in its list passes as typed on each of the three.
 
 ## Choices the owner will notice
@@ -48,8 +49,10 @@ Not in this change:
 - The commands are `p`, `page`, `w` and `whisper` on TinyMUX, PennMUSH, RhostMUSH and Evennia. Evennia also reads `tell`, but `tell` with a comma after the last name fails there, so it gets no completion. AresMUSH has `p`, `page`, `pm` and `tell`.
 - A list in a later layer replaces the list of the type, and does not add to it. `names.commands = []` turns the completion of names off for a world.
 - A list holds at most 32 items. The client keeps at most 1000 names for each world.
-- A name has 1 to 64 characters and holds no comma, no `=`, no double quote and no control character.
+- A name has 1 to 64 characters and holds no comma, no `=`, no double quote and no control character. It also holds none of `[`, `]`, `(`, `)`, `{`, `}`, `%`, `\` and `;`, because a game can run a text with them as code.
 - The character of the world itself is not in the list. The server knows it by its login name and by its id.
+- On TinyMUX, `p Bob Ann, Carol=hi` went to three characters. It now goes to `Bob Ann` and `Carol`, as on each other type.
+- On PennMUSH, mu no longer changes a page with no comma in its list, or with a double quote in it.
 - A typing error in a name stays in the list until 1000 newer names push it out.
 - The patterns fit a game with the default page format. If a game has its own format, the user sets `names.patterns`.
 - A pose in a page gives only the first word of a name: `From afar, Jo Ann waves.` gives `Jo`.

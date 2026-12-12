@@ -23,12 +23,12 @@ For each line from the game, the server SHALL try the `names.patterns` of its wo
 - **THEN** the event of the line has the one player name `Bob`
 
 ### Requirement: A name has a fixed form
-The server SHALL trim the spaces around each name. A name SHALL have 1 to 64 characters, and SHALL hold no `,`, no `=`, no double quote and no control character. The server SHALL leave out a name that breaks one of these rules. If a pattern matches but gives no such name, the line SHALL have no name, and no later pattern SHALL run.
+The server SHALL trim the spaces around each name. A name SHALL have 1 to 64 characters, and SHALL hold no control character and none of `,`, `=`, `"`, `[`, `]`, `(`, `)`, `{`, `}`, `%`, `\` and `;`. The server SHALL leave out a name that breaks one of these rules. If a pattern matches but gives no such name, the line SHALL have no name, and no later pattern SHALL run.
 
 #### Scenario: The edges of a name
 - **GIVEN** the game `alpha` sets `names.patterns = ['^<(.*)> ', '^<a(.)']`
-- **WHEN** the user runs `mu world match alpha/aria --names --config <dir>` with the stdin lines `< Bob > x`, `<> x`, `<a,b> x`, `<a=b> x`, `<a"b> x`, and two lines `<n> x` where `n` is 64 and 65 letters `é`
-- **THEN** the part of stdout before the first TAB is `Bob` for the first line and the 64 letters for the sixth line
+- **WHEN** the user runs `mu world match alpha/aria --names --config <dir>` with the stdin lines `< Bob > x`, `<> x`, `<a,b> x`, `<a=b> x`, `<a"b> x`, `<a[u(b)]> x`, and two lines `<n> x` where `n` is 64 and 65 letters `é`
+- **THEN** the part of stdout before the first TAB is `Bob` for the first line and the 64 letters for the seventh line
 - **AND** it is empty for each other line
 
 ### Requirement: A typed line gives the names of its list
@@ -45,10 +45,10 @@ WHEN a line of the player starts with a command of `names.commands` in any case 
 - **THEN** no player event has a player name
 
 ### Requirement: The own character gives no name
-The server SHALL leave out of `player_names` each name that equals the login name of the world, or the character part of its id, in any case. `mu world match --names` SHALL still print such a name.
+The server SHALL leave out of `player_names` each name that equals the login name of the world without double quotes around it, or the character part of its id, in any case. `mu world match --names` SHALL still print such a name.
 
 #### Scenario: A login name with a space
-- **GIVEN** the configured world `alpha/jo-ann` of the type `tinymux` with the login name `Jo Ann`, whose game sent `Jo Ann pages: a` and `Bob pages: b`
+- **GIVEN** the configured world `alpha/jo-ann` of the type `tinymux` with the login name `Jo Ann`, or the same name in double quotes, whose game sent `Jo Ann pages: a` and `Bob pages: b`
 - **WHEN** a client reads the stream
 - **THEN** the event `Jo Ann pages: a` has no player name, and the event `Bob pages: b` has the one player name `Bob`
 
@@ -76,7 +76,7 @@ The server SHALL find the names of an event when it sends the event to a client,
 - **THEN** the event `Bob pages: hi` has no player name
 
 ### Requirement: A bad match turns its pattern off
-IF a match passes the backtrack limit, takes more than 250 ms or ends in a panic of the engine, THEN that pattern SHALL give no name for the line, and the next pattern SHALL run. The pattern SHALL be off for the rest of that stream until a connect event of the world. The server SHALL write one warning to its log that names the world and the pattern, such as `names.patterns[0]`. The warning SHALL NOT hold the text of the line.
+IF a match ends in an error of the engine, such as the backtrack limit, takes more than 250 ms or ends in a panic of the engine, THEN that pattern SHALL give no name for the line, and the next pattern SHALL run. The pattern SHALL be off for the rest of that stream until a connect event of the world. The server SHALL write one warning to its log that names the world and the pattern, such as `names.patterns[0]`. The warning SHALL NOT hold the text of the line.
 
 #### Scenario: A pattern that backtracks too much
 - **GIVEN** the game `alpha` sets `names.patterns = ['^(a|aa)+\1b', '^(a)']`
@@ -133,9 +133,14 @@ The client SHALL keep one list of names for each world, the newest first. A name
 - **THEN** its editor holds `page Bob`
 
 ### Requirement: The words of a known name are one name
-IF the names of a line of the player, joined with one space each, are a name that the list already holds in any case, THEN the client SHALL take them as that one name. An Evennia world needs this, because its game gets a name with a space and no mark around it.
+IF a list of a line of the player holds no comma and no double quote, and its words, joined with one space each, are a name that the client already holds in any case, THEN the client SHALL take them as that one name. This SHALL also hold if one word is the own character. An Evennia world needs this, because its game gets a name with a space and no mark around it.
 
 #### Scenario: A name with a space on a second page
 - **GIVEN** the world in focus is the fake world `alpha/aria`
 - **WHEN** the user sends `@line Jo Ann pages: a` and `page jo ann=hi`, types `page ` and presses Ctrl+Space
 - **THEN** the one row of the completion menu is `Jo Ann`
+
+#### Scenario: A known name that holds the own character
+- **GIVEN** the world in focus is the fake world `alpha/aria`
+- **WHEN** the user sends `@line Jo Aria pages: a` and `page jo aria=hi`, types `page ` and presses Ctrl+Space
+- **THEN** the one row of the completion menu is `Jo Aria`

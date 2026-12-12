@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: ListWorlds gives the state of each world
-The API call `ListWorlds` SHALL return each world with its id and its state, one of `connecting`, `connected`, `reconnecting` and `disconnected`. A world in the state `reconnecting` SHALL also carry the time of its next attempt. A world with a `line_break` SHALL also carry that text, and a world with none SHALL carry no such field. Each world SHALL also carry its `names.commands`.
+The API call `ListWorlds` SHALL return each world with its id and its state, one of `connecting`, `connected`, `reconnecting` and `disconnected`. A world in the state `reconnecting` SHALL also carry the time of its next attempt. A world with a `line_break` SHALL also carry that text, and a world with none SHALL carry no such field. Each world SHALL also carry its `names.commands`. **BREAKING**: the state `reconnecting` is new, so a client that refuses an unknown state fails on it.
 
 #### Scenario: A world that waits to reconnect
 - **GIVEN** a configured world `alpha/aria` in the state `reconnecting`

@@ -243,7 +243,7 @@ If the name is the whole name of an entry and you typed no argument, the editor 
 - Tab puts the best match in place of the word. If the ghost text shows a match, Tab takes that match. After a name whose entry takes an argument, Tab adds one space. For an empty argument, Tab takes the first value. If nothing matches, the text does not change.
 - Shift+Tab shows the next match as the ghost text at once. After the last match, it shows the first again. Tab then takes the match that the ghost text shows.
 
-In a text that is not a command and has no [list of names](#the-names-of-players) at the cursor, and in a command with no name such as `/` alone, Tab does what it does with no binding. It adds spaces to the next column that is a multiple of 4. One Ctrl+Z takes back a completion.
+Elsewhere, Tab does what it does with no binding. That is a text with no command and no [list of names](#the-names-of-players) at the cursor, or a command with no name such as `/` alone. Tab then adds spaces to the next column that is a multiple of 4. One Ctrl+Z takes back a completion.
 
 ### The completion menu
 
@@ -275,7 +275,7 @@ Each world has its own list of at most 1,000 names, with the newest first. The o
 
 A match starts with the word in any case. With no word, such as after `page `, each name matches. The menu and Tab leave out the names that the line already holds.
 
-With no comma in the list, spaces split the names. So after a name with a space, Tab adds a comma, as in `page Jo Ann,=hi`. The scripts of the built-in types read this form. If the list holds another name and no comma, the client does not offer a name with a space. Type a comma after the first name to get it.
+With no comma in the list, spaces split the names. So after a name with a space, Tab adds a comma, as in `page Jo Ann,=hi`. The scripts of the built-in types read this form. In a list with no comma, the client does not offer a name with a space after another name, or before two or more names. Type a comma after the first name to get it.
 
 ## The theme
 

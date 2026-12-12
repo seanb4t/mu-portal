@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Built-in types set only quirks
-The binary SHALL hold the built-in types `tinymux`, `pennmush`, `rhostmush`, `aresmush` and `evennia`. The TOML text of a built-in type SHALL set only quirk fields: `charset`, `line_break`, `login.template`, `anti_idle.command`, `names.commands` and `names.patterns`. With `extends`, it can name another built-in type and get its quirks. It can hold scripts. The types `pennmush` and `rhostmush` SHALL extend `tinymux`. A user type SHALL NOT have the name of a built-in type.
+The binary SHALL hold the built-in types `tinymux`, `pennmush`, `rhostmush`, `aresmush` and `evennia`. The TOML text of a built-in type SHALL set only quirk fields: `charset`, `line_break`, `login.template`, `anti_idle.command`, `names.commands` and `names.patterns`. With `extends`, it gets each quirk that it does not set from another built-in type. It can hold scripts. The types `pennmush` and `rhostmush` SHALL extend `tinymux`. A user type SHALL NOT have the name of a built-in type.
 
 #### Scenario: Each built-in type reads as quirks
 - **WHEN** a test reads each built-in type with the schema of the quirk fields, which refuses every other field

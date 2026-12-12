@@ -80,7 +80,7 @@ WHEN `complete-menu` runs in a name list, or in a command with a name of at leas
 - **THEN** no modal shows
 
 ### Requirement: Typing in the menu edits the command
-WHILE the completion menu is open, a printable character SHALL go to the editor, and the menu SHALL list the new matches. `modal-erase` SHALL delete the character before the cursor of the editor. `modal-run` SHALL put the selected match in place of the word, as `complete` does, and close the menu. `modal-close` SHALL close the menu and keep the text. IF an edit leaves no command and no name list, THEN the menu SHALL close. No key in the menu SHALL send a text to a world.
+WHILE the completion menu is open, a printable character SHALL go to the editor, and the menu SHALL list the new matches. `modal-erase` SHALL delete the character before the cursor of the editor. `modal-run` SHALL put the selected match in place of the word, as `complete` does, and close the menu. `modal-close` SHALL close the menu and keep the text. The menu SHALL close if an edit leaves no command and no name list, or if the focus moves. No key in it SHALL send a text.
 
 #### Scenario: Typing filters the menu
 - **GIVEN** the client runs with the fake world `alpha/aria`, the user typed `/la` and pressed Ctrl+Space
@@ -103,6 +103,11 @@ WHILE the completion menu is open, a printable character SHALL go to the editor,
 - **GIVEN** the user typed `/d` and pressed Ctrl+Space
 - **WHEN** the user presses Backspace twice
 - **THEN** after the second Backspace no modal shows, and the editor is empty
+
+#### Scenario: The world of the menu leaves the list
+- **GIVEN** the world in focus is `alpha/aria`, the client holds its player name `Bob`, and the user typed `page ` and pressed Ctrl+Space
+- **WHEN** a new list of the worlds holds `beta/bryn` and not `alpha/aria`
+- **THEN** `beta/bryn` has the focus, and no modal shows
 
 #### Scenario: A send key in the menu sends nothing
 - **GIVEN** the world in focus is the fake world `alpha/aria`, the user typed `/disc` and pressed Ctrl+Space

@@ -187,7 +187,7 @@ A field takes its value from the last file that sets it. A table, such as `login
 
 ## Types and extends
 
-A game must name its type with `extends`. A type in `types/` names its parent with `extends` too. The chain ends at a built-in type or at a type in `types/` with no `extends`. A built-in type sets only the quirks of its server, for example the encoding, the login template, the anti-idle command, the line break and [the names of players](#the-names-of-players). It also holds the scripts of [the commands of the built-in types](#the-commands-of-the-built-in-types). It does not set a preference such as `columns`, so a value in `global.toml` reaches each world.
+A game must name its type with `extends`. A type in `types/` names its parent with `extends` too. The chain ends at a built-in type or at a type in `types/` with no `extends`. A built-in type sets only the quirks of its server. Examples are the encoding, the login template, the anti-idle command, the line break and [the names of players](#the-names-of-players). It also holds the scripts of [the commands of the built-in types](#the-commands-of-the-built-in-types). It does not set a preference such as `columns`, so a value in `global.toml` reaches each world.
 
 The built-in types are:
 
@@ -331,9 +331,9 @@ patterns = ['^([^,:="]+?) beeps you', '^([^,:="]+?) pages: ']
 
 Each list holds at most 32 texts. A list in a later layer replaces the whole list of the layers before it. So add your command or your pattern to the list of the type, as the example does. `mu world show` prints the lists in use. An empty list turns that part off.
 
-A name has 1 to 64 characters, with no comma, no `=` and no double quote. If group 1 gives another text, the line gives no name.
+A name has 1 to 64 characters. It holds no comma, no `=` and no double quote. It also holds none of `[`, `]`, `(`, `)`, `{`, `}`, `%`, `\` and `;`, because a game can run a text with them as code. If group 1 gives another text, the line gives no name.
 
-A change applies when the world connects again. A pattern that passes the limits of [Long lines and slow rules](#long-lines-and-slow-rules) goes off until the world connects again, and the server writes one warning to its log.
+A change applies when the world connects again. If a pattern passes the limits of [Long lines and slow rules](#long-lines-and-slow-rules), it goes off until the world connects again. The server then writes one warning to its log.
 
 `mu world match --names` shows what the patterns find. For each line of stdin, it prints the name or nothing, a tab, and the line. It runs no line rule:
 

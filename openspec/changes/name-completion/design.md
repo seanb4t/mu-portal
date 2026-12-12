@@ -42,7 +42,7 @@ These are sources, not documentation, so no task reads a documentation page abou
 
 `Event` in `crates/mu-proto/proto/mu/v1/portal.proto` gets `repeated string player_names = 9`. `event_stream` in `crates/mu-server/src/service.rs` fills it. A new type `NameFinder` in a new module `crates/mu-core/src/player_names.rs` does the work. Each event stream holds one `NameFinder`. It reads the `names` of the world of the event from the portal, as D5 says. For a line from the game it runs the patterns (D2). For an `input` event of the player it runs the parser of D3 on the text, which is the text that the game got. Each other event gets no name.
 
-The server then leaves out each name that equals the login name or the character part of the id, in any case. D5 says where it gets them. `mu world match --names` does not leave them out, because it shows what a pattern finds.
+The server then leaves out each name that equals the login name or the character part of the id, in any case. A login name can have double quotes around it, because the login line needs them for a name with a space. The comparison takes them off. D5 says where it gets them. `mu world match --names` does not leave them out, because it shows what a pattern finds.
 
 So the journal file does not change. The events that a journal holds today give names at once, and a better pattern also repairs old lines. The decision comment on #409 said that the names are in the journal. That holds for their source: the lines are in the journal, and the names come from them at each read.
 
@@ -56,7 +56,7 @@ Alternative: the client finds the typed names itself. Rejected: the old events c
 
 The guards of `RuleState` move into a type `MatchGuard` in `crates/mu-core/src/rules.rs`. It holds the clock, the catch of a panic, the set of subjects that are off, and the set of reported errors. `RuleState` uses it with a rule id as the subject, and `NameFinder` uses it with `names.patterns[<i>]`. The behavior of `RuleState` does not change, and its tests stay as they are.
 
-`NameFinder` has two rules of its own on top of the guard. First, a match at the backtrack limit turns the pattern off, as a slow match and a panic do. A line rule stays on there, because the user needs its stream. Second, it gives only the first error of each pattern until the next connect. A match at the backtrack limit can also take more than 250 ms, and the guard then reports both. The guard reports the backtrack error first, so that is the one that goes out.
+`NameFinder` has two rules of its own on top of the guard. First, each error of the engine turns the pattern off, such as the backtrack limit or a stack overflow, as a slow match and a panic do. A line rule stays on there, because the user needs its stream. So each pattern gives one error until the next connect. Second, it gives only the first error of one match. A match at the backtrack limit can also take more than 250 ms, and the guard then reports both. The guard reports the engine error first, so that is the one that goes out. The text of a panic can quote the line, so it is not in the error.
 
 A `NameFinder` holds one `MatchGuard` for each world. It starts a new one at each connect event of the world, and when the patterns of the world change. It gives its errors to the caller. `event_stream` writes them with `tracing::warn`, with the world and the subject and not the line. `mu world match --names` writes them to stderr.
 
@@ -64,7 +64,7 @@ Alternative: an action `name` of a line rule. Rejected: only the first rule that
 
 ### D3: One type and one parser of names, in `mu-config`
 
-A new module `crates/mu-config/src/player_name.rs` holds two things. `PlayerName` is a checked name: trimmed, 1 to 64 characters, no `,`, no `=`, no double quote, no control character. `NameList::parse(line, commands)` finds the list of names of a line: the command word, one or more spaces, and the text up to the first `=` or the end. A space is one of the bytes that `is_space` of `crates/mu-core/src/lua/mux.lua` takes: the space, and the bytes 9 to 13. A no-break space is part of a name. `NameList` gives the byte range of the list, whether a `=` ends it, and its names. `mu-core` and `mu-tui` both depend on `mu-config`, so the server and the client use the same parser.
+A new module `crates/mu-config/src/player_name.rs` holds two things. `PlayerName` is a checked name: trimmed, 1 to 64 characters, no control character, and none of `,`, `=`, `"`, `[`, `]`, `(`, `)`, `{`, `}`, `%`, `\` and `;`. A game can run a text with one of the last nine as code, and a hostile game line must not put such a text in a page. `NameList::parse(line, commands)` finds the list of names of a line: the command word, one or more spaces, and the text up to the first `=` or the end. A space is one of the bytes that `is_space` of `crates/mu-core/src/lua/mux.lua` takes: the space, and the bytes 9 to 13. A no-break space is part of a name. `NameList` gives the byte range of the list, whether a `=` ends it, and its names. `mu-core` and `mu-tui` both depend on `mu-config`, so the server and the client use the same parser.
 
 A list with a double quote splits as TinyMUX splits it: a quoted text is one name, and spaces and commas split the rest. Each other list splits as `names_of` of `crates/mu-core/src/lua/mux.lua` does. A typed line gives names only if a `=` ends the list, because `page hello there` goes to the last person.
 
@@ -94,13 +94,13 @@ Alternative: the line break goes into the same struct. The apply can choose it i
 
 ### D6: The client keeps the names
 
-A new module `crates/mu-tui/src/names.rs` holds `KnownNames`, one for each `World` of the model. It is a list with the newest name first, and each entry holds the spelling and whether a game line gave it. `on_event` in `crates/mu-tui/src/update.rs` gives it the `player_names` of each event, before the branch that leaves early for `echo = "hide"`. `KnownNames` does the join of the words of a known name, the merge of two cases and the limit of 1000. The server leaves out the own character (D1), because the client knows only the id, and an id holds no space and no capital letter. A `Reset` clears it, and the replay fills it again. The client checks each name again with `PlayerName`, because the server can be another build.
+A new module `crates/mu-tui/src/names.rs` holds `KnownNames`, one for each `World` of the model. It is a list with the newest name first, and each entry holds the spelling and whether a game line gave it. `on_event` in `crates/mu-tui/src/update.rs` gives it the `player_names` of each event, before the branch that leaves early for `echo = "hide"`. `KnownNames` does the join of the words of a known name, the merge of two cases and the limit of 1000. For the join, it reads the list from the text of the typed line with `NameList`, and takes the first word as the command. So it sees a word that the server left out as the own character, and it does not join names that a comma or a quote keeps apart. The server leaves out the own character (D1), because the client knows only the id, and an id holds no space and no capital letter. A `Reset` clears it, and the replay fills it again. The client checks each name again with `PlayerName`, because the server can be another build.
 
 Two names are equal if their lowercase forms are equal, with `str::to_lowercase`.
 
 ### D7: Completion of a name uses the present machine
 
-`Matches` gets a third kind, `Player`. `matches` first reads a client command, as now. If the text is none, it calls `NameList::parse` with the name commands of the world in focus, and finds the word at the cursor. So `complete`, `complete-next`, the ghost text and the menu need no second path. `completion.rs` decides three things by the kind: the filter (prefix only), the text to insert (a comma after a spaced name in a list with no comma), and the title `name`. With a cursor in a name list, `complete` gives true with no match, so the key does not reach the editor.
+`Matches` gets a third kind, `Player`. `matches` first reads a client command, as now. If the text is none, it calls `NameList::parse` with the name commands of the world in focus, and finds the word at the cursor. So `complete`, `complete-next`, the ghost text and the menu need no second path. `completion.rs` decides three things by the kind: the filter (prefix only), the text to insert (a comma after a spaced name in a list with no comma), and the title `name`. With a cursor in a name list, `complete` gives true with no match, so the key does not reach the editor. A move of the focus closes the menu, because its matches belong to the world and the editor that it left.
 
 The text after the cursor and before the next comma, space or `=` stays as it is. A name with a space is not offered after a name with no comma before it, because a comma after it would join the two names. It is also not offered before two or more names with no comma, because the new comma would join those. Before one name it is offered, and the comma splits the two.
 
@@ -108,7 +108,7 @@ Alternative: quotes around a spaced name, as TinyMUX reads them. Rejected: Evenn
 
 ### D8: TinyMUX gets `mux-page` and `mux-whisper`
 
-`crates/mu-core/src/world/types/tinymux/mux-page.lua` and `mux-whisper.lua` act on a line whose list holds a comma and no double quote. They write the names with `mux.join(names, " ", true)`, so `p Jo Ann,=hi` becomes `p "Jo Ann"=hi`. `pennmush` inherits both, and the change deletes `crates/mu-core/src/world/types/pennmush/mux-page.lua`, which does the same work for a list with a comma. A page with no comma now passes as typed, and two kinds of line change by it. The script of today damages `p "Jo Ann" Bob=hi` with more quotes. It also takes out the spaces around the `=` in `p Bob = :waves`. The game now gets both lines as typed. `rhostmush` inherits `mux-whisper` and keeps its own `mux-page`, because it joins with commas. That script gives `true` as the last value of `mux.join`, so it quotes a name with a space. It leaves a list with a double quote as typed, so `p "Jo Ann",Bob=hi` still works. Without the `true`, `p Jo Ann,=hi` becomes `p Jo Ann=hi`, which RhostMUSH reads as two names.
+`crates/mu-core/src/world/types/tinymux/mux-page.lua` and `mux-whisper.lua` act on a line whose list holds a comma and no double quote. They write the names with `mux.join(names, " ", true)`, so `p Jo Ann,=hi` becomes `p "Jo Ann"=hi`. `pennmush` inherits both, and the change deletes `crates/mu-core/src/world/types/pennmush/mux-page.lua`, which does the same work for a list with a comma. A page with no comma or with a double quote now passes as typed, and three kinds of line change by it. The script of today damages `p "Jo Ann" Bob=hi` with more quotes. It takes out the spaces around the `=` in `p Bob = :waves`. It also writes `p "Bob",Ann=hi` with a space for the comma. The game now gets the three lines as typed. `rhostmush` inherits `mux-whisper` and keeps its own `mux-page`, because it joins with commas. That script gives `true` as the last value of `mux.join`, so it quotes a name with a space. It leaves a list with a double quote as typed, so `p "Jo Ann",Bob=hi` still works. Without the `true`, `p Jo Ann,=hi` becomes `p Jo Ann=hi`, which RhostMUSH reads as two names.
 
 The words of the commands are in two places, `names.commands` of each type and the module `@mu/mux`. The module keeps its own words, because a script of the user can call it on any world, and a world can set other name commands. A test compares them: each name command of a built-in type gets to a script of that type, apart from `pm` and `tell` of `aresmush`. No script reads those two. They need none, because AresMUSH has no name with a space, so completion adds no comma there.
 
@@ -126,7 +126,7 @@ The tests of the built binary decide the scenarios, as tasks.md lists them. A pr
 
 `crates/mu-server/tests/live_games.rs` checks the names on TinyMUX and Evennia. The account pages itself with a text, and the test runs the `NameFinder` of the world on the line that comes back. TinyMUX gets three more lines: a page with no pose, `p "wizard"=` with a mark, and `w "wizard"=` with a mark. The last two prove that the page and the whisper read a quoted name, which is what the new scripts write. The tests of `mu world input` prove the scripts. Evennia also whispers to itself. AresMUSH refuses a page to the sender alone, so no live check runs there. PennMUSH and RhostMUSH have no container.
 
-The client guide `docs/src/content/docs/guides/client.md` gets a section on the names of players. The configuration guide `docs/src/content/docs/guides/configuration.md` gets the table `[names]`, `--names`, and the two new scripts. The decision page `docs/src/content/docs/decisions/world-type-profiles.md` names the quirk. Review alone checks the pages.
+The client guide `docs/src/content/docs/guides/client.md` gets a section on the names of players. The configuration guide `docs/src/content/docs/guides/configuration.md` gets the table `[names]`, `--names`, and the two new scripts. The decision page `docs/src/content/docs/decisions/world-type-profiles.md` names the quirk. The filter of `.github/workflows/games.yml` gets the files of the name finder, and `docs/src/content/docs/contributing/build.md` names them. Review alone checks the pages.
 
 ## Risks / Trade-offs
 
@@ -174,6 +174,7 @@ The client guide `docs/src/content/docs/guides/client.md` gets a section on the 
 | Each built-in type holds its command scripts | D8 |
 | A script is a file in the directory of its layer | D8 |
 | A built-in type holds scripts | D8 |
+| CI runs the live tests for the changes that can break them | D10 |
 | PennMUSH pages a list with spaces | D8 |
 | RhostMUSH doubles the backslash and pages a list with commas | D8 |
 | TinyMUX pages and whispers a list with commas | D8 |
@@ -192,7 +193,7 @@ The client guide `docs/src/content/docs/guides/client.md` gets a section on the 
 ## Invariants
 
 - I1: No name is written to the journal. Enforced: `crates/mu-core/src/player_names.rs`. Test: none: the event of the journal has no field for a name, so review alone checks that the change adds none.
-- I2: Each name that the server sends has 1 to 64 characters and holds no comma, no equals sign, no double quote and no control character. Enforced: `crates/mu-config/src/player_name.rs`. Test: the property test `a_parsed_list_gives_only_good_names` in `crates/mu-config/src/player_name.rs`.
+- I2: Each name that the server sends has 1 to 64 characters and holds no control character and no character that splits a list, ends it or runs code in a game. Enforced: `crates/mu-config/src/player_name.rs`. Test: the property test `a_parsed_list_gives_only_good_names` in `crates/mu-config/src/player_name.rs`.
 - I3: A completion in a name list changes only the word, and adds at most one comma. Enforced: `crates/mu-tui/src/completion.rs`. Test: the property test `a_name_changes_only_the_word` in `crates/mu-tui/tests/app.rs`.
 - I4: The list of a world holds at most 1000 names, and no two that differ only in case. Enforced: `crates/mu-tui/src/names.rs`. Test: the property test `known_names_are_unique_and_bounded` in `crates/mu-tui/src/names.rs`.
 - I5: The patterns never change the streams of a line. Enforced: `crates/mu-server/src/service.rs`. Test: the scenario "The sender of a page" in `crates/mu-cli/tests/worlds.rs`.
@@ -206,6 +207,7 @@ The client guide `docs/src/content/docs/guides/client.md` gets a section on the 
 
 ## Not covered
 
+- Characters with no width in a name, such as U+200B. Such a name looks like another one, and the game does not find it.
 - A name with a space in a page that is a pose. The pattern gives its first word.
 - The other receivers of a page to several characters. Only the sender gives a name.
 - A typed name with a space on Evennia, before the list holds that name. Its words are two names.
