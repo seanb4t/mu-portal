@@ -2,7 +2,7 @@
 
 ## 1. The file order
 
-- [ ] 1.1 Load the skill `rust-best-practices`. Turn on the feature `preserve_order` of `toml` in the workspace `Cargo.toml`, as D1 says. Change nothing else. If a test depends on the alphabetical order of a table, correct the test and name it in the commit text. Make sure that each test of the workspace passes. Verify with `mise run check`. Covers: none
+- [x] 1.1 Load the skill `rust-best-practices`. Turn on the feature `preserve_order` of `toml` in the workspace `Cargo.toml`, as D1 says. Change nothing else. If a test depends on the alphabetical order of a table, correct the test and name it in the commit text. Make sure that each test of the workspace passes. Verify with `mise run check`. Covers: none
 
 ## 2. The table of a rule
 
